@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/07-16-tiered-memory-architecture/prd.md", "reason": "验收标准与需求范围——Record层评估、Memory store复用决策、Pipeline Ledger设计约束"}
+{"file": ".trellis/tasks/07-16-tiered-memory-architecture/design.md", "reason": "字段级schema事实、Memory增长控制策略、Pipeline Ledger行为契约、正文索引分离原则"}
+{"file": "LiveAgent-main/crates/agent-gui/src-tauri/src/commands/history/history_db.rs", "reason": "参考schema来源：chatHistory/Segment/FTS5/子代理表的字段名与约束（仅供字段级设计参考，代码独立编写）"}
+{"file": "LiveAgent-main/crates/agent-gui/src-tauri/src/services/memory/store.rs", "reason": "参考Memory store行为：write/read/list/search/delete/reconcile/路径计算（仅供行为参考，代码独立编写）"}
+{"file": "LiveAgent-main/crates/agent-gui/src-tauri/src/services/memory/schema.rs", "reason": "参考Memory索引表定义：memory_meta/memory_fts/memory_fts_tri的列设计（仅供列名参考）"}

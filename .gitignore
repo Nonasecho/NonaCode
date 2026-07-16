@@ -1,0 +1,33 @@
+# LiveAgent source (local reference only, never commit)
+LiveAgent-main/
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/Cargo.lock
+
+# Node / Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+
+# SQLite databases (local runtime data, never commit)
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+~/.nonacode/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.local
+.env.*.local
