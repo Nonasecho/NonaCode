@@ -1,9 +1,5 @@
-# LiveAgent source (local reference only, never commit)
-LiveAgent-main/
-
 # Rust / Tauri
 src-tauri/target/
-src-tauri/Cargo.lock
 
 # Node / Frontend
 node_modules/
