@@ -1,41 +1,35 @@
 # Frontend Development Guidelines
 
-These guidelines describe the repository as it exists now. The project does not yet contain product frontend code.
+The product frontend now exists under `src/` as a React 19 + TypeScript + Vite application styled with Tailwind CSS.
 
 ## Current Scope
 
-- No frontend application package, framework, component tree, routing setup, styling system, or frontend tests exist yet.
-- Existing files under `.codex/hooks/` are Python lifecycle hooks, not frontend hooks.
-- Do not infer React, Vue, Svelte, Next.js, Vite, Tailwind, or TypeScript conventions until source files establish them.
-- When product frontend code is added, update these specs in the same task with real source paths and examples.
+- Entry: `src/main.tsx`.
+- Root component: `src/App.tsx`.
+- Global CSS/Tailwind entry: `src/styles/globals.css`.
+- Build tooling: `package.json`, `vite.config.ts`, `tsconfig.json`, `tailwind.config.js`, `postcss.config.js`.
+- Tauri IPC uses `@tauri-apps/api/core` `invoke`.
+- `src/App.tsx` currently invokes `health_check`, workspace-scoped `query_active_pipelines`, `create_pipeline`, `start_pipeline`, and `append_stage_entry`.
+- The selected workspace path is local React state and is the shared source for header context, active Pipeline Ledger filtering, and new pipeline `cwd`.
 
 ## Guidelines Index
 
 | Guide | Description | Status |
 |-------|-------------|--------|
-| [Directory Structure](./directory-structure.md) | Current repository layout and boundaries for future frontend code | Current-state guidance |
-| [Component Guidelines](./component-guidelines.md) | Component conventions once a frontend framework exists | Not established yet |
-| [Hook Guidelines](./hook-guidelines.md) | Frontend hook conventions once a hook-based framework exists | Not established yet |
-| [State Management](./state-management.md) | State ownership once frontend state exists | Not established yet |
-| [Quality Guidelines](./quality-guidelines.md) | Frontend quality expectations and current gaps | Current-state guidance |
-| [Type Safety](./type-safety.md) | Frontend type system conventions once selected | Not established yet |
+| [Directory Structure](./directory-structure.md) | React/Vite source layout | Active |
+| [Component Guidelines](./component-guidelines.md) | Component and Tailwind conventions | Active |
+| [Hook Guidelines](./hook-guidelines.md) | React hook usage | Active |
+| [State Management](./state-management.md) | Local component state and IPC data | Active |
+| [Quality Guidelines](./quality-guidelines.md) | Build/type-check commands | Active |
+| [Type Safety](./type-safety.md) | Strict TypeScript and IPC payload typing | Active |
 
 ## Pre-Development Checklist
 
-Before editing frontend code:
-
-- Confirm that frontend code actually exists or that the task is introducing it.
-- Read the task artifact first: `prd.md`, then `design.md` and `implement.md` if present.
-- Read the relevant topic file in this directory.
-- If the task creates the first frontend implementation, update these specs with the chosen framework, layout, examples, and verification commands.
-- Do not use `.codex/hooks/` as evidence for frontend hooks or component patterns.
-
-## Current Evidence
-
-- `AGENTS.md` is the only root project document outside Trellis/Codex infrastructure.
-- `.trellis/config.yaml` has no active `packages:` configuration.
-- `.codex/hooks/session-start.py` and `.codex/hooks/inject-workflow-state.py` are Python hook scripts for Codex integration.
-- No `package.json`, `src/`, `app/`, `pages/`, `components/`, `vite.config.*`, `next.config.*`, or `tsconfig.json` exists in the current repository.
+- Read the active task artifact first.
+- Keep frontend source under `src/`.
+- Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
+- Run `pnpm build` after TypeScript or UI changes.
+- If package scripts or supply-chain policy changes, update `pnpm-workspace.yaml` and this spec.
 
 ## Language
 

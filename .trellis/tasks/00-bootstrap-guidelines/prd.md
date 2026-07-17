@@ -23,7 +23,7 @@ the rest conversationally.
 
 - [x] Fill backend guidelines
 - [x] Fill frontend guidelines
-- [ ] Add code examples - blocked until product backend/frontend code exists. Current specs include real repository evidence paths from `AGENTS.md`, `.trellis/scripts/`, and `.codex/hooks/`, but this repository has no product code examples yet.
+- [x] Add code examples - product backend/frontend code now exists under `src-tauri/` and `src/`, and the backend/frontend specs include real source paths, contracts, and verification commands.
 
 ---
 

@@ -1,39 +1,31 @@
 # Component Guidelines
 
-## Current State
+## Current Pattern
 
-The project has no frontend components and no selected frontend framework. There is no component file, props pattern, styling approach, accessibility helper, or composition convention to document yet.
+- Components are React function components.
+- Styling uses Tailwind utility classes.
+- Icons use `lucide-react`.
+- The current root surface is a dense desktop app shell, not a marketing page.
+- Tauri IPC data is rendered defensively with loading and error states.
+- The app shell baseline is a light desktop Agent workspace: collapsible left workspace sidebar, centered welcome state, quick actions, bottom composer, and collapsible right tool sidebar.
+- Workspace rows are real selection controls: the selected path drives header context, Pipeline Ledger results, and new task creation.
 
-No current files demonstrate:
+## Rules
 
-- React, Vue, Svelte, Solid, or another component model.
-- Component props or event contracts.
-- CSS modules, Tailwind, styled-components, vanilla CSS, or design-system usage.
-- Accessibility patterns for interactive UI.
-
-## Rules For Future Component Work
-
-If a task introduces the first frontend components:
-
-- Document the chosen framework and component file locations in this spec.
-- Add real component examples with source paths.
-- Record how props, events, children/slots, styling, and accessibility are handled.
-- Add verification commands for build, lint, tests, and accessibility checks once those tools exist.
-- Update `directory-structure.md` if the task creates a component directory.
-
-## Current Non-Examples
-
-Do not use these as component examples:
-
-- `.codex/hooks/session-start.py`
-- `.codex/hooks/inject-workflow-state.py`
-- `.trellis/scripts/*`
-
-Those files are Python workflow tooling.
+- Keep components focused on one view or reusable UI unit.
+- Use typed props when extracting components from `App.tsx`.
+- Keep text sizes appropriate for app panels and tool surfaces.
+- Use lucide icons for sidebar items, toolbar buttons, action cards, and composer controls.
+- Do not expose a global "select model" button in the main chat header. Model selection belongs to staged workflow / workspace configuration, not the persistent conversation surface.
+- Both sidebars must have clear panel-toggle controls using `PanelLeft*` / `PanelRight*` style icons, not bare arrows.
+- Right sidebar expand/collapse controls belong inside the right sidebar itself; the main app header must not render a duplicate right-sidebar toggle.
+- The right sidebar's primary expanded content is the Pipeline Ledger status panel; auxiliary tool launchers should stay secondary.
+- Do not nest decorative cards inside cards.
+- Ensure long filesystem paths use wrapping such as `break-all`.
 
 ## Anti-Patterns
 
-- Do not assume React conventions without React source files.
-- Do not create reusable UI abstractions before the project has repeated UI patterns.
-- Do not add styling rules that are not backed by source files.
-- Do not claim accessibility coverage before there is UI and a verification method.
+- Do not introduce a component library before repeated UI patterns exist.
+- Do not build landing-page hero sections for app workflows.
+- Do not render IPC errors without a visible error state.
+- Do not manually draw SVG icons when a lucide icon exists.

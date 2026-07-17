@@ -1,40 +1,24 @@
 # State Management
 
-## Current State
+## Current Pattern
 
-There is no frontend application state because there is no frontend application yet. No state library, server-state cache, URL-state pattern, form-state approach, or derived-state convention exists.
+- State is local React component state in `src/App.tsx`.
+- `health` stores the latest `health_check` response.
+- `error` stores a displayable command error string.
+- `activeWorkspacePath` stores the selected workspace; `activeWorkspace` is derived from the static workspace catalog.
+- `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the right sidebar.
+- `draft` and `creatingPipeline` store the composer text and in-flight create/start/append Pipeline Ledger workflow.
+- There is no global store or server-state cache.
 
-Current repository state is workflow metadata:
+## Rules
 
-- `.trellis/tasks/*/task.json` stores task state.
-- `.trellis/workspace/Master/journal-1.md` stores session notes.
-- `.trellis/config.yaml` stores workflow configuration.
-
-That state belongs to Trellis, not to a product frontend.
-
-## Rules For Future Frontend State
-
-If frontend state is introduced:
-
-- Document whether state is local component state, URL state, server state, or shared application state.
-- Record the selected library only after it appears in project source or configuration.
-- Add source examples for the first repeated state pattern.
-- Update `type-safety.md` if state introduces shared types, schemas, or runtime validation.
-- Avoid global state until the project has a real cross-screen or cross-feature need.
-
-## Current Non-Examples
-
-Do not treat these files as frontend state-management examples:
-
-- `.trellis/tasks/00-bootstrap-guidelines/task.json`
-- `.trellis/config.yaml`
-- `.codex/hooks/session-start.py`
-
-They are workflow state and host integration code.
+- Prefer local state until state is shared across multiple screens or workflows.
+- Keep IPC response data typed and immutable from the rendering perspective.
+- Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
+- Derive display-only values in render unless the computation becomes expensive or repeated.
+- Add a shared state library only with a source-backed need and update this spec in the same task.
 
 ## Anti-Patterns
 
-- Do not select Redux, Zustand, Pinia, React Query, SWR, or another library without source-backed need.
-- Do not duplicate Trellis task state into product frontend state.
-- Do not document server-state caching before a frontend server-data layer exists.
-- Do not hide persistent product state in arbitrary JSON files.
+- Do not add Redux, Zustand, React Query, SWR, or similar tooling preemptively.
+- Do not persist product UI state in arbitrary JSON files.

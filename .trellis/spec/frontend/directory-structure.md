@@ -1,60 +1,30 @@
 # Frontend Directory Structure
 
-## Current State
-
-There is no product frontend directory yet. The repository currently contains only Trellis/Codex workflow infrastructure and the root `AGENTS.md` file.
-
-Current top-level layout:
+## Current Product Layout
 
 ```text
-AGENTS.md
-.agents/
-.codex/
-.trellis/
+src/
+├── App.tsx
+├── main.tsx
+└── styles/
+    └── globals.css
 ```
 
-No frontend-specific directories or files exist, including:
+## Boundaries
 
-- `src/`
-- `app/`
-- `pages/`
-- `components/`
-- `public/`
-- `assets/`
-- `package.json`
-- `tsconfig.json`
-
-## Boundary Rules
-
-- Do not place frontend application code under `.trellis/`, `.codex/`, or `.agents/`.
-- If a frontend is introduced, create an explicit app root and update `.trellis/config.yaml` if the project becomes package-based.
-- Update this file with the real directory tree after the first frontend structure exists.
-- Keep generated workflow hooks separate from frontend source.
+- `src/main.tsx`: React bootstrap only.
+- `src/App.tsx`: current root UI and `health_check` IPC consumption.
+- `src/styles/globals.css`: Tailwind directives and global base styles.
+- Build config stays at the repository root: `vite.config.ts`, `tsconfig.json`, `tailwind.config.js`, `postcss.config.js`.
 
 ## Naming Conventions
 
-No frontend naming convention is established yet. Do not assume:
-
-- File extension (`.tsx`, `.jsx`, `.vue`, `.svelte`, etc.).
-- Component naming style.
-- Route directory convention.
-- Asset placement.
-- CSS or styling file convention.
-
-When the first frontend implementation lands, document the actual convention with source paths.
-
-## Examples
-
-There are no product frontend examples in the repository yet.
-
-Current non-frontend evidence:
-
-- `AGENTS.md` documents Trellis workflow usage for AI assistants.
-- `.codex/hooks/session-start.py` is a Python Codex hook, not a frontend entry point.
+- React components use PascalCase filenames when they become separate files.
+- Local types may stay near the component until reused by more than one feature.
+- Keep CSS utility-first with Tailwind unless a repeated pattern warrants a component or class.
 
 ## Anti-Patterns
 
-- Do not infer a framework from the presence of `.codex/hooks/`.
-- Do not add empty frontend directories without source code that uses them.
-- Do not document a component or routing layout before it exists.
-- Do not mix product frontend files into workflow configuration directories.
+- Do not place frontend code in `.trellis/`, `.codex/`, `.agents/`, or `src-tauri/`.
+- Do not add global state libraries before there is a real cross-feature state need.
+- Do not put Tauri backend logic in frontend components.

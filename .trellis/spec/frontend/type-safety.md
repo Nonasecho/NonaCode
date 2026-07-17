@@ -1,40 +1,94 @@
 # Type Safety
 
-## Current State
+## Current Pattern
 
-No frontend type system is selected. The repository has no `package.json`, `tsconfig.json`, TypeScript source files, generated API types, validation schemas, or frontend runtime validation library.
+- TypeScript is strict via `tsconfig.json`.
+- JSX uses `react-jsx`.
+- Module resolution uses `Bundler`.
+- IPC response types are declared locally next to the consuming component when not reused.
+- Icon props can use the concrete lucide component type until a shared UI type module exists.
 
-Existing type-safety evidence is from Python tooling:
+## IPC Contract: `health_check`
 
-- `.trellis/scripts/common/paths.py` uses annotations such as `Path | None`.
-- `.trellis/scripts/common/io.py` annotates JSON helpers with `dict | None` and `bool`.
-- `.codex/hooks/session-start.py` uses type hints for hook helper functions.
+Current frontend type:
 
-These examples describe current Python tooling style, not frontend TypeScript conventions.
+```typescript
+type HealthStatus = {
+  app: string;
+  data_dir: string;
+  chat_history_db: string;
+  memory_index_db: string;
+  memory_root: string;
+  memory_global_dir: string;
+  memory_projects_dir: string;
+  ledger_db: string;
+  chat_history_user_version: number;
+  memory_index_user_version: number;
+  chat_history_table_count: number;
+  memory_entry_count: number;
+  memory_limits: {
+    max_body_bytes: number;
+    max_daily_body_bytes: number;
+    daily_near_limit_bytes: number;
+    max_scope_entries: number;
+    default_daily_retention_days: number;
+    recent_days_limit: number;
+  };
+};
+```
 
-## Rules For Future Frontend Types
+## IPC Contract: Pipeline Ledger
 
-If the first frontend implementation uses TypeScript or another type system:
+Current frontend type:
 
-- Add the real config files and source paths to this spec.
-- Document where shared types live and when types stay local to a component or feature.
-- Document any runtime validation library only after it is installed and used.
-- Add examples for API payloads, component props, form values, and state only when those patterns exist.
-- Record verification commands such as type-check scripts once package tooling exists.
+```typescript
+type PipelineSummary = {
+  pipeline_id: string;
+  cwd: string;
+  task_summary: string;
+  pipeline_status: string;
+  stages_snapshot_json: string | null;
+  created_at: string;
+  finished_at: string | null;
+  last_stage_id: string | null;
+  last_model: string | null;
+  last_outcome: string | null;
+  last_started_at: string | null;
+  entry_count: number;
+};
+```
 
-## Current Gaps
+Frontend commands currently used by `src/App.tsx`:
 
-These are not established yet:
+```typescript
+invoke<PipelineSummary[]>("query_active_pipelines", { cwd: activeWorkspace.path });
+invoke<string>("create_pipeline", {
+  cwd,
+  taskSummary,
+  stagesSnapshotJson,
+});
+invoke<void>("start_pipeline", { pipelineId });
+invoke<number>("append_stage_entry", {
+  pipelineId,
+  stageId,
+  subagentRunId,
+  providerId,
+  model,
+});
+```
 
-- TypeScript strictness settings.
-- Prop type pattern.
-- API response type generation.
-- Runtime schema validation.
-- Type assertion policy.
+Command argument object keys must use Tauri's camelCase names for Rust snake_case parameters.
+The UI must keep nullability explicit for optional backend strings instead of converting missing
+values to empty strings at the IPC boundary.
+
+## Rules
+
+- Use `invoke<ExpectedType>()` for Tauri commands.
+- Keep local response types synchronized with Rust `Serialize` structs.
+- Move shared IPC types into a feature-level module once a second consumer appears.
+- Run `pnpm build` after changing TypeScript types.
 
 ## Anti-Patterns
 
-- Do not claim TypeScript is required before the project has TypeScript tooling.
-- Do not add generic type rules that future source may immediately contradict.
-- Do not copy Python type-hint patterns into frontend docs as if they were TypeScript conventions.
-- Do not use unchecked runtime payloads in future frontend code without documenting the validation boundary.
+- Do not call `invoke()` without a generic response type for structured payloads.
+- Do not cast unknown IPC responses with `as` unless a runtime validation boundary exists.

@@ -23,7 +23,7 @@ Task: `07-16-tiered-memory-architecture`
 - [x] `prd.md` 已完成并 reviewed
 - [x] `design.md` 已完成并 reviewed
 - [ ] 本 `implement.md` 被 user reviewed 并确认
-- [ ] `implement.jsonl` / `check.jsonl` 各至少 1 条真实条目
+- [x] `implement.jsonl` / `check.jsonl` 各至少 1 条真实条目
 
 ## 2. 实施步骤
 
@@ -35,16 +35,16 @@ Task: `07-16-tiered-memory-architecture`
 
 #### 0.1 初始化 Tauri 2 + React + Vite + TypeScript 项目
 
-- [ ] 在仓库根目录用 `pnpm create tauri-app` 初始化（选 React + TypeScript + Vite 模板）
-- [ ] 项目名 `nonacode`，window title `NonaCode`
-- [ ] Tauri app identifier 设为 `com.nonacode.app`
-- [ ] 验证：`pnpm install` 成功
+- [x] 在仓库根目录用 `pnpm create tauri-app` 初始化（选 React + TypeScript + Vite 模板）
+- [x] 项目名 `nonacode`，window title `NonaCode`
+- [x] Tauri app identifier 设为 `com.nonacode.app`
+- [x] 验证：`pnpm install` 成功
 
 **预期产物**：`package.json`、`src/`（前端）、`src-tauri/`（后端）、`vite.config.ts`、`tsconfig.json`、`index.html`
 
 #### 0.2 配置核心 Rust 依赖
 
-- [ ] `src-tauri/Cargo.toml` 添加：
+- [x] `src-tauri/Cargo.toml` 添加：
   - `rusqlite = { version = "0.32", features = ["bundled"] }` — SQLite + FTS5（bundled 编译自带 FTS5 支持）
   - `rusqlite_migration = "1"` — 轻量迁移库（底层也是 `PRAGMA user_version`，自动管理版本跟踪 + 事务包装，省掉手写 runner）
   - `serde = { version = "1", features = ["derive"] }` / `serde_json = "1"`
@@ -53,15 +53,16 @@ Task: `07-16-tiered-memory-architecture`
   - `anyhow = "1"` / `thiserror = "1"`
   - `tracing = "0.1"` / `tracing-subscriber = "0.3"`
   - `tokio = { version = "1", features = ["full"] }` — Tauri 2 异步运行时
-- [ ] 验证：`cargo check`（在 `src-tauri/` 下）成功
+- [x] 验证：`cargo check`（在 `src-tauri/` 下）成功
 
 #### 0.3 配置核心前端依赖
 
-- [ ] `pnpm add @tanstack/react-virtual` — 虚拟列表（后续 task 用，先装上）
-- [ ] `pnpm add -D tailwindcss postcss autoprefixer` — 样式框架
-- [ ] `pnpm tauri install tailwindcss init`（或手动创建 `tailwind.config.js` + `postcss.config.js`）
-- [ ] 配置 `src/styles/globals.css` 引入 Tailwind 三大指令
-- [ ] 验证：`pnpm build`（前端构建）成功
+- [x] `pnpm add @tanstack/react-virtual` — 虚拟列表（后续 task 用，先装上）
+- [x] `pnpm add lucide-react` — 图标库，用于应用侧栏、工具栏、快捷操作、输入框控件
+- [x] `pnpm add -D tailwindcss postcss autoprefixer` — 样式框架
+- [x] `pnpm tauri install tailwindcss init`（或手动创建 `tailwind.config.js` + `postcss.config.js`）
+- [x] 配置 `src/styles/globals.css` 引入 Tailwind 三大指令
+- [x] 验证：`pnpm build`（前端构建）成功
 
 #### 0.4 搭建后端模块结构
 
@@ -94,14 +95,14 @@ src-tauri/src/
         └── store.rs        # CRUD
 ```
 
-- [ ] 创建上述目录和空的 `mod.rs` 文件
-- [ ] 在 `lib.rs` 中注册所有模块
-- [ ] 验证：`cargo check` 成功
+- [x] 创建上述目录和空的 `mod.rs` 文件
+- [x] 在 `lib.rs` 中注册所有模块
+- [x] 验证：`cargo check` 成功
 
 #### 0.5 配置 .gitignore
 
-- [ ] 确保 `.gitignore` 包含：`node_modules/`、`src-tauri/target/`、`dist/`、`*.sqlite3`、`~/.nonacode/`
-- [ ] **绝不** ignore `LiveAgent-main/`（它是参考源码，需留在仓库中）
+- [x] 确保 `.gitignore` 包含：`node_modules/`、`src-tauri/target/`、`dist/`、`*.sqlite3`、`~/.nonacode/`
+- [x] **绝不** ignore `LiveAgent-main/`（它是参考源码，需留在仓库中）
 
 #### 🔒 Review Gate R0
 
@@ -120,60 +121,60 @@ src-tauri/src/
 
 #### 1.1 数据库连接管理器
 
-- [ ] 创建 `db/connection.rs`
-- [ ] 实现 `AppDatabase` 结构体，管理两个 SQLite 文件的连接：
+- [x] 创建 `db/connection.rs`
+- [x] 实现 `AppDatabase` 结构体，管理两个 SQLite 文件的连接：
   - `chat_history_path()` → `~/.nonacode/chat-history.sqlite3`
   - `memory_index_path()` → `~/.nonacode/memory/memory-index.sqlite3`
-- [ ] 首次启动时自动创建 `~/.nonacode/` 目录树
-- [ ] 启用 WAL 模式：`PRAGMA journal_mode = WAL`（允许并发读 + 单写）
-- [ ] 启用外键：`PRAGMA foreign_keys = ON`
-- [ ] 实现 `Tauri State` 管理（应用启动时初始化连接池，注入 Tauri state）
+- [x] 首次启动时自动创建 `~/.nonacode/` 目录树
+- [x] 启用 WAL 模式：`PRAGMA journal_mode = WAL`（允许并发读 + 单写）
+- [x] 启用外键：`PRAGMA foreign_keys = ON`
+- [x] 实现 `Tauri State` 管理（应用启动时初始化连接池，注入 Tauri state）
 - [ ] 验证：启动 app，检查 `~/.nonacode/` 目录被创建，SQLite 文件存在且可读写
 
 #### 1.2 迁移框架（rusqlite_migration）
 
-- [ ] 创建 `db/migrations/` 目录结构（按域分组的 `.sql` 文件）
-- [ ] 在 `db/migrations/mod.rs` 中为每个域构建 `Migrations` 实例：
+- [x] 创建 `db/migrations/` 目录结构（按域分组的 `.sql` 文件）
+- [x] 在 `db/migrations/mod.rs` 中为每个域构建 `Migrations` 实例：
   - chat_history 域：`Migrations::new(vec![M::up(include_str!("migrations/chat_history/001_chathistory.sql")), ...])`
   - memory 域：同理独立实例
-- [ ] 应用启动时（`AppDatabase` 初始化）对每个 SQLite 连接调用 `migrations.to_latest(&mut conn)?`
-- [ ] `rusqlite_migration` 自动用 `PRAGMA user_version` 跟踪版本、在事务内执行每个迁移、按顺序跳过已应用的
-- [ ] FTS5 `CREATE VIRTUAL TABLE` 在 SQLite 事务内合法执行（此前"不能在事务内"的担心不成立）
-- [ ] 验证：新建空数据库 → `to_latest()` → `PRAGMA user_version` 更新到期望值；重复调用 `to_latest()` 幂等无副作用
+- [x] 应用启动时（`AppDatabase` 初始化）对每个 SQLite 连接调用 `migrations.to_latest(&mut conn)?`
+- [x] `rusqlite_migration` 自动用 `PRAGMA user_version` 跟踪版本、在事务内执行每个迁移、按顺序跳过已应用的
+- [x] FTS5 `CREATE VIRTUAL TABLE` 在 SQLite 事务内合法执行（此前"不能在事务内"的担心不成立）
+- [x] 验证：新建空数据库 → `to_latest()` → `PRAGMA user_version` 更新到期望值；重复调用 `to_latest()` 幂等无副作用
 
 #### 1.3 Record 层 Schema：chatHistory 域（chat-history.sqlite3）
 
 以下表的字段设计参考 LiveAgent 的 `src-tauri/src/commands/history/history_db.rs` 中的 schema（仅参考字段名/类型/约束，代码独立编写）：
 
-- [ ] `001_chathistory.sql`：conversation header 表
+- [x] `001_chathistory.sql`：conversation header 表
   - 字段：`id` (TEXT PK), `title`, `provider_id`, `model` (均 NOT NULL), `session_id`, `cwd`, `context_meta_json`, `active_segment_index` (INT), `total_segment_count` (INT), `total_message_count` (INT), `is_pinned` (BOOL), `pinned_at`, `created_at`, `updated_at`
-- [ ] `002_chathistory_segment.sql`：消息分段表
+- [x] `002_chathistory_segment.sql`：消息分段表
   - PK: `(conversation_id, segment_index)`（composite PK）
   - UNIQUE: `(conversation_id, segment_id)`
   - FK: `conversation_id REFERENCES chatHistory(id) ON DELETE CASCADE`
   - 字段：`segment_id` (TEXT), `segment_index` (INT), `summary_json`, `messages_json`, `message_count` (INT), `created_at`, `updated_at`
-- [ ] `003_chathistory_share.sql`：分享 token 表
+- [x] `003_chathistory_share.sql`：分享 token 表
   - PK: `conversation_id`
   - FK: `conversation_id REFERENCES chatHistory(id) ON DELETE CASCADE`
   - 字段：`share_token` (TEXT UNIQUE), `shared_at`, `expires_at`
-- [ ] `004_chathistory_fts.sql`：消息级 FTS5（trigram 分词器）
+- [x] `004_chathistory_fts.sql`：消息级 FTS5（trigram 分词器）
   - `CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(..., tokenize='trigram')`
   - 列：`conversation_id`、`segment_index`、`segment_id`、`message_index`、`message_id`、`role`（**均标记 `UNINDEXED`**）、`title`、`cwd`、`body`（参与匹配）、各类时间戳
   - **关键**：`role` 列允许 `WHERE role = 'user'` 过滤用户消息，供 `workspace-single-thread-search` 复用
-- [ ] `005_chathistory_segment_fts.sql`：segment 级 FTS5（trigram）
+- [x] `005_chathistory_segment_fts.sql`：segment 级 FTS5（trigram）
   - 聚合 segment 级文本，不含 `role` 列（segment 粒度无单条消息 role 概念）
 
 #### 1.4 子代理 Schema
 
 参考 LiveAgent `history_db.rs` 中 `subagentIdentity`/`subagentRun`/`subagentRunSegment`/`subagentMessage` 的字段名和约束：
 
-- [ ] `006_subagent_identity.sql`：子代理身份表
+- [x] `006_subagent_identity.sql`：子代理身份表
   - `parent_conversation_id` (TEXT) — 业务外键，**不声明 FK**（与 LiveAgent 一致的设计决策：子代理表不做 DB 级联联）
-- [ ] `007_subagent_run.sql`：子代理运行记录
+- [x] `007_subagent_run.sql`：子代理运行记录
   - 字段含 `provider_id`, `model`, `workdir`, `worktree_root`, `branch_name`, `mode`, `status` 等追溯字段
   - `parent_conversation_id` 同上，不声明 FK
-- [ ] `008_subagent_run_segment.sql`：运行分段
-- [ ] `009_subagent_message.sql`：子代理消息
+- [x] `008_subagent_run_segment.sql`：运行分段
+- [x] `009_subagent_message.sql`：子代理消息
 
 #### 1.5 验证抽取管线 prompt 覆盖范围（design §6.1 遗留项）
 
@@ -219,11 +220,11 @@ src-tauri/src/
 
 参考 LiveAgent `src-tauri/src/services/memory/schema.rs` 的表定义：
 
-- [ ] `001_memory_meta.sql`：记忆元数据表
+- [x] `001_memory_meta.sql`：记忆元数据表
   - 字段：`slug` (TEXT PK), `type` (TEXT), `scope` (TEXT), `description` (TEXT), `confidence` (TEXT), `body_path` (TEXT, 相对路径), `source_quote`, `reasoning`, `supersedes` (TEXT), `conflicts_with` (TEXT), `aliases` (TEXT, JSON array), `created_at`, `updated_at`
-- [ ] `002_memory_fts.sql`：BM25 全文索引（FTS5 unicode61 分词器）
+- [x] `002_memory_fts.sql`：BM25 全文索引（FTS5 unicode61 分词器）
   - 列：`slug` (UNINDEXED), `description`, `body`, `aliases`
-- [ ] `003_memory_fts_tri.sql`：trigram 索引（FTS5 trigram 分词器，用于中文模糊匹配）
+- [x] `003_memory_fts_tri.sql`：trigram 索引（FTS5 trigram 分词器，用于中文模糊匹配）
   - 列：`slug` (UNINDEXED), `text`（description + body + aliases 拼接）
 
 #### 2.3 Memory CRUD（store.rs）
@@ -308,14 +309,14 @@ src-tauri/src/
 
 #### 3.1 Pipeline Ledger Schema（chat-history.sqlite3）
 
-- [ ] `010_pipeline_ledger.sql`：流水线主表
+- [x] `010_pipeline_ledger.sql`：流水线主表
   - `pipeline_id` (TEXT PK) — 流水线稳定 id（派发时生成）
   - `cwd` (TEXT NOT NULL) — workspace 路径
   - `task_summary` (TEXT NOT NULL) — 任务简述
   - `pipeline_status` (TEXT NOT NULL) — created/dispatched/running/completed/failed/cancelled
   - `stages_snapshot_json` (TEXT) — 创建时的阶段配置快照（JSON）
   - `created_at` (TIMESTAMP) / `finished_at` (TIMESTAMP, nullable)
-- [ ] `011_pipeline_ledger_entry.sql`：阶段事件表
+- [x] `011_pipeline_ledger_entry.sql`：阶段事件表
   - `id` (INTEGER AUTOINCREMENT PK)
   - `pipeline_id` (TEXT NOT NULL) — FK to pipeline_ledger
   - `stage_id` (TEXT NOT NULL) — 阶段标识（如 "design", "coding"）
@@ -328,33 +329,34 @@ src-tauri/src/
 
 #### 3.2 Pipeline Ledger CRUD（services/ledger/store.rs）
 
-- [ ] `create_pipeline(cwd, task_summary, stages_config_json) -> pipeline_id`
+- [x] `create_pipeline(cwd, task_summary, stages_config_json) -> pipeline_id`
   - 生成 UUID v4 作为 pipeline_id
   - 插入 pipeline_ledger 行（status = created）
-- [ ] `start_pipeline(pipeline_id)`
+- [x] `start_pipeline(pipeline_id)`
   - 更新 status = dispatched
-- [ ] `append_stage_entry(pipeline_id, stage_id, subagent_run_id, provider_id, model) -> entry_id`
+- [x] `append_stage_entry(pipeline_id, stage_id, subagent_run_id, provider_id, model) -> entry_id`
   - 插入 pipeline_ledger_entry 行（outcome = running）
-- [ ] `finish_stage_entry(entry_id, outcome, summary)`
+- [x] `finish_stage_entry(entry_id, outcome, summary)`
   - 更新 outcome + ended_at + summary
-- [ ] `finish_pipeline(pipeline_id, final_status)`
+- [x] `finish_pipeline(pipeline_id, final_status)`
   - 更新 pipeline_status + finished_at
-- [ ] `increment_retry(pipeline_id, stage_id) -> new_retry_count`
-- [ ] `query_active_pipelines() -> Vec<PipelineSummary>`
+- [x] `increment_retry(pipeline_id, stage_id) -> new_retry_count`
+- [x] `query_active_pipelines(cwd?) -> Vec<PipelineSummary>`
   - `WHERE pipeline_status IN ('created', 'dispatched', 'running')`
+  - 可选 `cwd` 精确过滤当前 workspace；不传时保留全局 active 视图
   - 每条附带最后一条 entry 的 stage_id + model
-- [ ] `query_pipeline_detail(pipeline_id) -> PipelineDetail`
+- [x] `query_pipeline_detail(pipeline_id) -> PipelineDetail`
   - pipeline 主表行 + 所有 entry 按 started_at 排序
-- [ ] 验证：create → start → append_stage → finish_stage → finish_pipeline → query 全循环
+- [x] 验证：create → start → append_stage → finish_stage → finish_pipeline → query 全循环
 
 #### 3.3 Tauri IPC 命令暴露（commands/ledger.rs）
 
-- [ ] `#[tauri::command] async fn create_pipeline(...)` → 前端可调
-- [ ] `#[tauri::command] async fn query_active_pipelines()` → 供状态卡片用
-- [ ] `#[tauri::command] async fn query_pipeline_detail(id)` → 供详情视图用
-- [ ] `#[tauri::command] async fn finish_stage_entry(...)` → 编排器调用
-- [ ] 在 `lib.rs` 的 `invoke_handler!` 中注册以上命令
-- [ ] 验证：从前端 `@tauri-apps/api` 的 `invoke()` 调用 `create_pipeline` → 返回 pipeline_id
+- [x] `#[tauri::command] fn create_pipeline(...)` → 前端可调
+- [x] `#[tauri::command] fn query_active_pipelines(cwd?)` → 供当前 workspace 状态卡片用
+- [x] `#[tauri::command] fn query_pipeline_detail(id)` → 供详情视图用
+- [x] `#[tauri::command] fn finish_stage_entry(...)` → 编排器调用
+- [x] 在 `lib.rs` 的 `invoke_handler!` 中注册以上命令
+- [x] 验证：从前端 `@tauri-apps/api` 的 `invoke()` 调用 `create_pipeline` → 返回 pipeline_id（前端发送框按选中 workspace 创建流水线，右侧栏通过带 `cwd` 的 `query_active_pipelines` 隔离展示）
 
 #### 🔒 Review Gate R3
 
@@ -374,30 +376,30 @@ src-tauri/src/
 
 #### 4.1 更新 spec 文件
 
-- [ ] 更新 `.trellis/spec/backend/index.md`：
+- [x] 更新 `.trellis/spec/backend/index.md`：
   - 记录 `src-tauri/` 下已创建的模块和文件路径
   - 记录 SQLite schema（两张库文件 + 各表清单）
   - 记录 Memory store 的接口列表
   - 记录 Pipeline Ledger 的接口列表
   - 更新 Quality Check 节（编译命令、测试命令）
-- [ ] 更新 `.trellis/spec/frontend/index.md`：
+- [x] 更新 `.trellis/spec/frontend/index.md`：
   - 记录 `src/` 下已创建的目录结构
   - 记录 TailwindCSS / @tanstack/react-virtual 配置
   - 记录 Tauri IPC 命令列表（前端可调用的 invoke 接口）
 
 #### 4.2 集成验证
 
-- [ ] `cd src-tauri && cargo test` — 全部单元测试通过
-- [ ] `cd src-tauri && cargo clippy` — 无 warning
-- [ ] `pnpm build` — 前端构建通过
-- [ ] `pnpm tsc --noEmit` — TypeScript 类型检查通过
+- [x] `cd src-tauri && cargo test` — 全部单元测试通过
+- [x] `cd src-tauri && cargo clippy` — 无 warning
+- [x] `pnpm build` — 前端构建通过
+- [x] `pnpm tsc --noEmit` — TypeScript 类型检查通过
 - [ ] 从零启动验证：删除 `~/.nonacode/` → 启动 app → 目录自动创建 → 迁移自动执行 → 无 panic
 
 #### 4.3 清理与文档
 
 - [ ] 确认无 `unwrap()` / `expect()` 残留在生产代码中（测试代码除外）
-- [ ] 确认所有 Tauri command 有错误处理（不 panic 到前端）
-- [ ] 确认 `.gitignore` 正确（不提交 `*.sqlite3`、`target/`、`node_modules/`）
+- [x] 确认所有 Tauri command 有错误处理（不 panic 到前端）
+- [x] 确认 `.gitignore` 正确（不提交 `*.sqlite3`、`target/`、`node_modules/`）
 
 ---
 

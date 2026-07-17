@@ -1,44 +1,33 @@
 # Frontend Quality Guidelines
 
-## Current State
+## Required Commands
 
-The repository has no frontend build, lint, type-check, test, accessibility, or visual regression setup. There is no UI code to review yet.
+Run from the repository root:
 
-Current quality rules are therefore process-based:
+```powershell
+pnpm install
+pnpm build
+```
 
-- Specs must describe repository reality, not desired future frameworks.
-- New frontend conventions must be documented when the first real implementation appears.
-- Verification commands must be added once package tooling exists.
+`pnpm build` runs `tsc --noEmit && vite build`.
 
-## Required Practices For Future Frontend Work
+## Package Manager Policy
 
-When a task introduces frontend code:
+- `pnpm-workspace.yaml` is part of the project configuration.
+- `allowBuilds.esbuild: true` is required so Vite's esbuild dependency can run its install script under pnpm 11 supply-chain policy.
+- `pnpm-lock.yaml` should be committed with frontend dependency changes.
 
-- Define the app root and framework in `directory-structure.md`.
-- Add component, state, hook, and type examples only after source files exist.
-- Add actual build/lint/test/type-check commands to this file.
-- Include accessibility expectations that match the chosen framework and UI surface.
-- Keep user-facing UI work consistent with the repository's established design system once one exists.
+## Review Checklist
 
-## Current Verification
-
-There are no frontend verification commands today because there is no frontend package.
-
-For spec-only changes, search `.trellis/spec/` for generated-template markers before finishing.
-
-When frontend tooling is introduced, replace this section with real commands from `package.json` or the chosen build system.
-
-## Code Review Checklist
-
-- Does the change avoid inventing frontend conventions before source exists?
-- If frontend source was added, did the task update the relevant spec files?
-- Are framework, styling, routing, and state claims backed by project files?
-- Are build and test commands real and runnable in this repository?
-- Does UI text and layout avoid overlap across expected viewports once UI exists?
+- TypeScript build passes.
+- Long paths and dynamic text wrap without overlapping adjacent content.
+- Loading and error states are visible for IPC calls.
+- UI remains an app surface rather than a landing page.
+- The first viewport resembles the Agent workspace shell, not a debug dashboard.
+- Browser-only previews may show Tauri IPC as unavailable; validate IPC-backed status inside the Tauri window.
 
 ## Anti-Patterns
 
-- Do not claim lint, test, or accessibility coverage before the tools exist.
-- Do not leave template wording in `.trellis/spec/frontend/`.
-- Do not create frontend rules from `.codex/hooks/` Python files.
-- Do not skip spec updates when introducing the first UI framework or design system.
+- Do not ignore pnpm build-script policy errors by switching package managers ad hoc.
+- Do not leave generated `dist/` artifacts tracked.
+- Do not add test/lint claims until the tools are installed and wired into scripts.

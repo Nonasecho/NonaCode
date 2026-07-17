@@ -3,7 +3,7 @@
   "name": "tiered-memory-architecture",
   "title": "分层记忆架构（Record/结构化记忆/滚动摘要）",
   "description": "设计 Record 层（原始事件日志）/结构化记忆层（原子事实+置信度+supersedes）/滚动摘要层三层记忆架构，解决上下文有限与记忆不丢失的矛盾。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
