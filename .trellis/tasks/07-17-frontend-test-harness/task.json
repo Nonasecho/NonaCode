@@ -3,7 +3,7 @@
   "name": "frontend-test-harness",
   "title": "前端确定性测试基座",
   "description": "为后续 Mock/Adapter 子任务建立可重复运行的前端单元与组件测试基座。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "frontend",
   "scope": "frontend-test-infrastructure",
   "package": "frontend",
@@ -11,22 +11,27 @@
   "creator": "Master",
   "assignee": "Master",
   "createdAt": "2026-07-17",
-  "completedAt": null,
+  "completedAt": "2026-07-18",
   "branch": "test/frontend-test-harness",
   "base_branch": "master",
   "worktree_path": null,
-  "commit": null,
+  "commit": "a16a4545a9b13afca6baa43fb306d659ee8aa4fa",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
   "relatedFiles": [
     "package.json",
-    "vite.config.ts",
-    "src"
+    "pnpm-lock.yaml",
+    "tsconfig.node.json",
+    "vitest.config.ts",
+    "src/test/",
+    "src/App.test.tsx",
+    ".trellis/spec/frontend/quality-guidelines.md"
   ],
-  "notes": "独立功能分支；通过全部验收后压缩为一个提交并 fast-forward 合入 master。",
+  "notes": "已通过独立审阅和质量门验证，压缩为单一提交 a16a454 并 fast-forward 合入 master；功能分支已删除。",
   "meta": {
-    "merge_mode": "squash-to-one-then-ff"
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "test(frontend): add deterministic test harness"
   }
 }
