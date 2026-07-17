@@ -1,0 +1,42 @@
+{
+  "id": "frontend-mock-contracts",
+  "name": "frontend-mock-contracts",
+  "title": "前端 Mock 契约层与页面原型",
+  "description": "先建立稳定的前端领域契约、Mock/Tauri Adapter 和场景化 Mock 数据，再以 Mock 驱动确认聊天、流水线、设置、Memory 与 Skills 的最终页面效果，后续逐模块替换为真实后端接口。",
+  "status": "planning",
+  "dev_type": "frontend",
+  "scope": "src",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-17",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-17-frontend-test-harness",
+    "07-17-frontend-service-composition",
+    "07-17-workspace-api-adapter",
+    "07-17-pipeline-api-adapter",
+    "07-17-mock-scenario-runtime",
+    "07-17-mock-chat-thread-ui",
+    "07-17-mock-history-search-ui",
+    "07-17-mock-pipeline-detail-ui",
+    "07-17-mock-stage-config-ui",
+    "07-17-mock-memory-ui",
+    "07-17-mock-skills-ui"
+  ],
+  "parent": "07-16-multi-model-agent-app",
+  "relatedFiles": [
+    "src/App.tsx",
+    "src/main.tsx",
+    "src/styles/globals.css"
+  ],
+  "notes": "本任务先完成前端契约和 Mock 页面，不实现新的 Rust 业务能力；现有 Workspace 与 Pipeline Ledger 可通过 Tauri Adapter 保持真实接入。",
+  "meta": {}
+}

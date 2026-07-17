@@ -23,7 +23,8 @@
     "07-16-tiered-memory-architecture",
     "07-16-staged-multi-model-workflow",
     "07-16-skills-clawhub-integration",
-    "07-17-workspace-catalog-management"
+    "07-17-workspace-catalog-management",
+    "07-17-frontend-mock-contracts"
   ],
   "parent": null,
   "relatedFiles": [],
