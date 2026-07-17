@@ -6,11 +6,11 @@
 
 ## Steps
 
-- [ ] 选择并安装与 Vite/React 19 兼容的测试运行器、DOM 环境和组件测试依赖。
-- [ ] 配置测试 include/exclude、setup 和 cleanup。
-- [ ] 增加 `pnpm test --run` 脚本。
-- [ ] 增加根组件 smoke test，不依赖真实 Tauri IPC。
-- [ ] 更新 frontend quality spec，禁止无工具支撑的测试声明。
+- [x] 选择并安装与 Vite/React 19 兼容的测试运行器、DOM 环境和组件测试依赖。
+- [x] 配置测试 include/exclude、setup 和 cleanup。
+- [x] 增加 `pnpm test --run` 脚本。
+- [x] 增加根组件 smoke test，不依赖真实 Tauri IPC。
+- [x] 更新 frontend quality spec，禁止无工具支撑的测试声明。
 
 ## Test Gate
 
@@ -18,6 +18,8 @@
 pnpm test --run
 pnpm build
 ```
+
+验证结果：2 个测试文件、2 个测试通过；应用与 Vite/Vitest 配置类型检查通过；生产构建通过。
 
 ## Merge Gate
 

@@ -3,7 +3,7 @@
   "name": "frontend-test-harness",
   "title": "前端确定性测试基座",
   "description": "为后续 Mock/Adapter 子任务建立可重复运行的前端单元与组件测试基座。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "frontend",
   "scope": "frontend-test-infrastructure",
   "package": "frontend",
@@ -20,7 +20,13 @@
   "subtasks": [],
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
-  "relatedFiles": ["package.json", "vite.config.ts", "src"],
+  "relatedFiles": [
+    "package.json",
+    "vite.config.ts",
+    "src"
+  ],
   "notes": "独立功能分支；通过全部验收后压缩为一个提交并 fast-forward 合入 master。",
-  "meta": {"merge_mode": "squash-to-one-then-ff"}
+  "meta": {
+    "merge_mode": "squash-to-one-then-ff"
+  }
 }
