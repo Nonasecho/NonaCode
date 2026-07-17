@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
@@ -41,6 +41,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+import type { AppServices } from './app/createAppServices';
 
 type HealthStatus = {
   app: string;
@@ -152,7 +153,7 @@ const defaultStageSnapshot = JSON.stringify([
   { id: 'review', label: '质量检查' },
 ]);
 
-export default function App() {
+export default function App({ services }: { services: AppServices }) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [workspaceCatalog, setWorkspaceCatalog] = useState<WorkspaceCatalog | null>(null);
