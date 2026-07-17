@@ -1,0 +1,13 @@
+# type(scope): description
+#
+# Types: feat|fix|test|docs|chore|refactor
+# Scopes: frontend|backend|db|workspace|pipeline (可选)
+# 
+# 提交前检查：
+# □ 功能完整且可独立测试
+# □ 测试通过 (pnpm test --run && pnpm build)
+# □ 无已知缺陷
+# □ 如在功能分支，允许多次提交
+# □ 合入主分支前会压缩为单一提交
+#
+# 详见：.trellis/spec/development-guidelines.md
