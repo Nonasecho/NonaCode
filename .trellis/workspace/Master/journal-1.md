@@ -71,3 +71,36 @@ Marked the duplicate F02 task as superseded, removed it from the parent registry
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: Complete Mock conversation catalog
+
+**Date**: 2026-07-18
+**Task**: Complete Mock conversation catalog
+**Branch**: `feat/mock-conversation-catalog-ui`
+
+### Summary
+
+Added a workspace-scoped typed conversation catalog with deterministic Mock pagination and mutations, stale-request protection, an accessible sidebar surface, executable frontend spec, and full regression coverage.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `12e3393` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
