@@ -6,12 +6,14 @@ Run from the repository root:
 
 ```powershell
 pnpm install
+pnpm check:hardcoding
 pnpm test --run
 pnpm build
 ```
 
+- `pnpm check:hardcoding` rejects new business hardcoding and stale baseline entries.
 - `pnpm test --run` runs the Vitest suite once in CI-style mode.
-- `pnpm build` type-checks application and Vite/Vitest config files before running the production Vite build.
+- `pnpm build` runs the hardcoding guard, type-checks application and Vite/Vitest config files, then runs the production Vite build.
 
 ## Test Harness
 
@@ -46,3 +48,6 @@ pnpm build
 - Do not leave generated `dist/` artifacts tracked.
 - Do not claim test coverage for behavior that only has a static fixture and no assertion.
 - Do not let test-only mocks leak into production service composition.
+- Do not add directory-level hardcoding allowlists. Baseline entries must identify rule, file, exact fingerprint occurrence, owner task, and removal condition.
+- When removing a baselined violation, remove its stale baseline match in the same task.
+- New baseline matches require an explicit owner roadmap task and PRD justification; routine feature work may only keep or reduce the baseline.

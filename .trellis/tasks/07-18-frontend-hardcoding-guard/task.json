@@ -3,7 +3,7 @@
   "name": "frontend-hardcoding-guard",
   "title": "业务硬编码门禁",
   "description": "建立可测试的前端业务硬编码扫描器、精确 baseline allowlist 和 package quality gate，阻止新增边界泄漏。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "frontend",
   "scope": "frontend-hardcoding-guard",
   "package": "frontend",
@@ -24,13 +24,17 @@
     "scripts/frontend-hardcoding-guard.mjs",
     "scripts/frontend-hardcoding-baseline.json",
     "src/test/hardcoding-guard.test.ts",
-    "package.json"
+    "package.json",
+    "pnpm-lock.yaml",
+    ".trellis/spec/frontend/quality-guidelines.md"
   ],
-  "notes": "只建立门禁和精确 baseline，不在 G03 中顺手重构全部历史债务。",
+  "notes": "门禁已接入 pnpm build。现有 91 条 AST 节点债务通过精确 fingerprint/occurrence baseline 暂存；新增违规和 stale baseline 均失败。",
   "meta": {
     "roadmap_id": "G03",
     "depends_on": ["G02"],
     "merge_mode": "squash-to-one-then-ff",
-    "final_commit_message": "test(frontend): enforce business data boundaries"
+    "final_commit_message": "test(frontend): enforce business data boundaries",
+    "commit_resolution": "git-history-and-task-id-trailer",
+    "baseline_findings": 91
   }
 }

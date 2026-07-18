@@ -1,0 +1,505 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "rule": "network-config-literal",
+      "file": "package.json",
+      "ownerTask": "F05",
+      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
+      "matches": [
+        {
+          "fingerprint": "01c085f34121b7b3",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "network-config-literal",
+      "file": "src-tauri/tauri.conf.json",
+      "ownerTask": "F05",
+      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
+      "matches": [
+        {
+          "fingerprint": "bb16fd4d9819047e",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "tauri-import-outside-platform-boundary",
+      "file": "src/App.tsx",
+      "ownerTask": "F04",
+      "removalCondition": "Move platform interaction behind Directory/Confirm/System ports.",
+      "matches": [
+        {
+          "fingerprint": "1b8def7d83b61a3f",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "ipc-shaped-field-in-ui",
+      "file": "src/App.tsx",
+      "ownerTask": "F01",
+      "removalCondition": "Replace IPC-shaped UI access with domain contracts and typed feature APIs.",
+      "matches": [
+        {
+          "fingerprint": "e25f52a6f1bb341b",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "8943d69d17dacf06",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "c83fa61ac9a23774",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "50f70c15c31b8d8b",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "5e4821afe070524f",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "8b92fffe4187b32c",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "056a2472e502954d",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "f5f4cd64761fa301",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "e161e939d66608f6",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "baf8d84006f392ac",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "3166994e6b940ca4",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "859e347df87b24d8",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "fa34bd04848adb81",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "bd84b17a548270a9",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "af4096b27aa9525f",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "6457b2c97edcd811",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "5377ff989162ca66",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "6b96c72c0324bbef",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "fdc08d414f566fc5",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "fa9a51ec1e04e377",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "9436be2d178afd51",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "8f3effc635883d58",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "aa0af2205785c14e",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "57d73be842de5bc3",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "de9627de982b95c4",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "0501c80e23e83428",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "05b74db6e767cbed",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "ebc294c6da063fb1",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "2be12eba540487bc",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "78c3e1c1ec1f7f89",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "485ebf18eb7aec85",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "af6b0e1a5c18858d",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "0866a3ef24ca79fa",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "482527043c440bff",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "7869c2c9778c4596",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "9b1579e66ad9e212",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "72976fec236e606d",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "4b7c947afd31ad61",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "2f35349331cb433f",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "4b7c947afd31ad61",
+          "occurrence": 2
+        },
+        {
+          "fingerprint": "3a525a118d74e06b",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "c3507c104a5c02ad",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "8f6bf3690f9b11b1",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/App.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "176965f7bda8070d",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "79c286dc8a37789f",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "865052964856a20a",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "bdc4222a8f57c841",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "03c15d03a80dd694",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "fbe7881f0b9707f6",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "0ab5e01b36bfd3f7",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "fe3c4ea1beca156d",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "b7da77fb376aad87",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "de59b8bb6c591859",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "5d44f4dbf8103bb8",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "68a03e752e1189dd",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "direct-browser-platform-call",
+      "file": "src/App.tsx",
+      "ownerTask": "F04",
+      "removalCondition": "Move platform interaction behind Directory/Confirm/System ports.",
+      "matches": [
+        {
+          "fingerprint": "6ec27d091e1dd357",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "action-prompt-literal-in-ui",
+      "file": "src/App.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "c98386aef55a5aee",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "device-identifier-in-ui",
+      "file": "src/App.tsx",
+      "ownerTask": "F06",
+      "removalCondition": "Remove device-like watermark or source it from an explicit fixture.",
+      "matches": [
+        {
+          "fingerprint": "aa4026c1e89e31a2",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "aa4026c1e89e31a2",
+          "occurrence": 2
+        },
+        {
+          "fingerprint": "aa4026c1e89e31a2",
+          "occurrence": 3
+        },
+        {
+          "fingerprint": "aa4026c1e89e31a2",
+          "occurrence": 4
+        }
+      ]
+    },
+    {
+      "rule": "workflow-mapping-in-ui",
+      "file": "src/App.tsx",
+      "ownerTask": "A01",
+      "removalCondition": "Move workflow state presentation into typed status/stage catalogs.",
+      "matches": [
+        {
+          "fingerprint": "ad34abaa1271a979",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "deacce1ab707327e",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "d4505782455768f9",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "fixed-branch-in-ui",
+      "file": "src/App.tsx",
+      "ownerTask": "W04",
+      "removalCondition": "Read branch from Mock SCM/workspace context.",
+      "matches": [
+        {
+          "fingerprint": "fc613b4dfd6736a7",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "nondeterministic-mock-runtime",
+      "file": "src/services/MockHealthService.ts",
+      "ownerTask": "F02",
+      "removalCondition": "Inject clock, ID and scheduler from deterministic scenario runtime.",
+      "matches": [
+        {
+          "fingerprint": "e92937cf20955527",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-object-in-mock",
+      "file": "src/services/MockHealthService.ts",
+      "ownerTask": "F02",
+      "removalCondition": "Move Mock business objects into deterministic typed fixtures.",
+      "matches": [
+        {
+          "fingerprint": "c7823ab10ca666df",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "873437c947059856",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "nondeterministic-mock-runtime",
+      "file": "src/services/MockPipelineService.ts",
+      "ownerTask": "F02",
+      "removalCondition": "Inject clock, ID and scheduler from deterministic scenario runtime.",
+      "matches": [
+        {
+          "fingerprint": "f280ba904c959d33",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "e92937cf20955527",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "21184a973577538c",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "d8171d118e195560",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-object-in-mock",
+      "file": "src/services/MockPipelineService.ts",
+      "ownerTask": "A01",
+      "removalCondition": "Move pipeline/stage data into typed workflow fixtures.",
+      "matches": [
+        {
+          "fingerprint": "c9651a5aba660bdc",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "6886e882ab725e6a",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "6fc4ccaf6381e5fe",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "94c135119683b0b5",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "fa3e00c7a045effc",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-object-in-mock",
+      "file": "src/services/MockWorkspaceService.ts",
+      "ownerTask": "W01",
+      "removalCondition": "Move workspace entities into typed workspace fixtures.",
+      "matches": [
+        {
+          "fingerprint": "7156db534c2cbbae",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "80611bedbc434e48",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "nondeterministic-mock-runtime",
+      "file": "src/services/MockWorkspaceService.ts",
+      "ownerTask": "F02",
+      "removalCondition": "Inject clock, ID and scheduler from deterministic scenario runtime.",
+      "matches": [
+        {
+          "fingerprint": "21184a973577538c",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "f280ba904c959d33",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "e92937cf20955527",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "d8171d118e195560",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "21184a973577538c",
+          "occurrence": 2
+        },
+        {
+          "fingerprint": "e92937cf20955527",
+          "occurrence": 2
+        },
+        {
+          "fingerprint": "f280ba904c959d33",
+          "occurrence": 2
+        },
+        {
+          "fingerprint": "e92937cf20955527",
+          "occurrence": 3
+        }
+      ]
+    },
+    {
+      "rule": "network-config-literal",
+      "file": "vite.config.ts",
+      "ownerTask": "F05",
+      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
+      "matches": [
+        {
+          "fingerprint": "3141d9c749e88ee5",
+          "occurrence": 1
+        }
+      ]
+    }
+  ]
+}
