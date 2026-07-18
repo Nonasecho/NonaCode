@@ -1,0 +1,83 @@
+import type { ConversationCatalogService } from '../../contracts/ConversationCatalogService';
+import type {
+  ConversationDeleteResult,
+  ConversationListInput,
+  ConversationPage,
+  ConversationScopedInput,
+  ConversationSummary,
+  CreateConversationInput,
+  RenameConversationInput,
+  SetConversationPinnedInput,
+  SetConversationSharedInput,
+} from '../../domain/conversation';
+import { AppError } from '../../shared/types';
+
+export class ConversationCatalogController {
+  private activeWorkspacePath: string | null = null;
+  private requestEpoch = 0;
+
+  constructor(private readonly service: ConversationCatalogService) {}
+
+  setActiveWorkspacePath(path: string | null): void {
+    if (path === this.activeWorkspacePath) {
+      return;
+    }
+    this.activeWorkspacePath = path;
+    this.requestEpoch += 1;
+  }
+
+  getActiveWorkspacePath(): string | null {
+    return this.activeWorkspacePath;
+  }
+
+  list(input: ConversationListInput): Promise<ConversationPage | null> {
+    return this.runScoped(input.workspacePath, () => this.service.list(input));
+  }
+
+  select(input: ConversationScopedInput): Promise<ConversationSummary | null> {
+    return this.runScoped(input.workspacePath, () => this.service.select(input));
+  }
+
+  create(input: CreateConversationInput): Promise<ConversationSummary | null> {
+    return this.runScoped(input.workspacePath, () => this.service.create(input));
+  }
+
+  rename(input: RenameConversationInput): Promise<ConversationSummary | null> {
+    return this.runScoped(input.workspacePath, () => this.service.rename(input));
+  }
+
+  delete(input: ConversationScopedInput): Promise<ConversationDeleteResult | null> {
+    return this.runScoped(input.workspacePath, () => this.service.delete(input));
+  }
+
+  setPinned(input: SetConversationPinnedInput): Promise<ConversationSummary | null> {
+    return this.runScoped(input.workspacePath, () => this.service.setPinned(input));
+  }
+
+  setShared(input: SetConversationSharedInput): Promise<ConversationSummary | null> {
+    return this.runScoped(input.workspacePath, () => this.service.setShared(input));
+  }
+
+  private async runScoped<T>(workspacePath: string, operation: () => Promise<T>): Promise<T | null> {
+    if (this.activeWorkspacePath !== workspacePath) {
+      throw new AppError('VALIDATION_ERROR', 'Conversation request is outside the active workspace', {
+        expectedWorkspacePath: this.activeWorkspacePath,
+        requestedWorkspacePath: workspacePath,
+      });
+    }
+
+    const epoch = ++this.requestEpoch;
+    try {
+      const result = await operation();
+      if (epoch !== this.requestEpoch || this.activeWorkspacePath !== workspacePath) {
+        return null;
+      }
+      return result;
+    } catch (error) {
+      if (epoch !== this.requestEpoch || this.activeWorkspacePath !== workspacePath) {
+        return null;
+      }
+      throw error;
+    }
+  }
+}

@@ -83,6 +83,18 @@ describe('AppShell', () => {
     expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
   });
 
+  it('loads the Mock conversation catalog and creates a deterministic conversation', async () => {
+    renderAppShell();
+
+    expect(await screen.findByText('Project Architecture Overview')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
+
+    expect(await screen.findByText('新建会话')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: '新建会话' }).some((button) => button.getAttribute('aria-pressed') === 'true'),
+    ).toBe(true);
+  });
+
   it('collapses and expands the left sidebar', () => {
     renderAppShell();
 

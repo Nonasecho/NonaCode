@@ -4,7 +4,16 @@ import { CircleHelp, Code2, Sparkles, Zap } from 'lucide-react';
 import type { AppServices } from './createAppServices';
 import type { HealthStatus } from '../domain/health';
 import type { PipelineSummary } from '../domain/pipeline';
-import type { QuickAction, RecentThread, ToolAction } from '../domain/capability';
+import type { QuickAction, ToolAction } from '../domain/capability';
+import {
+  conversationListInput,
+  conversationScopedInput,
+  createConversationInput,
+  renameConversationInput,
+  setConversationPinnedInput,
+  setConversationSharedInput,
+  type ConversationSummary,
+} from '../domain/conversation';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
@@ -12,6 +21,7 @@ import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
 import { ChatComposer } from '../components/ChatComposer';
 import { RightSidebar } from '../components/RightSidebar';
 import { PipelineController } from '../features/pipeline/PipelineController';
+import { ConversationCatalogController } from '../features/conversations/ConversationCatalogController';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -37,8 +47,15 @@ export function AppShell({ services }: { services: AppServices }) {
   const [creatingPipeline, setCreatingPipeline] = useState(false);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
   const [toolActions, setToolActions] = useState<ToolAction[]>([]);
-  const [recentThreads, setRecentThreads] = useState<RecentThread[]>([]);
   const [pipelineQuickPrompt, setPipelineQuickPrompt] = useState('');
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [conversationTotal, setConversationTotal] = useState(0);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversationNextCursor, setConversationNextCursor] = useState<string | null>(null);
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationLoadingMore, setConversationLoadingMore] = useState(false);
+  const [conversationMutation, setConversationMutation] = useState<string | null>(null);
+  const [conversationError, setConversationError] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const catalogRequestEpoch = useRef(0);
@@ -46,6 +63,10 @@ export function AppShell({ services }: { services: AppServices }) {
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
+  const conversationController = useMemo(
+    () => new ConversationCatalogController(services.conversationCatalog),
+    [services.conversationCatalog],
+  );
 
   const activeWorkspace = useMemo(
     () =>
@@ -53,8 +74,8 @@ export function AppShell({ services }: { services: AppServices }) {
     [workspaceCatalog],
   );
   const workspaceReady = activeWorkspace?.status === 'available';
-  const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline;
-  const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null;
+  const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null;
+  const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null || conversationMutation !== null;
 
   useEffect(() => {
     services.health
@@ -69,7 +90,6 @@ export function AppShell({ services }: { services: AppServices }) {
   useEffect(() => {
     services.capability.getQuickActions().then(setQuickActions).catch(() => {});
     services.capability.getToolActions().then(setToolActions).catch(() => {});
-    services.capability.getRecentThreads().then(setRecentThreads).catch(() => {});
     services.capability.getPipelineQuickPrompt().then((p) => setPipelineQuickPrompt(p.prompt)).catch(() => {});
   }, [services.capability]);
 
@@ -80,14 +100,21 @@ export function AppShell({ services }: { services: AppServices }) {
 
     const nextActive = catalog.projects.find((workspace) => workspace.path === catalog.activePath) ?? null;
     pipelineController.setActiveWorkspacePath(nextActive?.path ?? null);
+    conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     setPipelines([]);
     setPipelineError(null);
     setPipelinesLoading(nextActive?.status === 'available');
+    setConversations([]);
+    setConversationTotal(0);
+    setActiveConversationId(null);
+    setConversationNextCursor(null);
+    setConversationError(null);
+    setConversationLoading(nextActive?.status === 'available');
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [pipelineController]);
+  }, [conversationController, pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -111,6 +138,60 @@ export function AppShell({ services }: { services: AppServices }) {
   useEffect(() => {
     activeWorkspacePathRef.current = activeWorkspace?.path ?? null;
   }, [activeWorkspace?.path]);
+
+  const refreshConversations = useCallback(async (workspacePath: string, cursor?: string | null) => {
+    const loadingMore = cursor !== undefined && cursor !== null;
+    let completedCurrentRequest = false;
+    if (loadingMore) {
+      setConversationLoadingMore(true);
+    } else {
+      setConversationLoading(true);
+    }
+
+    try {
+      const page = await conversationController.list(conversationListInput(workspacePath, cursor));
+      if (page === null) {
+        return;
+      }
+      completedCurrentRequest = true;
+      setConversations((current) => (loadingMore ? [...current, ...page.items] : page.items));
+      setConversationNextCursor(page.nextCursor);
+      setConversationTotal(page.total);
+      setActiveConversationId(page.activeConversationId);
+      setConversationError(null);
+    } catch (err) {
+      completedCurrentRequest = true;
+      if (!loadingMore) {
+        setConversations([]);
+        setConversationTotal(0);
+        setConversationNextCursor(null);
+      }
+      setConversationError(String(err));
+    } finally {
+      if (completedCurrentRequest && activeWorkspacePathRef.current === workspacePath) {
+        if (loadingMore) {
+          setConversationLoadingMore(false);
+        } else {
+          setConversationLoading(false);
+        }
+      }
+    }
+  }, [conversationController]);
+
+  useEffect(() => {
+    if (!activeWorkspace || activeWorkspace.status !== 'available') {
+      conversationController.setActiveWorkspacePath(null);
+      setConversations([]);
+      setConversationTotal(0);
+      setActiveConversationId(null);
+      setConversationNextCursor(null);
+      setConversationError(null);
+      setConversationLoading(false);
+      setConversationLoadingMore(false);
+      return;
+    }
+    void refreshConversations(activeWorkspace.path);
+  }, [activeWorkspace, conversationController, refreshConversations]);
 
   const refreshPipelines = useCallback(async (cwd: string) => {
     let completedCurrentRequest = false;
@@ -268,6 +349,116 @@ export function AppShell({ services }: { services: AppServices }) {
     [applyWorkspaceCatalog, services.workspace, workspaceLoading],
   );
 
+  const runConversationMutation = useCallback(
+    async <T,>(
+      mutationKey: string,
+      operation: (workspacePath: string) => Promise<T | null>,
+      onSuccess: (result: T, workspacePath: string) => void | Promise<void>,
+    ) => {
+      const workspacePath = activeWorkspace?.path;
+      if (!workspacePath || conversationMutation) {
+        return;
+      }
+
+      setConversationMutation(mutationKey);
+      setConversationError(null);
+      try {
+        const result = await operation(workspacePath);
+        if (result !== null) {
+          await onSuccess(result, workspacePath);
+        }
+      } catch (err) {
+        if (activeWorkspacePathRef.current === workspacePath) {
+          setConversationError(String(err));
+        }
+      } finally {
+        if (activeWorkspacePathRef.current === workspacePath) {
+          setConversationMutation(null);
+        }
+      }
+    },
+    [activeWorkspace?.path, conversationController, conversationMutation],
+  );
+
+  const createConversation = useCallback(() => {
+    void runConversationMutation(
+      '__create__',
+      (workspacePath) => conversationController.create(createConversationInput(workspacePath)),
+      async (created, workspacePath) => {
+        setActiveConversationId(created.id);
+        await refreshConversations(workspacePath);
+      },
+    );
+  }, [conversationController, refreshConversations, runConversationMutation]);
+
+  const selectConversation = useCallback((conversation: ConversationSummary) => {
+    void runConversationMutation(
+      `__select__:${conversation.id}`,
+      (workspacePath) => conversationController.select(conversationScopedInput(workspacePath, conversation.id)),
+      (selected) => {
+        setActiveConversationId(selected.id);
+        setConversations((current) => current.map((item) => item.id === selected.id ? selected : item));
+      },
+    );
+  }, [conversationController, runConversationMutation]);
+
+  const renameConversation = useCallback((conversation: ConversationSummary, title: string) => {
+    void runConversationMutation(
+      `__rename__:${conversation.id}`,
+      (workspacePath) => conversationController.rename(renameConversationInput(workspacePath, conversation.id, title)),
+      async (_renamed, workspacePath) => {
+        await refreshConversations(workspacePath);
+      },
+    );
+  }, [conversationController, refreshConversations, runConversationMutation]);
+
+  const toggleConversationPinned = useCallback((conversation: ConversationSummary) => {
+    void runConversationMutation(
+      `__pin__:${conversation.id}`,
+      (workspacePath) => conversationController.setPinned(
+        setConversationPinnedInput(workspacePath, conversation.id, !conversation.pinned),
+      ),
+      async (_updated, workspacePath) => {
+        await refreshConversations(workspacePath);
+      },
+    );
+  }, [conversationController, refreshConversations, runConversationMutation]);
+
+  const toggleConversationShared = useCallback((conversation: ConversationSummary) => {
+    void runConversationMutation(
+      `__share__:${conversation.id}`,
+      (workspacePath) => conversationController.setShared(
+        setConversationSharedInput(workspacePath, conversation.id, conversation.shareState !== 'shared'),
+      ),
+      async (_updated, workspacePath) => {
+        await refreshConversations(workspacePath);
+      },
+    );
+  }, [conversationController, refreshConversations, runConversationMutation]);
+
+  const deleteConversation = useCallback(async (conversation: ConversationSummary) => {
+    const confirmed = await services.platform.confirm.confirm(`删除会话“${conversation.title}”？`);
+    if (!confirmed) {
+      return;
+    }
+    void runConversationMutation(
+      `__delete__:${conversation.id}`,
+      (workspacePath) => conversationController.delete(conversationScopedInput(workspacePath, conversation.id)),
+      async (result, workspacePath) => {
+        setActiveConversationId(result.activeConversationId);
+        await refreshConversations(workspacePath);
+      },
+    );
+  }, [conversationController, refreshConversations, runConversationMutation, services.platform.confirm]);
+
+  const loadMoreConversations = useCallback(() => {
+    const workspacePath = activeWorkspace?.path;
+    if (!workspacePath || !conversationNextCursor || conversationLoadingMore || conversationMutation) {
+      return;
+    }
+    void refreshConversations(workspacePath, conversationNextCursor);
+  }, [activeWorkspace?.path, conversationLoadingMore, conversationMutation, conversationNextCursor, refreshConversations]);
+
   const createPipelineFromPrompt = useCallback(
     async (summary: string) => {
       const taskSummary = summary.trim();
@@ -328,12 +519,13 @@ export function AppShell({ services }: { services: AppServices }) {
     return `Record v${health.chatHistoryUserVersion} · Config v${health.configUserVersion} · Memory v${health.memoryIndexUserVersion}`;
   }, [error, health]);
 
-  const notification = workspaceError ?? pipelineError ?? error;
+  const notification = workspaceError ?? pipelineError ?? conversationError ?? error;
   const onDismissNotification = useCallback(() => {
     if (workspaceError) setWorkspaceError(null);
     if (pipelineError) setPipelineError(null);
+    if (conversationError) setConversationError(null);
     if (error) setError(null);
-  }, [workspaceError, pipelineError, error]);
+  }, [conversationError, error, pipelineError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -344,7 +536,6 @@ export function AppShell({ services }: { services: AppServices }) {
           activeView={activeView}
           onNavigate={setActiveView}
           health={health}
-          recentThreads={recentThreads}
           workspaces={workspaceCatalog?.projects ?? []}
           activeWorkspace={activeWorkspace}
           loading={workspaceLoading}
@@ -355,6 +546,23 @@ export function AppShell({ services }: { services: AppServices }) {
           onWorkspaceRefresh={() => void refreshWorkspaces()}
           onWorkspaceSelect={(workspace) => void selectWorkspace(workspace)}
           onWorkspaceRemove={(workspace) => void removeWorkspace(workspace)}
+          conversations={conversations}
+          conversationTotal={conversationTotal}
+          activeConversationId={activeConversationId}
+          conversationLoading={conversationLoading}
+          conversationLoadingMore={conversationLoadingMore}
+          conversationMutation={conversationMutation}
+          conversationError={conversationError}
+          conversationHasMore={conversationNextCursor !== null}
+          conversationStatusMessage={conversationMutation ? '正在更新会话' : conversationError ?? ''}
+          onConversationCreate={createConversation}
+          onConversationRefresh={() => activeWorkspace && void refreshConversations(activeWorkspace.path)}
+          onConversationLoadMore={loadMoreConversations}
+          onConversationSelect={selectConversation}
+          onConversationRename={renameConversation}
+          onConversationDelete={(conversation) => void deleteConversation(conversation)}
+          onConversationTogglePinned={toggleConversationPinned}
+          onConversationToggleShared={toggleConversationShared}
         />
 
         <section className="relative flex min-w-0 flex-1 flex-col bg-white">

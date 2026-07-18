@@ -1,6 +1,4 @@
-import type { HealthStatus } from '../domain/health';
 import type { Workspace } from '../domain/workspace';
-import type { RecentThread } from '../domain/capability';
 import { Search, Settings, Moon } from 'lucide-react';
 
 export function AppHeader({
@@ -31,7 +29,7 @@ export function AppHeader({
       <div className="flex items-center gap-2">
         <div
           className={[
-            'mr-2 flex h-8 items-center gap-2 rounded-full border px-3 text-[12px]',
+            'mr-2 hidden h-8 items-center gap-2 rounded-full border px-3 text-[12px] xl:flex',
             hasError
               ? 'border-rose-200 bg-rose-50 text-rose-700'
               : 'border-emerald-200 bg-emerald-50 text-emerald-700',

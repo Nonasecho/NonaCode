@@ -8,6 +8,7 @@ import { MockPipelineService } from '../services/MockPipelineService';
 import { TauriPipelineService } from '../services/TauriPipelineService';
 import { MockPlatformPort } from '../services/MockPlatformPort';
 import { TauriPlatformPort } from '../services/TauriPlatformPort';
+import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -38,6 +39,7 @@ describe('createAppServices', () => {
     expect(services.health).toBeInstanceOf(MockHealthService);
     expect(services.workspace).toBeInstanceOf(MockWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(services.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -57,6 +59,7 @@ describe('createAppServices', () => {
     expect(services.health).toBeInstanceOf(TauriHealthService);
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(TauriPipelineService);
+    expect(services.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 

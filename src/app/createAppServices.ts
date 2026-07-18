@@ -3,6 +3,7 @@ import type { WorkspaceService } from '../contracts/WorkspaceService';
 import type { PipelineService } from '../contracts/PipelineService';
 import type { CapabilityService } from '../contracts/CapabilityService';
 import type { PlatformPort } from '../contracts/PlatformPort';
+import type { ConversationCatalogService } from '../contracts/ConversationCatalogService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -13,6 +14,7 @@ import { TauriPipelineService } from '../services/TauriPipelineService';
 import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockPlatformPort } from '../services/MockPlatformPort';
 import { TauriPlatformPort } from '../services/TauriPlatformPort';
+import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 export interface AppServices {
@@ -20,27 +22,28 @@ export interface AppServices {
   workspace: WorkspaceService;
   pipeline: PipelineService;
   capability: CapabilityService;
+  conversationCatalog: ConversationCatalogService;
   platform: PlatformPort;
 }
 
 export function createAppServices(config: RuntimeConfig): AppServices {
   const isMock = (source: string) => source === 'mock';
-  const hasMock = isMock(config.features.health) || isMock(config.features.workspace) || isMock(config.features.pipeline);
-  const runtime = hasMock ? new ScenarioRuntime() : null;
+  const runtime = new ScenarioRuntime();
 
   const healthService: HealthService = isMock(config.features.health)
-    ? new MockHealthService(runtime!)
+    ? new MockHealthService(runtime)
     : new TauriHealthService();
 
   const workspaceService: WorkspaceService = isMock(config.features.workspace)
-    ? new MockWorkspaceService(runtime!)
+    ? new MockWorkspaceService(runtime)
     : new TauriWorkspaceService();
 
   const pipelineService: PipelineService = isMock(config.features.pipeline)
-    ? new MockPipelineService(runtime!)
+    ? new MockPipelineService(runtime)
     : new TauriPipelineService();
 
-  const capabilityService: CapabilityService = new MockCapabilityService(runtime!);
+  const capabilityService: CapabilityService = new MockCapabilityService(runtime);
+  const conversationCatalogService: ConversationCatalogService = new MockConversationCatalogService(runtime);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -51,6 +54,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     workspace: workspaceService,
     pipeline: pipelineService,
     capability: capabilityService,
+    conversationCatalog: conversationCatalogService,
     platform: platformPort,
   };
 }

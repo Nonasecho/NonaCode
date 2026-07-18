@@ -38,6 +38,7 @@ describe('App smoke test', () => {
     expect(services.health.constructor.name).toBe('MockHealthService');
     expect(services.workspace.constructor.name).toBe('MockWorkspaceService');
     expect(services.pipeline.constructor.name).toBe('MockPipelineService');
+    expect(services.conversationCatalog.constructor.name).toBe('MockConversationCatalogService');
 
     render(<AppShell services={services} />);
 
