@@ -170,3 +170,36 @@ Added workspace-scoped Mock transcript pagination, canonical Chat fixtures, safe
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: Mock chat composer and context controls
+
+**Date**: 2026-07-18
+**Task**: Mock chat composer and context controls
+**Branch**: `feat/mock-chat-composer-context-ui`
+
+### Summary
+
+Added typed conversation-scoped composer configuration, shared Mock message source, context and attachment controls, deterministic user-message send, transcript/search integration, Pipeline separation, full tests, specs, and responsive browser verification.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `372b34d` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
