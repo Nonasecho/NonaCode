@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite",
     "check:hardcoding": "node scripts/frontend-hardcoding-guard.mjs",
     "build": "pnpm check:hardcoding && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && vite build",
     "test": "vitest",

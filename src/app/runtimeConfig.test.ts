@@ -1,7 +1,22 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { isTauriAvailable, createDefaultRuntimeConfig, type RuntimeConfig } from '../app/runtimeConfig';
+import {
+  DEV_SERVER_HOST,
+  DEV_SERVER_PORT,
+  DEV_SERVER_URL,
+  isTauriAvailable,
+  createDefaultRuntimeConfig,
+  type RuntimeConfig,
+} from '../app/runtimeConfig';
 
 describe('runtimeConfig', () => {
+  describe('dev server constants', () => {
+    it('exports a fixed host, port and URL', () => {
+      expect(DEV_SERVER_HOST).toBe('0.0.0.0');
+      expect(DEV_SERVER_PORT).toBe(1420);
+      expect(DEV_SERVER_URL).toBe('http://localhost:1420');
+    });
+  });
+
   describe('isTauriAvailable', () => {
     let originalTauri: unknown;
 

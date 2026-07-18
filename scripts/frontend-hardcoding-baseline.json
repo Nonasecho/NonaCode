@@ -3,21 +3,9 @@
   "entries": [
     {
       "rule": "network-config-literal",
-      "file": "package.json",
-      "ownerTask": "F05",
-      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
-      "matches": [
-        {
-          "fingerprint": "01c085f34121b7b3",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "network-config-literal",
       "file": "src-tauri/tauri.conf.json",
-      "ownerTask": "F05",
-      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
+      "ownerTask": "R01",
+      "removalCondition": "Rust bridge task centralizes devUrl from runtimeConfig constants.",
       "matches": [
         {
           "fingerprint": "bb16fd4d9819047e",
@@ -73,18 +61,6 @@
       "matches": [
         {
           "fingerprint": "fc613b4dfd6736a7",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "network-config-literal",
-      "file": "vite.config.ts",
-      "ownerTask": "F05",
-      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
-      "matches": [
-        {
-          "fingerprint": "3141d9c749e88ee5",
           "occurrence": 1
         }
       ]

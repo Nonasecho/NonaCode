@@ -6,6 +6,16 @@
 
 export type DataSource = 'mock' | 'tauri';
 
+/**
+ * Dev server 配置常量
+ *
+ * 前端 dev server 和 Tauri dev URL 的单一真源。
+ * vite.config.ts 从此导入；package.json dev 脚本不再嵌入 host/port。
+ */
+export const DEV_SERVER_HOST = '0.0.0.0';
+export const DEV_SERVER_PORT = 1420;
+export const DEV_SERVER_URL = `http://localhost:${DEV_SERVER_PORT}`;
+
 export interface RuntimeConfig {
   /**
    * 数据源选择
