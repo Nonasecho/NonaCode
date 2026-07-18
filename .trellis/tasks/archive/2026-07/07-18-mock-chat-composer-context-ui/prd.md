@@ -36,7 +36,7 @@
 - [x] 切换 conversation/workspace 时 draft/context/attachments 不串线，旧 load/send success 或 error 不改变新 scope；回到旧 scope 恢复未发送 draft/context。
 - [x] 主 composer 的 send 不再创建 Pipeline，Right Sidebar 的创建 Pipeline 操作仍保持可用，C01/C02/C03/Workspace/Pipeline regressions 通过。
 - [x] 1440x900 与 1024x768 浏览器验收无 root horizontal overflow、菜单/附件/controls 重叠或最后消息被 composer 遮挡；keyboard 与 accessible names 可操作。
-- [ ] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check`、task validation 和 master regression 全部通过。
+- [x] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check`、task validation 和 master regression 全部通过。
 
 ## Out of Scope
 

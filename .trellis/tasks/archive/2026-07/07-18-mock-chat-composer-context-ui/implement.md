@@ -20,7 +20,7 @@
 - [x] Run focused C01-C03 regressions, hardcoding guard, full Vitest, TypeScript/Vite build, diff check and task validation; fix all failures.
 - [x] Capture/inspect Playwright states at 1440x900 and 1024x768 for menus, attachments, sent transcript and error-free overlap/root overflow measurements.
 - [x] Add a seven-section executable Chat composer frontend contract and update affected transcript/history specs; rerun the full gate.
-- [ ] Present one atomic commit plan, commit as `feat(frontend): add mock chat composer and context controls` with `Task-Id: C04`, archive/journal, ff-only merge to `master`, run master regression and delete the feature branch.
+- [x] Present one atomic commit plan, commit as `feat(frontend): add mock chat composer and context controls` with `Task-Id: C04`, archive/journal, ff-only merge to `master`, run master regression and delete the feature branch.
 
 ## Test Gate
 
