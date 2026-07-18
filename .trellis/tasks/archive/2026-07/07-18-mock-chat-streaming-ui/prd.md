@@ -37,7 +37,7 @@
 - [x] 切换 conversation/workspace 时 draft/context、live response、terminal response 与迟到 event/error 不串线。
 - [x] C02 搜索仍只返回 user message，C03 rich rendering、C04 composer/Pipeline 分离、Workspace/Conversation regressions 通过。
 - [x] 1440x900 与 1024x768 浏览器验收无 root overflow、thinking/usage/control overlap 或最后消息遮挡。
-- [ ] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check`、task validation 和 master regression 全部通过。
+- [x] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check`、task validation 和 master regression 全部通过。
 
 ## Out of Scope
 

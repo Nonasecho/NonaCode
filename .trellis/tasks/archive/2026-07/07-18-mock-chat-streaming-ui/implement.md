@@ -21,7 +21,7 @@
 - [x] Run focused C02-C04 regressions, hardcoding guard, full Vitest, TypeScript/Vite build, diff check and task validation; fix all failures.
 - [x] Capture and inspect 1440x900 and 1024x768 browser states for thinking, streaming, stop/retry, completed usage, final-message clearance and root overflow.
 - [x] Add a seven-section executable Chat streaming frontend contract and update affected transcript/composer/state specs; rerun the full gate.
-- [ ] Present one atomic commit plan, commit as `feat(frontend): add mock streaming and thinking states` with `Task-Id: C05`, archive/journal, ff-only merge to `master`, run master regression and delete the feature branch.
+- [x] Present one atomic commit plan, commit as `feat(frontend): add mock streaming and thinking states` with `Task-Id: C05`, archive/journal, ff-only merge to `master`, run master regression and delete the feature branch.
 
 ## Test Gate
 
