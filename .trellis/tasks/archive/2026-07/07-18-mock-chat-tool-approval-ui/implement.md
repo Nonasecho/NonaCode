@@ -25,7 +25,7 @@
 - [x] Run focused C02-C06 regressions, hardcoding guard, full Vitest, build, diff check and task validation; fix all failures.
 - [x] Capture and inspect 1440x900 and 1024x768 states for pending approval, tool result, queued/paused/blocked tray, final-message clearance and root overflow.
 - [x] Add a seven-section executable Chat tool/queue frontend contract and update streaming/composer/transcript/state specs; rerun the full gate.
-- [ ] Present one atomic commit plan, commit as `feat(frontend): add mock tool approval and queue flows` with `Task-Id: C06`, archive/journal, ff-only merge to `master`, run master regression and delete the feature branch.
+- [x] Present one atomic commit plan, commit as `feat(frontend): add mock tool approval and queue flows` with `Task-Id: C06`, archive/journal, ff-only merge to `master`, run master regression and delete the feature branch.
 
 ## Test Gate
 

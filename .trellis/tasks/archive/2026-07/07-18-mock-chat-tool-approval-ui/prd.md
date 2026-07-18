@@ -44,7 +44,7 @@
 - [x] Queue head 只有 C04 send 成功后才消失并进入 transcript/search；send failure 不丢 item，scope switch 不重复发送或把旧状态注入新 scope。
 - [x] C02 user-only search、C03 rich rendering、C04 context validation/draft behavior 和 C05 stop/failure/retry/multi-scope behavior 全部回归通过。
 - [x] 1440x900 与 1024x768 浏览器验收无 root overflow、approval/queue/composer overlap 或最后消息遮挡。
-- [ ] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check`、task validation 和 master regression 全部通过。
+- [x] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check`、task validation 和 master regression 全部通过。
 
 ## Out of Scope
 
