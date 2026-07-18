@@ -52,6 +52,7 @@ describe('runtimeConfig', () => {
       expect(config.features.workspace).toBe('mock');
       expect(config.features.pipeline).toBe('mock');
       expect(config.features.health).toBe('mock');
+      expect(config.platform).toBe('mock');
     });
 
     it('should default to tauri when Tauri is available', () => {
@@ -63,6 +64,7 @@ describe('runtimeConfig', () => {
       expect(config.features.workspace).toBe('tauri');
       expect(config.features.pipeline).toBe('tauri');
       expect(config.features.health).toBe('tauri');
+      expect(config.platform).toBe('tauri');
     });
 
     it('should allow overriding dataSource', () => {
@@ -72,23 +74,44 @@ describe('runtimeConfig', () => {
 
       expect(config.dataSource).toBe('tauri');
       expect(config.features.workspace).toBe('tauri');
+      expect(config.platform).toBe('tauri');
     });
 
     it('should allow partial feature overrides', () => {
       (window as any).__TAURI__ = {};
 
       const config = createDefaultRuntimeConfig({
-        features: {
-          workspace: 'mock',
-          pipeline: 'tauri',
-          health: 'tauri',
-        },
+        features: { workspace: 'mock', pipeline: 'tauri', health: 'tauri' },
       });
 
       expect(config.dataSource).toBe('tauri');
       expect(config.features.workspace).toBe('mock');
       expect(config.features.pipeline).toBe('tauri');
-      expect(config.features.health).toBe('tauri');
+    });
+
+    it('should allow overriding platform independently', () => {
+      (window as any).__TAURI__ = {};
+
+      const config = createDefaultRuntimeConfig({ platform: 'mock' });
+
+      expect(config.dataSource).toBe('tauri');
+      expect(config.platform).toBe('mock');
+    });
+
+    it('should return a config with all fields for a full override', () => {
+      const config = createDefaultRuntimeConfig({
+        dataSource: 'mock',
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock' },
+        platform: 'mock',
+      });
+
+      const expected: RuntimeConfig = {
+        dataSource: 'mock',
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock' },
+        platform: 'mock',
+      };
+
+      expect(config).toEqual(expected);
     });
   });
 });

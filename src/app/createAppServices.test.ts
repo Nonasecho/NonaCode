@@ -6,6 +6,8 @@ import { MockWorkspaceService } from '../services/MockWorkspaceService';
 import { TauriWorkspaceService } from '../services/TauriWorkspaceService';
 import { MockPipelineService } from '../services/MockPipelineService';
 import { TauriPipelineService } from '../services/TauriPipelineService';
+import { MockPlatformPort } from '../services/MockPlatformPort';
+import { TauriPlatformPort } from '../services/TauriPlatformPort';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -30,11 +32,13 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
       },
+      platform: 'mock',
     });
 
     expect(services.health).toBeInstanceOf(MockHealthService);
     expect(services.workspace).toBeInstanceOf(MockWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
   it('should create tauri services when dataSource is tauri', () => {
@@ -47,11 +51,13 @@ describe('createAppServices', () => {
         workspace: 'tauri',
         pipeline: 'tauri',
       },
+      platform: 'tauri',
     });
 
     expect(services.health).toBeInstanceOf(TauriHealthService);
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(TauriPipelineService);
+    expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
   it('should support mixed service implementations', () => {
@@ -64,10 +70,12 @@ describe('createAppServices', () => {
         workspace: 'tauri',
         pipeline: 'mock',
       },
+      platform: 'mock',
     });
 
     expect(services.health).toBeInstanceOf(MockHealthService);
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 });

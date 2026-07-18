@@ -26,30 +26,6 @@
       ]
     },
     {
-      "rule": "tauri-import-outside-platform-boundary",
-      "file": "src/App.tsx",
-      "ownerTask": "F04",
-      "removalCondition": "Move platform interaction behind Directory/Confirm/System ports.",
-      "matches": [
-        {
-          "fingerprint": "1b8def7d83b61a3f",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "direct-browser-platform-call",
-      "file": "src/App.tsx",
-      "ownerTask": "F04",
-      "removalCondition": "Move platform interaction behind Directory/Confirm/System ports.",
-      "matches": [
-        {
-          "fingerprint": "6ec27d091e1dd357",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
       "rule": "device-identifier-in-ui",
       "file": "src/App.tsx",
       "ownerTask": "F06",

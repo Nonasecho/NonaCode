@@ -1,6 +1,6 @@
 /**
  * 应用运行时配置
- * 
+ *
  * 决定数据源实现：Mock（浏览器开发/测试）或 Tauri（桌面生产）
  */
 
@@ -22,6 +22,11 @@ export interface RuntimeConfig {
     pipeline: DataSource;
     health: DataSource;
   };
+
+  /**
+   * 平台交互端口来源
+   */
+  platform: DataSource;
 }
 
 /**
@@ -33,7 +38,7 @@ export function isTauriAvailable(): boolean {
 
 /**
  * 创建默认运行时配置
- * 
+ *
  * 策略：
  * - Tauri 环境下默认使用 'tauri' 数据源
  * - 浏览器环境下默认使用 'mock' 数据源
@@ -42,6 +47,7 @@ export function isTauriAvailable(): boolean {
 export function createDefaultRuntimeConfig(overrides?: Partial<RuntimeConfig>): RuntimeConfig {
   const defaultSource: DataSource = isTauriAvailable() ? 'tauri' : 'mock';
   const effectiveSource = overrides?.dataSource ?? defaultSource;
+  const platformSource = overrides?.platform ?? effectiveSource;
 
   return {
     dataSource: effectiveSource,
@@ -50,5 +56,6 @@ export function createDefaultRuntimeConfig(overrides?: Partial<RuntimeConfig>): 
       pipeline: overrides?.features?.pipeline ?? effectiveSource,
       health: overrides?.features?.health ?? effectiveSource,
     },
+    platform: platformSource,
   };
 }

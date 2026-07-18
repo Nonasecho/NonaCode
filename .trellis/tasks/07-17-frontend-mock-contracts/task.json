@@ -27,6 +27,7 @@
     "07-18-frontend-domain-contracts",
     "07-18-mock-scenario-runtime",
     "07-18-frontend-capability-catalog",
+    "07-18-frontend-platform-ports",
     "07-17-mock-scenario-runtime",
     "07-17-workspace-api-adapter",
     "07-17-pipeline-api-adapter",

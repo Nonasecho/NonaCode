@@ -12,6 +12,7 @@ describe('App smoke test', () => {
     const services = createAppServices({
       dataSource: 'mock',
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
     });
 
     render(<App services={services} />);
@@ -30,6 +31,7 @@ describe('App smoke test', () => {
     const services = createAppServices({
       dataSource: 'mock',
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
     });
 
     // 验证服务实例是 Mock 实现

@@ -2,6 +2,7 @@ import type { HealthService } from '../contracts/HealthService';
 import type { WorkspaceService } from '../contracts/WorkspaceService';
 import type { PipelineService } from '../contracts/PipelineService';
 import type { CapabilityService } from '../contracts/CapabilityService';
+import type { PlatformPort } from '../contracts/PlatformPort';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -10,6 +11,8 @@ import { TauriWorkspaceService } from '../services/TauriWorkspaceService';
 import { MockPipelineService } from '../services/MockPipelineService';
 import { TauriPipelineService } from '../services/TauriPipelineService';
 import { MockCapabilityService } from '../services/MockCapabilityService';
+import { MockPlatformPort } from '../services/MockPlatformPort';
+import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 export interface AppServices {
@@ -17,6 +20,7 @@ export interface AppServices {
   workspace: WorkspaceService;
   pipeline: PipelineService;
   capability: CapabilityService;
+  platform: PlatformPort;
 }
 
 export function createAppServices(config: RuntimeConfig): AppServices {
@@ -38,10 +42,15 @@ export function createAppServices(config: RuntimeConfig): AppServices {
 
   const capabilityService: CapabilityService = new MockCapabilityService(runtime!);
 
+  const platformPort: PlatformPort = isMock(config.platform)
+    ? new MockPlatformPort()
+    : new TauriPlatformPort();
+
   return {
     health: healthService,
     workspace: workspaceService,
     pipeline: pipelineService,
     capability: capabilityService,
+    platform: platformPort,
   };
 }

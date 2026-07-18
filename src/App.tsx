@@ -1,5 +1,4 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
 import {
   Activity,
   BookOpen,
@@ -179,8 +178,7 @@ export default function App({ services }: { services: AppServices }) {
     setWorkspaceMutation('__add__');
     setWorkspaceError(null);
     try {
-      const selected = await open({ directory: true, multiple: false, title: '添加工作空间' });
-      const selectedPath = Array.isArray(selected) ? selected[0] : selected;
+      const selectedPath = await services.platform.directory.pickDirectory('添加工作空间');
       if (!selectedPath) {
         return;
       }
@@ -265,7 +263,7 @@ export default function App({ services }: { services: AppServices }) {
       ) {
         return;
       }
-      const confirmed = window.confirm(
+      const confirmed = await services.platform.confirm.confirm(
         `从列表移除“${workspace.name}”？\n\n不会删除磁盘目录、历史对话或任务记录。`,
       );
       if (!confirmed) {
