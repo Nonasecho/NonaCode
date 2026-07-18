@@ -1,0 +1,45 @@
+{
+  "id": "frontend-app-shell",
+  "name": "frontend-app-shell",
+  "title": "App Shell、导航、feature slots 与错误/通知边界",
+  "description": "从巨型 App.tsx 提取 AppShell，建立导航状态和 feature slot 模式，使后续任务不再同时修改 App.tsx。移除 MAC 设备标识水印硬编码。添加错误/通知边界。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "frontend-app-shell",
+  "package": "frontend",
+  "priority": "P0",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-18",
+  "completedAt": null,
+  "branch": "refactor/frontend-app-shell",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/App.tsx",
+    "src/app/AppShell.tsx",
+    "src/app/AppShell.test.tsx",
+    "src/app/types.ts",
+    "src/App.test.tsx",
+    "src/styles/globals.css"
+  ],
+  "notes": "F06 从 1145 行 App.tsx 提取 AppShell + 6 个独立组件文件。导航按钮获得 view 切换。Skills/MCP 视图占位空状态。MAC 水印移除。错误/通知边界集中展示。baseline: 4 条 stale 移除（device-identifier 4 matches + workflow-mapping 2 matches + fixed-branch 1 match 从 App.tsx），3 条 new baseline 添加（AppShell placeholder config, ownerTask F06），workflow-mapping 和 fixed-branch 更新文件路径到新组件文件。8→7 findings。质量门全绿：7/0/0 hardcoding, 88 tests, build pass.",
+  "meta": {
+    "roadmap_id": "F06",
+    "depends_on": [
+      "F03",
+      "F04",
+      "F05"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "refactor(frontend): extract capability driven app shell",
+    "commit_resolution": "git-history-and-task-id-trailer",
+    "baseline_findings_before": 8,
+    "baseline_findings_after": 7
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import App from './App';
+import { AppShell } from './app/AppShell';
 import { createAppServices } from './app/createAppServices';
 
 describe('App smoke test', () => {
@@ -15,7 +15,7 @@ describe('App smoke test', () => {
       platform: 'mock',
     });
 
-    render(<App services={services} />);
+    render(<AppShell services={services} />);
 
     // 验证品牌名称存在
     expect(screen.getAllByText('NonaCode').length).toBeGreaterThan(0);
@@ -39,7 +39,7 @@ describe('App smoke test', () => {
     expect(services.workspace.constructor.name).toBe('MockWorkspaceService');
     expect(services.pipeline.constructor.name).toBe('MockPipelineService');
 
-    render(<App services={services} />);
+    render(<AppShell services={services} />);
 
     // 应用应该成功渲染并通过 Mock 工作空间服务完成异步加载
     expect(document.querySelector('main')).toBeTruthy();

@@ -117,15 +117,3 @@ textarea {
   background: #f1f5f9;
   color: #334155;
 }
-
-.watermark {
-  position: absolute;
-  z-index: 0;
-  user-select: none;
-  color: rgba(148, 163, 184, 0.11);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0;
-  white-space: nowrap;
-  pointer-events: none;
-}

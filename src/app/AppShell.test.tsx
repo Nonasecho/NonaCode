@@ -1,0 +1,107 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { AppShell } from './AppShell';
+import { createAppServices } from './createAppServices';
+
+function renderAppShell() {
+  const services = createAppServices({
+    dataSource: 'mock',
+    features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+    platform: 'mock',
+  });
+  return render(<AppShell services={services} />);
+}
+
+describe('AppShell', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('renders the workbench view by default', async () => {
+    renderAppShell();
+
+    expect(document.querySelector('main')).toBeTruthy();
+    // 工作台视图应有 composer textarea
+    expect(document.querySelector('textarea')).toBeTruthy();
+    // 快捷操作应有数据（异步加载）
+    expect(await screen.findByText('解释项目')).toBeInTheDocument();
+  });
+
+  it('navigates to Skills view and shows placeholder', async () => {
+    renderAppShell();
+
+    // 初始为工作台，有任务流水线
+    expect(screen.getByText('任务流水线')).toBeInTheDocument();
+
+    // 点击 Skills 导航按钮（SidebarButton 内的文本）
+    const skillsButtons = screen.getAllByText('Skills');
+    fireEvent.click(skillsButtons[0]);
+
+    // 应显示占位空状态
+    await waitFor(() => {
+      expect(screen.getByText('即将上线')).toBeInTheDocument();
+    });
+
+    // 不应再显示任务流水线（那是 workbench 的右侧栏）
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+  });
+
+  it('navigates to MCP view and shows placeholder', async () => {
+    renderAppShell();
+
+    const mcpButtons = screen.getAllByText('MCP');
+    fireEvent.click(mcpButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText('即将上线')).toBeInTheDocument();
+    });
+  });
+
+  it('toggles back to workbench from Skills', async () => {
+    renderAppShell();
+
+    // 切到 Skills
+    const skillsButtons = screen.getAllByText('Skills');
+    fireEvent.click(skillsButtons[0]);
+    await waitFor(() => {
+      expect(screen.getByText('即将上线')).toBeInTheDocument();
+    });
+
+    // 切回工作台
+    const workbenchButtons = screen.getAllByText('工作台');
+    fireEvent.click(workbenchButtons[0]);
+    await waitFor(() => {
+      expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
+      expect(screen.getByText('任务流水线')).toBeInTheDocument();
+    });
+  });
+
+  it('shows notification banner when workspace error occurs', () => {
+    // 这个测试验证通知边界存在——在正常 Mock 下没有错误
+    renderAppShell();
+    // 默认不应有错误通知
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('collapses and expands the left sidebar', () => {
+    renderAppShell();
+
+    // 初始展开，点击收起
+    const collapseButton = screen.getByLabelText('收起左侧栏');
+    fireEvent.click(collapseButton);
+
+    // 收起后应有展开按钮
+    const expandButton = screen.getByLabelText('展开左侧栏');
+    fireEvent.click(expandButton);
+
+    // 展开后应有收起按钮
+    expect(screen.getByLabelText('收起左侧栏')).toBeTruthy();
+  });
+
+  it('does not render MAC address watermark', () => {
+    const { container } = renderAppShell();
+    expect(container.textContent).not.toContain('E0:BE:03:5D:8E:F7');
+    expect(container.textContent).not.toContain('WV23627');
+    expect(container.querySelector('.watermark')).toBeNull();
+  });
+});

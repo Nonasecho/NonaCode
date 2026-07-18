@@ -14,32 +14,28 @@
       ]
     },
     {
-      "rule": "device-identifier-in-ui",
-      "file": "src/App.tsx",
+      "rule": "business-collection-in-ui",
+      "file": "src/app/AppShell.tsx",
       "ownerTask": "F06",
-      "removalCondition": "Remove device-like watermark or source it from an explicit fixture.",
+      "removalCondition": "Move placeholder view config into typed capability catalog when K01/M01 implement real views.",
       "matches": [
         {
-          "fingerprint": "aa4026c1e89e31a2",
+          "fingerprint": "b237013331472cc6",
           "occurrence": 1
         },
         {
-          "fingerprint": "aa4026c1e89e31a2",
-          "occurrence": 2
+          "fingerprint": "e5b3e5674212f7d4",
+          "occurrence": 1
         },
         {
-          "fingerprint": "aa4026c1e89e31a2",
-          "occurrence": 3
-        },
-        {
-          "fingerprint": "aa4026c1e89e31a2",
-          "occurrence": 4
+          "fingerprint": "3763710fda375bab",
+          "occurrence": 1
         }
       ]
     },
     {
       "rule": "workflow-mapping-in-ui",
-      "file": "src/App.tsx",
+      "file": "src/components/RightSidebar.tsx",
       "ownerTask": "A01",
       "removalCondition": "Move workflow state presentation into typed status/stage catalogs.",
       "matches": [
@@ -55,7 +51,7 @@
     },
     {
       "rule": "fixed-branch-in-ui",
-      "file": "src/App.tsx",
+      "file": "src/components/ChatComposer.tsx",
       "ownerTask": "W04",
       "removalCondition": "Read branch from Mock SCM/workspace context.",
       "matches": [
