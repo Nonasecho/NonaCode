@@ -137,3 +137,36 @@ Added deterministic user-only history search with conversation filtering, cursor
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: C03 Mock rich chat transcript
+
+**Date**: 2026-07-18
+**Task**: C03 Mock rich chat transcript
+**Branch**: `feat/mock-chat-transcript-ui`
+
+### Summary
+
+Added workspace-scoped Mock transcript pagination, canonical Chat fixtures, safe Markdown/GFM/KaTeX/Mermaid/image rendering, C02 locator reuse, race handling, tests, specs, and responsive browser verification.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2a203f7` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
