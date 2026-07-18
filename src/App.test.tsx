@@ -26,7 +26,7 @@ describe('App smoke test', () => {
     expect(document.querySelector('main')).toBeTruthy();
   });
 
-  it('integrates mock services without Tauri dependencies', () => {
+  it('integrates mock services without Tauri dependencies', async () => {
     const services = createAppServices({
       dataSource: 'mock',
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
@@ -39,7 +39,8 @@ describe('App smoke test', () => {
 
     render(<App services={services} />);
 
-    // 应用应该成功渲染而不抛出错误
+    // 应用应该成功渲染并通过 Mock 工作空间服务完成异步加载
     expect(document.querySelector('main')).toBeTruthy();
+    expect((await screen.findAllByText('Mock Project')).length).toBeGreaterThan(0);
   });
 });

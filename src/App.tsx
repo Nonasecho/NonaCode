@@ -1,5 +1,4 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   Activity,
@@ -146,13 +145,6 @@ const toolActions: ToolAction[] = [
   { title: '后台任务', subtitle: '查看和管理后台进程', icon: Cpu },
 ];
 
-const defaultStageSnapshot = JSON.stringify([
-  { id: 'intake', label: '需求整理' },
-  { id: 'design', label: '方案设计' },
-  { id: 'coding', label: '编码实现' },
-  { id: 'review', label: '质量检查' },
-]);
-
 export default function App({ services }: { services: AppServices }) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -183,13 +175,14 @@ export default function App({ services }: { services: AppServices }) {
   const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null;
 
   useEffect(() => {
-    invoke<HealthStatus>('health_check')
+    services.health
+      .check()
       .then((status) => {
         setHealth(status);
         setError(null);
       })
       .catch((err) => setError(String(err)));
-  }, []);
+  }, [services.health]);
 
   const applyWorkspaceCatalog = useCallback((catalog: WorkspaceCatalog, epoch: number) => {
     if (epoch !== catalogRequestEpoch.current) {
@@ -209,7 +202,8 @@ export default function App({ services }: { services: AppServices }) {
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
-    invoke<WorkspaceCatalog>('list_workspace_projects')
+    services.workspace
+      .list()
       .then((catalog) => {
         applyWorkspaceCatalog(catalog, epoch);
       })
@@ -223,7 +217,7 @@ export default function App({ services }: { services: AppServices }) {
           setWorkspaceLoading(false);
         }
       });
-  }, [applyWorkspaceCatalog]);
+  }, [applyWorkspaceCatalog, services.workspace]);
 
   useEffect(() => {
     activeWorkspacePathRef.current = activeWorkspace?.path ?? null;
@@ -233,7 +227,7 @@ export default function App({ services }: { services: AppServices }) {
     const epoch = ++pipelineRequestEpoch.current;
     setPipelinesLoading(true);
     try {
-      const items = await invoke<PipelineSummary[]>('query_active_pipelines', { cwd });
+      const items = await services.pipeline.queryActive(cwd);
       if (epoch !== pipelineRequestEpoch.current || activeWorkspacePathRef.current !== cwd) {
         return;
       }
@@ -250,7 +244,7 @@ export default function App({ services }: { services: AppServices }) {
         setPipelinesLoading(false);
       }
     }
-  }, []);
+  }, [services.pipeline]);
 
   useEffect(() => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') {
@@ -278,7 +272,7 @@ export default function App({ services }: { services: AppServices }) {
       if (!selectedPath) {
         return;
       }
-      const catalog = await invoke<WorkspaceCatalog>('add_workspace_project', { path: selectedPath });
+      const catalog = await services.workspace.add(selectedPath);
       applyWorkspaceCatalog(catalog, epoch);
     } catch (err) {
       if (epoch === catalogRequestEpoch.current) {
@@ -290,7 +284,7 @@ export default function App({ services }: { services: AppServices }) {
         setWorkspaceMutation(null);
       }
     }
-  }, [applyWorkspaceCatalog, workspaceLoading]);
+  }, [applyWorkspaceCatalog, services.workspace, workspaceLoading]);
 
   const refreshWorkspaces = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -302,7 +296,7 @@ export default function App({ services }: { services: AppServices }) {
     setWorkspaceMutation('__refresh__');
     setWorkspaceError(null);
     try {
-      const catalog = await invoke<WorkspaceCatalog>('refresh_workspace_projects');
+      const catalog = await services.workspace.refresh();
       applyWorkspaceCatalog(catalog, epoch);
     } catch (err) {
       if (epoch === catalogRequestEpoch.current) {
@@ -314,7 +308,7 @@ export default function App({ services }: { services: AppServices }) {
         setWorkspaceMutation(null);
       }
     }
-  }, [applyWorkspaceCatalog, workspaceLoading]);
+  }, [applyWorkspaceCatalog, services.workspace, workspaceLoading]);
 
   const selectWorkspace = useCallback(
     async (workspace: Workspace) => {
@@ -333,9 +327,7 @@ export default function App({ services }: { services: AppServices }) {
       setWorkspaceMutation(workspace.path);
       setWorkspaceError(null);
       try {
-        const catalog = await invoke<WorkspaceCatalog>('set_active_workspace_project', {
-          path: workspace.path,
-        });
+        const catalog = await services.workspace.setActive(workspace.path);
         applyWorkspaceCatalog(catalog, epoch);
       } catch (err) {
         if (epoch === catalogRequestEpoch.current) {
@@ -348,7 +340,7 @@ export default function App({ services }: { services: AppServices }) {
         }
       }
     },
-    [applyWorkspaceCatalog, workspaceCatalog?.activePath, workspaceLoading],
+    [applyWorkspaceCatalog, services.workspace, workspaceCatalog?.activePath, workspaceLoading],
   );
 
   const removeWorkspace = useCallback(
@@ -373,9 +365,7 @@ export default function App({ services }: { services: AppServices }) {
       setWorkspaceMutation(workspace.path);
       setWorkspaceError(null);
       try {
-        const catalog = await invoke<WorkspaceCatalog>('remove_workspace_project', {
-          path: workspace.path,
-        });
+        const catalog = await services.workspace.remove(workspace.path);
         applyWorkspaceCatalog(catalog, epoch);
       } catch (err) {
         if (epoch === catalogRequestEpoch.current) {
@@ -388,7 +378,7 @@ export default function App({ services }: { services: AppServices }) {
         }
       }
     },
-    [applyWorkspaceCatalog, workspaceLoading],
+    [applyWorkspaceCatalog, services.workspace, workspaceLoading],
   );
 
   const createPipelineFromPrompt = useCallback(
@@ -403,19 +393,7 @@ export default function App({ services }: { services: AppServices }) {
       setCreatingPipeline(true);
       setPipelineError(null);
       try {
-        const pipelineId = await invoke<string>('create_pipeline', {
-          expectedWorkspacePath: workspacePath,
-          taskSummary,
-          stagesSnapshotJson: defaultStageSnapshot,
-        });
-        await invoke<void>('start_pipeline', { pipelineId });
-        await invoke<number>('append_stage_entry', {
-          pipelineId,
-          stageId: 'intake',
-          subagentRunId: null,
-          providerId: null,
-          model: null,
-        });
+        await services.pipeline.create({ cwd: workspacePath, taskSummary });
         setDraft((current) => (current === summary ? '' : current));
         setRightCollapsed(false);
         if (activeWorkspacePathRef.current === workspacePath) {
@@ -425,7 +403,7 @@ export default function App({ services }: { services: AppServices }) {
         const failure = String(err);
         const epoch = ++catalogRequestEpoch.current;
         try {
-          const catalog = await invoke<WorkspaceCatalog>('refresh_workspace_projects');
+          const catalog = await services.workspace.refresh();
           const applied = applyWorkspaceCatalog(catalog, epoch);
           if (applied && catalog.activePath === workspacePath) {
             setPipelineError(failure);
@@ -443,7 +421,14 @@ export default function App({ services }: { services: AppServices }) {
         setCreatingPipeline(false);
       }
     },
-    [activeWorkspace?.path, applyWorkspaceCatalog, pipelineCreationDisabled, refreshPipelines],
+    [
+      activeWorkspace?.path,
+      applyWorkspaceCatalog,
+      pipelineCreationDisabled,
+      refreshPipelines,
+      services.pipeline,
+      services.workspace,
+    ],
   );
 
   const statusText = useMemo(() => {

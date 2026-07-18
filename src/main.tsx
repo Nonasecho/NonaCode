@@ -6,7 +6,7 @@ import { createDefaultRuntimeConfig } from './app/runtimeConfig';
 import { createAppServices } from './app/createAppServices';
 
 // 创建运行时配置和服务容器
-const config = createDefaultRuntimeConfig();
+const config = createDefaultRuntimeConfig({ dataSource: 'mock' });
 const services = createAppServices(config);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
