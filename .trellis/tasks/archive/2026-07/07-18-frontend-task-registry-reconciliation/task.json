@@ -3,7 +3,7 @@
   "name": "frontend-task-registry-reconciliation",
   "title": "Frontend task registry reconciliation follow-up",
   "description": "清理重复 F02 子任务登记，补建 C01 正式原子任务并保持父任务 children 与 approved roadmap 一致。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "docs",
   "scope": "trellis-task-metadata",
   "package": "frontend",
@@ -11,7 +11,7 @@
   "creator": "Master",
   "assignee": "Master",
   "createdAt": "2026-07-18",
-  "completedAt": null,
+  "completedAt": "2026-07-18",
   "branch": "docs/frontend-task-registry-reconciliation",
   "base_branch": "master",
   "worktree_path": null,
@@ -30,7 +30,11 @@
   "notes": "纯 Trellis task registry 修正；不修改产品代码。G04 负责消除重复 F02 登记并补建 C01。",
   "meta": {
     "roadmap_id": "G04",
-    "depends_on": ["G02", "F02", "W01"],
+    "depends_on": [
+      "G02",
+      "F02",
+      "W01"
+    ],
     "merge_mode": "squash-to-one-then-ff",
     "final_commit_message": "docs(frontend): reconcile remaining mock task registry",
     "commit_resolution": "git-history-and-task-id-trailer",
