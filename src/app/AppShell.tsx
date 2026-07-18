@@ -14,6 +14,7 @@ import {
   setConversationSharedInput,
   type ConversationSummary,
 } from '../domain/conversation';
+import type { HistoryMessageSegment } from '../domain/historySearch';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
@@ -22,6 +23,9 @@ import { ChatComposer } from '../components/ChatComposer';
 import { RightSidebar } from '../components/RightSidebar';
 import { PipelineController } from '../features/pipeline/PipelineController';
 import { ConversationCatalogController } from '../features/conversations/ConversationCatalogController';
+import { HistorySearchController } from '../features/history-search/HistorySearchController';
+import { HistorySearchPanel } from '../features/history-search/HistorySearchPanel';
+import { LocatedHistorySegment } from '../features/history-search/LocatedHistorySegment';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -56,6 +60,8 @@ export function AppShell({ services }: { services: AppServices }) {
   const [conversationLoadingMore, setConversationLoadingMore] = useState(false);
   const [conversationMutation, setConversationMutation] = useState<string | null>(null);
   const [conversationError, setConversationError] = useState<string | null>(null);
+  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [locatedHistorySegment, setLocatedHistorySegment] = useState<HistoryMessageSegment | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const catalogRequestEpoch = useRef(0);
@@ -66,6 +72,10 @@ export function AppShell({ services }: { services: AppServices }) {
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
     [services.conversationCatalog],
+  );
+  const historySearchController = useMemo(
+    () => new HistorySearchController(services.historySearch),
+    [services.historySearch],
   );
 
   const activeWorkspace = useMemo(
@@ -101,6 +111,7 @@ export function AppShell({ services }: { services: AppServices }) {
     const nextActive = catalog.projects.find((workspace) => workspace.path === catalog.activePath) ?? null;
     pipelineController.setActiveWorkspacePath(nextActive?.path ?? null);
     conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
+    historySearchController.setActiveWorkspacePath(nextActive?.path ?? null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     setPipelines([]);
     setPipelineError(null);
@@ -111,10 +122,12 @@ export function AppShell({ services }: { services: AppServices }) {
     setConversationNextCursor(null);
     setConversationError(null);
     setConversationLoading(nextActive?.status === 'available');
+    setHistorySearchOpen(false);
+    setLocatedHistorySegment(null);
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [conversationController, pipelineController]);
+  }, [conversationController, historySearchController, pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -391,16 +404,20 @@ export function AppShell({ services }: { services: AppServices }) {
     );
   }, [conversationController, refreshConversations, runConversationMutation]);
 
-  const selectConversation = useCallback((conversation: ConversationSummary) => {
+  const activateConversationById = useCallback((conversationId: string) => {
     void runConversationMutation(
-      `__select__:${conversation.id}`,
-      (workspacePath) => conversationController.select(conversationScopedInput(workspacePath, conversation.id)),
+      `__select__:${conversationId}`,
+      (workspacePath) => conversationController.select(conversationScopedInput(workspacePath, conversationId)),
       (selected) => {
         setActiveConversationId(selected.id);
         setConversations((current) => current.map((item) => item.id === selected.id ? selected : item));
       },
     );
   }, [conversationController, runConversationMutation]);
+
+  const selectConversation = useCallback((conversation: ConversationSummary) => {
+    activateConversationById(conversation.id);
+  }, [activateConversationById]);
 
   const renameConversation = useCallback((conversation: ConversationSummary, title: string) => {
     void runConversationMutation(
@@ -458,6 +475,23 @@ export function AppShell({ services }: { services: AppServices }) {
     }
     void refreshConversations(workspacePath, conversationNextCursor);
   }, [activeWorkspace?.path, conversationLoadingMore, conversationMutation, conversationNextCursor, refreshConversations]);
+
+  const toggleHistorySearch = useCallback(() => {
+    if (!workspaceReady) {
+      return;
+    }
+    if (historySearchOpen) {
+      historySearchController.cancelPending();
+    }
+    setHistorySearchOpen(!historySearchOpen);
+  }, [historySearchController, historySearchOpen, workspaceReady]);
+
+  const locateHistorySegment = useCallback((segment: HistoryMessageSegment) => {
+    setLocatedHistorySegment(segment);
+    setHistorySearchOpen(false);
+    setActiveView('workbench');
+    activateConversationById(segment.conversationId);
+  }, [activateConversationById]);
 
   const createPipelineFromPrompt = useCallback(
     async (summary: string) => {
@@ -566,7 +600,13 @@ export function AppShell({ services }: { services: AppServices }) {
         />
 
         <section className="relative flex min-w-0 flex-1 flex-col bg-white">
-          <AppHeader statusText={statusText} hasError={Boolean(error)} activeWorkspace={activeWorkspace} />
+          <AppHeader
+            statusText={statusText}
+            hasError={Boolean(error)}
+            activeWorkspace={activeWorkspace}
+            searchOpen={historySearchOpen}
+            onSearch={toggleHistorySearch}
+          />
 
           {notification ? (
             <div className="mx-7 mt-1 flex items-center gap-3 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
@@ -581,9 +621,23 @@ export function AppShell({ services }: { services: AppServices }) {
             </div>
           ) : null}
 
+          {historySearchOpen && activeWorkspace?.status === 'available' ? (
+            <HistorySearchPanel
+              controller={historySearchController}
+              workspacePath={activeWorkspace.path}
+              conversations={conversations}
+              onClose={() => setHistorySearchOpen(false)}
+              onLocated={locateHistorySegment}
+            />
+          ) : null}
+
           {activeView === 'workbench' ? (
             <>
-              <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={(prompt) => setDraft(prompt)} />
+              {locatedHistorySegment ? (
+                <LocatedHistorySegment segment={locatedHistorySegment} onClose={() => setLocatedHistorySegment(null)} />
+              ) : (
+                <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={(prompt) => setDraft(prompt)} />
+              )}
               <ChatComposer
                 rightCollapsed={rightCollapsed}
                 draft={draft}

@@ -95,6 +95,26 @@ describe('AppShell', () => {
     ).toBe(true);
   });
 
+  it('searches user history and navigates to the original message segment', async () => {
+    renderAppShell();
+    await screen.findByText('Project Architecture Overview');
+
+    fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
+    const input = screen.getByRole('searchbox', { name: '搜索用户消息' });
+    fireEvent.change(input, { target: { value: 'snake_case mapper' } });
+
+    const result = await screen.findByRole('button', { name: '定位到 Pipeline Ledger adapter follow-up 中的消息' });
+    fireEvent.click(result);
+    expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toBeInTheDocument();
+    expect(document.querySelector('[data-message-id="message-pipeline-user-1"]')).toHaveAttribute('data-highlighted', 'true');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Pipeline Ledger adapter follow-up' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭定位结果' }));
+    expect(await screen.findByText('早上好')).toBeInTheDocument();
+  });
+
   it('collapses and expands the left sidebar', () => {
     renderAppShell();
 

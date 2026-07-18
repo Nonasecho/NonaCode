@@ -4,6 +4,7 @@ import type { PipelineService } from '../contracts/PipelineService';
 import type { CapabilityService } from '../contracts/CapabilityService';
 import type { PlatformPort } from '../contracts/PlatformPort';
 import type { ConversationCatalogService } from '../contracts/ConversationCatalogService';
+import type { HistorySearchService } from '../contracts/HistorySearchService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -15,6 +16,7 @@ import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockPlatformPort } from '../services/MockPlatformPort';
 import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
+import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 export interface AppServices {
@@ -23,6 +25,7 @@ export interface AppServices {
   pipeline: PipelineService;
   capability: CapabilityService;
   conversationCatalog: ConversationCatalogService;
+  historySearch: HistorySearchService;
   platform: PlatformPort;
 }
 
@@ -44,6 +47,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
 
   const capabilityService: CapabilityService = new MockCapabilityService(runtime);
   const conversationCatalogService: ConversationCatalogService = new MockConversationCatalogService(runtime);
+  const historySearchService: HistorySearchService = new MockHistorySearchService(runtime);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -55,6 +59,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     pipeline: pipelineService,
     capability: capabilityService,
     conversationCatalog: conversationCatalogService,
+    historySearch: historySearchService,
     platform: platformPort,
   };
 }

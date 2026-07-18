@@ -1,26 +1,32 @@
-# Implement：Mock 用户消息历史搜索与定位
+# Implement: Mock History Search and Navigation
 
 ## Branch
 
-`feat/mock-history-search-ui`，从 Mock Chat Thread 合入后的最新 master 创建。
+`feat/mock-history-search-ui`, based on latest `master` after C01.
 
 ## Steps
 
-- [ ] 扩展 ChatApi 搜索和 locator 契约。
-- [ ] 增加 user/assistant 对照 fixture。
-- [ ] 实现搜索输入、结果列表和分页状态。
-- [ ] 实现请求 epoch/debounce 控制。
-- [ ] 实现 ensure-visible、scroll 和 highlight。
-- [ ] 覆盖 role filter、迟到响应、未加载定位和错误重试测试。
+- [x] Define History Search domain DTOs, factories, and service contract.
+- [x] Add deterministic message/search fixtures aligned with C01 workspace and conversation IDs.
+- [x] Implement Mock search and segment loading with user-only filtering, pagination, snippets, errors, and locator validation.
+- [x] Implement search/locator controller epochs and active workspace guard.
+- [x] Add debounced History Search panel and plain located-segment surface.
+- [x] Compose service/controller in AppServices/AppShell and wire AppHeader open/close.
+- [x] Add service, controller, panel, locator, and AppShell regression tests for every PRD scenario.
+- [x] Run hardcoding, full Vitest, build, diff, task validation, and desktop screenshot checks.
+- [ ] Commit once with `Task-Id: C02`, archive/journal, ff-only merge to `master`, run master regression, and delete the branch.
 
 ## Test Gate
 
 ```text
+pnpm check:hardcoding
 pnpm test --run
 pnpm build
-浏览器：搜索命中、空结果、定位未加载消息
+git diff --check
 ```
 
-## Merge Gate
+## Risk Notes
 
-完成全部搜索验收后压缩为一个提交并 fast-forward 合入 master。
+- Filter roles before pagination so assistant matches cannot consume result slots or leak through later pages.
+- Treat cursors as invalid after query/filter mutations; reset to page one and guard late responses by epoch plus request identity.
+- Keep located rendering plain-text and feature-local so C03 can replace it without widening C02 into a rich transcript task.

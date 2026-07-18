@@ -5,10 +5,14 @@ export function AppHeader({
   statusText,
   hasError,
   activeWorkspace,
+  searchOpen,
+  onSearch,
 }: {
   statusText: string;
   hasError: boolean;
   activeWorkspace: Workspace | null;
+  searchOpen: boolean;
+  onSearch: () => void;
 }) {
   return (
     <header className="flex h-[84px] shrink-0 items-center justify-between border-b border-transparent px-7">
@@ -38,7 +42,12 @@ export function AppHeader({
           <span className={['h-2 w-2 rounded-full', hasError ? 'bg-rose-500' : 'bg-emerald-500'].join(' ')} />
           {statusText}
         </div>
-        <button className="icon-button" aria-label="搜索">
+        <button
+          className={['icon-button', searchOpen ? 'bg-sky-50 text-sky-700' : ''].join(' ')}
+          aria-label="搜索历史"
+          aria-pressed={searchOpen}
+          onClick={onSearch}
+        >
           <Search size={18} />
         </button>
         <button className="icon-button" aria-label="主题">
