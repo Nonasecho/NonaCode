@@ -43,56 +43,8 @@ import {
 import type { AppServices } from './app/createAppServices';
 import type { HealthStatus } from './domain/health';
 import type { PipelineSummary } from './domain/pipeline';
+import type { QuickAction, RecentThread, ToolAction } from './domain/capability';
 import type { Workspace, WorkspaceCatalog } from './domain/workspace';
-
-type QuickAction = {
-  title: string;
-  subtitle: string;
-  prompt: string;
-  tone: 'sky' | 'amber' | 'emerald';
-  icon: LucideIcon;
-};
-
-type ToolAction = {
-  title: string;
-  subtitle: string;
-  icon: LucideIcon;
-};
-
-const recentThreads = ['为什么还有个未跟踪的文件', 'Project Architecture Overview'];
-
-const quickActions: QuickAction[] = [
-  {
-    title: '解释项目',
-    subtitle: '梳理架构与模块职责',
-    prompt: '解释当前项目的架构、模块职责和下一步实现重点',
-    tone: 'sky',
-    icon: Box,
-  },
-  {
-    title: '修复问题',
-    subtitle: '描述问题，一起修复',
-    prompt: '帮我定位并修复当前界面或后端功能里的问题',
-    tone: 'amber',
-    icon: Wrench,
-  },
-  {
-    title: '头脑风暴',
-    subtitle: '从想法到落地方案',
-    prompt: '围绕当前功能继续头脑风暴，收敛到可实现的 MVP 步骤',
-    tone: 'emerald',
-    icon: Lightbulb,
-  },
-];
-
-const toolActions: ToolAction[] = [
-  { title: '新建终端', subtitle: '运行命令和脚本', icon: Terminal },
-  { title: '新建文件树', subtitle: '浏览和管理项目文件', icon: FilePlus2 },
-  { title: '新建审查', subtitle: '查看代码变更和提交历史', icon: GitBranch },
-  { title: '新建内网穿透', subtitle: '通过 Gateway 暴露 HTTP 服务', icon: Globe2 },
-  { title: '新建 SSH 连接', subtitle: '启动交互式 SSH 终端并关联项目主机', icon: KeyRound },
-  { title: '后台任务', subtitle: '查看和管理后台进程', icon: Cpu },
-];
 
 export default function App({ services }: { services: AppServices }) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -106,6 +58,10 @@ export default function App({ services }: { services: AppServices }) {
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [creatingPipeline, setCreatingPipeline] = useState(false);
+  const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
+  const [toolActions, setToolActions] = useState<ToolAction[]>([]);
+  const [recentThreads, setRecentThreads] = useState<RecentThread[]>([]);
+  const [pipelineQuickPrompt, setPipelineQuickPrompt] = useState('');
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const catalogRequestEpoch = useRef(0);
@@ -132,6 +88,13 @@ export default function App({ services }: { services: AppServices }) {
       })
       .catch((err) => setError(String(err)));
   }, [services.health]);
+
+  useEffect(() => {
+    services.capability.getQuickActions().then(setQuickActions).catch(() => {});
+    services.capability.getToolActions().then(setToolActions).catch(() => {});
+    services.capability.getRecentThreads().then(setRecentThreads).catch(() => {});
+    services.capability.getPipelineQuickPrompt().then((p) => setPipelineQuickPrompt(p.prompt)).catch(() => {});
+  }, [services.capability]);
 
   const applyWorkspaceCatalog = useCallback((catalog: WorkspaceCatalog, epoch: number) => {
     if (epoch !== catalogRequestEpoch.current) {
@@ -397,6 +360,7 @@ export default function App({ services }: { services: AppServices }) {
           collapsed={leftCollapsed}
           onToggle={() => setLeftCollapsed((value) => !value)}
           health={health}
+          recentThreads={recentThreads}
           workspaces={workspaceCatalog?.projects ?? []}
           activeWorkspace={activeWorkspace}
           loading={workspaceLoading}
@@ -411,7 +375,7 @@ export default function App({ services }: { services: AppServices }) {
 
         <section className="relative flex min-w-0 flex-1 flex-col bg-white">
           <AppHeader statusText={statusText} hasError={Boolean(error)} activeWorkspace={activeWorkspace} />
-          <WorkspaceWelcome rightCollapsed={rightCollapsed} onQuickAction={(prompt) => setDraft(prompt)} />
+          <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={(prompt) => setDraft(prompt)} />
           <ChatComposer
             rightCollapsed={rightCollapsed}
             draft={draft}
@@ -431,8 +395,9 @@ export default function App({ services }: { services: AppServices }) {
           creatingPipeline={creatingPipeline}
           creationDisabled={pipelineCreationDisabled}
           activeWorkspace={activeWorkspace}
+          toolActions={toolActions}
           onRefresh={() => activeWorkspace && void refreshPipelines(activeWorkspace.path)}
-          onCreatePipeline={() => void createPipelineFromPrompt('整理当前工作区状态，并形成下一步执行计划')}
+          onCreatePipeline={() => void createPipelineFromPrompt(pipelineQuickPrompt)}
         />
       </div>
     </main>
@@ -443,6 +408,7 @@ function Sidebar({
   collapsed,
   onToggle,
   health,
+  recentThreads,
   workspaces,
   activeWorkspace,
   loading,
@@ -466,6 +432,7 @@ function Sidebar({
   onWorkspaceAdd: () => void;
   onWorkspaceRefresh: () => void;
   onWorkspaceSelect: (workspace: Workspace) => void;
+  recentThreads: RecentThread[];
   onWorkspaceRemove: (workspace: Workspace) => void;
 }) {
   if (collapsed) {
@@ -601,10 +568,10 @@ function Sidebar({
         <div className="mt-1 space-y-1 px-4 pb-3">
           {recentThreads.map((thread) => (
             <button
-              key={thread}
+              key={thread.title}
               className="block w-full truncate rounded-[6px] px-1 py-1.5 text-left text-[13px] text-slate-700 hover:text-slate-950"
             >
-              {thread}
+              {thread.title}
             </button>
           ))}
         </div>
@@ -767,9 +734,11 @@ function AppHeader({
 
 function WorkspaceWelcome({
   rightCollapsed,
+  quickActions,
   onQuickAction,
 }: {
   rightCollapsed: boolean;
+  quickActions: QuickAction[];
   onQuickAction: (prompt: string) => void;
 }) {
   return (
@@ -837,6 +806,7 @@ function RightSidebar({
   creatingPipeline,
   creationDisabled,
   activeWorkspace,
+  toolActions,
   onRefresh,
   onCreatePipeline,
 }: {
@@ -848,6 +818,7 @@ function RightSidebar({
   creatingPipeline: boolean;
   creationDisabled: boolean;
   activeWorkspace: Workspace | null;
+  toolActions: ToolAction[];
   onRefresh: () => void;
   onCreatePipeline: () => void;
 }) {

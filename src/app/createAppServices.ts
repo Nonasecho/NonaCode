@@ -1,6 +1,7 @@
 import type { HealthService } from '../contracts/HealthService';
 import type { WorkspaceService } from '../contracts/WorkspaceService';
 import type { PipelineService } from '../contracts/PipelineService';
+import type { CapabilityService } from '../contracts/CapabilityService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -8,12 +9,14 @@ import { MockWorkspaceService } from '../services/MockWorkspaceService';
 import { TauriWorkspaceService } from '../services/TauriWorkspaceService';
 import { MockPipelineService } from '../services/MockPipelineService';
 import { TauriPipelineService } from '../services/TauriPipelineService';
+import { MockCapabilityService } from '../services/MockCapabilityService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 export interface AppServices {
   health: HealthService;
   workspace: WorkspaceService;
   pipeline: PipelineService;
+  capability: CapabilityService;
 }
 
 export function createAppServices(config: RuntimeConfig): AppServices {
@@ -33,9 +36,12 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     ? new MockPipelineService(runtime!)
     : new TauriPipelineService();
 
+  const capabilityService: CapabilityService = new MockCapabilityService(runtime!);
+
   return {
     health: healthService,
     workspace: workspaceService,
     pipeline: pipelineService,
+    capability: capabilityService,
   };
 }

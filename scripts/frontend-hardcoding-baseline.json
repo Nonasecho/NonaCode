@@ -38,62 +38,6 @@
       ]
     },
     {
-      "rule": "business-collection-in-ui",
-      "file": "src/App.tsx",
-      "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
-      "matches": [
-        {
-          "fingerprint": "176965f7bda8070d",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "79c286dc8a37789f",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "865052964856a20a",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "bdc4222a8f57c841",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "03c15d03a80dd694",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "fbe7881f0b9707f6",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "0ab5e01b36bfd3f7",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "fe3c4ea1beca156d",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "b7da77fb376aad87",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "de59b8bb6c591859",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "5d44f4dbf8103bb8",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "68a03e752e1189dd",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
       "rule": "direct-browser-platform-call",
       "file": "src/App.tsx",
       "ownerTask": "F04",
@@ -101,18 +45,6 @@
       "matches": [
         {
           "fingerprint": "6ec27d091e1dd357",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "action-prompt-literal-in-ui",
-      "file": "src/App.tsx",
-      "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
-      "matches": [
-        {
-          "fingerprint": "c98386aef55a5aee",
           "occurrence": 1
         }
       ]
