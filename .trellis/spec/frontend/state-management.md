@@ -9,6 +9,7 @@
 - `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the right sidebar.
 - `composerDrafts` stores unsent text by `(workspacePath, conversationId)` scope; `ChatComposer` separately caches validated cwd/model/mode/attachments by the same domain scope key.
 - `transcriptRefreshVersion` invalidates the active C03 read after C04 accepts a user message.
+- `liveAssistantMessage`, `responseActive`, `responseStopping`, `assistantActionMessageId`, and `chatStreamingError` coordinate only the current C05 scope. `ChatStreamingController` owns the response epoch; the shared Mock message store remains canonical.
 - `creatingPipeline` belongs only to the Right Sidebar Pipeline workflow; Chat composer send state is feature-local and must not create a Pipeline.
 - There is no global store or server-state cache.
 
@@ -18,6 +19,8 @@
 - Keep IPC response data typed and immutable from the rendering perspective.
 - Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
 - Conversation/workspace selection must derive the active composer draft/context key. A late request from another key must not clear or refresh the active scope.
+- Workspace/conversation changes must update the streaming controller scope and clear only the current live/action projection. Background Mock runs may finish canonically, but their late callback/error must not enter the newly active scope.
+- Mark a response active before awaiting its first update. Derive stop availability from an active assistant snapshot and keep stop/retry pending state separate so repeated actions cannot race.
 - Derive display-only values in render unless the computation becomes expensive or repeated.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 

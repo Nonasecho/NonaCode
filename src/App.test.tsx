@@ -42,6 +42,7 @@ describe('App smoke test', () => {
     expect(services.historySearch.constructor.name).toBe('MockHistorySearchService');
     expect(services.chatTranscript.constructor.name).toBe('MockChatTranscriptService');
     expect(services.chatComposer.constructor.name).toBe('MockChatComposerService');
+    expect(services.chatStreaming.constructor.name).toBe('MockChatStreamingService');
 
     render(<AppShell services={services} />);
 

@@ -16,6 +16,14 @@ import {
 } from '../domain/conversation';
 import type { HistoryMessageSegment } from '../domain/historySearch';
 import { chatComposerScopeKey, type SendChatMessageResult } from '../domain/chatComposer';
+import {
+  chatResponseActionInput,
+  isActiveChatAssistantStatus,
+  isRetryableChatAssistantStatus,
+  startChatResponseInput,
+  type ChatStreamingUpdate,
+} from '../domain/chatStreaming';
+import { cloneChatMessage, type ChatMessage } from '../domain/chatTranscript';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
@@ -30,6 +38,7 @@ import { ChatTranscriptController } from '../features/chat/ChatTranscriptControl
 import { ChatTranscriptPanel } from '../features/chat/ChatTranscriptPanel';
 import { ChatComposerController } from '../features/chat-composer/ChatComposerController';
 import { ChatComposer } from '../features/chat-composer/ChatComposer';
+import { ChatStreamingController } from '../features/chat-streaming/ChatStreamingController';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -53,6 +62,11 @@ export function AppShell({ services }: { services: AppServices }) {
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
+  const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
+  const [responseActive, setResponseActive] = useState(false);
+  const [responseStopping, setResponseStopping] = useState(false);
+  const [assistantActionMessageId, setAssistantActionMessageId] = useState<string | null>(null);
+  const [chatStreamingError, setChatStreamingError] = useState<string | null>(null);
   const [creatingPipeline, setCreatingPipeline] = useState(false);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
   const [toolActions, setToolActions] = useState<ToolAction[]>([]);
@@ -71,6 +85,7 @@ export function AppShell({ services }: { services: AppServices }) {
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
+  const activeConversationIdRef = useRef<string | null>(null);
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
@@ -89,6 +104,10 @@ export function AppShell({ services }: { services: AppServices }) {
   const chatComposerController = useMemo(
     () => new ChatComposerController(services.chatComposer),
     [services.chatComposer],
+  );
+  const chatStreamingController = useMemo(
+    () => new ChatStreamingController(services.chatStreaming),
+    [services.chatStreaming],
   );
 
   const activeWorkspace = useMemo(
@@ -149,7 +168,9 @@ export function AppShell({ services }: { services: AppServices }) {
     conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
     historySearchController.setActiveWorkspacePath(nextActive?.path ?? null);
     chatTranscriptController.setActiveScope(nextActive?.path ?? null, null);
+    chatStreamingController.setActiveScope(nextActive?.path ?? null, null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
+    activeConversationIdRef.current = null;
     setPipelines([]);
     setPipelineError(null);
     setPipelinesLoading(nextActive?.status === 'available');
@@ -161,10 +182,15 @@ export function AppShell({ services }: { services: AppServices }) {
     setConversationLoading(nextActive?.status === 'available');
     setHistorySearchOpen(false);
     setLocatedHistorySegment(null);
+    setLiveAssistantMessage(null);
+    setResponseActive(false);
+    setResponseStopping(false);
+    setAssistantActionMessageId(null);
+    setChatStreamingError(null);
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatTranscriptController, conversationController, historySearchController, pipelineController]);
+  }, [chatStreamingController, chatTranscriptController, conversationController, historySearchController, pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -188,6 +214,18 @@ export function AppShell({ services }: { services: AppServices }) {
   useEffect(() => {
     activeWorkspacePathRef.current = activeWorkspace?.path ?? null;
   }, [activeWorkspace?.path]);
+
+  useEffect(() => {
+    const workspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
+    const conversationId = workspacePath ? activeConversation?.id ?? null : null;
+    activeConversationIdRef.current = conversationId;
+    chatStreamingController.setActiveScope(workspacePath, conversationId);
+    setLiveAssistantMessage(null);
+    setResponseActive(false);
+    setResponseStopping(false);
+    setAssistantActionMessageId(null);
+    setChatStreamingError(null);
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatStreamingController]);
 
   const refreshConversations = useCallback(async (workspacePath: string, cursor?: string | null) => {
     const loadingMore = cursor !== undefined && cursor !== null;
@@ -584,14 +622,145 @@ export function AppShell({ services }: { services: AppServices }) {
     ],
   );
 
-  const refreshTranscriptAfterSend = useCallback((result: SendChatMessageResult) => {
-    if (
-      result.workspacePath === activeWorkspacePathRef.current &&
-      result.conversationId === activeConversationId
-    ) {
-      setTranscriptRefreshVersion((current) => current + 1);
+  const isCurrentChatScope = useCallback((workspacePath: string, conversationId: string) => (
+    workspacePath === activeWorkspacePathRef.current &&
+    conversationId === activeConversationIdRef.current
+  ), []);
+
+  const applyStreamingUpdate = useCallback((
+    workspacePath: string,
+    conversationId: string,
+    update: ChatStreamingUpdate,
+  ) => {
+    if (!isCurrentChatScope(workspacePath, conversationId)) {
+      return;
     }
-  }, [activeConversationId]);
+    setLiveAssistantMessage(cloneChatMessage(update.message));
+    setChatStreamingError(null);
+  }, [isCurrentChatScope]);
+
+  const startAssistantResponse = useCallback((result: SendChatMessageResult) => {
+    if (!isCurrentChatScope(result.workspacePath, result.conversationId)) {
+      return;
+    }
+    setTranscriptRefreshVersion((current) => current + 1);
+    setResponseActive(true);
+    setResponseStopping(false);
+    setAssistantActionMessageId(null);
+    setChatStreamingError(null);
+
+    void (async () => {
+      try {
+        const terminal = await chatStreamingController.startResponse(
+          startChatResponseInput(
+            result.workspacePath,
+            result.conversationId,
+            result.message.id,
+            result.acceptedContext.modelId,
+            result.acceptedContext.modeId,
+          ),
+          (update) => applyStreamingUpdate(result.workspacePath, result.conversationId, update),
+        );
+        if (!terminal || !isCurrentChatScope(result.workspacePath, result.conversationId)) {
+          return;
+        }
+        setLiveAssistantMessage(cloneChatMessage(terminal.message));
+        setTranscriptRefreshVersion((current) => current + 1);
+      } catch (cause) {
+        if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
+          setChatStreamingError(String(cause));
+        }
+      } finally {
+        if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
+          setResponseActive(false);
+          setResponseStopping(false);
+          setAssistantActionMessageId(null);
+        }
+      }
+    })();
+  }, [applyStreamingUpdate, chatStreamingController, isCurrentChatScope]);
+
+  const stopAssistantResponse = useCallback(() => {
+    const message = liveAssistantMessage;
+    const assistant = message?.assistant;
+    if (
+      !message ||
+      !assistant ||
+      !isActiveChatAssistantStatus(assistant.status) ||
+      responseStopping ||
+      !isCurrentChatScope(message.workspacePath, message.conversationId)
+    ) {
+      return;
+    }
+    const input = chatResponseActionInput(message.workspacePath, message.conversationId, message.id);
+    setResponseStopping(true);
+    setAssistantActionMessageId(message.id);
+    setChatStreamingError(null);
+
+    void (async () => {
+      try {
+        const terminal = await chatStreamingController.stopResponse(input);
+        if (!terminal || !isCurrentChatScope(input.workspacePath, input.conversationId)) {
+          return;
+        }
+        setLiveAssistantMessage(cloneChatMessage(terminal.message));
+        setResponseActive(false);
+        setTranscriptRefreshVersion((current) => current + 1);
+      } catch (cause) {
+        if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
+          setChatStreamingError(String(cause));
+        }
+      } finally {
+        if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
+          setResponseStopping(false);
+          setAssistantActionMessageId(null);
+        }
+      }
+    })();
+  }, [chatStreamingController, isCurrentChatScope, liveAssistantMessage, responseStopping]);
+
+  const retryAssistantResponse = useCallback((message: ChatMessage) => {
+    const assistant = message.assistant;
+    if (
+      !assistant ||
+      !isRetryableChatAssistantStatus(assistant.status) ||
+      responseActive ||
+      assistantActionMessageId !== null ||
+      !isCurrentChatScope(message.workspacePath, message.conversationId)
+    ) {
+      return;
+    }
+    const input = chatResponseActionInput(message.workspacePath, message.conversationId, message.id);
+    setLiveAssistantMessage(cloneChatMessage(message));
+    setResponseActive(true);
+    setResponseStopping(false);
+    setAssistantActionMessageId(message.id);
+    setChatStreamingError(null);
+
+    void (async () => {
+      try {
+        const terminal = await chatStreamingController.retryResponse(
+          input,
+          (update) => applyStreamingUpdate(input.workspacePath, input.conversationId, update),
+        );
+        if (!terminal || !isCurrentChatScope(input.workspacePath, input.conversationId)) {
+          return;
+        }
+        setLiveAssistantMessage(cloneChatMessage(terminal.message));
+        setTranscriptRefreshVersion((current) => current + 1);
+      } catch (cause) {
+        if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
+          setChatStreamingError(String(cause));
+        }
+      } finally {
+        if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
+          setResponseActive(false);
+          setResponseStopping(false);
+          setAssistantActionMessageId(null);
+        }
+      }
+    })();
+  }, [applyStreamingUpdate, assistantActionMessageId, chatStreamingController, isCurrentChatScope, responseActive]);
 
   const statusText = useMemo(() => {
     if (error) {
@@ -603,13 +772,14 @@ export function AppShell({ services }: { services: AppServices }) {
     return `Record v${health.chatHistoryUserVersion} · Config v${health.configUserVersion} · Memory v${health.memoryIndexUserVersion}`;
   }, [error, health]);
 
-  const notification = workspaceError ?? pipelineError ?? conversationError ?? error;
+  const notification = workspaceError ?? pipelineError ?? conversationError ?? chatStreamingError ?? error;
   const onDismissNotification = useCallback(() => {
     if (workspaceError) setWorkspaceError(null);
     if (pipelineError) setPipelineError(null);
     if (conversationError) setConversationError(null);
+    if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [conversationError, error, pipelineError, workspaceError]);
+  }, [chatStreamingError, conversationError, error, pipelineError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -692,6 +862,9 @@ export function AppShell({ services }: { services: AppServices }) {
                   conversationId={activeConversation.id}
                   conversationTitle={activeConversation.title}
                   refreshVersion={transcriptRefreshVersion}
+                  liveMessage={liveAssistantMessage}
+                  assistantActionMessageId={assistantActionMessageId}
+                  onRetryAssistant={retryAssistantResponse}
                 />
               ) : (
                 <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={updateComposerDraft} />
@@ -703,8 +876,15 @@ export function AppShell({ services }: { services: AppServices }) {
                 conversationId={activeConversation?.id ?? null}
                 draft={composerDraft}
                 disabled={workspaceLoading || workspaceMutation !== null || conversationMutation !== null}
+                responseActive={responseActive}
+                responseStopping={responseStopping}
+                canStopResponse={Boolean(
+                  liveAssistantMessage?.assistant &&
+                  isActiveChatAssistantStatus(liveAssistantMessage.assistant.status)
+                )}
                 onDraftChange={updateComposerDraft}
-                onSent={refreshTranscriptAfterSend}
+                onSent={startAssistantResponse}
+                onStopResponse={stopAssistantResponse}
               />
             </>
           ) : (

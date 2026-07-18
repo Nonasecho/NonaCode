@@ -1,3 +1,5 @@
+import { cloneChatAssistantResponse, type ChatAssistantResponseSnapshot } from './chatStreaming';
+
 export type ChatMessageRole = 'user' | 'assistant';
 
 export interface ChatMessage {
@@ -8,6 +10,7 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
   sequence: number;
+  assistant?: ChatAssistantResponseSnapshot;
 }
 
 export interface ChatTranscriptInput {
@@ -32,4 +35,11 @@ export function chatTranscriptInput(
   limit?: number,
 ): ChatTranscriptInput {
   return { workspacePath, conversationId, cursor, limit };
+}
+
+export function cloneChatMessage(message: ChatMessage): ChatMessage {
+  return {
+    ...message,
+    assistant: cloneChatAssistantResponse(message.assistant),
+  };
 }

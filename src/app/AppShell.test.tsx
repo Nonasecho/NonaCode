@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
+import { CHAT_STREAM_FAILURE_PROMPT_FIXTURE } from '../mocks/fixtures/chatStreamingFixtures';
 
 function renderAppShell() {
   const services = createAppServices({
@@ -113,7 +114,11 @@ describe('AppShell', () => {
     const input = screen.getByRole('searchbox', { name: '搜索用户消息' });
     fireEvent.change(input, { target: { value: 'snake_case mapper' } });
 
-    const result = await screen.findByRole('button', { name: '定位到 Pipeline Ledger adapter follow-up 中的消息' });
+    const result = await screen.findByRole(
+      'button',
+      { name: '定位到 Pipeline Ledger adapter follow-up 中的消息' },
+      { timeout: 3_000 },
+    );
     fireEvent.click(result);
     expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toBeInTheDocument();
     expect(document.querySelector('[data-message-id="message-pipeline-user-1"]')).toHaveAttribute('data-highlighted', 'true');
@@ -146,7 +151,7 @@ describe('AppShell', () => {
     });
     fireEvent.click(await screen.findByRole('button', {
       name: '定位到 Project Architecture Overview 中的消息',
-    }));
+    }, { timeout: 3_000 }));
     expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toHaveTextContent(message);
     expect(createPipeline).not.toHaveBeenCalled();
 
@@ -154,6 +159,142 @@ describe('AppShell', () => {
     await waitFor(() => expect(pipelineButton).toBeEnabled());
     fireEvent.click(pipelineButton);
     await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
+  });
+
+  it('automatically streams an assistant response and locks duplicate sends until completion', async () => {
+    const { services } = renderAppShellWithServices();
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+
+    fireEvent.change(textarea, { target: { value: 'Start the deterministic assistant response' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByRole('button', { name: '停止响应' })).toBeInTheDocument();
+    expect(textarea).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '发送消息' })).not.toBeInTheDocument();
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(1));
+    const completed = await startResponse.mock.results[0].value;
+    expect(completed.message.content).toContain('typed Mock streaming');
+    await waitFor(() => {
+      expect(screen.getByText('响应完成')).toBeInTheDocument();
+      expect(screen.getByLabelText('响应用量')).toHaveTextContent('96 输入 · 18 输出 · 114 tokens · 230 ms');
+      expect(textarea).toBeEnabled();
+    }, { timeout: 3_000 });
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
+  });
+
+  it('stops an active response while preserving partial thinking and exposing retry', async () => {
+    const { services } = renderAppShellWithServices();
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const listMessages = vi.spyOn(services.chatTranscript, 'listMessages');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: 'Stop this response after thinking starts' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByText(/我会先检查当前会话目标与约束。/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '停止响应' }));
+
+    const terminal = await startResponse.mock.results[0].value;
+    expect(terminal.message).toMatchObject({
+      assistant: {
+        status: 'stopped',
+        thinking: expect.stringContaining('我会先检查当前会话目标与约束。'),
+        usage: { inputTokens: 96 },
+      },
+    });
+    expect(terminal.message.content).not.toContain('typed Mock streaming');
+    await waitFor(() => expect(listMessages.mock.calls.length).toBeGreaterThanOrEqual(3));
+    await listMessages.mock.results.at(-1)!.value;
+    await waitFor(() => {
+      expect(screen.getByText('已停止')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '重试响应' })).toBeEnabled();
+      expect(textarea).toBeEnabled();
+    }, { timeout: 3_000 });
+  });
+
+  it('retries a failed response in the same transcript slot with a new attempt', async () => {
+    const { services } = renderAppShellWithServices();
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const retryResponse = vi.spyOn(services.chatStreaming, 'retryResponse');
+    const listMessages = vi.spyOn(services.chatTranscript, 'listMessages');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: CHAT_STREAM_FAILURE_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(1));
+    const failed = await startResponse.mock.results[0].value;
+    expect(failed.message.assistant).toMatchObject({ attempt: 1, status: 'failed' });
+    expect(failed.message.content).toContain('响应已经开始，但本次 Mock attempt 将进入失败状态。');
+    await waitFor(() => expect(listMessages.mock.calls.length).toBeGreaterThanOrEqual(3));
+    await listMessages.mock.results.at(-1)!.value;
+    const retryButton = await screen.findByRole('button', { name: '重试响应' }, { timeout: 3_000 });
+    const failedArticle = retryButton.closest<HTMLElement>('[data-message-id]');
+    expect(failedArticle).not.toBeNull();
+    const assistantMessageId = failedArticle!.dataset.messageId;
+    expect(assistantMessageId).toBe(failed.message.id);
+    fireEvent.click(retryButton);
+
+    await waitFor(() => expect(retryResponse).toHaveBeenCalledTimes(1));
+    const completed = await retryResponse.mock.results[0].value;
+    expect(completed.message).toMatchObject({
+      id: failed.message.id,
+      sequence: failed.message.sequence,
+      assistant: { attempt: 2, status: 'completed' },
+    });
+    await waitFor(() => expect(listMessages.mock.calls.length).toBeGreaterThanOrEqual(4));
+    await listMessages.mock.results.at(-1)!.value;
+    await waitFor(() => {
+      expect(screen.getByText('本次 attempt 已完成。')).toBeInTheDocument();
+      expect(screen.getByText('第 2 次尝试')).toBeInTheDocument();
+      expect(screen.queryByText('响应已经开始，但本次 Mock attempt 将进入失败状态。')).not.toBeInTheDocument();
+      const retriedSlots = document.querySelectorAll(`[data-message-id="${assistantMessageId}"]`);
+      expect(retriedSlots).toHaveLength(1);
+      expect(within(retriedSlots[0] as HTMLElement).getByText('响应完成')).toBeInTheDocument();
+    }, { timeout: 3_000 });
+  });
+
+  it('drops stale streaming UI updates after a conversation switch and reloads canonical state on return', async () => {
+    const { services } = renderAppShellWithServices();
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: 'Complete in the background scope' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByText(/我会先检查当前会话目标与约束。/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    expect(await screen.findByText('请确认这个文件不是 adapter 生成的。')).toBeInTheDocument();
+    await startResponse.mock.results[0].value;
+    expect(screen.queryByText('当前响应由 typed Mock streaming 事件逐段生成。')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
+    expect(await screen.findByText('当前响应由 typed Mock streaming 事件逐段生成。')).toBeInTheDocument();
+    expect(await screen.findByText('响应完成')).toBeInTheDocument();
+  });
+
+  it('keeps generated assistant content out of user-only history search', async () => {
+    const { services } = renderAppShellWithServices();
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: 'A user prompt without the generated phrase' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(1));
+    const completed = await startResponse.mock.results[0].value;
+    expect(completed.message.content).toContain('typed Mock streaming');
+
+    fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索用户消息' }), {
+      target: { value: 'typed Mock streaming' },
+    });
+    expect(await screen.findByText('未找到用户消息', {}, { timeout: 3_000 })).toBeInTheDocument();
   });
 
   it('isolates drafts and composer context while switching conversations', async () => {

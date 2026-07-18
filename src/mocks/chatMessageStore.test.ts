@@ -14,6 +14,33 @@ function userMessage(id: string, sequence: number): ChatMessage {
   };
 }
 
+function assistantMessage(overrides: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    id: 'message-assistant-new',
+    workspacePath: '/mock/workspace',
+    conversationId: 'conversation-architecture',
+    role: 'assistant',
+    content: '',
+    createdAt: '2026-07-18T00:00:00.000Z',
+    sequence: 13,
+    assistant: {
+      triggerMessageId: 'message-architecture-user-11',
+      runId: 'assistant-run-1',
+      attempt: 1,
+      status: 'pending',
+      thinking: '',
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      usage: null,
+      startedAt: '2026-07-18T00:00:00.000Z',
+      updatedAt: '2026-07-18T00:00:00.000Z',
+      endedAt: null,
+      error: null,
+    },
+    ...overrides,
+  };
+}
+
 describe('MockChatMessageStore', () => {
   it('returns detached initial messages and computes scope-local sequences', () => {
     const store = new MockChatMessageStore();
@@ -42,5 +69,38 @@ describe('MockChatMessageStore', () => {
     expect(() => store.append(userMessage('message-architecture-user-1', 13))).toThrow('already exists');
     expect(() => store.append(userMessage('message-user-gap', 20))).toThrow('sequence must be 13');
     expect(store.nextSequence('/mock/workspace', 'conversation-architecture')).toBe(13);
+  });
+
+  it('looks up and replaces detached assistant snapshots without changing identity', () => {
+    const store = new MockChatMessageStore();
+    store.append(assistantMessage());
+    const found = store.getMessage('/mock/workspace', 'conversation-architecture', 'message-assistant-new');
+    expect(found?.assistant?.status).toBe('pending');
+    if (!found?.assistant) throw new Error('assistant snapshot missing');
+    found.assistant.status = 'streaming';
+    found.assistant.usage = { inputTokens: 10, outputTokens: 3, totalTokens: 13, elapsedMs: 80 };
+    found.content = 'partial';
+    const replaced = store.replaceAssistantMessage(found);
+    replaced.assistant!.usage!.outputTokens = 999;
+
+    const stored = store.getMessage('/mock/workspace', 'conversation-architecture', 'message-assistant-new');
+    expect(stored).toMatchObject({ content: 'partial', assistant: { status: 'streaming' } });
+    expect(stored?.assistant?.usage?.outputTokens).toBe(3);
+  });
+
+  it('rejects invalid assistant association, identity and attempt replacement', () => {
+    const store = new MockChatMessageStore();
+    expect(() => store.append(assistantMessage({
+      assistant: { ...assistantMessage().assistant!, triggerMessageId: 'missing-user' },
+    }))).toThrow('earlier user message');
+
+    store.append(assistantMessage());
+    expect(() => store.replaceAssistantMessage(assistantMessage({ sequence: 14 }))).toThrow('identity cannot change');
+    expect(() => store.replaceAssistantMessage(assistantMessage({
+      assistant: { ...assistantMessage().assistant!, attempt: 3, runId: 'assistant-run-3' },
+    }))).toThrow('advance one step');
+    expect(() => store.replaceAssistantMessage(assistantMessage({
+      assistant: { ...assistantMessage().assistant!, runId: 'changed-run' },
+    }))).toThrow('only on a new attempt');
   });
 });

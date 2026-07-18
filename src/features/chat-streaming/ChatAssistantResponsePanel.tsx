@@ -1,0 +1,101 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { BrainCircuit, ChevronDown, Loader2, RotateCcw } from 'lucide-react';
+import {
+  chatAssistantStatusLabel,
+  isActiveChatAssistantStatus,
+  isRetryableChatAssistantStatus,
+} from '../../domain/chatStreaming';
+import type { ChatMessage } from '../../domain/chatTranscript';
+
+export function ChatAssistantResponsePanel({
+  message,
+  actionPending,
+  onRetry,
+  children,
+}: {
+  message: ChatMessage;
+  actionPending: boolean;
+  onRetry?: (message: ChatMessage) => void;
+  children: ReactNode;
+}) {
+  const assistant = message.assistant;
+  const active = assistant ? isActiveChatAssistantStatus(assistant.status) : false;
+  const [thinkingExpanded, setThinkingExpanded] = useState(active);
+
+  useEffect(() => {
+    setThinkingExpanded(active);
+  }, [active, assistant?.runId]);
+
+  if (!assistant) {
+    return <>{children}</>;
+  }
+
+  const retryable = isRetryableChatAssistantStatus(assistant.status);
+  const showThinking = Boolean(assistant.thinking) || active;
+
+  return (
+    <div className="min-w-0">
+      {showThinking ? (
+        <section className="mb-3 overflow-hidden rounded-[7px] border border-violet-100 bg-violet-50/55" aria-label="思考过程">
+          <button
+            className="flex min-h-8 w-full items-center gap-2 px-3 py-1.5 text-left text-[10px] font-medium text-violet-700 disabled:cursor-default"
+            onClick={() => setThinkingExpanded((current) => !current)}
+            disabled={active}
+            aria-expanded={thinkingExpanded}
+            aria-label={active ? '正在思考' : thinkingExpanded ? '收起思考过程' : '展开思考过程'}
+          >
+            {active ? <Loader2 size={12} className="shrink-0 animate-spin" /> : <BrainCircuit size={12} className="shrink-0" />}
+            <span className="min-w-0 flex-1 truncate">{active ? '正在思考' : '思考过程'}</span>
+            {!active ? <ChevronDown size={12} className={`shrink-0 transition ${thinkingExpanded ? 'rotate-180' : ''}`} /> : null}
+          </button>
+          {thinkingExpanded ? (
+            <p className="border-t border-violet-100 px-3 py-2 text-[11px] leading-5 text-violet-950/75 whitespace-pre-wrap break-words">
+              {assistant.thinking || '正在准备响应…'}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className="min-w-0">
+        {children}
+        {active ? <span className="ml-1 inline-block h-3.5 w-1 animate-pulse rounded-full bg-emerald-500 align-middle" aria-label="响应正在生成" /> : null}
+      </div>
+
+      {assistant.error ? (
+        <p className="mt-3 rounded-[6px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 break-words" role="alert">
+          {assistant.error}
+        </p>
+      ) : null}
+
+      <footer className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[10px] text-slate-400">
+        <span role="status" aria-live="polite" className="font-medium text-slate-500">
+          {chatAssistantStatusLabel(assistant.status)}
+        </span>
+        {assistant.attempt > 1 ? <span>第 {assistant.attempt} 次尝试</span> : null}
+        {assistant.usage ? (
+          <span aria-label="响应用量">
+            {assistant.usage.inputTokens} 输入 · {assistant.usage.outputTokens} 输出 · {assistant.usage.totalTokens} tokens · {formatDuration(assistant.usage.elapsedMs)}
+          </span>
+        ) : null}
+        {retryable && onRetry ? (
+          <button
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+            onClick={() => onRetry(message)}
+            disabled={actionPending}
+            aria-label="重试响应"
+          >
+            {actionPending ? <Loader2 size={11} className="animate-spin" /> : <RotateCcw size={11} />}
+            {actionPending ? '正在重试' : '重试响应'}
+          </button>
+        ) : null}
+      </footer>
+    </div>
+  );
+}
+
+function formatDuration(elapsedMs: number): string {
+  if (elapsedMs < 1_000) {
+    return `${elapsedMs} ms`;
+  }
+  return `${(elapsedMs / 1_000).toFixed(1)} s`;
+}

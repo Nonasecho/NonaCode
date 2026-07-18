@@ -1,0 +1,90 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ChatAssistantResponseStatus } from '../../domain/chatStreaming';
+import type { ChatMessage } from '../../domain/chatTranscript';
+import { ChatAssistantResponsePanel } from './ChatAssistantResponsePanel';
+
+function message(status: ChatAssistantResponseStatus): ChatMessage {
+  const terminal = status === 'completed' || status === 'stopped' || status === 'failed';
+  return {
+    id: 'message-assistant-1',
+    workspacePath: '/mock/workspace',
+    conversationId: 'conversation-1',
+    role: 'assistant',
+    content: 'Assistant content',
+    createdAt: '2026-07-18T00:00:00.000Z',
+    sequence: 2,
+    assistant: {
+      triggerMessageId: 'message-user-1',
+      runId: 'assistant-run-1',
+      attempt: 1,
+      status,
+      thinking: 'Checked the typed response contract.',
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      usage: { inputTokens: 20, outputTokens: 8, totalTokens: 28, elapsedMs: 1_250 },
+      startedAt: '2026-07-18T00:00:00.000Z',
+      updatedAt: '2026-07-18T00:00:01.250Z',
+      endedAt: terminal ? '2026-07-18T00:00:01.250Z' : null,
+      error: status === 'failed' ? 'Mock response failed' : null,
+    },
+  };
+}
+
+function renderPanel(
+  value: ChatMessage,
+  options: { actionPending?: boolean; onRetry?: (message: ChatMessage) => void } = {},
+) {
+  return render(
+    <ChatAssistantResponsePanel
+      message={value}
+      actionPending={options.actionPending ?? false}
+      onRetry={options.onRetry}
+    >
+      <p>{value.content}</p>
+    </ChatAssistantResponsePanel>,
+  );
+}
+
+describe('ChatAssistantResponsePanel', () => {
+  it('keeps active thinking expanded and renders progressive usage/cursor state', () => {
+    renderPanel(message('streaming'));
+
+    expect(screen.getByRole('button', { name: '正在思考' })).toBeDisabled();
+    expect(screen.getByText('Checked the typed response contract.')).toBeInTheDocument();
+    expect(screen.getByLabelText('响应正在生成')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('正在生成');
+    expect(screen.getByLabelText('响应用量')).toHaveTextContent('20 输入 · 8 输出 · 28 tokens · 1.3 s');
+  });
+
+  it('collapses terminal thinking by default and allows explicit expansion', () => {
+    renderPanel(message('completed'));
+
+    expect(screen.queryByText('Checked the typed response contract.')).not.toBeInTheDocument();
+    const expand = screen.getByRole('button', { name: '展开思考过程' });
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(expand);
+    expect(screen.getByText('Checked the typed response contract.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收起思考过程' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('button', { name: '重试响应' })).not.toBeInTheDocument();
+  });
+
+  it('shows failed/stopped retry controls and locks an in-flight retry', () => {
+    const onRetry = vi.fn();
+    const failed = message('failed');
+    const { rerender } = renderPanel(failed, { onRetry });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Mock response failed');
+    fireEvent.click(screen.getByRole('button', { name: '重试响应' }));
+    expect(onRetry).toHaveBeenCalledWith(failed);
+
+    rerender(
+      <ChatAssistantResponsePanel message={message('stopped')} actionPending onRetry={onRetry}>
+        <p>Stopped content</p>
+      </ChatAssistantResponsePanel>,
+    );
+    expect(screen.getByRole('button', { name: '重试响应' })).toBeDisabled();
+    expect(screen.getByText('正在重试')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('已停止');
+  });
+});

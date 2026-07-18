@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a non-streaming user message, or connects that message to transcript/search projections. C04 is Mock-first. Assistant streaming, tool calls/approval, compaction, real file selection, provider credentials, Rust storage, and remote send remain separate tasks.
+Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a user message, connects it to transcript/search projections, or applies the C05 response lock/stop action. C04/C05 are Mock-first. Tool calls/approval/queueing, compaction, real file selection, provider credentials, Rust storage, and remote send remain separate tasks.
 
 ## 2. Signatures
 
@@ -46,6 +46,7 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 - AppShell stores drafts by `chatComposerScopeKey(workspacePath, conversationId)`. The component stores selected context by the same key and reconciles cached values against every newly loaded configuration.
 - Successful send clears only that scope's draft and attachments, retains cwd/model/mode, and increments transcript refresh. Failure retains draft/context/attachments. Stale completion changes nothing in the current scope.
 - Enter sends, Shift+Enter keeps a newline, and IME composition blocks accidental send. Loading/configuration error/missing conversation disables editing; configuration error exposes retry; in-flight send blocks duplicates.
+- C05 marks `responseActive` before its first assistant update. While active, textarea/context controls are disabled and the send button becomes the accessible `停止响应` action. `responseStopping` disables repeated stops; queueing a second user turn belongs to C06.
 - Cwd/model/attachment options use accessible menus; modes use a segmented group; attachments use removable chips. The fixed-height bottom composer reserves transcript/locator padding. At narrow center widths the context strip scrolls horizontally without increasing root width.
 - Main composer send never creates a Pipeline. Right Sidebar owns the independent Pipeline quick-create action.
 
@@ -62,6 +63,8 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 | Store receives duplicate ID or non-next sequence | `VALIDATION_ERROR`; store remains unchanged |
 | Controller request differs from active scope | `VALIDATION_ERROR`; service is not called |
 | Scope/epoch changes while load/send is pending | Resolve `null`; current UI state is untouched |
+| Assistant response is active | Editing/send are disabled; stop is enabled only after an active assistant snapshot exists |
+| Stop is already pending | Stop control remains disabled until the terminal/stale result settles |
 | Service returns mismatched scope/non-user/untrimmed message | `AppError` with `IPC_ERROR` |
 | No active conversation | Explicit disabled composer; no send |
 
@@ -80,6 +83,7 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 - Mock service: known/dynamic configuration, canonical context/message, runtime ID/time/events/errors, trim/blank/length, invalid option IDs, duplicate/count/size limits, no-append failures, and reset.
 - Controller: active-scope guards, independent replacement epochs, workspace/conversation stale success/failure, cancellation, and invalid configuration/send output.
 - Component: loading/error/retry/no-scope, cwd/model/mode menus, add/dedupe/remove/count/size attachments, scope context restore, Enter/Shift+Enter/IME, duplicate-send lock, failure preservation, and success clearing/retention.
+- C05 component/AppShell: response-active editing lock, send-to-stop action swap, stop pending lock, automatic assistant start, terminal unlock, and scope stale isolation.
 - Composition/AppShell: one shared message source, published six-result `adapter` baseline before send, transcript refresh, search/locator visibility, draft/context isolation, no main-composer Pipeline create, and retained Right Sidebar create.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and 1440x900/1024x768 browser checks. Assert root overflow zero, bounded menus/composer, locally scrollable context strip, final message above the composer, cleared draft/attachments, and retained mode.
 

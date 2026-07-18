@@ -7,6 +7,7 @@ import type { ConversationCatalogService } from '../contracts/ConversationCatalo
 import type { HistorySearchService } from '../contracts/HistorySearchService';
 import type { ChatTranscriptService } from '../contracts/ChatTranscriptService';
 import type { ChatComposerService } from '../contracts/ChatComposerService';
+import type { ChatStreamingService } from '../contracts/ChatStreamingService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -21,6 +22,7 @@ import { MockConversationCatalogService } from '../services/MockConversationCata
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { MockChatComposerService } from '../services/MockChatComposerService';
+import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 
@@ -33,6 +35,7 @@ export interface AppServices {
   historySearch: HistorySearchService;
   chatTranscript: ChatTranscriptService;
   chatComposer: ChatComposerService;
+  chatStreaming: ChatStreamingService;
   platform: PlatformPort;
 }
 
@@ -58,6 +61,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
   const historySearchService: HistorySearchService = new MockHistorySearchService(runtime, chatMessageStore);
   const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime, chatMessageStore);
   const chatComposerService: ChatComposerService = new MockChatComposerService(runtime, chatMessageStore);
+  const chatStreamingService: ChatStreamingService = new MockChatStreamingService(runtime, chatMessageStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -72,6 +76,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     historySearch: historySearchService,
     chatTranscript: chatTranscriptService,
     chatComposer: chatComposerService,
+    chatStreaming: chatStreamingService,
     platform: platformPort,
   };
 }

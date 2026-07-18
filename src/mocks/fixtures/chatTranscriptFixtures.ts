@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatTranscriptPage } from '../../domain/chatTranscript';
+import { cloneChatMessage, type ChatMessage, type ChatTranscriptPage } from '../../domain/chatTranscript';
 
 export const chatMessageFixture: ChatMessage[] = [
   message('message-architecture-user-1', '/mock/workspace', 'conversation-architecture', 'user', '请解释项目架构和 typed adapter 边界。', '2026-07-17T08:00:00.000Z', 1),
@@ -106,10 +106,6 @@ export function createChatTranscriptPageFixture(
     olderCursor,
     total,
   };
-}
-
-function cloneChatMessage(value: ChatMessage): ChatMessage {
-  return { ...value };
 }
 
 function message(

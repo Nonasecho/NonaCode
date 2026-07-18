@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import { chatTranscriptInput } from '../../domain/chatTranscript';
 import type { ChatTranscriptController } from './ChatTranscriptController';
 import { ChatMessageContent } from './ChatMessageContent';
 import { formatChatMessageTime } from './messageFormatting';
+import { ChatAssistantResponsePanel } from '../chat-streaming/ChatAssistantResponsePanel';
 
 export interface ChatTranscriptPanelProps {
   controller: ChatTranscriptController;
@@ -12,6 +13,9 @@ export interface ChatTranscriptPanelProps {
   conversationId: string;
   conversationTitle: string;
   refreshVersion?: number;
+  liveMessage?: ChatMessage | null;
+  assistantActionMessageId?: string | null;
+  onRetryAssistant?: (message: ChatMessage) => void;
 }
 
 export function ChatTranscriptPanel({
@@ -20,6 +24,9 @@ export function ChatTranscriptPanel({
   conversationId,
   conversationTitle,
   refreshVersion = 0,
+  liveMessage = null,
+  assistantActionMessageId = null,
+  onRetryAssistant,
 }: ChatTranscriptPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -29,6 +36,15 @@ export function ChatTranscriptPanel({
   const [error, setError] = useState<string | null>(null);
   const [olderError, setOlderError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const liveMessageIdRef = useRef<string | null>(null);
+  const followLiveMessageRef = useRef(false);
+  const pointerScrollingRef = useRef(false);
+  const displayMessages = useMemo(
+    () => mergeLiveTranscriptMessage(messages, liveMessage),
+    [liveMessage, messages],
+  );
+  const displayTotal = total + (liveMessage && !messages.some((message) => message.id === liveMessage.id) ? 1 : 0);
 
   const loadLatest = useCallback(async () => {
     setLoading(true);
@@ -63,6 +79,64 @@ export function ChatTranscriptPanel({
     void loadLatest();
     return () => controller.cancelPending();
   }, [controller, conversationId, loadLatest, refreshVersion, workspacePath]);
+
+  useEffect(() => {
+    if (!liveMessage) {
+      liveMessageIdRef.current = null;
+      followLiveMessageRef.current = false;
+      return;
+    }
+    const newMessage = liveMessageIdRef.current !== liveMessage.id;
+    liveMessageIdRef.current = liveMessage.id;
+    onNextFrame(() => {
+      const scroll = scrollRef.current;
+      if (!scroll) {
+        return;
+      }
+      const distanceFromBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+      if (newMessage || followLiveMessageRef.current || distanceFromBottom < 220) {
+        followLiveMessageRef.current = true;
+        scroll.scrollTop = scroll.scrollHeight;
+      }
+    });
+  }, [liveMessage, liveMessage?.assistant?.status, liveMessage?.assistant?.thinking, liveMessage?.content]);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!liveMessage || !content || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      if (!followLiveMessageRef.current) {
+        return;
+      }
+      onNextFrame(() => {
+        const scroll = scrollRef.current;
+        if (scroll && followLiveMessageRef.current) {
+          scroll.scrollTop = scroll.scrollHeight;
+        }
+      });
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [liveMessage?.id]);
+
+  const updateLiveFollowIntent = useCallback(() => {
+    onNextFrame(() => {
+      const scroll = scrollRef.current;
+      if (!scroll || !liveMessage) {
+        return;
+      }
+      const distanceFromBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+      followLiveMessageRef.current = distanceFromBottom < 220;
+    });
+  }, [liveMessage]);
+
+  const handleLiveScroll = useCallback(() => {
+    if (pointerScrollingRef.current) {
+      updateLiveFollowIntent();
+    }
+  }, [updateLiveFollowIntent]);
 
   const loadOlder = useCallback(async () => {
     if (!olderCursor || loadingOlder) {
@@ -104,7 +178,7 @@ export function ChatTranscriptPanel({
             {conversationTitle}
           </h2>
           <p className="mt-0.5 text-[10px] text-slate-400">
-            {loading ? '正在读取消息' : `${messages.length} / ${total} 条消息`}
+            {loading ? '正在读取消息' : `${displayMessages.length} / ${displayTotal} 条消息`}
           </p>
         </div>
         <button
@@ -118,7 +192,16 @@ export function ChatTranscriptPanel({
         </button>
       </header>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[232px] pt-5">
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[232px] pt-5"
+        onWheel={updateLiveFollowIntent}
+        onScroll={handleLiveScroll}
+        onPointerDown={() => { pointerScrollingRef.current = true; }}
+        onPointerUp={() => { pointerScrollingRef.current = false; }}
+        onPointerCancel={() => { pointerScrollingRef.current = false; }}
+      >
+        <div ref={contentRef}>
         {loading ? <TranscriptLoading /> : null}
 
         {!loading && error ? (
@@ -132,7 +215,7 @@ export function ChatTranscriptPanel({
           </div>
         ) : null}
 
-        {!loading && !error && messages.length === 0 ? (
+        {!loading && !error && displayMessages.length === 0 ? (
           <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center">
             <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-slate-100 text-slate-500">
               <MessageSquareText size={18} />
@@ -142,7 +225,7 @@ export function ChatTranscriptPanel({
           </div>
         ) : null}
 
-        {!loading && !error && messages.length > 0 ? (
+        {!loading && !error && displayMessages.length > 0 ? (
           <div className="mx-auto w-full max-w-[820px]">
             <div className="mb-4 flex min-h-9 flex-col items-center justify-center">
               {olderCursor ? (
@@ -161,7 +244,7 @@ export function ChatTranscriptPanel({
             </div>
 
             <div className="divide-y divide-slate-100 border-y border-slate-100">
-              {messages.map((message) => {
+              {displayMessages.map((message) => {
                 const user = message.role === 'user';
                 const Icon = user ? UserRound : Bot;
                 return (
@@ -178,7 +261,13 @@ export function ChatTranscriptPanel({
                         <span className="text-[11px] font-semibold text-slate-600">{user ? '用户' : 'NonaCode'}</span>
                         <time className="shrink-0 text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt)}</time>
                       </div>
-                      <ChatMessageContent content={message.content} />
+                      <ChatAssistantResponsePanel
+                        message={message}
+                        actionPending={assistantActionMessageId === message.id}
+                        onRetry={onRetryAssistant}
+                      >
+                        <ChatMessageContent content={message.content} />
+                      </ChatAssistantResponsePanel>
                     </div>
                   </article>
                 );
@@ -186,9 +275,25 @@ export function ChatTranscriptPanel({
             </div>
           </div>
         ) : null}
+        </div>
       </div>
     </section>
   );
+}
+
+function mergeLiveTranscriptMessage(
+  messages: readonly ChatMessage[],
+  liveMessage: ChatMessage | null,
+): ChatMessage[] {
+  if (!liveMessage) {
+    return messages.map((message) => message);
+  }
+  const byId = new Map<string, ChatMessage>();
+  for (const message of messages) {
+    byId.set(message.id, message);
+  }
+  byId.set(liveMessage.id, liveMessage);
+  return Array.from(byId.values()).sort((left, right) => left.sequence - right.sequence);
 }
 
 function mergeTranscriptMessages(older: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {

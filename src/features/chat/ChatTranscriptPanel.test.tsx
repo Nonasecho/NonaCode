@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatTranscriptService } from '../../contracts/ChatTranscriptService';
 import type { ChatMessage, ChatTranscriptPage } from '../../domain/chatTranscript';
 import { ChatTranscriptController } from './ChatTranscriptController';
-import { ChatTranscriptPanel } from './ChatTranscriptPanel';
+import { ChatTranscriptPanel, type ChatTranscriptPanelProps } from './ChatTranscriptPanel';
 
 function message(id: string, sequence: number, content = id): ChatMessage {
   return {
@@ -27,7 +27,13 @@ function page(items: ChatMessage[], olderCursor: string | null = null): ChatTran
   };
 }
 
-function renderPanel(service: ChatTranscriptService) {
+function renderPanel(
+  service: ChatTranscriptService,
+  props: Partial<Pick<
+    ChatTranscriptPanelProps,
+    'liveMessage' | 'assistantActionMessageId' | 'onRetryAssistant'
+  >> = {},
+) {
   const controller = new ChatTranscriptController(service);
   return render(
     <ChatTranscriptPanel
@@ -35,8 +41,33 @@ function renderPanel(service: ChatTranscriptService) {
       workspacePath="/mock/workspace"
       conversationId="conversation-1"
       conversationTitle="Architecture"
+      {...props}
     />,
   );
+}
+
+function assistantMessage(
+  status: 'streaming' | 'failed',
+  content: string,
+): ChatMessage {
+  return {
+    ...message('message-assistant-stream', 2, content),
+    role: 'assistant',
+    assistant: {
+      triggerMessageId: 'message-1',
+      runId: 'assistant-run-1',
+      attempt: 1,
+      status,
+      thinking: 'Thinking snapshot',
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14, elapsedMs: 120 },
+      startedAt: '2026-07-18T00:00:00.000Z',
+      updatedAt: '2026-07-18T00:00:00.120Z',
+      endedAt: status === 'failed' ? '2026-07-18T00:00:00.120Z' : null,
+      error: status === 'failed' ? 'Stream failed' : null,
+    },
+  };
 }
 
 describe('ChatTranscriptPanel', () => {
@@ -154,5 +185,72 @@ describe('ChatTranscriptPanel', () => {
     await waitFor(() => {
       expect(screen.queryByText('Late old conversation')).not.toBeInTheDocument();
     });
+  });
+
+  it('upserts a live assistant row over the paged message and delegates retry', async () => {
+    const user = message('message-1', 1, 'User prompt');
+    const storedAssistant = assistantMessage('failed', 'Stored partial response');
+    const liveAssistant = assistantMessage('failed', 'Latest live response');
+    const onRetryAssistant = vi.fn();
+    const service: ChatTranscriptService = {
+      listMessages: vi.fn().mockResolvedValue(page([user, storedAssistant])),
+    };
+    renderPanel(service, { liveMessage: liveAssistant, onRetryAssistant });
+
+    expect(await screen.findByText('Latest live response')).toBeInTheDocument();
+    expect(screen.queryByText('Stored partial response')).not.toBeInTheDocument();
+    expect(screen.getByText('2 / 2 条消息')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试响应' }));
+    expect(onRetryAssistant).toHaveBeenCalledWith(liveAssistant);
+    expect(document.querySelectorAll('[data-message-id="message-assistant-stream"]')).toHaveLength(1);
+  });
+
+  it('locks the matching retry action while leaving the terminal row visible', async () => {
+    const failed = assistantMessage('failed', 'Retry pending response');
+    const service: ChatTranscriptService = {
+      listMessages: vi.fn().mockResolvedValue(page([failed])),
+    };
+    renderPanel(service, { assistantActionMessageId: failed.id, onRetryAssistant: vi.fn() });
+
+    expect(await screen.findByText('Retry pending response')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试响应' })).toBeDisabled();
+    expect(screen.getByText('正在重试')).toBeInTheDocument();
+  });
+
+  it('follows live content resize until the user scrolls away from the bottom', async () => {
+    let resizeCallback!: ResizeObserverCallback;
+    class ResizeObserverMock {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+    const liveAssistant = assistantMessage('streaming', 'Growing live response');
+    const service: ChatTranscriptService = {
+      listMessages: vi.fn().mockResolvedValue(page([message('message-1', 1, 'User prompt')])),
+    };
+    const { container } = renderPanel(service, { liveMessage: liveAssistant });
+
+    expect(await screen.findByText('Growing live response')).toBeInTheDocument();
+    const scroll = container.querySelector<HTMLElement>('.overflow-y-auto');
+    expect(scroll).not.toBeNull();
+    let scrollHeight = 1_000;
+    Object.defineProperty(scroll!, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+    Object.defineProperty(scroll!, 'clientHeight', { configurable: true, value: 400 });
+    scroll!.scrollTop = 600;
+
+    resizeCallback([], {} as ResizeObserver);
+    await waitFor(() => expect(scroll!.scrollTop).toBe(1_000));
+
+    scroll!.scrollTop = 100;
+    fireEvent.wheel(scroll!);
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    scrollHeight = 1_200;
+    resizeCallback([], {} as ResizeObserver);
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    expect(scroll!.scrollTop).toBe(100);
   });
 });

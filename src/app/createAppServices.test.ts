@@ -12,9 +12,11 @@ import { MockConversationCatalogService } from '../services/MockConversationCata
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { MockChatComposerService } from '../services/MockChatComposerService';
+import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
+import { startChatResponseInput } from '../domain/chatStreaming';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -49,6 +51,7 @@ describe('createAppServices', () => {
     expect(services.historySearch).toBeInstanceOf(MockHistorySearchService);
     expect(services.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
     expect(services.chatComposer).toBeInstanceOf(MockChatComposerService);
+    expect(services.chatStreaming).toBeInstanceOf(MockChatStreamingService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -72,6 +75,7 @@ describe('createAppServices', () => {
     expect(services.historySearch).toBeInstanceOf(MockHistorySearchService);
     expect(services.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
     expect(services.chatComposer).toBeInstanceOf(MockChatComposerService);
+    expect(services.chatStreaming).toBeInstanceOf(MockChatStreamingService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -120,12 +124,20 @@ describe('createAppServices', () => {
       'C04 canonical shared message',
       configuration.defaultContext,
     ));
+    const streamed = await services.chatStreaming.startResponse(startChatResponseInput(
+      workspacePath,
+      conversationId,
+      sent.message.id,
+      sent.acceptedContext.modelId,
+      sent.acceptedContext.modeId,
+    ), () => {});
 
     const transcript = await services.chatTranscript.listMessages(chatTranscriptInput(
       workspacePath,
       conversationId,
     ));
-    expect(transcript.items.at(-1)).toEqual(sent.message);
+    expect(transcript.items.at(-2)).toEqual(sent.message);
+    expect(transcript.items.at(-1)).toEqual(streamed.message);
 
     const search = await services.historySearch.search(historySearchInput(workspacePath, 'canonical shared'));
     expect(search.items).toHaveLength(1);

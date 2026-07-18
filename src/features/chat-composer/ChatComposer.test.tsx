@@ -86,11 +86,19 @@ function ComposerHarness({
   conversationId,
   activeWorkspacePath = workspacePath,
   onSent = vi.fn(),
+  responseActive = false,
+  responseStopping = false,
+  canStopResponse = false,
+  onStopResponse,
 }: {
   controller: ChatComposerController;
   conversationId: string | null;
   activeWorkspacePath?: string | null;
   onSent?: (result: SendChatMessageResult) => void;
+  responseActive?: boolean;
+  responseStopping?: boolean;
+  canStopResponse?: boolean;
+  onStopResponse?: () => void;
 }) {
   const [draft, setDraft] = useState('');
   return (
@@ -101,8 +109,12 @@ function ComposerHarness({
       conversationId={conversationId}
       draft={draft}
       disabled={false}
+      responseActive={responseActive}
+      responseStopping={responseStopping}
+      canStopResponse={canStopResponse}
       onDraftChange={setDraft}
       onSent={onSent}
+      onStopResponse={onStopResponse}
     />
   );
 }
@@ -230,5 +242,42 @@ describe('ChatComposer', () => {
     expect(textarea).toHaveValue('');
     expect(screen.queryByRole('button', { name: '移除附件 README.md' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('locks editing and replaces send with a guarded stop action during an assistant response', async () => {
+    const controller = new ChatComposerController(createService());
+    const onStopResponse = vi.fn();
+    const { rerender } = render(
+      <ComposerHarness controller={controller} conversationId="conversation-1" />,
+    );
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+
+    rerender(
+      <ComposerHarness
+        controller={controller}
+        conversationId="conversation-1"
+        responseActive
+        canStopResponse
+        onStopResponse={onStopResponse}
+      />,
+    );
+    expect(textarea).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '发送消息' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '停止响应' }));
+    expect(onStopResponse).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ComposerHarness
+        controller={controller}
+        conversationId="conversation-1"
+        responseActive
+        responseStopping
+        canStopResponse
+        onStopResponse={onStopResponse}
+      />,
+    );
+    expect(screen.getByRole('button', { name: '停止响应' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '停止响应' })).toHaveAttribute('aria-busy', 'true');
   });
 });
