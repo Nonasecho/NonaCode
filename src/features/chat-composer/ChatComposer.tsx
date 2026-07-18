@@ -7,6 +7,7 @@ import {
   FileText,
   Folder,
   Loader2,
+  ListPlus,
   Paperclip,
   RefreshCw,
   Send,
@@ -27,9 +28,13 @@ import {
   type SendChatMessageResult,
 } from '../../domain/chatComposer';
 import type { ChatComposerController } from './ChatComposerController';
+import type { ChatTurnQueueController } from '../chat-queue/ChatTurnQueueController';
+import type { ChatTurnQueueEnqueueResult, ChatTurnQueueSnapshot } from '../../domain/chatTurnQueue';
+import { ChatTurnQueuePanel } from '../chat-queue/ChatTurnQueuePanel';
 
 export interface ChatComposerProps {
   controller: ChatComposerController;
+  queueController?: ChatTurnQueueController;
   rightCollapsed: boolean;
   workspacePath: string | null;
   conversationId: string | null;
@@ -38,15 +43,22 @@ export interface ChatComposerProps {
   responseActive?: boolean;
   responseStopping?: boolean;
   canStopResponse?: boolean;
+  queueSnapshot?: ChatTurnQueueSnapshot | null;
+  queueActionItemId?: string | null;
+  queueResumePending?: boolean;
   onDraftChange: (value: string) => void;
   onSent: (result: SendChatMessageResult) => void;
+  onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
   onStopResponse?: () => void;
+  onRemoveQueued?: (queueItemId: string) => void;
+  onResumeQueue?: () => void;
 }
 
 type ComposerMenu = 'workingDirectory' | 'model' | 'attachment' | null;
 
 export function ChatComposer({
   controller,
+  queueController,
   rightCollapsed,
   workspacePath,
   conversationId,
@@ -55,9 +67,15 @@ export function ChatComposer({
   responseActive = false,
   responseStopping = false,
   canStopResponse = false,
+  queueSnapshot = null,
+  queueActionItemId = null,
+  queueResumePending = false,
   onDraftChange,
   onSent,
+  onQueued,
   onStopResponse,
+  onRemoveQueued,
+  onResumeQueue,
 }: ChatComposerProps) {
   const [configuration, setConfiguration] = useState<ChatComposerConfiguration | null>(null);
   const [context, setContext] = useState<ChatComposerContext | null>(null);
@@ -190,8 +208,9 @@ export function ChatComposer({
     ? `消息不能超过 ${MAX_CHAT_MESSAGE_LENGTH} 个字符`
     : null;
   const scopeAvailable = Boolean(workspacePath && conversationId && currentScopeKey);
-  const editingDisabled = disabled || responseActive || !scopeAvailable || configurationLoading || Boolean(configurationError) || !context;
-  const canSend = !editingDisabled && !sending && !responseActive && draft.trim().length > 0 && !contentLengthError;
+  const queueMode = responseActive && Boolean(queueController);
+  const editingDisabled = disabled || (responseActive && !queueMode) || !scopeAvailable || configurationLoading || Boolean(configurationError) || !context;
+  const canSend = !editingDisabled && !sending && draft.trim().length > 0 && !contentLengthError;
 
   const submit = useCallback(async () => {
     if (!canSend || !workspacePath || !conversationId || !currentScopeKey || !context) {
@@ -202,12 +221,15 @@ export function ChatComposer({
     setSending(true);
     setSendError(null);
     try {
-      const result = await controller.sendMessage(sendChatMessageInput(
+      const input = sendChatMessageInput(
         workspacePath,
         conversationId,
         draft,
         context,
-      ));
+      );
+      const result = queueMode
+        ? await queueController!.enqueue(input)
+        : await controller.sendMessage(input);
       if (
         result === null ||
         request !== sendRequestRef.current ||
@@ -224,7 +246,11 @@ export function ChatComposer({
       onDraftChange('');
       setSending(false);
       setOpenMenu(null);
-      onSent(result);
+      if (queueMode) {
+        onQueued?.(result as ChatTurnQueueEnqueueResult);
+      } else {
+        onSent(result as SendChatMessageResult);
+      }
     } catch (cause) {
       if (request !== sendRequestRef.current || activeScopeKeyRef.current !== submittedScopeKey) {
         return;
@@ -232,7 +258,7 @@ export function ChatComposer({
       setSendError(String(cause));
       setSending(false);
     }
-  }, [canSend, context, controller, conversationId, currentScopeKey, draft, onDraftChange, onSent, workspacePath]);
+  }, [canSend, context, controller, conversationId, currentScopeKey, draft, onDraftChange, onQueued, onSent, queueController, queueMode, workspacePath]);
 
   const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
@@ -254,10 +280,20 @@ export function ChatComposer({
   return (
     <div
       className={[
-        'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-6 pb-5',
+        'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-6 pb-5',
         rightCollapsed ? '' : 'xl:pr-10',
       ].join(' ')}
     >
+      {queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused) ? (
+        <ChatTurnQueuePanel
+          snapshot={queueSnapshot}
+          actionItemId={queueActionItemId}
+          resumePending={queueResumePending}
+          onRemove={onRemoveQueued}
+          onResume={onResumeQueue}
+        />
+      ) : null}
+
       <section
         className="pointer-events-auto relative h-[178px] w-full max-w-[820px] rounded-[16px] border border-slate-200 bg-white shadow-[0_18px_50px_rgba(15,23,42,0.14)]"
         aria-label="消息编辑器"
@@ -437,13 +473,13 @@ export function ChatComposer({
                 <RefreshCw size={12} className="shrink-0" />
                 <span className="truncate">加载失败，重试</span>
               </button>
+            ) : feedback ? (
+              <span className="truncate text-[10px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
             ) : responseActive ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-emerald-600">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
-                <span className="truncate">assistant 正在响应</span>
+                <span className="truncate">assistant 正在响应，可继续排队</span>
               </span>
-            ) : feedback ? (
-              <span className="truncate text-[10px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
             ) : context ? (
               <span className="truncate text-[10px] text-slate-400">
                 {context.attachments.length} / {MAX_COMPOSER_ATTACHMENTS} 个附件
@@ -453,31 +489,32 @@ export function ChatComposer({
             )}
           </div>
 
-          {responseActive ? (
-            <button
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-rose-200"
-              onClick={onStopResponse}
-              disabled={!canStopResponse || responseStopping}
-              aria-label="停止响应"
-              aria-busy={responseStopping}
-            >
-              {responseStopping ? <Loader2 className="animate-spin" size={15} /> : <Square size={13} fill="currentColor" />}
-            </button>
-          ) : (
-            <button
-              className={[
-                'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
-                canSend
-                  ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                  : 'cursor-not-allowed bg-slate-100 text-slate-400',
-              ].join(' ')}
-              onClick={() => void submit()}
-              disabled={!canSend}
-              aria-label="发送消息"
-            >
-              {sending ? <Loader2 className="animate-spin" size={15} /> : <Send size={15} />}
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {!responseActive || queueMode ? (
+              <button
+                className={[
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
+                  canSend ? 'bg-emerald-500 text-white hover:bg-emerald-600' : 'cursor-not-allowed bg-slate-100 text-slate-400',
+                ].join(' ')}
+                onClick={() => void submit()}
+                disabled={!canSend}
+                aria-label={queueMode ? '加入发送队列' : '发送消息'}
+              >
+                {sending ? <Loader2 className="animate-spin" size={15} /> : queueMode ? <ListPlus size={15} /> : <Send size={15} />}
+              </button>
+            ) : null}
+            {responseActive ? (
+              <button
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-rose-200"
+                onClick={onStopResponse}
+                disabled={!canStopResponse || responseStopping}
+                aria-label="停止响应"
+                aria-busy={responseStopping}
+              >
+                {responseStopping ? <Loader2 className="animate-spin" size={15} /> : <Square size={13} fill="currentColor" />}
+              </button>
+            ) : null}
+          </div>
         </div>
       </section>
     </div>

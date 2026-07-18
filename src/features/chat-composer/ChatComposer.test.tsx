@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatComposerService } from '../../contracts/ChatComposerService';
+import type { ChatStreamingService } from '../../contracts/ChatStreamingService';
+import type { ChatTurnQueueService } from '../../contracts/ChatTurnQueueService';
 import type {
   ChatComposerConfiguration,
   SendChatMessageInput,
@@ -9,6 +11,8 @@ import type {
 } from '../../domain/chatComposer';
 import { ChatComposer } from './ChatComposer';
 import { ChatComposerController } from './ChatComposerController';
+import { ChatTurnQueueController } from '../chat-queue/ChatTurnQueueController';
+import type { ChatTurnQueueEnqueueResult } from '../../domain/chatTurnQueue';
 
 const workspacePath = '/mock/workspace';
 
@@ -90,6 +94,8 @@ function ComposerHarness({
   responseStopping = false,
   canStopResponse = false,
   onStopResponse,
+  queueController,
+  onQueued,
 }: {
   controller: ChatComposerController;
   conversationId: string | null;
@@ -99,11 +105,14 @@ function ComposerHarness({
   responseStopping?: boolean;
   canStopResponse?: boolean;
   onStopResponse?: () => void;
+  queueController?: ChatTurnQueueController;
+  onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
 }) {
   const [draft, setDraft] = useState('');
   return (
     <ChatComposer
       controller={controller}
+      queueController={queueController}
       rightCollapsed
       workspacePath={activeWorkspacePath}
       conversationId={conversationId}
@@ -114,6 +123,7 @@ function ComposerHarness({
       canStopResponse={canStopResponse}
       onDraftChange={setDraft}
       onSent={onSent}
+      onQueued={onQueued}
       onStopResponse={onStopResponse}
     />
   );
@@ -279,5 +289,81 @@ describe('ChatComposer', () => {
     );
     expect(screen.getByRole('button', { name: '停止响应' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '停止响应' })).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('keeps editing enabled and snapshots a queued turn when an active response has a queue controller', async () => {
+    const composerService = createService();
+    const composerController = new ChatComposerController(composerService);
+    const queuedResult: ChatTurnQueueEnqueueResult = {
+      workspacePath,
+      conversationId: 'conversation-1',
+      item: {
+        id: 'queue-1',
+        workspacePath,
+        conversationId: 'conversation-1',
+        content: 'Queued turn',
+        context: configuration('conversation-1').defaultContext,
+        position: 1,
+        status: 'queued',
+        createdAt: '2026-07-18T00:00:00.000Z',
+        updatedAt: '2026-07-18T00:00:00.000Z',
+        error: null,
+      },
+      acceptedContext: configuration('conversation-1').defaultContext,
+      snapshot: {
+        workspacePath,
+        conversationId: 'conversation-1',
+        paused: false,
+        items: [],
+      },
+    };
+    queuedResult.snapshot.items = [queuedResult.item];
+    const queueService: ChatTurnQueueService = {
+      list: vi.fn(async () => queuedResult.snapshot),
+      enqueue: vi.fn(async () => queuedResult),
+      remove: vi.fn(async () => queuedResult.snapshot),
+      pause: vi.fn(async () => queuedResult.snapshot),
+      resume: vi.fn(async () => queuedResult.snapshot),
+      claimNext: vi.fn(async () => ({ workspacePath, conversationId: 'conversation-1', item: null, snapshot: queuedResult.snapshot })),
+      complete: vi.fn(async () => queuedResult.snapshot),
+      block: vi.fn(async () => queuedResult.snapshot),
+    };
+    const terminal = {
+      workspacePath,
+      conversationId: 'conversation-1',
+      message: sendResult({
+        workspacePath,
+        conversationId: 'conversation-1',
+        content: 'Queued turn',
+        context: configuration('conversation-1').defaultContext,
+      }).message,
+    };
+    const streamingService: ChatStreamingService = {
+      startResponse: vi.fn(async () => terminal),
+      stopResponse: vi.fn(async () => terminal),
+      retryResponse: vi.fn(async () => terminal),
+    };
+    const queueController = new ChatTurnQueueController(queueService, composerService, streamingService);
+    queueController.setActiveScope(workspacePath, 'conversation-1');
+    const onQueued = vi.fn();
+    render(
+      <ComposerHarness
+        controller={composerController}
+        queueController={queueController}
+        conversationId="conversation-1"
+        responseActive
+        canStopResponse
+        onQueued={onQueued}
+      />,
+    );
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: 'Queued turn' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+    await waitFor(() => expect(onQueued).toHaveBeenCalledWith(queuedResult));
+    expect(queueService.enqueue).toHaveBeenCalledTimes(1);
+    expect(composerService.sendMessage).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue('');
+    expect(screen.getByRole('button', { name: '停止响应' })).toBeInTheDocument();
   });
 });

@@ -9,6 +9,7 @@ import {
   type ChatStreamingUpdate,
 } from '../../domain/chatStreaming';
 import type { ChatMessage } from '../../domain/chatTranscript';
+import type { ChatToolCallSnapshot } from '../../domain/chatTools';
 import { ChatStreamingController } from './ChatStreamingController';
 
 const scope = startChatResponseInput(
@@ -57,6 +58,28 @@ function result(message: ChatMessage): ChatStreamingResult {
     workspacePath: message.workspacePath,
     conversationId: message.conversationId,
     message,
+  };
+}
+
+function toolCall(status: ChatToolCallSnapshot['status']): ChatToolCallSnapshot {
+  const decided = status !== 'awaitingApproval';
+  const started = status === 'running' || status === 'succeeded';
+  return {
+    id: 'call-1',
+    assistantMessageId: 'message-assistant-1',
+    runId: 'assistant-run-1',
+    attempt: 1,
+    tool: { id: 'tool-1', label: 'Tool', description: 'Description' },
+    inputFields: [],
+    approvalReason: 'Reason',
+    status,
+    requestedAt: '2026-07-18T00:00:01.000Z',
+    decidedAt: decided ? '2026-07-18T00:00:02.000Z' : null,
+    startedAt: started ? '2026-07-18T00:00:03.000Z' : null,
+    endedAt: status === 'succeeded' ? '2026-07-18T00:00:04.000Z' : null,
+    result: status === 'succeeded'
+      ? { kind: 'success', summary: 'Done', output: 'ok', error: null, durationMs: 1 }
+      : null,
   };
 }
 
@@ -212,5 +235,24 @@ describe('ChatStreamingController', () => {
       controller.setActiveScope(scope.workspacePath, scope.conversationId);
       await expect(controller.startResponse(scope, vi.fn())).rejects.toMatchObject({ code: 'IPC_ERROR' });
     }
+  });
+
+  it('validates tool-call identity and rejects skipped tool transitions', async () => {
+    const requested = assistantMessage('awaitingApproval', {
+      assistant: { ...assistantMessage('awaitingApproval').assistant!, toolCalls: [toolCall('awaitingApproval')] },
+    });
+    const invalidSucceeded = assistantMessage('streaming', {
+      assistant: { ...assistantMessage('streaming').assistant!, toolCalls: [toolCall('succeeded')] },
+    });
+    const service = createService({
+      startResponse: vi.fn(async (_input, listener) => {
+        listener({ kind: 'toolRequested', message: requested });
+        listener({ kind: 'toolSucceeded', message: invalidSucceeded });
+        return result(assistantMessage('completed'));
+      }),
+    });
+    const controller = new ChatStreamingController(service);
+    controller.setActiveScope(scope.workspacePath, scope.conversationId);
+    await expect(controller.startResponse(scope, vi.fn())).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 });

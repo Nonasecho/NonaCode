@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
-import { CHAT_STREAM_FAILURE_PROMPT_FIXTURE } from '../mocks/fixtures/chatStreamingFixtures';
+import {
+  CHAT_STREAM_FAILURE_PROMPT_FIXTURE,
+  CHAT_TOOL_APPROVAL_PROMPT_FIXTURE,
+} from '../mocks/fixtures/chatStreamingFixtures';
 
 function renderAppShell() {
   const services = createAppServices({
@@ -161,7 +164,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
   });
 
-  it('automatically streams an assistant response and locks duplicate sends until completion', async () => {
+  it('automatically streams an assistant response and drains one queued follow-up in FIFO order', async () => {
     const { services } = renderAppShellWithServices();
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
@@ -172,9 +175,11 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
 
     expect(await screen.findByRole('button', { name: '停止响应' })).toBeInTheDocument();
-    expect(textarea).toBeDisabled();
+    expect(textarea).toBeEnabled();
     expect(screen.queryByRole('button', { name: '发送消息' })).not.toBeInTheDocument();
-    fireEvent.keyDown(textarea, { key: 'Enter' });
+    fireEvent.change(textarea, { target: { value: 'Queued follow-up turn' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+    expect(await screen.findByText('Queued follow-up turn', {}, { timeout: 3_000 })).toBeInTheDocument();
     expect(sendMessage).toHaveBeenCalledTimes(1);
 
     await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(1));
@@ -185,6 +190,11 @@ describe('AppShell', () => {
       expect(screen.getByLabelText('响应用量')).toHaveTextContent('96 输入 · 18 输出 · 114 tokens · 230 ms');
       expect(textarea).toBeEnabled();
     }, { timeout: 3_000 });
+    await waitFor(() => {
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(startResponse).toHaveBeenCalledTimes(2);
+    }, { timeout: 3_000 });
+    expect(await screen.findByText('Queued follow-up turn')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
   });
 
@@ -208,7 +218,7 @@ describe('AppShell', () => {
         usage: { inputTokens: 96 },
       },
     });
-    expect(terminal.message.content).not.toContain('typed Mock streaming');
+    expect(terminal.message.assistant?.status).toBe('stopped');
     await waitFor(() => expect(listMessages.mock.calls.length).toBeGreaterThanOrEqual(3));
     await listMessages.mock.results.at(-1)!.value;
     await waitFor(() => {
@@ -216,6 +226,58 @@ describe('AppShell', () => {
       expect(screen.getByRole('button', { name: '重试响应' })).toBeEnabled();
       expect(textarea).toBeEnabled();
     }, { timeout: 3_000 });
+  });
+
+  it('approves a pending Mock tool call and renders the typed result in the same assistant response', async () => {
+    const { services } = renderAppShellWithServices();
+    const decideToolCall = vi.spyOn(services.chatToolApproval, 'decideToolCall');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: CHAT_TOOL_APPROVAL_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    const approve = await screen.findByRole(
+      'button',
+      { name: '批准工具调用 检查工作区状态' },
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByText('mock-secret')).not.toBeInTheDocument();
+    expect(screen.getByText('••••••••')).toBeInTheDocument();
+    fireEvent.click(approve);
+    await waitFor(() => expect(decideToolCall).toHaveBeenCalledTimes(1));
+    const completed = await startResponse.mock.results[0].value;
+    expect(completed.message.assistant).toMatchObject({
+      status: 'completed',
+      toolCalls: [{ status: 'succeeded', result: { kind: 'success' } }],
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
+      expect(screen.getByText(/0 blocking issues/)).toBeInTheDocument();
+      expect(screen.getByText('响应完成')).toBeInTheDocument();
+    }, { timeout: 3_000 });
+  });
+
+  it('pauses queued turns on explicit stop and drains them only after resume', async () => {
+    const { services } = renderAppShellWithServices();
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: 'Stop current turn before queued follow-up' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await screen.findByRole('button', { name: '停止响应' });
+
+    fireEvent.change(textarea, { target: { value: 'Queued until explicit resume' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+    expect(await screen.findByText('Queued until explicit resume')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '停止响应' }));
+    const resume = await screen.findByRole('button', { name: '恢复发送队列' });
+    await new Promise((resolve) => window.setTimeout(resolve, 300));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(resume);
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+    expect(await screen.findByText('Queued until explicit resume')).toBeInTheDocument();
   });
 
   it('retries a failed response in the same transcript slot with a new attempt', async () => {
@@ -277,6 +339,31 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
     expect(await screen.findByText('当前响应由 typed Mock streaming 事件逐段生成。')).toBeInTheDocument();
     expect(await screen.findByText('响应完成')).toBeInTheDocument();
+  });
+
+  it('rehydrates a pending tool approval after a conversation switch and follows it to completion', async () => {
+    renderAppShell();
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: CHAT_TOOL_APPROVAL_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByRole(
+      'button',
+      { name: '批准工具调用 检查工作区状态' },
+      { timeout: 3_000 },
+    )).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    expect(await screen.findByText('请确认这个文件不是 adapter 生成的。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '批准工具调用 检查工作区状态' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
+    const approve = await screen.findByRole('button', { name: '批准工具调用 检查工作区状态' });
+    fireEvent.click(approve);
+    await waitFor(() => {
+      expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
+      expect(screen.getByText('响应完成')).toBeInTheDocument();
+    }, { timeout: 3_000 });
   });
 
   it('keeps generated assistant content out of user-only history search', async () => {

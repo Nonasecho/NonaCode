@@ -36,7 +36,8 @@
     "07-18-mock-conversation-catalog-ui",
     "07-18-mock-chat-transcript-ui",
     "07-18-mock-chat-composer-context-ui",
-    "07-18-mock-chat-streaming-ui"
+    "07-18-mock-chat-streaming-ui",
+    "07-18-mock-chat-tool-approval-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

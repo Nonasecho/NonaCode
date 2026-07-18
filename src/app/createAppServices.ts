@@ -8,6 +8,8 @@ import type { HistorySearchService } from '../contracts/HistorySearchService';
 import type { ChatTranscriptService } from '../contracts/ChatTranscriptService';
 import type { ChatComposerService } from '../contracts/ChatComposerService';
 import type { ChatStreamingService } from '../contracts/ChatStreamingService';
+import type { ChatToolApprovalService } from '../contracts/ChatToolApprovalService';
+import type { ChatTurnQueueService } from '../contracts/ChatTurnQueueService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -23,6 +25,7 @@ import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { MockChatComposerService } from '../services/MockChatComposerService';
 import { MockChatStreamingService } from '../services/MockChatStreamingService';
+import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 
@@ -36,6 +39,8 @@ export interface AppServices {
   chatTranscript: ChatTranscriptService;
   chatComposer: ChatComposerService;
   chatStreaming: ChatStreamingService;
+  chatToolApproval: ChatToolApprovalService;
+  chatTurnQueue: ChatTurnQueueService;
   platform: PlatformPort;
 }
 
@@ -61,7 +66,9 @@ export function createAppServices(config: RuntimeConfig): AppServices {
   const historySearchService: HistorySearchService = new MockHistorySearchService(runtime, chatMessageStore);
   const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime, chatMessageStore);
   const chatComposerService: ChatComposerService = new MockChatComposerService(runtime, chatMessageStore);
-  const chatStreamingService: ChatStreamingService = new MockChatStreamingService(runtime, chatMessageStore);
+  const chatStreamingService = new MockChatStreamingService(runtime, chatMessageStore);
+  const chatToolApprovalService: ChatToolApprovalService = chatStreamingService;
+  const chatTurnQueueService: ChatTurnQueueService = new MockChatTurnQueueService(runtime);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -77,6 +84,8 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     chatTranscript: chatTranscriptService,
     chatComposer: chatComposerService,
     chatStreaming: chatStreamingService,
+    chatToolApproval: chatToolApprovalService,
+    chatTurnQueue: chatTurnQueueService,
     platform: platformPort,
   };
 }

@@ -1,4 +1,5 @@
 import { cloneChatMessage, type ChatMessage } from '../domain/chatTranscript';
+import { chatToolCallsFollow, chatToolCallsMatchOwner } from '../domain/chatTools';
 import { AppError } from '../shared/types';
 import { chatMessageFixture } from './fixtures/chatTranscriptFixtures';
 
@@ -90,6 +91,15 @@ export class MockChatMessageStore implements ChatMessageStore {
     if (message.assistant.attempt > existing.assistant.attempt + 1) {
       throw new AppError('VALIDATION_ERROR', 'Assistant attempt must advance one step at a time');
     }
+    if (message.assistant.attempt === existing.assistant.attempt && !chatToolCallsFollow(
+      existing.assistant.toolCalls,
+      message.assistant.toolCalls,
+    )) {
+      throw new AppError('VALIDATION_ERROR', 'Assistant tool calls violate identity or transition ordering');
+    }
+    if (message.assistant.attempt === existing.assistant.attempt + 1 && (message.assistant.toolCalls?.length ?? 0) > 0) {
+      throw new AppError('VALIDATION_ERROR', 'A new assistant attempt must reset tool calls');
+    }
     validateAssistantAssociation(message, this.messages);
     const stored = cloneChatMessage(message);
     this.messages[index] = stored;
@@ -110,6 +120,14 @@ function validateAssistantAssociation(message: ChatMessage, messages: readonly C
   }
   if (!message.assistant) {
     return;
+  }
+  if (!chatToolCallsMatchOwner(
+    message.assistant.toolCalls,
+    message.id,
+    message.assistant.runId,
+    message.assistant.attempt,
+  )) {
+    throw new AppError('VALIDATION_ERROR', 'Assistant tool calls do not match their owning response');
   }
   const trigger = messages.find((item) =>
     item.id === message.assistant?.triggerMessageId &&

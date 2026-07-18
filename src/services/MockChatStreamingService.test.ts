@@ -7,6 +7,11 @@ import {
 import type { ChatMessage } from '../domain/chatTranscript';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { CHAT_STREAM_FAILURE_PROMPT_FIXTURE } from '../mocks/fixtures/chatStreamingFixtures';
+import {
+  CHAT_TOOL_APPROVAL_PROMPT_FIXTURE,
+  CHAT_TOOL_FAILURE_PROMPT_FIXTURE,
+} from '../mocks/fixtures/chatStreamingFixtures';
+import { chatToolDecisionInput, chatToolFollowInput, chatToolScopeInput } from '../domain/chatTools';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockChatStreamingService } from './MockChatStreamingService';
 
@@ -120,6 +125,36 @@ describe('MockChatStreamingService', () => {
     expect(untrackedUpdates.at(-1)?.kind).toBe('completed');
   });
 
+  it('returns the canonical terminal result when a scope run finishes before follow subscription', async () => {
+    const pending = service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-architecture-user-11',
+      'gpt-5-codex',
+      'agent',
+    ), (update) => updates.push(update));
+    await vi.advanceTimersByTimeAsync(246);
+
+    const stateRequest = service.getScopeState(chatToolScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    ));
+    await vi.advanceTimersByTimeAsync(10);
+    const state = await stateRequest;
+    expect(state.message?.assistant?.status).toBe('streaming');
+
+    const following = service.followScope(chatToolFollowInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      state.message!.id,
+    ), vi.fn());
+    await vi.advanceTimersByTimeAsync(5);
+
+    const completed = await pending;
+    await expect(following).resolves.toEqual(completed);
+    expect(completed.message.assistant?.status).toBe('completed');
+  });
+
   it('stops an active response while preserving the latest partial snapshot', async () => {
     const start = service.startResponse(startChatResponseInput(
       '/mock/workspace',
@@ -213,6 +248,164 @@ describe('MockChatStreamingService', () => {
     expect(completed.message.assistant?.runId).not.toBe(failed.message.assistant?.runId);
     expect(completed.message.content).toContain('本次 attempt 已完成');
     expect(store.listMessages().filter((message) => message.id === failed.message.id)).toHaveLength(1);
+  });
+
+  it('waits for approval, marks sensitive typed input, and completes after Mock success', async () => {
+    store.append(userMessage('message-tool-user', CHAT_TOOL_APPROVAL_PROMPT_FIXTURE, 13));
+    const pending = service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-tool-user',
+      'gpt-5-codex',
+      'agent',
+    ), (update) => updates.push(update));
+    await vi.advanceTimersByTimeAsync(105);
+
+    const requested = updates.at(-1)!.message;
+    expect(updates.map((update) => update.kind)).toEqual(['started', 'thinkingDelta', 'toolRequested']);
+    expect(requested.assistant?.status).toBe('awaitingApproval');
+    expect(requested.assistant?.toolCalls?.[0]).toMatchObject({
+      status: 'awaitingApproval',
+      tool: { id: 'workspace.inspect' },
+    });
+    expect(requested.assistant?.toolCalls?.[0].inputFields).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'token', sensitive: true })]),
+    );
+
+    const state = service.getScopeState(chatToolScopeInput('/mock/workspace', 'conversation-architecture'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect((await state).message?.id).toBe(requested.id);
+    const followerUpdates: ChatStreamingUpdate[] = [];
+    const following = service.followScope(chatToolFollowInput(
+      requested.workspacePath,
+      requested.conversationId,
+      requested.id,
+    ), (update) => followerUpdates.push(update));
+    await vi.advanceTimersByTimeAsync(5);
+    const toolCall = requested.assistant!.toolCalls![0];
+    const approval = service.decideToolCall(chatToolDecisionInput(
+      requested.workspacePath,
+      requested.conversationId,
+      requested.id,
+      requested.assistant!.runId,
+      requested.assistant!.attempt,
+      toolCall.id,
+      'approve',
+    ));
+    await vi.advanceTimersByTimeAsync(15);
+    expect((await approval).message.assistant?.toolCalls?.[0].status).toBe('approved');
+    await vi.advanceTimersByTimeAsync(140);
+    const completed = await pending;
+    await expect(following).resolves.toEqual(completed);
+
+    expect(updates.map((update) => update.kind)).toEqual([
+      'started',
+      'thinkingDelta',
+      'toolRequested',
+      'toolApproved',
+      'toolStarted',
+      'toolSucceeded',
+      'contentDelta',
+      'usage',
+      'completed',
+    ]);
+    expect(completed.message.assistant).toMatchObject({
+      status: 'completed',
+      toolCalls: [{ status: 'succeeded', result: { kind: 'success', durationMs: 65 } }],
+    });
+    expect(followerUpdates.map((update) => update.kind)).toEqual([
+      'toolApproved',
+      'toolStarted',
+      'toolSucceeded',
+      'contentDelta',
+      'usage',
+      'completed',
+    ]);
+  });
+
+  it('records a rejected result and completes without executing the Mock tool', async () => {
+    store.append(userMessage('message-tool-reject', CHAT_TOOL_APPROVAL_PROMPT_FIXTURE, 13));
+    const pending = service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-tool-reject',
+      'claude-sonnet',
+      'plan',
+    ), (update) => updates.push(update));
+    await vi.advanceTimersByTimeAsync(105);
+    const requested = updates.at(-1)!.message;
+    const call = requested.assistant!.toolCalls![0];
+    const rejection = service.decideToolCall(chatToolDecisionInput(
+      requested.workspacePath,
+      requested.conversationId,
+      requested.id,
+      requested.assistant!.runId,
+      1,
+      call.id,
+      'reject',
+    ));
+    await vi.advanceTimersByTimeAsync(15);
+    expect((await rejection).message.assistant?.toolCalls?.[0]).toMatchObject({ status: 'rejected', result: { kind: 'denied' } });
+    await vi.advanceTimersByTimeAsync(55);
+    const completed = await pending;
+    expect(completed.message.assistant?.status).toBe('completed');
+    expect(updates.map((update) => update.kind)).not.toContain('toolStarted');
+    expect(completed.message.content).toContain('没有执行工具');
+  });
+
+  it('keeps tool execution failure as typed result and stops pending approval as cancelled', async () => {
+    store.append(userMessage('message-tool-failure', CHAT_TOOL_FAILURE_PROMPT_FIXTURE, 13));
+    const failing = service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-tool-failure',
+      'gemini-pro',
+      'ask',
+    ), (update) => updates.push(update));
+    await vi.advanceTimersByTimeAsync(105);
+    const requested = updates.at(-1)!.message;
+    const call = requested.assistant!.toolCalls![0];
+    const approval = service.decideToolCall(chatToolDecisionInput(
+      requested.workspacePath,
+      requested.conversationId,
+      requested.id,
+      requested.assistant!.runId,
+      1,
+      call.id,
+      'approve',
+    ));
+    await vi.advanceTimersByTimeAsync(15);
+    await approval;
+    await vi.advanceTimersByTimeAsync(155);
+    const completed = await failing;
+    expect(completed.message.assistant).toMatchObject({
+      status: 'completed',
+      toolCalls: [{ status: 'failed', result: { kind: 'error', error: 'Mock tool execution failed' } }],
+    });
+
+    store.append(userMessage('message-tool-stop', CHAT_TOOL_APPROVAL_PROMPT_FIXTURE, 15));
+    updates = [];
+    const stoppingRun = service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-tool-stop',
+      'gpt-5-codex',
+      'agent',
+    ), (update) => updates.push(update));
+    await vi.advanceTimersByTimeAsync(105);
+    const waiting = updates.at(-1)!.message;
+    const stop = service.stopResponse(chatResponseActionInput(
+      waiting.workspacePath,
+      waiting.conversationId,
+      waiting.id,
+    ));
+    await vi.advanceTimersByTimeAsync(15);
+    const [, stopped] = await Promise.all([stoppingRun, stop]);
+    expect(stopped.message.assistant).toMatchObject({
+      status: 'stopped',
+      toolCalls: [{ status: 'cancelled', result: { kind: 'cancelled' } }],
+    });
+    expect(updates.at(-1)?.kind).toBe('toolCancelled');
   });
 
   it('converts an injected post-append runtime error into a visible failed terminal state', async () => {

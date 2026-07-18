@@ -6,16 +6,22 @@ import {
   isRetryableChatAssistantStatus,
 } from '../../domain/chatStreaming';
 import type { ChatMessage } from '../../domain/chatTranscript';
+import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
+import { ChatToolCallPanel } from '../chat-tools/ChatToolCallPanel';
 
 export function ChatAssistantResponsePanel({
   message,
   actionPending,
+  toolActionCallId,
   onRetry,
+  onToolDecision,
   children,
 }: {
   message: ChatMessage;
   actionPending: boolean;
+  toolActionCallId?: string | null;
   onRetry?: (message: ChatMessage) => void;
+  onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
   children: ReactNode;
 }) {
   const assistant = message.assistant;
@@ -55,6 +61,15 @@ export function ChatAssistantResponsePanel({
           ) : null}
         </section>
       ) : null}
+
+      {assistant.toolCalls?.map((call) => (
+        <ChatToolCallPanel
+          key={call.id}
+          call={call}
+          actionPending={toolActionCallId === call.id}
+          onDecision={onToolDecision ? (target, decision) => onToolDecision(message, target, decision) : undefined}
+        />
+      ))}
 
       <div className="min-w-0">
         {children}

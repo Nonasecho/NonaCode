@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever a successful Chat composer send starts an assistant response, a Mock fixture publishes thinking/content/usage snapshots, the user stops or retries a response, or AppShell projects an active assistant message into the transcript. C05 is Mock-first; provider SDKs, transport streaming, tool calls/approval/queues (C06), and context compaction/checkpoints (C07) remain separate.
+Use this contract whenever a successful Chat composer send starts an assistant response, a Mock fixture publishes thinking/content/usage snapshots, the user stops or retries a response, or AppShell projects an active assistant message into the transcript. C05 is Mock-first and C06 extends the same snapshot lifecycle with structured tool activity; follow `chat-tool-queue-contract.md` for approval/result/queue behavior. Provider SDKs, transport streaming, and context compaction/checkpoints (C07) remain separate.
 
 ## 2. Signatures
 
@@ -33,14 +33,16 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 ## 3. Contracts
 
 - Assistant metadata is optional on legacy messages and required for C05 responses: `triggerMessageId`, `runId`, `attempt`, `status`, `thinking`, `modelId`, `modeId`, `usage`, `startedAt`, `updatedAt`, `endedAt`, and `error`.
-- Status is `pending | thinking | streaming | completed | stopped | failed`. Only the last three are terminal. `usage` is fixture-owned `{ inputTokens, outputTokens, totalTokens, elapsedMs }`; React never estimates tokens, duration, or billing.
+- Status is `pending | thinking | streaming | awaitingApproval | toolRunning | completed | stopped | failed`. Only the last three are terminal. `usage` is fixture-owned `{ inputTokens, outputTokens, totalTokens, elapsedMs }`; React never estimates tokens, duration, or billing.
 - Start validates the same-scope trigger user message and composer model/mode, appends one empty assistant message at the next sequence, and emits `started -> thinkingDelta* -> contentDelta* -> usage -> completed|failed`.
 - Active-run identity is message-local. A monotonic generation may distinguish replacement/reset of the same assistant slot, but starting another workspace/conversation must not invalidate an existing run. Cancellation checks read the registered `activeRuns.get(assistantMessageId)` entry, not one global current-generation value.
 - Stop waits for the owning run, preserves its latest thinking/content/usage snapshot, and returns `stopped`; it never fabricates completion or appends a second row.
 - Retry is allowed only for current-scope `stopped|failed`. It keeps message ID, scope, sequence, created time, and trigger association; increments `attempt`, assigns a new `runId`, clears old partial/error/usage, and replaces the same store slot.
+- C06 tool updates are full assistant snapshots and follow the immutable owner/order and legal-transition rules in `chat-tool-queue-contract.md`. Stop cancels active tool calls; retry clears old attempt tool calls before publishing the new run.
 - `ChatStreamingController` owns the active scope and response epoch. It validates update kind/status, immutable identity, prefix growth, monotonic usage, terminal results, and stale success/failure. React consumes validated full snapshots rather than replaying deltas.
 - AppShell marks the response active before the first update, so the composer cannot send a second turn. The composer action becomes `停止响应`; stopping/retrying has a distinct pending lock. Terminal snapshots refresh the canonical transcript while the live row remains an upsert projection.
 - Scope changes clear the current live/action projection and invalidate callbacks. The service may finish the old run in the background; reopening that scope reads its canonical partial/terminal message. Late events/errors never enter the new scope.
+- Tool-aware rehydration uses `getScopeState` plus `followScope`. A run that becomes terminal between those calls must return its canonical terminal snapshot so `responseActive` cannot remain stuck.
 - Transcript follow state starts for a new live message and remains active across rich-content/bitmap/Mermaid size changes through a content `ResizeObserver`. Only explicit user wheel/scrollbar intent may disable follow; layout-driven or programmatic scroll events must not do so. The last live/terminal row must remain above the absolute composer.
 - The deterministic failure fixture trigger is `演示 assistant streaming 失败与重试`: attempt one fails with partial content and attempt two completes. C02 search still filters `role === 'user'` before pagination.
 
@@ -74,7 +76,8 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 
 - Store/domain: detached deep clones, same-scope trigger association, immutable replacement identity, attempt/run rules, reset, and user metadata rejection.
 - Mock service: lifecycle event order, progressive snapshots/usage, two-scope concurrent completion, stop preservation, deterministic failure, same-slot retry, injected post-append failure, validation, and reset.
-- Controller: active-scope rejection, update/result validation, replacement epoch, stale start/stop/retry success and failure, prefix/usage monotonicity, and terminal enforcement.
+- Controller: active-scope rejection, update/result validation, replacement epoch, stale start/stop/retry success and failure, prefix/usage/tool-transition monotonicity, and terminal enforcement.
+- C06 approval follow: pending scope lookup, follower updates, switch-away stale suppression, and terminal fallback when completion wins the subscription race.
 - Transcript/response panel: pending/thinking/streaming/completed/stopped/failed, disclosure behavior, cursor, usage/error, retry lock, live upsert, ResizeObserver follow, and explicit user scroll-away.
 - Composer/AppShell: automatic start, duplicate-send lock, stop action, failed same-slot retry, scope stale isolation/canonical reload, user-only search, and Pipeline separation.
 - Full/visual gates: hardcoding, all Vitest tests, build, diff, task validation, plus 1440x900 and 1024x768 thinking/streaming/stopped/completed captures. Assert root horizontal overflow is zero, response/retry controls do not overlap, and last-message clearance above the composer is non-negative.

@@ -1,0 +1,43 @@
+{
+  "id": "mock-chat-tool-approval-ui",
+  "name": "mock-chat-tool-approval-ui",
+  "title": "Mock chat tool approval and queue flows",
+  "description": "实现确定性 Mock tool call、逐次审批、tool result 与会话内 turn queue，并延续 C05 assistant lifecycle。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "chat-tool-approval-ui",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-18",
+  "completedAt": null,
+  "branch": "feat/mock-chat-tool-approval-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/chatTranscript.ts",
+    "src/domain/chatStreaming.ts",
+    "src/mocks/chatMessageStore.ts",
+    "src/features/chat-streaming",
+    "src/features/chat-composer",
+    "src/features/chat",
+    "src/app/AppShell.tsx"
+  ],
+  "notes": "C06；只实现 Mock tool invocation/approval/result 与 turn queue。持久 system-tool 权限属于 S02，真实 terminal/MCP/tool execution 属于后续任务。",
+  "meta": {
+    "roadmap_id": "C06",
+    "depends_on": [
+      "C05",
+      "F03"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock tool approval and queue flows",
+    "required_trailer": "Task-Id: C06"
+  }
+}

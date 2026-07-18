@@ -9,9 +9,11 @@ const HIGHLIGHT_DURATION_MS = 1800;
 export function LocatedHistorySegment({
   segment,
   onClose,
+  queueVisible = false,
 }: {
   segment: HistoryMessageSegment;
   onClose: () => void;
+  queueVisible?: boolean;
 }) {
   const targetRef = useRef<HTMLDivElement | null>(null);
   const [highlighted, setHighlighted] = useState(true);
@@ -46,7 +48,7 @@ export function LocatedHistorySegment({
         {targetMessage ? `已定位到消息：${targetMessage.content}` : '已定位到历史消息'}
       </p>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[232px] pt-6">
+      <div className={`min-h-0 flex-1 overflow-y-auto px-6 pt-6 ${queueVisible ? 'pb-[356px]' : 'pb-[232px]'}`}>
         <div className="mx-auto max-w-[720px] space-y-2">
           {segment.messages.map((message) => {
             const target = message.id === segment.targetMessageId;

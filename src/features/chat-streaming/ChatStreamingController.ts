@@ -11,6 +11,7 @@ import {
   type StartChatResponseInput,
 } from '../../domain/chatStreaming';
 import { cloneChatMessage, type ChatMessage } from '../../domain/chatTranscript';
+import { chatToolCallsFollow, chatToolCallsMatchOwner } from '../../domain/chatTools';
 import { AppError } from '../../shared/types';
 
 type StreamingRequestInput = StartChatResponseInput | ChatResponseActionInput;
@@ -65,7 +66,7 @@ export class ChatStreamingController {
       if (!this.isCurrent(epoch, input)) {
         return null;
       }
-      validateStreamingResult(result, input, input.assistantMessageId);
+      validateChatStreamingResult(result, input, input.assistantMessageId);
       if (!result.message.assistant || !isStoppedChatAssistantStatus(result.message.assistant.status)) {
         throw new AppError('IPC_ERROR', 'Chat streaming stop returned a non-stopped response');
       }
@@ -91,7 +92,7 @@ export class ChatStreamingController {
       if (!this.isCurrent(epoch, input)) {
         return;
       }
-      validateStreamingUpdate(update, input, expectedMessageId, streamState.previous);
+      validateChatStreamingUpdate(update, input, expectedMessageId, streamState.previous);
       streamState.previous = cloneChatMessage(update.message);
       onUpdate(update);
     };
@@ -100,7 +101,7 @@ export class ChatStreamingController {
       if (!this.isCurrent(epoch, input)) {
         return null;
       }
-      validateStreamingResult(result, input, expectedMessageId);
+      validateChatStreamingResult(result, input, expectedMessageId);
       if (streamState.previous && streamState.previous.id !== result.message.id) {
         throw new AppError('IPC_ERROR', 'Chat streaming result does not match the update stream');
       }
@@ -129,13 +130,13 @@ export class ChatStreamingController {
   }
 }
 
-function validateStreamingUpdate(
+export function validateChatStreamingUpdate(
   update: ChatStreamingUpdate,
   input: StreamingRequestInput,
   expectedMessageId: string | null,
   previous: ChatMessage | null,
 ): void {
-  validateAssistantMessage(update.message, input, expectedMessageId);
+  validateChatStreamingAssistantMessage(update.message, input, expectedMessageId);
   const assistant = update.message.assistant!;
   if (!chatStreamingUpdateMatchesStatus(update.kind, assistant.status)) {
     throw new AppError('IPC_ERROR', 'Chat streaming update kind does not match assistant status');
@@ -149,7 +150,8 @@ function validateStreamingUpdate(
       previousAssistant.runId !== assistant.runId ||
       previousAssistant.attempt !== assistant.attempt ||
       !update.message.content.startsWith(previous.content) ||
-      !assistant.thinking.startsWith(previousAssistant.thinking)
+      !assistant.thinking.startsWith(previousAssistant.thinking) ||
+      !chatToolCallsFollow(previousAssistant.toolCalls, assistant.toolCalls)
     ) {
       throw new AppError('IPC_ERROR', 'Chat streaming update violates response identity or prefix ordering');
     }
@@ -163,7 +165,7 @@ function validateStreamingUpdate(
   }
 }
 
-function validateStreamingResult(
+export function validateChatStreamingResult(
   result: ChatStreamingResult,
   input: StreamingRequestInput,
   expectedMessageId: string | null,
@@ -171,13 +173,13 @@ function validateStreamingResult(
   if (result.workspacePath !== input.workspacePath || result.conversationId !== input.conversationId) {
     throw new AppError('IPC_ERROR', 'Chat streaming service returned an invalid result scope');
   }
-  validateAssistantMessage(result.message, input, expectedMessageId);
+  validateChatStreamingAssistantMessage(result.message, input, expectedMessageId);
   if (!isTerminalChatAssistantStatus(result.message.assistant!.status)) {
     throw new AppError('IPC_ERROR', 'Chat streaming service returned a non-terminal result');
   }
 }
 
-function validateAssistantMessage(
+export function validateChatStreamingAssistantMessage(
   message: ChatMessage,
   input: StreamingRequestInput,
   expectedMessageId: string | null,
@@ -195,6 +197,7 @@ function validateAssistantMessage(
     (!expectedMessageId || message.id === expectedMessageId) &&
     (!expectedTrigger || assistant!.triggerMessageId === expectedTrigger) &&
     usageIsValid(assistant!.usage) &&
+    chatToolCallsMatchOwner(assistant!.toolCalls, message.id, assistant!.runId, assistant!.attempt) &&
     (isTerminalChatAssistantStatus(assistant!.status) ? assistant!.endedAt !== null : assistant!.endedAt === null) &&
     chatAssistantErrorMatchesStatus(assistant!.status, assistant!.error);
   if (!valid) {

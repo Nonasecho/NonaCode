@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
 import type { ChatMessage } from '../../domain/chatTranscript';
+import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
 import { chatTranscriptInput } from '../../domain/chatTranscript';
 import type { ChatTranscriptController } from './ChatTranscriptController';
 import { ChatMessageContent } from './ChatMessageContent';
@@ -15,7 +16,10 @@ export interface ChatTranscriptPanelProps {
   refreshVersion?: number;
   liveMessage?: ChatMessage | null;
   assistantActionMessageId?: string | null;
+  toolActionCallId?: string | null;
+  queueVisible?: boolean;
   onRetryAssistant?: (message: ChatMessage) => void;
+  onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
 }
 
 export function ChatTranscriptPanel({
@@ -26,7 +30,10 @@ export function ChatTranscriptPanel({
   refreshVersion = 0,
   liveMessage = null,
   assistantActionMessageId = null,
+  toolActionCallId = null,
+  queueVisible = false,
   onRetryAssistant,
+  onToolDecision,
 }: ChatTranscriptPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -194,7 +201,7 @@ export function ChatTranscriptPanel({
 
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[232px] pt-5"
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 ${queueVisible ? 'pb-[356px]' : 'pb-[232px]'}`}
         onWheel={updateLiveFollowIntent}
         onScroll={handleLiveScroll}
         onPointerDown={() => { pointerScrollingRef.current = true; }}
@@ -264,7 +271,9 @@ export function ChatTranscriptPanel({
                       <ChatAssistantResponsePanel
                         message={message}
                         actionPending={assistantActionMessageId === message.id}
+                        toolActionCallId={toolActionCallId}
                         onRetry={onRetryAssistant}
+                        onToolDecision={onToolDecision}
                       >
                         <ChatMessageContent content={message.content} />
                       </ChatAssistantResponsePanel>

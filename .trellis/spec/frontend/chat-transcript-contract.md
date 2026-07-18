@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code lists conversation messages, prepends older transcript pages, renders Markdown-rich Chat content, projects a C05 live assistant snapshot, or reuses message content inside a C02 locator. The transcript remains a Mock-first read projection; C04 appends user messages and C05 replaces assistant snapshots through separate write contracts. Tool calls (C06), compaction (C07), Rust storage, and a real Tauri Chat adapter are separate work.
+Use this contract whenever frontend code lists conversation messages, prepends older transcript pages, renders Markdown-rich Chat content, projects a C05/C06 live assistant snapshot, or reuses message content inside a C02 locator. The transcript remains a Mock-first read projection; C04 appends user messages and C05/C06 replace assistant snapshots through separate write contracts. Follow `chat-tool-queue-contract.md` for structured tool activity and queue clearance. Compaction (C07), Rust storage, and a real Tauri Chat adapter are separate work.
 
 ## 2. Signatures
 
@@ -37,12 +37,14 @@ interface ChatTranscriptPage {
 - `chatMessageFixture` is the canonical seed. At runtime `MockChatMessageStore` is the message source for C02 search, C03 transcript, and C04 send; `createAppServices` injects one shared instance. Do not duplicate message content, IDs, sequences, or workspace/conversation ownership.
 - Transcript reads the message source on every request. After a current-scope C04 send, AppShell increments `refreshVersion`; the panel reloads latest messages and scrolls the accepted user message above the fixed composer.
 - A C05 `liveMessage` upserts by message ID over the paged row and sorts by sequence. The panel never replays stream deltas or retains duplicate retry attempts.
+- C06 tool calls render inside `ChatAssistantResponsePanel`, after thinking and before assistant content. They never create independent transcript rows or alter message sequence/search eligibility.
 - `ChatTranscriptController` owns active scope plus a replacement-request epoch. A newer request or scope change makes both late fulfillment and late rejection resolve `null`. A current response must have matching scope, unique message IDs, strictly ascending sequence, and `total >= items.length`.
 - Older-page failure preserves visible messages and the retry cursor. Successful prepend deduplicates by ID, sorts by sequence, and restores the scroll offset relative to the old `scrollHeight`.
 - `ChatMessageContent` is the shared renderer for the transcript and C02 locator. Use `react-markdown`/GFM, `remark-math`/KaTeX, and Mermaid; do not handwrite Markdown, math, or diagram parsers.
 - Raw HTML is not enabled. Links allow relative/hash plus `http`, `https`, and `mailto`; images allow relative plus `http(s)`. Unsafe schemes become inert. External anchors use `target="_blank"` and `rel="noopener noreferrer"`.
 - Mermaid uses dynamic import, `startOnLoad: false`, `securityLevel: 'strict'`, a unique ID per effect execution, and late-result cancellation. Do not call Mermaid `bindFunctions` for untrusted transcript content.
 - Code, tables, Mermaid, formulas, long words, and images must overflow or wrap inside their own bounded container. Transcript and locator scroll areas reserve enough bottom padding for the absolute composer so the final message can scroll completely above it.
+- When the C06 queue tray is visible, transcript and locator use the larger bounded bottom clearance. At maximum tray height, the final message must still scroll above the tray/composer stack with non-negative measured clearance.
 - A new live response enables follow-to-bottom. Observe the transcript content wrapper with `ResizeObserver` so late Mermaid/image/rich-content growth cannot push the response under the composer. Disable follow only after explicit user wheel/scrollbar intent, not on layout-driven/programmatic scroll events.
 
 ## 4. Validation & Error Matrix
@@ -75,7 +77,7 @@ interface ChatTranscriptPage {
 - Controller: active-scope rejection, stale success, stale failure after replacement, response scope, duplicate IDs, sequence ordering, and impossible totals.
 - Renderer: GFM table/task list, fenced code, KaTeX, Mermaid success/failure, bitmap image, external-link attributes, unsafe link/image schemes, and raw HTML non-execution.
 - Panel: stable loading, empty, initial error/retry, older prepend, older error/retry preserving messages, scope change, and accessible controls/status.
-- C05 panel integration: live upsert, same-slot retry, response action lock, resize-driven follow, user scroll-away, and terminal message clearance above the composer.
+- C05/C06 panel integration: live upsert, same-slot retry, structured pending/success/failure/rejected/cancelled tool cards, response/tool action locks, resize-driven follow, user scroll-away, and terminal message clearance above composer/queue surfaces.
 - C02/C04/AppShell: canonical seed preserves published locator IDs/sequences and six `/mock/workspace` user results for `adapter` before send; accepted C04 message appears in transcript/search/locator; closing locator returns to active transcript; created conversation is empty.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, plus 1440x900 and 1024x768 browser screenshots. Assert root horizontal overflow is zero, final message clears the composer, Mermaid SVG has non-zero pixels/markup, KaTeX exists, and the bitmap has non-zero natural dimensions.
 

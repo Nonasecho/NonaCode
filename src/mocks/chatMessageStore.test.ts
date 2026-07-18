@@ -103,4 +103,48 @@ describe('MockChatMessageStore', () => {
       assistant: { ...assistantMessage().assistant!, runId: 'changed-run' },
     }))).toThrow('only on a new attempt');
   });
+
+  it('enforces tool ownership, append order and legal same-attempt transitions', () => {
+    const store = new MockChatMessageStore();
+    store.append(assistantMessage());
+    const pending = store.getMessage('/mock/workspace', 'conversation-architecture', 'message-assistant-new')!;
+    pending.assistant!.status = 'awaitingApproval';
+    pending.assistant!.toolCalls = [{
+      id: 'call-1',
+      assistantMessageId: pending.id,
+      runId: pending.assistant!.runId,
+      attempt: 1,
+      tool: { id: 'tool-1', label: 'Tool', description: 'Description' },
+      inputFields: [],
+      approvalReason: 'Reason',
+      status: 'awaitingApproval',
+      requestedAt: '2026-07-18T00:00:01.000Z',
+      decidedAt: null,
+      startedAt: null,
+      endedAt: null,
+      result: null,
+    }];
+    store.replaceAssistantMessage(pending);
+
+    const invalidJump = store.getMessage('/mock/workspace', 'conversation-architecture', pending.id)!;
+    invalidJump.assistant!.toolCalls![0] = {
+      ...invalidJump.assistant!.toolCalls![0],
+      status: 'succeeded',
+      decidedAt: '2026-07-18T00:00:02.000Z',
+      startedAt: '2026-07-18T00:00:02.000Z',
+      endedAt: '2026-07-18T00:00:03.000Z',
+      result: { kind: 'success', summary: 'Done', output: 'ok', error: null, durationMs: 1 },
+    };
+    expect(() => store.replaceAssistantMessage(invalidJump)).toThrow('transition ordering');
+
+    const wrongOwner = assistantMessage({
+      id: 'message-assistant-owner',
+      sequence: 14,
+      assistant: {
+        ...assistantMessage().assistant!,
+        toolCalls: [{ ...pending.assistant!.toolCalls![0], assistantMessageId: 'other-message' }],
+      },
+    });
+    expect(() => store.append(wrongOwner)).toThrow('owning response');
+  });
 });

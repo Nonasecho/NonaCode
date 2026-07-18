@@ -1,10 +1,13 @@
 import type { ChatComposerModeId } from './chatComposer';
 import type { ChatMessage } from './chatTranscript';
+import { cloneChatToolCalls, type ChatToolCallSnapshot } from './chatTools';
 
 export type ChatAssistantResponseStatus =
   | 'pending'
   | 'thinking'
   | 'streaming'
+  | 'awaitingApproval'
+  | 'toolRunning'
   | 'completed'
   | 'stopped'
   | 'failed';
@@ -29,6 +32,7 @@ export interface ChatAssistantResponseSnapshot {
   updatedAt: string;
   endedAt: string | null;
   error: string | null;
+  toolCalls?: ChatToolCallSnapshot[];
 }
 
 export interface StartChatResponseInput {
@@ -51,6 +55,13 @@ export type ChatStreamingUpdateKind =
   | 'thinkingDelta'
   | 'contentDelta'
   | 'usage'
+  | 'toolRequested'
+  | 'toolApproved'
+  | 'toolRejected'
+  | 'toolStarted'
+  | 'toolSucceeded'
+  | 'toolFailed'
+  | 'toolCancelled'
   | 'completed'
   | 'stopped'
   | 'failed';
@@ -87,7 +98,11 @@ export function chatResponseActionInput(
 }
 
 export function isActiveChatAssistantStatus(status: ChatAssistantResponseStatus): boolean {
-  return status === 'pending' || status === 'thinking' || status === 'streaming';
+  return status === 'pending' ||
+    status === 'thinking' ||
+    status === 'streaming' ||
+    status === 'awaitingApproval' ||
+    status === 'toolRunning';
 }
 
 export function isTerminalChatAssistantStatus(status: ChatAssistantResponseStatus): boolean {
@@ -106,6 +121,8 @@ export function chatAssistantStatusLabel(status: ChatAssistantResponseStatus): s
   if (status === 'pending') return '等待响应';
   if (status === 'thinking') return '正在思考';
   if (status === 'streaming') return '正在生成';
+  if (status === 'awaitingApproval') return '等待工具批准';
+  if (status === 'toolRunning') return '工具执行中';
   if (status === 'completed') return '响应完成';
   if (status === 'stopped') return '已停止';
   return '响应失败';
@@ -118,6 +135,10 @@ export function chatStreamingUpdateMatchesStatus(
   if (kind === 'started' || kind === 'retryStarted') return status === 'pending';
   if (kind === 'thinkingDelta') return status === 'thinking';
   if (kind === 'contentDelta' || kind === 'usage') return status === 'streaming';
+  if (kind === 'toolRequested') return status === 'awaitingApproval';
+  if (kind === 'toolApproved' || kind === 'toolStarted') return status === 'toolRunning';
+  if (kind === 'toolRejected' || kind === 'toolSucceeded' || kind === 'toolFailed') return status === 'streaming';
+  if (kind === 'toolCancelled') return status === 'stopped';
   if (kind === 'completed') return status === 'completed';
   if (kind === 'stopped') return status === 'stopped';
   return status === 'failed';
@@ -137,5 +158,9 @@ export function cloneChatAssistantUsage(usage: ChatAssistantUsage | null): ChatA
 export function cloneChatAssistantResponse(
   response: ChatAssistantResponseSnapshot | undefined,
 ): ChatAssistantResponseSnapshot | undefined {
-  return response ? { ...response, usage: cloneChatAssistantUsage(response.usage) } : undefined;
+  return response ? {
+    ...response,
+    usage: cloneChatAssistantUsage(response.usage),
+    toolCalls: cloneChatToolCalls(response.toolCalls),
+  } : undefined;
 }

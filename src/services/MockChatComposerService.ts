@@ -1,11 +1,7 @@
 import type { ChatComposerService } from '../contracts/ChatComposerService';
 import {
-  MAX_CHAT_MESSAGE_LENGTH,
-  MAX_COMPOSER_ATTACHMENTS,
-  MAX_COMPOSER_ATTACHMENT_BYTES,
   cloneChatComposerContext,
   type ChatComposerConfiguration,
-  type ChatComposerContext,
   type ChatComposerScopeInput,
   type SendChatMessageInput,
   type SendChatMessageResult,
@@ -17,7 +13,7 @@ import {
   createComposerUserMessageFixture,
 } from '../mocks/fixtures/chatComposerFixtures';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
-import { AppError } from '../shared/types';
+import { canonicalizeChatSubmission, requireChatText } from '../mocks/chatComposerValidation';
 
 export class MockChatComposerService implements ChatComposerService {
   constructor(
@@ -27,22 +23,14 @@ export class MockChatComposerService implements ChatComposerService {
 
   async loadConfiguration(input: ChatComposerScopeInput): Promise<ChatComposerConfiguration> {
     await this.prepare('chatComposer.loadConfiguration', 45);
-    const workspacePath = requireText(input.workspacePath, 'workspace path');
-    const conversationId = requireText(input.conversationId, 'conversation ID');
+    const workspacePath = requireChatText(input.workspacePath, 'workspace path');
+    const conversationId = requireChatText(input.conversationId, 'conversation ID');
     return cloneChatComposerConfiguration(createChatComposerConfigurationFixture(workspacePath, conversationId));
   }
 
   async sendMessage(input: SendChatMessageInput): Promise<SendChatMessageResult> {
     await this.prepare('chatComposer.sendMessage', 70);
-    const workspacePath = requireText(input.workspacePath, 'workspace path');
-    const conversationId = requireText(input.conversationId, 'conversation ID');
-    const content = requireText(input.content, 'message content');
-    if (content.length > MAX_CHAT_MESSAGE_LENGTH) {
-      throw new AppError('VALIDATION_ERROR', `Message content cannot exceed ${MAX_CHAT_MESSAGE_LENGTH} characters`);
-    }
-
-    const configuration = createChatComposerConfigurationFixture(workspacePath, conversationId);
-    const acceptedContext = validateContext(input.context, configuration);
+    const { workspacePath, conversationId, content, acceptedContext } = canonicalizeChatSubmission(input);
     const message = createComposerUserMessageFixture(
       this.runtime.nextId('message-user'),
       workspacePath,
@@ -69,60 +57,4 @@ export class MockChatComposerService implements ChatComposerService {
     this.runtime.maybeThrow(operation);
     await this.runtime.delay(delayMs);
   }
-}
-
-function validateContext(
-  context: ChatComposerContext,
-  configuration: ChatComposerConfiguration,
-): ChatComposerContext {
-  const workingDirectory = configuration.workingDirectories.find(
-    (directory) => directory.path === context.workingDirectory,
-  );
-  if (!workingDirectory) {
-    throw new AppError('VALIDATION_ERROR', 'Working directory is outside the current composer configuration');
-  }
-  const model = configuration.models.find((option) => option.id === context.modelId);
-  if (!model) {
-    throw new AppError('VALIDATION_ERROR', 'Composer model is not available');
-  }
-  const mode = configuration.modes.find((option) => option.id === context.modeId);
-  if (!mode) {
-    throw new AppError('VALIDATION_ERROR', 'Composer mode is not available');
-  }
-  if (context.attachments.length > MAX_COMPOSER_ATTACHMENTS) {
-    throw new AppError('VALIDATION_ERROR', `Composer supports at most ${MAX_COMPOSER_ATTACHMENTS} attachments`);
-  }
-
-  const attachmentIds = new Set<string>();
-  const attachments = context.attachments.map((attachment) => {
-    if (attachmentIds.has(attachment.id)) {
-      throw new AppError('VALIDATION_ERROR', `Duplicate composer attachment: ${attachment.id}`);
-    }
-    attachmentIds.add(attachment.id);
-    const candidate = configuration.attachmentCandidates.find((item) => item.id === attachment.id);
-    if (!candidate) {
-      throw new AppError('VALIDATION_ERROR', `Composer attachment is not available: ${attachment.id}`);
-    }
-    return { ...candidate };
-  });
-
-  const totalBytes = attachments.reduce((total, attachment) => total + attachment.sizeBytes, 0);
-  if (totalBytes > MAX_COMPOSER_ATTACHMENT_BYTES) {
-    throw new AppError('VALIDATION_ERROR', 'Composer attachments exceed the 25 MiB limit');
-  }
-
-  return {
-    workingDirectory: workingDirectory.path,
-    modelId: model.id,
-    modeId: mode.id,
-    attachments,
-  };
-}
-
-function requireText(value: string, field: string): string {
-  const normalized = value.trim();
-  if (!normalized) {
-    throw new AppError('VALIDATION_ERROR', `${field} is required`);
-  }
-  return normalized;
 }
