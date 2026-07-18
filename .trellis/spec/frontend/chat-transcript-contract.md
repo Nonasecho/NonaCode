@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code lists conversation messages, prepends older transcript pages, renders Markdown-rich Chat content, or reuses message content inside a C02 locator. C03 is read-only and Mock-first. Composer context (C04), streaming (C05), tool calls (C06), compaction (C07), Rust storage, and a real Tauri Chat adapter are separate work.
+Use this contract whenever frontend code lists conversation messages, prepends older transcript pages, renders Markdown-rich Chat content, or reuses message content inside a C02 locator. The transcript remains a Mock-first read projection; C04 can append user messages through the separate composer contract. Streaming (C05), tool calls (C06), compaction (C07), Rust storage, and a real Tauri Chat adapter are separate work.
 
 ## 2. Signatures
 
@@ -34,7 +34,8 @@ interface ChatTranscriptPage {
 - Message identity is `(workspacePath, conversationId, id, sequence)`. A request and every returned item must remain inside the same workspace/conversation scope.
 - With no cursor, `listMessages` returns the latest page. Each page is ordered by ascending `sequence` for display. `olderCursor` loads the page immediately before the current oldest page; UI treats it as opaque.
 - The Mock cursor is an exclusive end index after scope filtering. It slices `[max(0, end-limit), end)` and returns the new start as `olderCursor`, or `null` at the beginning. Scope filtering must happen before cursor math.
-- `chatTranscriptFixtures.ts` is the canonical Mock message source. C02 `historySearchFixtures.ts` projects its narrower `HistoryMessage` values from the Chat fixture. Do not duplicate message content, IDs, sequences, or workspace/conversation ownership.
+- `chatMessageFixture` is the canonical seed. At runtime `MockChatMessageStore` is the message source for C02 search, C03 transcript, and C04 send; `createAppServices` injects one shared instance. Do not duplicate message content, IDs, sequences, or workspace/conversation ownership.
+- Transcript reads the message source on every request. After a current-scope C04 send, AppShell increments `refreshVersion`; the panel reloads latest messages and scrolls the accepted user message above the fixed composer.
 - `ChatTranscriptController` owns active scope plus a replacement-request epoch. A newer request or scope change makes both late fulfillment and late rejection resolve `null`. A current response must have matching scope, unique message IDs, strictly ascending sequence, and `total >= items.length`.
 - Older-page failure preserves visible messages and the retry cursor. Successful prepend deduplicates by ID, sorts by sequence, and restores the scroll offset relative to the old `scrollHeight`.
 - `ChatMessageContent` is the shared renderer for the transcript and C02 locator. Use `react-markdown`/GFM, `remark-math`/KaTeX, and Mermaid; do not handwrite Markdown, math, or diagram parsers.
@@ -72,22 +73,26 @@ interface ChatTranscriptPage {
 - Controller: active-scope rejection, stale success, stale failure after replacement, response scope, duplicate IDs, sequence ordering, and impossible totals.
 - Renderer: GFM table/task list, fenced code, KaTeX, Mermaid success/failure, bitmap image, external-link attributes, unsafe link/image schemes, and raw HTML non-execution.
 - Panel: stable loading, empty, initial error/retry, older prepend, older error/retry preserving messages, scope change, and accessible controls/status.
-- C02/AppShell: canonical fixture preserves published locator IDs/sequences and six `/mock/workspace` user results for `adapter`; located rich content still scrolls/highlights; closing locator returns to active transcript; created conversation is empty.
+- C02/C04/AppShell: canonical seed preserves published locator IDs/sequences and six `/mock/workspace` user results for `adapter` before send; accepted C04 message appears in transcript/search/locator; closing locator returns to active transcript; created conversation is empty.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, plus 1440x900 and 1024x768 browser screenshots. Assert root horizontal overflow is zero, final message clears the composer, Mermaid SVG has non-zero pixels/markup, KaTeX exists, and the bitmap has non-zero natural dimensions.
 
 ## 7. Wrong vs Correct
 
-Wrong: keep separate transcript/search message arrays and append an older page in arrival order.
+Wrong: keep separate transcript/search runtime arrays and append an older page in arrival order.
 
 ```typescript
-const historyMessages = [/* copied Chat content */];
+const transcriptMessages = [/* one mutable copy */];
+const historyMessages = [/* another mutable copy */];
 setMessages((current) => [...current, ...olderPage.items]);
 ```
 
-Correct: project search data from the canonical fixture and prepend/deduplicate older messages by identity and sequence.
+Correct: inject one runtime message source into transcript/search/composer and prepend/deduplicate older UI pages by identity and sequence.
 
 ```typescript
-export const historyMessageFixture = chatMessageFixture.map((message) => ({ ...message }));
+const messageStore = new MockChatMessageStore(chatMessageFixture);
+const transcript = new MockChatTranscriptService(runtime, messageStore);
+const history = new MockHistorySearchService(runtime, messageStore);
+const composer = new MockChatComposerService(runtime, messageStore);
 
 setMessages((current) => mergeTranscriptMessages(olderPage.items, current));
 ```

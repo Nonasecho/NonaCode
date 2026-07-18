@@ -8,6 +8,7 @@
 - The current root surface is a dense desktop app shell, not a marketing page.
 - Tauri IPC data is rendered defensively with loading and error states.
 - The app shell baseline is a light desktop Agent workspace: collapsible left workspace sidebar, centered welcome state, quick actions, bottom composer, and collapsible right tool sidebar.
+- The bottom Chat composer is a fixed-height operational surface with a locally scrollable context strip, typed menus, segmented Agent/Plan/Ask modes, attachment chips, and visible loading/error states.
 - Workspace rows are real selection controls: the selected path drives header context, Pipeline Ledger results, and new task creation.
 
 ## Rules
@@ -16,7 +17,9 @@
 - Use typed props when extracting components from `App.tsx`.
 - Keep text sizes appropriate for app panels and tool surfaces.
 - Use lucide icons for sidebar items, toolbar buttons, action cards, and composer controls.
-- Do not expose a global "select model" button in the main chat header. Model selection belongs to staged workflow / workspace configuration, not the persistent conversation surface.
+- Do not expose a global "select model" button in the main chat header. Per-message read-only model selection belongs inside the Chat composer; provider/model CRUD and credentials belong to settings tasks.
+- Keep composer cwd/model/attachment options in fixture/service configuration. Render them generically; do not put business option arrays in JSX.
+- Keep fixed bottom-surface menus and the composer inside the center viewport. Narrow layouts may scroll the context strip horizontally, but must not increase root width.
 - Both sidebars must have clear panel-toggle controls using `PanelLeft*` / `PanelRight*` style icons, not bare arrows.
 - Right sidebar expand/collapse controls belong inside the right sidebar itself; the main app header must not render a duplicate right-sidebar toggle.
 - The right sidebar's primary expanded content is the Pipeline Ledger status panel; auxiliary tool launchers should stay secondary.

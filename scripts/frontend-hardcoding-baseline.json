@@ -48,18 +48,6 @@
           "occurrence": 1
         }
       ]
-    },
-    {
-      "rule": "fixed-branch-in-ui",
-      "file": "src/components/ChatComposer.tsx",
-      "ownerTask": "W04",
-      "removalCondition": "Read branch from Mock SCM/workspace context.",
-      "matches": [
-        {
-          "fingerprint": "fc613b4dfd6736a7",
-          "occurrence": 1
-        }
-      ]
     }
   ]
 }

@@ -15,11 +15,11 @@ import {
   type ConversationSummary,
 } from '../domain/conversation';
 import type { HistoryMessageSegment } from '../domain/historySearch';
+import { chatComposerScopeKey, type SendChatMessageResult } from '../domain/chatComposer';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
-import { ChatComposer } from '../components/ChatComposer';
 import { RightSidebar } from '../components/RightSidebar';
 import { PipelineController } from '../features/pipeline/PipelineController';
 import { ConversationCatalogController } from '../features/conversations/ConversationCatalogController';
@@ -28,6 +28,8 @@ import { HistorySearchPanel } from '../features/history-search/HistorySearchPane
 import { LocatedHistorySegment } from '../features/history-search/LocatedHistorySegment';
 import { ChatTranscriptController } from '../features/chat/ChatTranscriptController';
 import { ChatTranscriptPanel } from '../features/chat/ChatTranscriptPanel';
+import { ChatComposerController } from '../features/chat-composer/ChatComposerController';
+import { ChatComposer } from '../features/chat-composer/ChatComposer';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -49,7 +51,8 @@ export function AppShell({ services }: { services: AppServices }) {
   const [pipelines, setPipelines] = useState<PipelineSummary[]>([]);
   const [pipelinesLoading, setPipelinesLoading] = useState(false);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
+  const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [creatingPipeline, setCreatingPipeline] = useState(false);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
   const [toolActions, setToolActions] = useState<ToolAction[]>([]);
@@ -83,6 +86,10 @@ export function AppShell({ services }: { services: AppServices }) {
     () => new ChatTranscriptController(services.chatTranscript),
     [services.chatTranscript],
   );
+  const chatComposerController = useMemo(
+    () => new ChatComposerController(services.chatComposer),
+    [services.chatComposer],
+  );
 
   const activeWorkspace = useMemo(
     () =>
@@ -93,9 +100,28 @@ export function AppShell({ services }: { services: AppServices }) {
     () => conversations.find((conversation) => conversation.id === activeConversationId) ?? null,
     [activeConversationId, conversations],
   );
+  const activeComposerScopeKey = activeWorkspace && activeConversation
+    ? chatComposerScopeKey(activeWorkspace.path, activeConversation.id)
+    : null;
+  const composerDraft = activeComposerScopeKey ? composerDrafts.get(activeComposerScopeKey) ?? '' : '';
   const workspaceReady = activeWorkspace?.status === 'available';
   const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null;
   const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null || conversationMutation !== null;
+
+  const updateComposerDraft = useCallback((value: string) => {
+    if (!activeComposerScopeKey) {
+      return;
+    }
+    setComposerDrafts((current) => {
+      const next = new Map(current);
+      if (value) {
+        next.set(activeComposerScopeKey, value);
+      } else {
+        next.delete(activeComposerScopeKey);
+      }
+      return next;
+    });
+  }, [activeComposerScopeKey]);
 
   useEffect(() => {
     services.health
@@ -522,7 +548,6 @@ export function AppShell({ services }: { services: AppServices }) {
       setPipelineError(null);
       try {
         await pipelineController.create({ cwd: workspacePath, taskSummary });
-        setDraft((current) => (current === summary ? '' : current));
         setRightCollapsed(false);
         if (activeWorkspacePathRef.current === workspacePath) {
           await refreshPipelines(workspacePath);
@@ -558,6 +583,15 @@ export function AppShell({ services }: { services: AppServices }) {
       services.workspace,
     ],
   );
+
+  const refreshTranscriptAfterSend = useCallback((result: SendChatMessageResult) => {
+    if (
+      result.workspacePath === activeWorkspacePathRef.current &&
+      result.conversationId === activeConversationId
+    ) {
+      setTranscriptRefreshVersion((current) => current + 1);
+    }
+  }, [activeConversationId]);
 
   const statusText = useMemo(() => {
     if (error) {
@@ -657,17 +691,20 @@ export function AppShell({ services }: { services: AppServices }) {
                   workspacePath={activeWorkspace.path}
                   conversationId={activeConversation.id}
                   conversationTitle={activeConversation.title}
+                  refreshVersion={transcriptRefreshVersion}
                 />
               ) : (
-                <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={(prompt) => setDraft(prompt)} />
+                <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={updateComposerDraft} />
               )}
               <ChatComposer
+                controller={chatComposerController}
                 rightCollapsed={rightCollapsed}
-                draft={draft}
-                creatingPipeline={creatingPipeline}
-                disabled={pipelineCreationDisabled}
-                onDraftChange={setDraft}
-                onSubmit={() => void createPipelineFromPrompt(draft)}
+                workspacePath={activeWorkspace?.status === 'available' ? activeWorkspace.path : null}
+                conversationId={activeConversation?.id ?? null}
+                draft={composerDraft}
+                disabled={workspaceLoading || workspaceMutation !== null || conversationMutation !== null}
+                onDraftChange={updateComposerDraft}
+                onSent={refreshTranscriptAfterSend}
               />
             </>
           ) : (

@@ -1,0 +1,104 @@
+# Chat Composer Frontend Contract
+
+## 1. Scope / Trigger
+
+Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a non-streaming user message, or connects that message to transcript/search projections. C04 is Mock-first. Assistant streaming, tool calls/approval, compaction, real file selection, provider credentials, Rust storage, and remote send remain separate tasks.
+
+## 2. Signatures
+
+```typescript
+interface ChatComposerService {
+  loadConfiguration(input: ChatComposerScopeInput): Promise<ChatComposerConfiguration>;
+  sendMessage(input: SendChatMessageInput): Promise<SendChatMessageResult>;
+}
+
+interface ChatComposerScopeInput {
+  workspacePath: string;
+  conversationId: string;
+}
+
+interface ChatComposerContext {
+  workingDirectory: string;
+  modelId: string;
+  modeId: 'agent' | 'plan' | 'ask';
+  attachments: ChatComposerAttachment[];
+}
+
+interface SendChatMessageInput extends ChatComposerScopeInput {
+  content: string;
+  context: ChatComposerContext;
+}
+```
+
+`ChatComposerConfiguration` returns scope, read-only model/mode/working-directory options, deterministic attachment candidates, and `defaultContext`. `SendChatMessageResult` returns the same scope, the accepted `role='user'` `ChatMessage`, and canonical `acceptedContext`.
+
+Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_ATTACHMENTS = 4`, and `MAX_COMPOSER_ATTACHMENT_BYTES = 25 * 1024 * 1024`.
+
+## 3. Contracts
+
+- Composer domain DTOs are camelCase. UI imports the service/controller contract and never imports Mock fixtures, Tauri APIs, provider credentials, or transport shapes.
+- `chatComposerFixtures.ts` owns model/mode/cwd/attachment business collections and the user-message factory. JSX and `MockChatComposerService` must not construct business catalogs or `ChatMessage` objects inline.
+- Known workspaces receive fixture-owned cwd/attachment options. Any non-empty dynamic workspace receives its root as the only cwd and no attachment candidates.
+- `MockChatMessageStore` is the runtime source for C02 search, C03 transcript, and C04 send. `createAppServices` injects one store instance into all three services. Reads and appends return detached copies; reset restores `chatMessageFixture`.
+- Send trims surrounding content, rejects blank/over-limit input, validates every selected option against the requested configuration, canonicalizes attachments by candidate ID, then appends one user message with runtime ID/time/event/error behavior and the next scope-local sequence.
+- Attachment validation occurs in both UI and service. Duplicate IDs, more than four items, or total size above 25 MiB are rejected. A caller-supplied attachment name/path/size never overrides the canonical candidate.
+- `ChatComposerController` owns independent configuration/send epochs. Scope change, cancellation, or a newer same-kind request makes late success and late failure resolve `null`. Current output must match request scope; send output must contain the trimmed current-scope user message.
+- AppShell stores drafts by `chatComposerScopeKey(workspacePath, conversationId)`. The component stores selected context by the same key and reconciles cached values against every newly loaded configuration.
+- Successful send clears only that scope's draft and attachments, retains cwd/model/mode, and increments transcript refresh. Failure retains draft/context/attachments. Stale completion changes nothing in the current scope.
+- Enter sends, Shift+Enter keeps a newline, and IME composition blocks accidental send. Loading/configuration error/missing conversation disables editing; configuration error exposes retry; in-flight send blocks duplicates.
+- Cwd/model/attachment options use accessible menus; modes use a segmented group; attachments use removable chips. The fixed-height bottom composer reserves transcript/locator padding. At narrow center widths the context strip scrolls horizontally without increasing root width.
+- Main composer send never creates a Pipeline. Right Sidebar owns the independent Pipeline quick-create action.
+
+## 4. Validation & Error Matrix
+
+| Condition | Result |
+|---|---|
+| Empty workspace, conversation, or trimmed content | `AppError` with `VALIDATION_ERROR`; no append |
+| Content exceeds 12,000 characters | `VALIDATION_ERROR`; draft remains |
+| Unknown cwd/model/mode/attachment ID | `VALIDATION_ERROR`; no append |
+| Duplicate attachment, more than four, or total above 25 MiB | UI feedback and service `VALIDATION_ERROR`; no append |
+| Runtime injects `chatComposer.loadConfiguration` error | Configuration error state with retry; editing disabled |
+| Runtime injects `chatComposer.sendMessage` error | Draft/context/attachments remain; retry is available |
+| Store receives duplicate ID or non-next sequence | `VALIDATION_ERROR`; store remains unchanged |
+| Controller request differs from active scope | `VALIDATION_ERROR`; service is not called |
+| Scope/epoch changes while load/send is pending | Resolve `null`; current UI state is untouched |
+| Service returns mismatched scope/non-user/untrimmed message | `AppError` with `IPC_ERROR` |
+| No active conversation | Explicit disabled composer; no send |
+
+## 5. Good / Base / Bad Cases
+
+- Good: current configuration loads, the user selects cwd/model/Plan plus canonical attachments, sends once, sees the message immediately in transcript and user-only search, and retains cwd/model/mode with a cleared draft/attachment list.
+- Base: a valid dynamic workspace has root-only cwd, no attachment candidates, and can still send a plain user message.
+- Base: switching away and back restores each conversation's unsent draft/context while never sharing them with another workspace/conversation.
+- Bad: a late send from conversation A clears conversation B's draft or refreshes B's transcript. Drop it through controller/component scope epochs.
+- Bad: the main composer calls `PipelineService.create`. Chat acceptance and Pipeline quick-create are separate workflows.
+- Bad: UI trusts caller attachment fields or duplicates fixture catalogs. Resolve IDs through the current configuration and keep catalogs in the fixture layer.
+
+## 6. Tests Required
+
+- Domain/store: scope-key distinction, detached input/context, initial list, next sequence, append identity/sequence rejection, detached reads, and reset.
+- Mock service: known/dynamic configuration, canonical context/message, runtime ID/time/events/errors, trim/blank/length, invalid option IDs, duplicate/count/size limits, no-append failures, and reset.
+- Controller: active-scope guards, independent replacement epochs, workspace/conversation stale success/failure, cancellation, and invalid configuration/send output.
+- Component: loading/error/retry/no-scope, cwd/model/mode menus, add/dedupe/remove/count/size attachments, scope context restore, Enter/Shift+Enter/IME, duplicate-send lock, failure preservation, and success clearing/retention.
+- Composition/AppShell: one shared message source, published six-result `adapter` baseline before send, transcript refresh, search/locator visibility, draft/context isolation, no main-composer Pipeline create, and retained Right Sidebar create.
+- Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and 1440x900/1024x768 browser checks. Assert root overflow zero, bounded menus/composer, locally scrollable context strip, final message above the composer, cleared draft/attachments, and retained mode.
+
+## 7. Wrong vs Correct
+
+Wrong: construct a message in the Mock service and route the main composer through Pipeline creation.
+
+```typescript
+const message = { role: 'user', content, /* business object inline */ };
+await pipelineService.create({ cwd: workspacePath, taskSummary: content });
+```
+
+Correct: use fixture/store boundaries and refresh the transcript after typed Chat acceptance.
+
+```typescript
+const message = createComposerUserMessageFixture(id, workspacePath, conversationId, content, now, sequence);
+const stored = messageStore.append(message);
+const result = await chatComposerController.sendMessage(
+  sendChatMessageInput(workspacePath, conversationId, content, context),
+);
+if (result) refreshTranscript();
+```

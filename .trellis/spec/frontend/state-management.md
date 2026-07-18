@@ -2,12 +2,14 @@
 
 ## Current Pattern
 
-- State is local React component state in `src/App.tsx`.
+- State is local React component state in `src/app/AppShell.tsx` and feature components/controllers.
 - `health` stores the latest `health_check` response.
 - `error` stores a displayable command error string.
 - `activeWorkspacePath` stores the selected workspace; `activeWorkspace` is derived from the static workspace catalog.
 - `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the right sidebar.
-- `draft` and `creatingPipeline` store the composer text and in-flight create/start/append Pipeline Ledger workflow.
+- `composerDrafts` stores unsent text by `(workspacePath, conversationId)` scope; `ChatComposer` separately caches validated cwd/model/mode/attachments by the same domain scope key.
+- `transcriptRefreshVersion` invalidates the active C03 read after C04 accepts a user message.
+- `creatingPipeline` belongs only to the Right Sidebar Pipeline workflow; Chat composer send state is feature-local and must not create a Pipeline.
 - There is no global store or server-state cache.
 
 ## Rules
@@ -15,6 +17,7 @@
 - Prefer local state until state is shared across multiple screens or workflows.
 - Keep IPC response data typed and immutable from the rendering perspective.
 - Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
+- Conversation/workspace selection must derive the active composer draft/context key. A late request from another key must not clear or refresh the active scope.
 - Derive display-only values in render unless the computation becomes expensive or repeated.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 

@@ -6,6 +6,7 @@ import type { PlatformPort } from '../contracts/PlatformPort';
 import type { ConversationCatalogService } from '../contracts/ConversationCatalogService';
 import type { HistorySearchService } from '../contracts/HistorySearchService';
 import type { ChatTranscriptService } from '../contracts/ChatTranscriptService';
+import type { ChatComposerService } from '../contracts/ChatComposerService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -19,7 +20,9 @@ import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
+import { MockChatComposerService } from '../services/MockChatComposerService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { MockChatMessageStore } from '../mocks/chatMessageStore';
 
 export interface AppServices {
   health: HealthService;
@@ -29,12 +32,14 @@ export interface AppServices {
   conversationCatalog: ConversationCatalogService;
   historySearch: HistorySearchService;
   chatTranscript: ChatTranscriptService;
+  chatComposer: ChatComposerService;
   platform: PlatformPort;
 }
 
 export function createAppServices(config: RuntimeConfig): AppServices {
   const isMock = (source: string) => source === 'mock';
   const runtime = new ScenarioRuntime();
+  const chatMessageStore = new MockChatMessageStore();
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -50,8 +55,9 @@ export function createAppServices(config: RuntimeConfig): AppServices {
 
   const capabilityService: CapabilityService = new MockCapabilityService(runtime);
   const conversationCatalogService: ConversationCatalogService = new MockConversationCatalogService(runtime);
-  const historySearchService: HistorySearchService = new MockHistorySearchService(runtime);
-  const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime);
+  const historySearchService: HistorySearchService = new MockHistorySearchService(runtime, chatMessageStore);
+  const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime, chatMessageStore);
+  const chatComposerService: ChatComposerService = new MockChatComposerService(runtime, chatMessageStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -65,6 +71,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     conversationCatalog: conversationCatalogService,
     historySearch: historySearchService,
     chatTranscript: chatTranscriptService,
+    chatComposer: chatComposerService,
     platform: platformPort,
   };
 }

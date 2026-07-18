@@ -11,6 +11,10 @@ import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
+import { MockChatComposerService } from '../services/MockChatComposerService';
+import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
+import { chatTranscriptInput } from '../domain/chatTranscript';
+import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -44,6 +48,7 @@ describe('createAppServices', () => {
     expect(services.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(services.historySearch).toBeInstanceOf(MockHistorySearchService);
     expect(services.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(services.chatComposer).toBeInstanceOf(MockChatComposerService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -66,6 +71,7 @@ describe('createAppServices', () => {
     expect(services.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(services.historySearch).toBeInstanceOf(MockHistorySearchService);
     expect(services.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(services.chatComposer).toBeInstanceOf(MockChatComposerService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -86,5 +92,49 @@ describe('createAppServices', () => {
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('shares one canonical message source across composer, transcript, search, and locator', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+    const conversationId = 'conversation-architecture';
+
+    const adapterBaseline = await services.historySearch.search(historySearchInput(workspacePath, 'adapter'));
+    expect(adapterBaseline.total).toBe(6);
+
+    const configuration = await services.chatComposer.loadConfiguration(chatComposerScopeInput(
+      workspacePath,
+      conversationId,
+    ));
+    const sent = await services.chatComposer.sendMessage(sendChatMessageInput(
+      workspacePath,
+      conversationId,
+      'C04 canonical shared message',
+      configuration.defaultContext,
+    ));
+
+    const transcript = await services.chatTranscript.listMessages(chatTranscriptInput(
+      workspacePath,
+      conversationId,
+    ));
+    expect(transcript.items.at(-1)).toEqual(sent.message);
+
+    const search = await services.historySearch.search(historySearchInput(workspacePath, 'canonical shared'));
+    expect(search.items).toHaveLength(1);
+    expect(search.items[0].messageId).toBe(sent.message.id);
+    const segment = await services.historySearch.loadSegment(loadHistorySegmentInput(
+      workspacePath,
+      search.items[0].locator,
+    ));
+    expect(segment.targetMessageId).toBe(sent.message.id);
+    expect(segment.messages.some((message) => message.id === sent.message.id)).toBe(true);
   });
 });

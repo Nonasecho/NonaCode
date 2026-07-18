@@ -11,6 +11,7 @@ export interface ChatTranscriptPanelProps {
   workspacePath: string;
   conversationId: string;
   conversationTitle: string;
+  refreshVersion?: number;
 }
 
 export function ChatTranscriptPanel({
@@ -18,6 +19,7 @@ export function ChatTranscriptPanel({
   workspacePath,
   conversationId,
   conversationTitle,
+  refreshVersion = 0,
 }: ChatTranscriptPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export function ChatTranscriptPanel({
     controller.setActiveScope(workspacePath, conversationId);
     void loadLatest();
     return () => controller.cancelPending();
-  }, [controller, conversationId, loadLatest, workspacePath]);
+  }, [controller, conversationId, loadLatest, refreshVersion, workspacePath]);
 
   const loadOlder = useCallback(async () => {
     if (!olderCursor || loadingOlder) {
@@ -116,7 +118,7 @@ export function ChatTranscriptPanel({
         </button>
       </header>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[184px] pt-5">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[232px] pt-5">
         {loading ? <TranscriptLoading /> : null}
 
         {!loading && error ? (

@@ -1,6 +1,5 @@
 import type { HistorySearchService } from '../contracts/HistorySearchService';
 import type {
-  HistoryMessage,
   HistoryMessageSegment,
   HistorySearchInput,
   HistorySearchPage,
@@ -11,8 +10,8 @@ import {
   createHistoryMessageSegmentFixture,
   createHistorySearchPageFixture,
   createHistorySearchResultFixture,
-  historyMessageFixture,
 } from '../mocks/fixtures/historySearchFixtures';
+import { MockChatMessageStore, type ChatMessageSource } from '../mocks/chatMessageStore';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { AppError } from '../shared/types';
 
@@ -24,7 +23,7 @@ const MAX_SEGMENT_RADIUS = 10;
 export class MockHistorySearchService implements HistorySearchService {
   constructor(
     private readonly runtime: ScenarioRuntimeLike,
-    private readonly messages: readonly HistoryMessage[] = historyMessageFixture,
+    private readonly messageSource: ChatMessageSource = new MockChatMessageStore(),
   ) {}
 
   async search(input: HistorySearchInput): Promise<HistorySearchPage> {
@@ -39,7 +38,7 @@ export class MockHistorySearchService implements HistorySearchService {
     }
     const offset = parseCursor(input.cursor);
 
-    const matches = this.messages
+    const matches = this.messageSource.listMessages()
       .filter((message) => message.workspacePath === workspacePath)
       .filter((message) => message.role === 'user')
       .filter((message) => conversationId === null || message.conversationId === conversationId)
@@ -74,7 +73,7 @@ export class MockHistorySearchService implements HistorySearchService {
       throw new AppError('VALIDATION_ERROR', `History segment radius must be between 0 and ${MAX_SEGMENT_RADIUS}`);
     }
 
-    const conversationMessages = this.messages
+    const conversationMessages = this.messageSource.listMessages()
       .filter((message) => message.workspacePath === workspacePath && message.conversationId === conversationId)
       .sort((left, right) => left.sequence - right.sequence);
     const targetIndex = conversationMessages.findIndex(

@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  MAX_CHAT_MESSAGE_LENGTH,
+  chatComposerScopeInput,
+  sendChatMessageInput,
+  type ChatComposerContext,
+} from '../domain/chatComposer';
+import { MockChatMessageStore } from '../mocks/chatMessageStore';
+import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { MockChatComposerService } from './MockChatComposerService';
+
+async function settle<T>(pending: Promise<T>, ms: number): Promise<T> {
+  await vi.advanceTimersByTimeAsync(ms);
+  return pending;
+}
+
+describe('MockChatComposerService', () => {
+  let runtime: ScenarioRuntime;
+  let store: MockChatMessageStore;
+  let service: MockChatComposerService;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    runtime = new ScenarioRuntime();
+    store = new MockChatMessageStore();
+    service = new MockChatComposerService(runtime, store);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('loads detached known-workspace options and root-only dynamic configuration', async () => {
+    const known = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    )), 45);
+    expect(known.models.map((model) => model.id)).toEqual(['claude-sonnet', 'gpt-5-codex', 'gemini-pro']);
+    expect(known.modes.map((mode) => mode.id)).toEqual(['agent', 'plan', 'ask']);
+    expect(known.workingDirectories).toHaveLength(3);
+    expect(known.attachmentCandidates.length).toBeGreaterThan(4);
+    known.models[0].label = 'mutated';
+
+    const reloaded = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    )), 45);
+    expect(reloaded.models[0].label).toBe('Claude Sonnet');
+
+    const dynamic = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/workspace/new-project',
+      'conversation-new',
+    )), 45);
+    expect(dynamic.workingDirectories).toEqual([{ path: '/workspace/new-project', label: 'Workspace root' }]);
+    expect(dynamic.attachmentCandidates).toEqual([]);
+  });
+
+  it('sends a trimmed deterministic user message with canonical context', async () => {
+    const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    )), 45);
+    const callerAttachment = { ...configuration.attachmentCandidates[0], name: 'forged.md' };
+    const context: ChatComposerContext = {
+      workingDirectory: configuration.workingDirectories[1].path,
+      modelId: configuration.models[1].id,
+      modeId: configuration.modes[1].id,
+      attachments: [callerAttachment],
+    };
+    const result = await settle(service.sendMessage(sendChatMessageInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      '  Review the composer contract  ',
+      context,
+    )), 70);
+
+    expect(result.message).toMatchObject({
+      id: 'message-user-1',
+      role: 'user',
+      content: 'Review the composer contract',
+      createdAt: '2026-07-18T00:00:00.000Z',
+      sequence: 13,
+    });
+    expect(result.acceptedContext.attachments[0].name).toBe('README.md');
+    expect(store.listMessages().at(-1)).toEqual(result.message);
+    result.message.content = 'mutated';
+    expect(store.listMessages().at(-1)?.content).toBe('Review the composer contract');
+    expect(runtime.getEvents()).toEqual(['chatComposer.loadConfiguration', 'chatComposer.sendMessage']);
+  });
+
+  it('does not append when the runtime injects a send failure and reset restores fixtures', async () => {
+    const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    )), 45);
+    const initialCount = store.listMessages().length;
+    runtime.injectError('chatComposer.sendMessage', new Error('send failed'));
+    await expect(service.sendMessage(sendChatMessageInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'Do not append',
+      configuration.defaultContext,
+    ))).rejects.toThrow('send failed');
+    expect(store.listMessages()).toHaveLength(initialCount);
+
+    runtime.clearError('chatComposer.sendMessage');
+    await settle(service.sendMessage(sendChatMessageInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'Append then reset',
+      configuration.defaultContext,
+    )), 70);
+    expect(store.listMessages()).toHaveLength(initialCount + 1);
+    service.reset();
+    expect(store.listMessages()).toHaveLength(initialCount);
+  });
+
+  it('rejects invalid scope, content and selected context without append', async () => {
+    const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    )), 45);
+    const initialCount = store.listMessages().length;
+    const invalidInputs = [
+      sendChatMessageInput('', 'conversation-architecture', 'message', configuration.defaultContext),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', '   ', configuration.defaultContext),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'x'.repeat(MAX_CHAT_MESSAGE_LENGTH + 1), configuration.defaultContext),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, workingDirectory: '/other' }),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, modelId: 'missing' }),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, modeId: 'missing' as ChatComposerContext['modeId'] }),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, attachments: [{ ...configuration.attachmentCandidates[0], id: 'missing' }] }),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, attachments: [configuration.attachmentCandidates[0], configuration.attachmentCandidates[0]] }),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, attachments: configuration.attachmentCandidates.slice(0, 5) }),
+      sendChatMessageInput('/mock/workspace', 'conversation-architecture', 'message', { ...configuration.defaultContext, attachments: [configuration.attachmentCandidates[3], configuration.attachmentCandidates[5]] }),
+    ];
+
+    for (const input of invalidInputs) {
+      const pending = expect(service.sendMessage(input)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      await vi.advanceTimersByTimeAsync(70);
+      await pending;
+    }
+    expect(store.listMessages()).toHaveLength(initialCount);
+  });
+});

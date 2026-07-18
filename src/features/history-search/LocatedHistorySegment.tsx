@@ -46,7 +46,7 @@ export function LocatedHistorySegment({
         {targetMessage ? `已定位到消息：${targetMessage.content}` : '已定位到历史消息'}
       </p>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[184px] pt-6">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[232px] pt-6">
         <div className="mx-auto max-w-[720px] space-y-2">
           {segment.messages.map((message) => {
             const target = message.id === segment.targetMessageId;

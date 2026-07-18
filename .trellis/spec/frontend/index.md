@@ -26,6 +26,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Conversation Catalog Contract](./conversation-catalog-contract.md) | Workspace-scoped Mock catalog, pagination, mutations, and race handling | Active |
 | [History Search Contract](./history-search-contract.md) | User-only search, cursor pages, locator segments, and stale-result handling | Active |
 | [Chat Transcript Contract](./chat-transcript-contract.md) | Workspace/conversation message pages, canonical fixtures, rich rendering, and race handling | Active |
+| [Chat Composer Contract](./chat-composer-contract.md) | Scoped draft/context, shared Mock message source, user send, and Pipeline separation | Active |
 
 ## Pre-Development Checklist
 
@@ -36,6 +37,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `conversation-catalog-contract.md` before changing conversation list/mutation contracts, fixtures, controllers, or sidebar behavior.
 - Read `history-search-contract.md` before changing history query/filter/cursor/locator contracts or search UI state.
 - Read `chat-transcript-contract.md` before changing Chat message identity, transcript pagination, rich message rendering, or C02 locator content rendering.
+- Read `chat-composer-contract.md` before changing composer configuration/context, draft scope, attachment validation, user-message acceptance, or transcript/search refresh wiring.
 - Run `pnpm build` after TypeScript or UI changes.
 - If package scripts or supply-chain policy changes, update `pnpm-workspace.yaml` and this spec.
 

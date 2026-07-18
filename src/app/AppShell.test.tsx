@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
@@ -10,6 +10,15 @@ function renderAppShell() {
     platform: 'mock',
   });
   return render(<AppShell services={services} />);
+}
+
+function renderAppShellWithServices() {
+  const services = createAppServices({
+    dataSource: 'mock',
+    features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+    platform: 'mock',
+  });
+  return { services, ...render(<AppShell services={services} />) };
 }
 
 describe('AppShell', () => {
@@ -115,6 +124,72 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭定位结果' }));
     expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
     expect(await screen.findByText('复核 pipeline adapter 的 snake_case mapper。')).toBeInTheDocument();
+  });
+
+  it('sends a user message into transcript/search without creating a Pipeline', async () => {
+    const { services } = renderAppShellWithServices();
+    const createPipeline = vi.spyOn(services.pipeline, 'create');
+    const message = 'C04 composer integration signal';
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: message } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await waitFor(() => expect(textarea).toHaveValue(''));
+    expect(createPipeline).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索用户消息' }), {
+      target: { value: 'integration signal' },
+    });
+    fireEvent.click(await screen.findByRole('button', {
+      name: '定位到 Project Architecture Overview 中的消息',
+    }));
+    expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toHaveTextContent(message);
+    expect(createPipeline).not.toHaveBeenCalled();
+
+    const pipelineButton = screen.getByRole('button', { name: '创建任务流水线' });
+    await waitFor(() => expect(pipelineButton).toBeEnabled());
+    fireEvent.click(pipelineButton);
+    await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
+  });
+
+  it('isolates drafts and composer context while switching conversations', async () => {
+    renderAppShell();
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+
+    fireEvent.change(textarea, { target: { value: 'Architecture draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加附件' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '添加 README.md' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    await waitFor(() => expect(textarea).toHaveValue(''));
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: 'Agent' })).toHaveAttribute('aria-pressed', 'true'),
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByRole('button', { name: '移除附件 README.md' })).not.toBeInTheDocument();
+
+    fireEvent.change(textarea, { target: { value: 'Untracked draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
+    await waitFor(() => expect(textarea).toHaveValue('Architecture draft'));
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true'),
+      { timeout: 3_000 },
+    );
+    expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件' }));
+    await waitFor(() => expect(textarea).toHaveValue('Untracked draft'));
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: 'Ask' })).toHaveAttribute('aria-pressed', 'true'),
+      { timeout: 3_000 },
+    );
   });
 
   it('collapses and expands the left sidebar', () => {

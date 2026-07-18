@@ -1,9 +1,9 @@
 import type { ChatTranscriptService } from '../contracts/ChatTranscriptService';
-import type { ChatMessage, ChatTranscriptInput, ChatTranscriptPage } from '../domain/chatTranscript';
+import type { ChatTranscriptInput, ChatTranscriptPage } from '../domain/chatTranscript';
 import {
-  chatMessageFixture,
   createChatTranscriptPageFixture,
 } from '../mocks/fixtures/chatTranscriptFixtures';
+import { MockChatMessageStore, type ChatMessageSource } from '../mocks/chatMessageStore';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { AppError } from '../shared/types';
 
@@ -13,7 +13,7 @@ const MAX_PAGE_SIZE = 50;
 export class MockChatTranscriptService implements ChatTranscriptService {
   constructor(
     private readonly runtime: ScenarioRuntimeLike,
-    private readonly messages: readonly ChatMessage[] = chatMessageFixture,
+    private readonly messageSource: ChatMessageSource = new MockChatMessageStore(),
   ) {}
 
   async listMessages(input: ChatTranscriptInput): Promise<ChatTranscriptPage> {
@@ -25,7 +25,7 @@ export class MockChatTranscriptService implements ChatTranscriptService {
       throw new AppError('VALIDATION_ERROR', `Chat transcript limit must be between 1 and ${MAX_PAGE_SIZE}`);
     }
 
-    const scopedMessages = this.messages
+    const scopedMessages = this.messageSource.listMessages()
       .filter((message) => message.workspacePath === workspacePath && message.conversationId === conversationId)
       .sort((left, right) => left.sequence - right.sequence || left.createdAt.localeCompare(right.createdAt));
     const end = parseCursor(input.cursor, scopedMessages.length);

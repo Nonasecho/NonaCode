@@ -1,0 +1,148 @@
+import type {
+  ChatComposerAttachment,
+  ChatComposerConfiguration,
+  ChatComposerModeOption,
+  ChatComposerModelOption,
+  ChatComposerWorkingDirectoryOption,
+} from '../../domain/chatComposer';
+import type { ChatMessage } from '../../domain/chatTranscript';
+
+interface WorkspaceComposerFixture {
+  workspacePath: string;
+  workingDirectories: ChatComposerWorkingDirectoryOption[];
+  attachmentCandidates: ChatComposerAttachment[];
+}
+
+export const chatComposerModelFixture: ChatComposerModelOption[] = [
+  {
+    id: 'claude-sonnet',
+    providerId: 'anthropic',
+    label: 'Claude Sonnet',
+    description: 'Balanced reasoning and implementation',
+  },
+  {
+    id: 'gpt-5-codex',
+    providerId: 'openai',
+    label: 'GPT-5 Codex',
+    description: 'Code-focused agent work',
+  },
+  {
+    id: 'gemini-pro',
+    providerId: 'google',
+    label: 'Gemini Pro',
+    description: 'Long-context analysis',
+  },
+];
+
+export const chatComposerModeFixture: ChatComposerModeOption[] = [
+  { id: 'agent', label: 'Agent', description: 'Plan and execute changes' },
+  { id: 'plan', label: 'Plan', description: 'Produce an implementation plan' },
+  { id: 'ask', label: 'Ask', description: 'Answer without changing files' },
+];
+
+const workspaceComposerFixture: WorkspaceComposerFixture[] = [
+  {
+    workspacePath: '/mock/workspace',
+    workingDirectories: [
+      { path: '/mock/workspace', label: 'Workspace root' },
+      { path: '/mock/workspace/src', label: 'src' },
+      { path: '/mock/workspace/src-tauri', label: 'src-tauri' },
+    ],
+    attachmentCandidates: [
+      attachment('attachment-readme', 'README.md', '/mock/workspace/README.md', 'text/markdown', 8_420),
+      attachment('attachment-package', 'package.json', '/mock/workspace/package.json', 'application/json', 2_184),
+      attachment('attachment-shell', 'AppShell.tsx', '/mock/workspace/src/app/AppShell.tsx', 'text/typescript', 26_800),
+      attachment('attachment-screenshot', 'history-search.png', '/mock/workspace/public/mock/history-search.png', 'image/png', 113_198),
+      attachment('attachment-design', 'architecture.md', '/mock/workspace/docs/architecture.md', 'text/markdown', 34_720),
+      attachment('attachment-trace', 'session-trace.json', '/mock/workspace/artifacts/session-trace.json', 'application/json', 26_200_000),
+    ],
+  },
+  {
+    workspacePath: '/home/user/projects/posix-project',
+    workingDirectories: [
+      { path: '/home/user/projects/posix-project', label: 'Workspace root' },
+      { path: '/home/user/projects/posix-project/docs', label: 'docs' },
+    ],
+    attachmentCandidates: [
+      attachment('attachment-posix-readme', 'README.md', '/home/user/projects/posix-project/README.md', 'text/markdown', 6_144),
+    ],
+  },
+  {
+    workspacePath: 'D:\\code\\WindowsProject',
+    workingDirectories: [
+      { path: 'D:\\code\\WindowsProject', label: 'Workspace root' },
+      { path: 'D:\\code\\WindowsProject\\src', label: 'src' },
+    ],
+    attachmentCandidates: [
+      attachment('attachment-windows-readme', 'README.md', 'D:\\code\\WindowsProject\\README.md', 'text/markdown', 5_632),
+    ],
+  },
+];
+
+export function createChatComposerConfigurationFixture(
+  workspacePath: string,
+  conversationId: string,
+): ChatComposerConfiguration {
+  const workspace = workspaceComposerFixture.find((item) => item.workspacePath === workspacePath);
+  const workingDirectories = workspace?.workingDirectories ?? [{ path: workspacePath, label: 'Workspace root' }];
+  const attachmentCandidates = workspace?.attachmentCandidates ?? [];
+  return {
+    workspacePath,
+    conversationId,
+    models: chatComposerModelFixture.map((model) => ({ ...model })),
+    modes: chatComposerModeFixture.map((mode) => ({ ...mode })),
+    workingDirectories: workingDirectories.map((directory) => ({ ...directory })),
+    attachmentCandidates: attachmentCandidates.map((candidate) => ({ ...candidate })),
+    defaultContext: {
+      workingDirectory: workingDirectories[0].path,
+      modelId: chatComposerModelFixture[0].id,
+      modeId: chatComposerModeFixture[0].id,
+      attachments: [],
+    },
+  };
+}
+
+export function cloneChatComposerConfiguration(
+  configuration: ChatComposerConfiguration,
+): ChatComposerConfiguration {
+  return {
+    ...configuration,
+    models: configuration.models.map((model) => ({ ...model })),
+    modes: configuration.modes.map((mode) => ({ ...mode })),
+    workingDirectories: configuration.workingDirectories.map((directory) => ({ ...directory })),
+    attachmentCandidates: configuration.attachmentCandidates.map((candidate) => ({ ...candidate })),
+    defaultContext: {
+      ...configuration.defaultContext,
+      attachments: configuration.defaultContext.attachments.map((attachmentValue) => ({ ...attachmentValue })),
+    },
+  };
+}
+
+export function createComposerUserMessageFixture(
+  id: string,
+  workspacePath: string,
+  conversationId: string,
+  content: string,
+  createdAt: string,
+  sequence: number,
+): ChatMessage {
+  return {
+    id,
+    workspacePath,
+    conversationId,
+    role: 'user',
+    content,
+    createdAt,
+    sequence,
+  };
+}
+
+function attachment(
+  id: string,
+  name: string,
+  path: string,
+  mimeType: string,
+  sizeBytes: number,
+): ChatComposerAttachment {
+  return { id, name, path, mimeType, sizeBytes };
+}
