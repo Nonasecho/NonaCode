@@ -1,0 +1,84 @@
+import { useEffect, useId, useRef, useState } from 'react';
+
+type DiagramState =
+  | { status: 'loading'; svg: null }
+  | { status: 'ready'; svg: string }
+  | { status: 'error'; svg: null };
+
+let mermaidConfigured = false;
+
+export function MermaidDiagram({ source }: { source: string }) {
+  const reactId = useId();
+  const diagramId = `mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const renderVersion = useRef(0);
+  const [state, setState] = useState<DiagramState>({ status: 'loading', svg: null });
+
+  useEffect(() => {
+    let active = true;
+    renderVersion.current += 1;
+    const renderId = `${diagramId}-${renderVersion.current}`;
+    setState({ status: 'loading', svg: null });
+
+    void renderDiagram(renderId, source)
+      .then((svg) => {
+        if (active) {
+          setState({ status: 'ready', svg });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setState({ status: 'error', svg: null });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [diagramId, source]);
+
+  if (state.status === 'error') {
+    return (
+      <div className="my-3 overflow-hidden rounded-[7px] border border-rose-200 bg-rose-50" role="alert">
+        <p className="px-3 py-2 text-[11px] font-medium text-rose-700">图表暂时无法渲染</p>
+        <pre className="max-h-48 overflow-auto border-t border-rose-100 px-3 py-2 text-[11px] leading-5 text-rose-900">
+          {source}
+        </pre>
+      </div>
+    );
+  }
+
+  if (state.status === 'loading') {
+    return (
+      <div
+        className="my-3 flex min-h-32 items-center justify-center rounded-[7px] border border-slate-200 bg-slate-50 text-[11px] text-slate-500"
+        aria-label="正在渲染图表"
+        aria-busy="true"
+      >
+        正在渲染图表
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="mermaid-diagram my-3 overflow-x-auto rounded-[7px] border border-slate-200 bg-white p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:min-w-[520px] [&_svg]:max-w-none"
+      aria-label="Mermaid 图表"
+      dangerouslySetInnerHTML={{ __html: state.svg }}
+    />
+  );
+}
+
+async function renderDiagram(id: string, source: string): Promise<string> {
+  const { default: mermaid } = await import('mermaid');
+  if (!mermaidConfigured) {
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'neutral',
+      fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+    });
+    mermaidConfigured = true;
+  }
+  const rendered = await mermaid.render(id, source);
+  return rendered.svg;
+}

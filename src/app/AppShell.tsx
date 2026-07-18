@@ -26,6 +26,8 @@ import { ConversationCatalogController } from '../features/conversations/Convers
 import { HistorySearchController } from '../features/history-search/HistorySearchController';
 import { HistorySearchPanel } from '../features/history-search/HistorySearchPanel';
 import { LocatedHistorySegment } from '../features/history-search/LocatedHistorySegment';
+import { ChatTranscriptController } from '../features/chat/ChatTranscriptController';
+import { ChatTranscriptPanel } from '../features/chat/ChatTranscriptPanel';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -77,11 +79,19 @@ export function AppShell({ services }: { services: AppServices }) {
     () => new HistorySearchController(services.historySearch),
     [services.historySearch],
   );
+  const chatTranscriptController = useMemo(
+    () => new ChatTranscriptController(services.chatTranscript),
+    [services.chatTranscript],
+  );
 
   const activeWorkspace = useMemo(
     () =>
       workspaceCatalog?.projects.find((workspace) => workspace.path === workspaceCatalog.activePath) ?? null,
     [workspaceCatalog],
+  );
+  const activeConversation = useMemo(
+    () => conversations.find((conversation) => conversation.id === activeConversationId) ?? null,
+    [activeConversationId, conversations],
   );
   const workspaceReady = activeWorkspace?.status === 'available';
   const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null;
@@ -112,6 +122,7 @@ export function AppShell({ services }: { services: AppServices }) {
     pipelineController.setActiveWorkspacePath(nextActive?.path ?? null);
     conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
     historySearchController.setActiveWorkspacePath(nextActive?.path ?? null);
+    chatTranscriptController.setActiveScope(nextActive?.path ?? null, null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     setPipelines([]);
     setPipelineError(null);
@@ -127,7 +138,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [conversationController, historySearchController, pipelineController]);
+  }, [chatTranscriptController, conversationController, historySearchController, pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -398,6 +409,7 @@ export function AppShell({ services }: { services: AppServices }) {
       '__create__',
       (workspacePath) => conversationController.create(createConversationInput(workspacePath)),
       async (created, workspacePath) => {
+        setLocatedHistorySegment(null);
         setActiveConversationId(created.id);
         await refreshConversations(workspacePath);
       },
@@ -410,12 +422,15 @@ export function AppShell({ services }: { services: AppServices }) {
       (workspacePath) => conversationController.select(conversationScopedInput(workspacePath, conversationId)),
       (selected) => {
         setActiveConversationId(selected.id);
-        setConversations((current) => current.map((item) => item.id === selected.id ? selected : item));
+        setConversations((current) => current.some((item) => item.id === selected.id)
+          ? current.map((item) => item.id === selected.id ? selected : item)
+          : [selected, ...current]);
       },
     );
   }, [conversationController, runConversationMutation]);
 
   const selectConversation = useCallback((conversation: ConversationSummary) => {
+    setLocatedHistorySegment(null);
     activateConversationById(conversation.id);
   }, [activateConversationById]);
 
@@ -462,6 +477,7 @@ export function AppShell({ services }: { services: AppServices }) {
       `__delete__:${conversation.id}`,
       (workspacePath) => conversationController.delete(conversationScopedInput(workspacePath, conversation.id)),
       async (result, workspacePath) => {
+        setLocatedHistorySegment(null);
         setActiveConversationId(result.activeConversationId);
         await refreshConversations(workspacePath);
       },
@@ -635,6 +651,13 @@ export function AppShell({ services }: { services: AppServices }) {
             <>
               {locatedHistorySegment ? (
                 <LocatedHistorySegment segment={locatedHistorySegment} onClose={() => setLocatedHistorySegment(null)} />
+              ) : activeWorkspace?.status === 'available' && activeConversation ? (
+                <ChatTranscriptPanel
+                  controller={chatTranscriptController}
+                  workspacePath={activeWorkspace.path}
+                  conversationId={activeConversation.id}
+                  conversationTitle={activeConversation.title}
+                />
               ) : (
                 <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={(prompt) => setDraft(prompt)} />
               )}

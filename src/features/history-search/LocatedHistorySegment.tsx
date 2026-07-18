@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, UserRound } from 'lucide-react';
 import type { HistoryMessageSegment } from '../../domain/historySearch';
+import { ChatMessageContent } from '../chat/ChatMessageContent';
+import { formatChatMessageTime } from '../chat/messageFormatting';
 
 const HIGHLIGHT_DURATION_MS = 1800;
 
@@ -44,7 +46,7 @@ export function LocatedHistorySegment({
         {targetMessage ? `已定位到消息：${targetMessage.content}` : '已定位到历史消息'}
       </p>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[184px] pt-6">
         <div className="mx-auto max-w-[720px] space-y-2">
           {segment.messages.map((message) => {
             const target = message.id === segment.targetMessageId;
@@ -73,11 +75,9 @@ export function LocatedHistorySegment({
                     <span className="text-[11px] font-medium text-slate-500">
                       {message.role === 'user' ? '用户' : '助手'}
                     </span>
-                    <time className="text-[10px] text-slate-400">{formatMessageTime(message.createdAt)}</time>
+                    <time className="text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt)}</time>
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-5 text-slate-800">
-                    {message.content}
-                  </p>
+                  <ChatMessageContent content={message.content} />
                 </div>
               </div>
             );
@@ -86,12 +86,4 @@ export function LocatedHistorySegment({
       </div>
     </section>
   );
-}
-
-function formatMessageTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }

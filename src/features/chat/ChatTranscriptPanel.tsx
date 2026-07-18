@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bot, ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
+import type { ChatMessage } from '../../domain/chatTranscript';
+import { chatTranscriptInput } from '../../domain/chatTranscript';
+import type { ChatTranscriptController } from './ChatTranscriptController';
+import { ChatMessageContent } from './ChatMessageContent';
+import { formatChatMessageTime } from './messageFormatting';
+
+export interface ChatTranscriptPanelProps {
+  controller: ChatTranscriptController;
+  workspacePath: string;
+  conversationId: string;
+  conversationTitle: string;
+}
+
+export function ChatTranscriptPanel({
+  controller,
+  workspacePath,
+  conversationId,
+  conversationTitle,
+}: ChatTranscriptPanelProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [olderError, setOlderError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const loadLatest = useCallback(async () => {
+    setLoading(true);
+    setMessages([]);
+    setOlderCursor(null);
+    setTotal(0);
+    setError(null);
+    setOlderError(null);
+    try {
+      const page = await controller.listMessages(chatTranscriptInput(workspacePath, conversationId));
+      if (page === null) {
+        return;
+      }
+      setMessages(page.items);
+      setOlderCursor(page.olderCursor);
+      setTotal(page.total);
+      setLoading(false);
+      onNextFrame(() => {
+        const scroll = scrollRef.current;
+        if (scroll) {
+          scroll.scrollTop = scroll.scrollHeight;
+        }
+      });
+    } catch (cause) {
+      setError(String(cause));
+      setLoading(false);
+    }
+  }, [controller, conversationId, workspacePath]);
+
+  useEffect(() => {
+    controller.setActiveScope(workspacePath, conversationId);
+    void loadLatest();
+    return () => controller.cancelPending();
+  }, [controller, conversationId, loadLatest, workspacePath]);
+
+  const loadOlder = useCallback(async () => {
+    if (!olderCursor || loadingOlder) {
+      return;
+    }
+    const scroll = scrollRef.current;
+    const previousHeight = scroll?.scrollHeight ?? 0;
+    setLoadingOlder(true);
+    setOlderError(null);
+    try {
+      const page = await controller.listMessages(chatTranscriptInput(
+        workspacePath,
+        conversationId,
+        olderCursor,
+      ));
+      if (page === null) {
+        return;
+      }
+      setMessages((current) => mergeTranscriptMessages(page.items, current));
+      setOlderCursor(page.olderCursor);
+      setTotal(page.total);
+      setLoadingOlder(false);
+      onNextFrame(() => {
+        if (scroll && scrollRef.current === scroll) {
+          scroll.scrollTop += scroll.scrollHeight - previousHeight;
+        }
+      });
+    } catch (cause) {
+      setOlderError(String(cause));
+      setLoadingOlder(false);
+    }
+  }, [controller, conversationId, loadingOlder, olderCursor, workspacePath]);
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col" aria-label="对话记录">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-100 px-6">
+        <div className="min-w-0">
+          <h2 className="truncate text-[13px] font-semibold text-slate-900" title={conversationTitle}>
+            {conversationTitle}
+          </h2>
+          <p className="mt-0.5 text-[10px] text-slate-400">
+            {loading ? '正在读取消息' : `${messages.length} / ${total} 条消息`}
+          </p>
+        </div>
+        <button
+          className="icon-button shrink-0"
+          onClick={() => void loadLatest()}
+          disabled={loading || loadingOlder}
+          aria-label="刷新对话记录"
+          title="刷新"
+        >
+          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </header>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[184px] pt-5">
+        {loading ? <TranscriptLoading /> : null}
+
+        {!loading && error ? (
+          <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center" role="alert">
+            <p className="text-[13px] font-medium text-rose-700">对话记录加载失败</p>
+            <p className="mt-1 max-w-lg break-words text-[11px] text-slate-500">{error}</p>
+            <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-slate-200 px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50" onClick={() => void loadLatest()}>
+              <RefreshCw size={13} />
+              重试
+            </button>
+          </div>
+        ) : null}
+
+        {!loading && !error && messages.length === 0 ? (
+          <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-slate-100 text-slate-500">
+              <MessageSquareText size={18} />
+            </span>
+            <p className="mt-3 text-[13px] font-medium text-slate-700">还没有消息</p>
+            <p className="mt-1 text-[11px] text-slate-400">这个会话会从第一条消息开始记录</p>
+          </div>
+        ) : null}
+
+        {!loading && !error && messages.length > 0 ? (
+          <div className="mx-auto w-full max-w-[820px]">
+            <div className="mb-4 flex min-h-9 flex-col items-center justify-center">
+              {olderCursor ? (
+                <button
+                  className="inline-flex h-8 items-center gap-2 rounded-[6px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+                  onClick={() => void loadOlder()}
+                  disabled={loadingOlder}
+                >
+                  {loadingOlder ? <LoaderCircle size={13} className="animate-spin" /> : <ChevronUp size={13} />}
+                  {loadingOlder ? '正在加载' : olderError ? '重试加载更早消息' : '加载更早消息'}
+                </button>
+              ) : (
+                <span className="text-[10px] text-slate-400">已到达对话开头</span>
+              )}
+              {olderError ? <p className="mt-2 max-w-lg break-words text-center text-[10px] text-rose-600" role="alert">{olderError}</p> : null}
+            </div>
+
+            <div className="divide-y divide-slate-100 border-y border-slate-100">
+              {messages.map((message) => {
+                const user = message.role === 'user';
+                const Icon = user ? UserRound : Bot;
+                return (
+                  <article
+                    key={message.id}
+                    className={`flex min-w-0 gap-3 px-3 py-4 ${user ? 'bg-sky-50/45' : 'bg-white'}`}
+                    data-message-id={message.id}
+                  >
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] ${user ? 'bg-sky-100 text-sky-700' : 'bg-slate-900 text-white'}`}>
+                      <Icon size={15} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-semibold text-slate-600">{user ? '用户' : 'NonaCode'}</span>
+                        <time className="shrink-0 text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt)}</time>
+                      </div>
+                      <ChatMessageContent content={message.content} />
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function mergeTranscriptMessages(older: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const message of [...older, ...current]) {
+    if (!byId.has(message.id)) {
+      byId.set(message.id, message);
+    }
+  }
+  return [...byId.values()].sort((left, right) => left.sequence - right.sequence);
+}
+
+function TranscriptLoading() {
+  return (
+    <div className="mx-auto w-full max-w-[820px] space-y-4" aria-label="正在加载对话记录" aria-busy="true">
+      {[0, 1, 2].map((item) => (
+        <div key={item} className="flex h-24 animate-pulse gap-3 border-b border-slate-100 px-3 py-4">
+          <span className="h-8 w-8 shrink-0 rounded-[7px] bg-slate-100" />
+          <span className="mt-1 h-4 flex-1 rounded-[4px] bg-slate-100" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function onNextFrame(callback: () => void): void {
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(callback);
+    return;
+  }
+  window.setTimeout(callback, 0);
+}

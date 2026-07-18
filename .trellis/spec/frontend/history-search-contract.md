@@ -33,7 +33,7 @@ LoadHistorySegmentInput:
 - Search is deterministic case-insensitive substring matching. Snippet range is `[matchStart, matchEnd)` relative to returned snippet text.
 - UI treats cursor as opaque. The Mock adapter uses a non-negative offset string and returns `null` at the final page.
 - Locator identity is the tuple `(workspacePath, conversationId, messageId, sequence)`. Segment loading validates all fields and must include `targetMessageId` in the returned messages.
-- Loaded context may include assistant messages even though search results cannot; context rendering remains plain-text until C03.
+- Loaded context may include assistant messages even though search results cannot; after C03, locator content uses the shared safe rich-message renderer without changing user-only search eligibility.
 - `HistorySearchController` uses separate search and locator epochs. Query/filter changes call `cancelSearch()` immediately, clear visible old results, then debounce 250 ms.
 - Stale success/failure returns `null`. A stale request must not stop the loading state owned by a newer request.
 - AppShell closes search and clears located context on workspace change; successful locate activates the C01 conversation before rendering the segment.
@@ -67,8 +67,8 @@ LoadHistorySegmentInput:
 - Mock service: user/assistant same-term exclusion, role-before-pagination, conversation/workspace filters, cursor progression, snippet range, locator context, validation, and injected errors/events.
 - Controller: blank no-call, active-path rejection, stale success, stale failure, cancellation, and stale locator.
 - Panel: 250 ms debounce, immediate old-result clearing, filter reset, load-more append, error/retry, locator selection, clear, close button, and Escape.
-- Locator: scroll invocation, target highlight timeout, plain user/assistant context, live status, and close action.
-- AppShell: open from AppHeader, locate search result, synchronize active C01 conversation, close back to welcome, and preserve Workspace/Pipeline surfaces.
+- Locator: scroll invocation, target highlight timeout, rich user/assistant context through `ChatMessageContent`, live status, and close action.
+- AppShell: open from AppHeader, locate search result, synchronize active C01 conversation, close back to the active C03 transcript, and preserve Workspace/Pipeline surfaces.
 - Full gates and Playwright screenshots at 1440x900 and 1024x768 for both search and locator states.
 
 ## 7. Wrong vs Correct

@@ -33,7 +33,8 @@
     "07-17-pipeline-api-adapter",
     "07-17-mock-history-search-ui",
     "07-18-frontend-task-registry-reconciliation",
-    "07-18-mock-conversation-catalog-ui"
+    "07-18-mock-conversation-catalog-ui",
+    "07-18-mock-chat-transcript-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

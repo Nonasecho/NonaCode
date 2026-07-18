@@ -23,8 +23,8 @@ describe('AppShell', () => {
     expect(document.querySelector('main')).toBeTruthy();
     // 工作台视图应有 composer textarea
     expect(document.querySelector('textarea')).toBeTruthy();
-    // 快捷操作应有数据（异步加载）
-    expect(await screen.findByText('解释项目')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+    expect(await screen.findByText('边界清单')).toBeInTheDocument();
   });
 
   it('navigates to Skills view and shows placeholder', async () => {
@@ -86,18 +86,19 @@ describe('AppShell', () => {
   it('loads the Mock conversation catalog and creates a deterministic conversation', async () => {
     renderAppShell();
 
-    expect(await screen.findByText('Project Architecture Overview')).toBeInTheDocument();
+    expect((await screen.findAllByText('Project Architecture Overview')).length).toBeGreaterThanOrEqual(2);
     fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
 
-    expect(await screen.findByText('新建会话')).toBeInTheDocument();
+    expect((await screen.findAllByText('新建会话')).length).toBeGreaterThanOrEqual(2);
     expect(
       screen.getAllByRole('button', { name: '新建会话' }).some((button) => button.getAttribute('aria-pressed') === 'true'),
     ).toBe(true);
+    expect(await screen.findByText('还没有消息')).toBeInTheDocument();
   });
 
   it('searches user history and navigates to the original message segment', async () => {
     renderAppShell();
-    await screen.findByText('Project Architecture Overview');
+    await screen.findAllByText('Project Architecture Overview');
 
     fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
     const input = screen.getByRole('searchbox', { name: '搜索用户消息' });
@@ -112,7 +113,8 @@ describe('AppShell', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '关闭定位结果' }));
-    expect(await screen.findByText('早上好')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+    expect(await screen.findByText('复核 pipeline adapter 的 snake_case mapper。')).toBeInTheDocument();
   });
 
   it('collapses and expands the left sidebar', () => {

@@ -14,7 +14,7 @@ const segment: HistoryMessageSegment = {
       workspacePath: '/mock/workspace',
       conversationId: 'conversation-architecture',
       role: 'assistant',
-      content: 'Assistant context',
+      content: '**Assistant** context',
       createdAt: '2026-07-18T00:00:00.000Z',
       sequence: 1,
     },
@@ -53,6 +53,7 @@ describe('LocatedHistorySegment', () => {
     expect(target).toHaveAttribute('data-highlighted', 'true');
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
     expect(screen.getByRole('status')).toHaveTextContent('已定位到消息：Located user message');
+    expect(screen.getByText('Assistant').tagName).toBe('STRONG');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1800);

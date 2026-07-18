@@ -5,6 +5,7 @@ import type { CapabilityService } from '../contracts/CapabilityService';
 import type { PlatformPort } from '../contracts/PlatformPort';
 import type { ConversationCatalogService } from '../contracts/ConversationCatalogService';
 import type { HistorySearchService } from '../contracts/HistorySearchService';
+import type { ChatTranscriptService } from '../contracts/ChatTranscriptService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -17,6 +18,7 @@ import { MockPlatformPort } from '../services/MockPlatformPort';
 import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
+import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 export interface AppServices {
@@ -26,6 +28,7 @@ export interface AppServices {
   capability: CapabilityService;
   conversationCatalog: ConversationCatalogService;
   historySearch: HistorySearchService;
+  chatTranscript: ChatTranscriptService;
   platform: PlatformPort;
 }
 
@@ -48,6 +51,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
   const capabilityService: CapabilityService = new MockCapabilityService(runtime);
   const conversationCatalogService: ConversationCatalogService = new MockConversationCatalogService(runtime);
   const historySearchService: HistorySearchService = new MockHistorySearchService(runtime);
+  const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -60,6 +64,7 @@ export function createAppServices(config: RuntimeConfig): AppServices {
     capability: capabilityService,
     conversationCatalog: conversationCatalogService,
     historySearch: historySearchService,
+    chatTranscript: chatTranscriptService,
     platform: platformPort,
   };
 }
