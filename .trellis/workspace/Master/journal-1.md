@@ -236,3 +236,36 @@ Implemented deterministic mock assistant thinking/streaming/usage lifecycle with
 ### Next Steps
 
 - None - task complete
+
+
+## Session 8: Mock chat tool approval and queue flows
+
+**Date**: 2026-07-19
+**Task**: Mock chat tool approval and queue flows
+**Branch**: `feat/mock-chat-tool-approval-ui`
+
+### Summary
+
+Implemented deterministic Mock tool approval/result lifecycles and scope-local FIFO turn queues, added responsive approval/queue UI and executable frontend contracts, fixed terminal-follow and queue scope re-entry races, and verified 254 tests plus browser overflow/clearance gates.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `41ef77c` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

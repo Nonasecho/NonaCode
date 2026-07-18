@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 7
-- **Last Active**: 2026-07-18
+- **Total Sessions**: 8
+- **Last Active**: 2026-07-19
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~238 | Active |
+| `journal-1.md` | ~271 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 8 | 2026-07-19 | Mock chat tool approval and queue flows | `41ef77c` | `feat/mock-chat-tool-approval-ui` |
 | 7 | 2026-07-18 | Complete C05 mock chat streaming lifecycle | `95ed38e` | `feat/mock-chat-streaming-ui` |
 | 6 | 2026-07-18 | Mock chat composer and context controls | `372b34d` | `feat/mock-chat-composer-context-ui` |
 | 5 | 2026-07-18 | C03 Mock rich chat transcript | `2a203f7` | `feat/mock-chat-transcript-ui` |
