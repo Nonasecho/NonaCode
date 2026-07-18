@@ -3,7 +3,7 @@
   "name": "frontend-hardcoding-guard",
   "title": "业务硬编码门禁",
   "description": "建立可测试的前端业务硬编码扫描器、精确 baseline allowlist 和 package quality gate，阻止新增边界泄漏。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "frontend",
   "scope": "frontend-hardcoding-guard",
   "package": "frontend",
@@ -11,11 +11,11 @@
   "creator": "Master",
   "assignee": "Master",
   "createdAt": "2026-07-18",
-  "completedAt": null,
+  "completedAt": "2026-07-18",
   "branch": "test/frontend-hardcoding-guard",
   "base_branch": "master",
   "worktree_path": null,
-  "commit": null,
+  "commit": "1f22229a6044408f79d063a598d2bcd8756ed72f",
   "pr_url": null,
   "subtasks": [],
   "children": [],
@@ -28,13 +28,13 @@
     "pnpm-lock.yaml",
     ".trellis/spec/frontend/quality-guidelines.md"
   ],
-  "notes": "门禁已接入 pnpm build。现有 91 条 AST 节点债务通过精确 fingerprint/occurrence baseline 暂存；新增违规和 stale baseline 均失败。",
+  "notes": "G03 已以单一提交 1f22229a6044408f79d063a598d2bcd8756ed72f ff-only 合入 master。现有 91 条 AST 节点债务通过精确 fingerprint/occurrence baseline 暂存；新增违规和 stale baseline 均失败。",
   "meta": {
     "roadmap_id": "G03",
     "depends_on": ["G02"],
     "merge_mode": "squash-to-one-then-ff",
     "final_commit_message": "test(frontend): enforce business data boundaries",
-    "commit_resolution": "git-history-and-task-id-trailer",
+    "commit_resolution": "post-merge-governance-record",
     "baseline_findings": 91
   }
 }
