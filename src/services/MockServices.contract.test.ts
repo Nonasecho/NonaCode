@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockHealthService } from './MockHealthService';
 import { MockPipelineService } from './MockPipelineService';
 import { MockWorkspaceService } from './MockWorkspaceService';
 
 describe('Mock service domain contracts', () => {
+  let runtime: ScenarioRuntime;
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-18T00:00:00.000Z'));
+    runtime = new ScenarioRuntime();
   });
 
   afterEach(() => {
@@ -14,8 +18,8 @@ describe('Mock service domain contracts', () => {
   });
 
   it('exposes camelCase health data without wire fields', async () => {
-    const pending = new MockHealthService().check();
-    await vi.runAllTimersAsync();
+    const pending = new MockHealthService(runtime).check();
+    await vi.advanceTimersByTimeAsync(100);
     const health = await pending;
 
     expect(health).toMatchObject({ dataDir: '/mock/data', memoryEntryCount: 0 });
@@ -24,25 +28,67 @@ describe('Mock service domain contracts', () => {
   });
 
   it('exposes camelCase workspace and pipeline summaries', async () => {
-    const workspacePending = new MockWorkspaceService().list();
-    await vi.runAllTimersAsync();
+    const workspacePending = new MockWorkspaceService(runtime).list();
+    await vi.advanceTimersByTimeAsync(50);
     const workspace = await workspacePending;
 
-    const pipelinePending = new MockPipelineService().create({
+    const pipelinePending = new MockPipelineService(runtime).create({
       cwd: workspace.activePath,
       taskSummary: 'Verify domain contract',
     });
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(100);
     const pipeline = await pipelinePending;
 
     expect(workspace.projects[0]).toMatchObject({ lastOpenedAt: '2026-07-18T00:00:00.000Z' });
     expect(pipeline).toMatchObject({
-      pipelineId: expect.stringMatching(/^mock-pipeline-\d+$/),
+      pipelineId: 'mock-pipeline-1',
       taskSummary: 'Verify domain contract',
       pipelineStatus: 'intake',
       lastStageId: 'intake',
     });
     expect(pipeline).not.toHaveProperty('pipeline_id');
     expect(pipeline).not.toHaveProperty('stages_snapshot_json');
+  });
+
+  it('throws injected errors and logs events deterministically', async () => {
+    const health = new MockHealthService(runtime);
+    runtime.injectError('health.check', new Error('Injected'));
+
+    const pending = health.check();
+    await expect(pending).rejects.toThrow('Injected');
+    expect(runtime.getEvents()).toEqual(['health.check']);
+  });
+
+  it('produces sequential IDs across services', async () => {
+    const workspace = new MockWorkspaceService(runtime);
+
+    const add1 = workspace.add('/proj/a');
+    await vi.advanceTimersByTimeAsync(100);
+    await add1;
+
+    const add2 = workspace.add('/proj/b');
+    await vi.advanceTimersByTimeAsync(100);
+    await add2;
+
+    const list = await (async () => {
+      const pending = workspace.list();
+      await vi.advanceTimersByTimeAsync(50);
+      return pending;
+    })();
+
+    expect(list.projects[1].id).toBe('mock-ws-1');
+    expect(list.projects[2].id).toBe('mock-ws-2');
+  });
+
+  it('resets runtime state to defaults', () => {
+    runtime.step(9999);
+    runtime.nextId('test');
+    runtime.logEvent('event');
+
+    runtime.reset();
+
+    expect(runtime.now()).toBe(new Date('2026-07-18T00:00:00.000Z').getTime());
+    expect(runtime.getEvents()).toEqual([]);
+    expect(runtime.nextId('test')).toBe('test-1');
   });
 });

@@ -1,55 +1,57 @@
 import type { WorkspaceService } from '../contracts/WorkspaceService';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
+import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
+import { initialWorkspaceCatalogFixture, createWorkspaceFixture } from '../mocks/fixtures/workspaceFixture';
 import { AppError } from '../shared/types';
 
 export class MockWorkspaceService implements WorkspaceService {
-  private projects: Workspace[] = [
-    {
-      id: 'mock-default',
-      name: 'Mock Project',
-      path: '/mock/workspace',
-      kind: 'default',
-      status: 'available',
-      lastOpenedAt: new Date().toISOString(),
-    },
-  ];
-  private activePath = '/mock/workspace';
+  private projects: Workspace[];
+  private activePath: string;
 
-  async list(): Promise<WorkspaceCatalog> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  constructor(private readonly runtime: ScenarioRuntimeLike) {
+    this.projects = initialWorkspaceCatalogFixture.projects.map((project) => ({ ...project }));
+    this.activePath = initialWorkspaceCatalogFixture.activePath;
+  }
+
+  private snapshot(): WorkspaceCatalog {
     return {
-      projects: [...this.projects],
+      projects: this.projects.map((project) => ({ ...project })),
       activePath: this.activePath,
     };
   }
 
+  async list(): Promise<WorkspaceCatalog> {
+    this.runtime.logEvent('workspace.list');
+    this.runtime.maybeThrow('workspace.list');
+    await this.runtime.delay(50);
+    return this.snapshot();
+  }
+
   async add(path: string): Promise<WorkspaceCatalog> {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    this.runtime.logEvent('workspace.add');
+    this.runtime.maybeThrow('workspace.add');
+    await this.runtime.delay(100);
 
     if (this.projects.some((p) => p.path === path)) {
       throw new AppError('VALIDATION_ERROR', 'Workspace already exists');
     }
 
-    const newWorkspace: Workspace = {
-      id: `mock-${Date.now()}`,
-      name: path.split('/').pop() || 'Unnamed',
+    const newWorkspace = createWorkspaceFixture(
+      this.runtime.nextId('mock-ws'),
       path,
-      kind: 'managed',
-      status: 'available',
-      lastOpenedAt: new Date().toISOString(),
-    };
+      this.runtime.isoNow(),
+    );
 
     this.projects.push(newWorkspace);
     this.activePath = path;
 
-    return {
-      projects: [...this.projects],
-      activePath: this.activePath,
-    };
+    return this.snapshot();
   }
 
   async remove(path: string): Promise<WorkspaceCatalog> {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    this.runtime.logEvent('workspace.remove');
+    this.runtime.maybeThrow('workspace.remove');
+    await this.runtime.delay(100);
 
     const workspace = this.projects.find((p) => p.path === path);
     if (!workspace) {
@@ -66,14 +68,13 @@ export class MockWorkspaceService implements WorkspaceService {
       this.activePath = this.projects[0]?.path || '';
     }
 
-    return {
-      projects: [...this.projects],
-      activePath: this.activePath,
-    };
+    return this.snapshot();
   }
 
   async setActive(path: string): Promise<WorkspaceCatalog> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    this.runtime.logEvent('workspace.setActive');
+    this.runtime.maybeThrow('workspace.setActive');
+    await this.runtime.delay(50);
 
     const workspace = this.projects.find((p) => p.path === path);
     if (!workspace) {
@@ -86,18 +87,14 @@ export class MockWorkspaceService implements WorkspaceService {
 
     this.activePath = path;
 
-    return {
-      projects: [...this.projects],
-      activePath: this.activePath,
-    };
+    return this.snapshot();
   }
 
   async refresh(): Promise<WorkspaceCatalog> {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    this.runtime.logEvent('workspace.refresh');
+    this.runtime.maybeThrow('workspace.refresh');
+    await this.runtime.delay(100);
 
-    return {
-      projects: [...this.projects],
-      activePath: this.activePath,
-    };
+    return this.snapshot();
   }
 }

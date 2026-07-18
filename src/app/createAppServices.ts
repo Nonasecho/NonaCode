@@ -1,9 +1,3 @@
-/**
- * 应用服务容器
- *
- * 统一管理所有领域服务实例，在应用启动时装配
- */
-
 import type { HealthService } from '../contracts/HealthService';
 import type { WorkspaceService } from '../contracts/WorkspaceService';
 import type { PipelineService } from '../contracts/PipelineService';
@@ -14,6 +8,7 @@ import { MockWorkspaceService } from '../services/MockWorkspaceService';
 import { TauriWorkspaceService } from '../services/TauriWorkspaceService';
 import { MockPipelineService } from '../services/MockPipelineService';
 import { TauriPipelineService } from '../services/TauriPipelineService';
+import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 export interface AppServices {
   health: HealthService;
@@ -22,14 +17,21 @@ export interface AppServices {
 }
 
 export function createAppServices(config: RuntimeConfig): AppServices {
-  const healthService: HealthService =
-    config.features.health === 'tauri' ? new TauriHealthService() : new MockHealthService();
+  const isMock = (source: string) => source === 'mock';
+  const hasMock = isMock(config.features.health) || isMock(config.features.workspace) || isMock(config.features.pipeline);
+  const runtime = hasMock ? new ScenarioRuntime() : null;
 
-  const workspaceService: WorkspaceService =
-    config.features.workspace === 'tauri' ? new TauriWorkspaceService() : new MockWorkspaceService();
+  const healthService: HealthService = isMock(config.features.health)
+    ? new MockHealthService(runtime!)
+    : new TauriHealthService();
 
-  const pipelineService: PipelineService =
-    config.features.pipeline === 'tauri' ? new TauriPipelineService() : new MockPipelineService();
+  const workspaceService: WorkspaceService = isMock(config.features.workspace)
+    ? new MockWorkspaceService(runtime!)
+    : new TauriWorkspaceService();
+
+  const pipelineService: PipelineService = isMock(config.features.pipeline)
+    ? new MockPipelineService(runtime!)
+    : new TauriPipelineService();
 
   return {
     health: healthService,

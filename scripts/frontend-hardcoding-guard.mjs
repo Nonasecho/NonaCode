@@ -92,7 +92,7 @@ function isMockFixtureSource(file) {
 }
 
 function isMockRuntimeSource(file) {
-  return isMockAdapterSource(file) || isMockFixtureSource(file) || file.startsWith('src/mocks/');
+  return isMockAdapterSource(file) || isMockFixtureSource(file);
 }
 
 function isApprovedTauriBoundary(file) {
