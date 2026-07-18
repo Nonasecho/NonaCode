@@ -1,14 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { HealthService, HealthStatus } from '../shared/health';
+import type { HealthService } from '../contracts/HealthService';
+import type { HealthStatus } from '../domain/health';
+import type { HealthStatusIpcDto } from '../adapters/tauri/ipc/health';
+import { mapHealthStatusIpc } from '../adapters/tauri/mappers/healthMapper';
 import { AppError } from '../shared/types';
 
-/**
- * Tauri IPC 实现的健康检查服务
- */
 export class TauriHealthService implements HealthService {
   async check(): Promise<HealthStatus> {
     try {
-      return await invoke<HealthStatus>('health_check');
+      const response = await invoke<HealthStatusIpcDto>('health_check');
+      return mapHealthStatusIpc(response);
     } catch (error) {
       throw AppError.fromUnknown(error, 'IPC_ERROR');
     }

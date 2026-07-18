@@ -1,9 +1,7 @@
-import type { WorkspaceService, WorkspaceCatalog, Workspace } from '../shared/workspace';
+import type { WorkspaceService } from '../contracts/WorkspaceService';
+import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import { AppError } from '../shared/types';
 
-/**
- * Mock 实现的工作空间服务（用于浏览器开发/测试）
- */
 export class MockWorkspaceService implements WorkspaceService {
   private projects: Workspace[] = [
     {

@@ -1,94 +1,53 @@
-# Type Safety
+# Frontend Type Safety
 
-## Current Pattern
+## Compiler Baseline
 
-- TypeScript is strict via `tsconfig.json`.
-- JSX uses `react-jsx`.
-- Module resolution uses `Bundler`.
-- IPC response types are declared locally next to the consuming component when not reused.
-- Icon props can use the concrete lucide component type until a shared UI type module exists.
+- TypeScript strict mode is required.
+- JSX uses `react-jsx` and module resolution uses `Bundler`.
+- Do not use `unknown as DomainType` to bypass a transport boundary.
 
-## IPC Contract: `health_check`
+## Domain and Transport Contracts
 
-Current frontend type:
+Frontend data crosses four explicit layers:
 
-```typescript
-type HealthStatus = {
-  app: string;
-  data_dir: string;
-  chat_history_db: string;
-  memory_index_db: string;
-  memory_root: string;
-  memory_global_dir: string;
-  memory_projects_dir: string;
-  ledger_db: string;
-  chat_history_user_version: number;
-  memory_index_user_version: number;
-  chat_history_table_count: number;
-  memory_entry_count: number;
-  memory_limits: {
-    max_body_bytes: number;
-    max_daily_body_bytes: number;
-    daily_near_limit_bytes: number;
-    max_scope_entries: number;
-    default_daily_retention_days: number;
-    recent_days_limit: number;
-  };
-};
+```text
+React/UI -> service contract -> Mock or Tauri service -> transport mapper
 ```
 
-## IPC Contract: Pipeline Ledger
+- `src/domain/**` contains UI-facing camelCase product models only.
+- `src/contracts/**` defines service interfaces in terms of domain models.
+- `src/adapters/tauri/ipc/**` contains private wire DTOs and command argument shapes.
+- `src/adapters/tauri/mappers/**` validates unknown IPC data and maps it into domain models.
+- React components and feature hooks must not import from an `/ipc/` path.
+- Domain files must not import Tauri APIs, Rust command names, SQLite field names, or wire DTOs.
 
-Current frontend type:
+## Runtime Validation
 
-```typescript
-type PipelineSummary = {
-  pipeline_id: string;
-  cwd: string;
-  task_summary: string;
-  pipeline_status: string;
-  stages_snapshot_json: string | null;
-  created_at: string;
-  finished_at: string | null;
-  last_stage_id: string | null;
-  last_model: string | null;
-  last_outcome: string | null;
-  last_started_at: string | null;
-  entry_count: number;
-};
-```
+- `invoke<WireDto>()` is compile-time documentation, not runtime validation.
+- Every structured Tauri response must pass through a mapper before leaving the Tauri service.
+- Mappers validate object/array shape, primitive types, nullable fields, and stable enums.
+- Invalid transport data must throw `AppError` with code `IPC_ERROR`.
+- Mappers must construct a fresh domain object; do not return or cast the wire object directly.
 
-Frontend commands currently used by `src/App.tsx`:
+## Current Contracts
 
-```typescript
-invoke<PipelineSummary[]>("query_active_pipelines", { cwd: activeWorkspace.path });
-invoke<string>("create_pipeline", {
-  cwd,
-  taskSummary,
-  stagesSnapshotJson,
-});
-invoke<void>("start_pipeline", { pipelineId });
-invoke<number>("append_stage_entry", {
-  pipelineId,
-  stageId,
-  subagentRunId,
-  providerId,
-  model,
-});
-```
-
-Command argument object keys must use Tauri's camelCase names for Rust snake_case parameters.
-The UI must keep nullability explicit for optional backend strings instead of converting missing
-values to empty strings at the IPC boundary.
+- Health maps the complete `health_check` snake_case response into `HealthStatus`.
+- Workspace keeps its camelCase serde payload separate from the domain model and validates `kind` and `status`.
+- Pipeline maps snake_case ledger summaries into a UI domain subset; transport-only `stages_snapshot_json` is validated but not exposed to React.
+- Pipeline command availability and workflow semantics remain owned by A01.
 
 ## Rules
 
-- Use `invoke<ExpectedType>()` for Tauri commands.
-- Keep local response types synchronized with Rust `Serialize` structs.
-- Move shared IPC types into a feature-level module once a second consumer appears.
-- Run `pnpm build` after changing TypeScript types.
+- Keep domain nullability explicit.
+- Use type-only imports when importing interfaces and DTO declarations.
+- Keep Mock and Tauri services assignable to the same service contract.
+- Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
+- Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.
 
 ## Anti-Patterns
 
-- Do not call `invoke()` without a generic response type for structured payloads.
-- Do not cast unknown IPC responses with `as` unless a runtime validation boundary exists.
+- Local snake_case DTO declarations in components.
+- `invoke<DomainType>()` followed by returning the response unchanged.
+- Reusing domain types as wire DTOs because the current field names happen to match.
+- Parsing transport-only database JSON inside React components.
+- Silently accepting unknown enum values with an unchecked type assertion.

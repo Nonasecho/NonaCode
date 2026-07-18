@@ -41,45 +41,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { AppServices } from './app/createAppServices';
-
-type HealthStatus = {
-  app: string;
-  data_dir: string;
-  chat_history_db: string;
-  config_db: string;
-  memory_index_db: string;
-  memory_root: string;
-  memory_global_dir: string;
-  memory_projects_dir: string;
-  ledger_db: string;
-  chat_history_user_version: number;
-  config_user_version: number;
-  memory_index_user_version: number;
-  chat_history_table_count: number;
-  memory_entry_count: number;
-  memory_limits: {
-    max_body_bytes: number;
-    max_daily_body_bytes: number;
-    daily_near_limit_bytes: number;
-    max_scope_entries: number;
-    default_daily_retention_days: number;
-    recent_days_limit: number;
-  };
-};
-
-type Workspace = {
-  id: string;
-  name: string;
-  path: string;
-  kind: 'default' | 'managed' | 'history';
-  status: 'available' | 'missing';
-  lastOpenedAt: string | null;
-};
-
-type WorkspaceCatalog = {
-  projects: Workspace[];
-  activePath: string;
-};
+import type { HealthStatus } from './domain/health';
+import type { PipelineSummary } from './domain/pipeline';
+import type { Workspace, WorkspaceCatalog } from './domain/workspace';
 
 type QuickAction = {
   title: string;
@@ -93,21 +57,6 @@ type ToolAction = {
   title: string;
   subtitle: string;
   icon: LucideIcon;
-};
-
-type PipelineSummary = {
-  pipeline_id: string;
-  cwd: string;
-  task_summary: string;
-  pipeline_status: string;
-  stages_snapshot_json: string | null;
-  created_at: string;
-  finished_at: string | null;
-  last_stage_id: string | null;
-  last_model: string | null;
-  last_outcome: string | null;
-  last_started_at: string | null;
-  entry_count: number;
 };
 
 const recentThreads = ['为什么还有个未跟踪的文件', 'Project Architecture Overview'];
@@ -438,7 +387,7 @@ export default function App({ services }: { services: AppServices }) {
     if (!health) {
       return '正在连接本地服务';
     }
-    return `Record v${health.chat_history_user_version} · Config v${health.config_user_version} · Memory v${health.memory_index_user_version}`;
+    return `Record v${health.chatHistoryUserVersion} · Config v${health.configUserVersion} · Memory v${health.memoryIndexUserVersion}`;
   }, [error, health]);
 
   return (
@@ -668,7 +617,7 @@ function Sidebar({
             本地索引
           </div>
           <div className="mt-1 truncate text-[11px] text-slate-500">
-            {health ? `${health.chat_history_table_count} tables · ${health.memory_entry_count} memories` : 'pending'}
+            {health ? `${health.chatHistoryTableCount} tables · ${health.memoryEntryCount} memories` : 'pending'}
           </div>
         </div>
       </div>
@@ -977,7 +926,7 @@ function RightSidebar({
               <Loader2 className="animate-spin" size={18} />
             </div>
           ) : pipelines.length > 0 ? (
-            pipelines.map((pipeline) => <PipelineCard key={pipeline.pipeline_id} pipeline={pipeline} />)
+            pipelines.map((pipeline) => <PipelineCard key={pipeline.pipelineId} pipeline={pipeline} />)
           ) : (
             <EmptyPipelineState
               onCreatePipeline={onCreatePipeline}
@@ -1052,24 +1001,24 @@ function PipelineCard({ pipeline }: { pipeline: PipelineSummary }) {
     <div className="w-full rounded-[8px] border border-slate-200 bg-white px-4 py-3 text-left">
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-emerald-50 text-emerald-600">
-          {pipeline.pipeline_status === 'running' ? <Activity size={17} /> : <Clock3 size={17} />}
+          {isRunningStatus(pipeline.pipelineStatus) ? <Activity size={17} /> : <Clock3 size={17} />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-semibold text-slate-900">{pipeline.task_summary}</span>
+          <span className="block truncate text-[13px] font-semibold text-slate-900">{pipeline.taskSummary}</span>
           <span className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
-            <PipelineStatusPill status={pipeline.pipeline_status} />
-            <span className="truncate">{stageLabel(pipeline.last_stage_id)}</span>
+            <PipelineStatusPill status={pipeline.pipelineStatus} />
+            <span className="truncate">{stageLabel(pipeline.lastStageId)}</span>
           </span>
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-slate-500">
         <div className="rounded-[6px] bg-slate-50 px-2 py-1.5">
           <span className="block text-slate-400">阶段数</span>
-          <span className="font-medium text-slate-700">{pipeline.entry_count}</span>
+          <span className="font-medium text-slate-700">{pipeline.entryCount}</span>
         </div>
         <div className="rounded-[6px] bg-slate-50 px-2 py-1.5">
           <span className="block text-slate-400">开始时间</span>
-          <span className="font-medium text-slate-700">{formatPipelineTime(pipeline.created_at)}</span>
+          <span className="font-medium text-slate-700">{formatPipelineTime(pipeline.createdAt)}</span>
         </div>
       </div>
       <div className="mt-2 truncate text-[11px] text-slate-400">{pipeline.cwd}</div>
@@ -1077,8 +1026,12 @@ function PipelineCard({ pipeline }: { pipeline: PipelineSummary }) {
   );
 }
 
+function isRunningStatus(status: string) {
+  return status === 'running';
+}
+
 function PipelineStatusPill({ status }: { status: string }) {
-  const running = status === 'running';
+  const running = isRunningStatus(status);
   const dispatched = status === 'dispatched';
   const Icon = running ? Activity : dispatched ? Clock3 : CheckCircle2;
 

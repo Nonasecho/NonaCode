@@ -1,8 +1,6 @@
-import type { PipelineService, PipelineSummary, CreatePipelineParams } from '../shared/pipeline';
+import type { PipelineService } from '../contracts/PipelineService';
+import type { CreatePipelineInput, PipelineSummary } from '../domain/pipeline';
 
-/**
- * Mock 实现的 Pipeline 服务（用于浏览器开发/测试）
- */
 export class MockPipelineService implements PipelineService {
   private pipelines: Map<string, PipelineSummary[]> = new Map();
 
@@ -11,11 +9,11 @@ export class MockPipelineService implements PipelineService {
     return this.pipelines.get(cwd) || [];
   }
 
-  async create(params: CreatePipelineParams): Promise<PipelineSummary> {
+  async create(params: CreatePipelineInput): Promise<PipelineSummary> {
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     const now = new Date().toISOString();
-    const pipeline: PipelineSummary = {
+    const fixture = {
       pipeline_id: `mock-pipeline-${Date.now()}`,
       cwd: params.cwd,
       task_summary: params.taskSummary,
@@ -33,6 +31,15 @@ export class MockPipelineService implements PipelineService {
       last_outcome: null,
       last_started_at: now,
       entry_count: 0,
+    };
+    const pipeline: PipelineSummary = {
+      pipelineId: fixture.pipeline_id,
+      cwd: fixture.cwd,
+      taskSummary: fixture.task_summary,
+      pipelineStatus: fixture.pipeline_status,
+      createdAt: fixture.created_at,
+      lastStageId: fixture.last_stage_id,
+      entryCount: fixture.entry_count,
     };
 
     const existing = this.pipelines.get(params.cwd) || [];

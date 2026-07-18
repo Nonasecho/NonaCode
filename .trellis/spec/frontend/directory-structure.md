@@ -6,25 +6,43 @@
 src/
 ├── App.tsx
 ├── main.tsx
-└── styles/
-    └── globals.css
+├── app/                    # runtime composition and bootstrap configuration
+├── domain/                 # UI-facing camelCase product models
+├── contracts/              # service interfaces expressed with domain models
+├── adapters/
+│   └── tauri/
+│       ├── ipc/            # private Tauri wire DTOs and command arguments
+│       └── mappers/        # runtime validation and wire-to-domain mapping
+├── services/               # Mock and Tauri service implementations
+├── shared/                 # cross-cutting errors and generic utility types
+├── styles/
+└── test/
 ```
 
 ## Boundaries
 
 - `src/main.tsx`: React bootstrap only.
-- `src/App.tsx`: current root UI and `health_check` IPC consumption.
-- `src/styles/globals.css`: Tailwind directives and global base styles.
-- Build config stays at the repository root: `vite.config.ts`, `tsconfig.json`, `tailwind.config.js`, `postcss.config.js`.
+- `src/App.tsx`: root UI; depends on `AppServices` and domain types, never IPC DTOs.
+- `src/domain/**`: framework-independent product data; no Tauri imports or wire naming.
+- `src/contracts/**`: replaceable service ports for Mock-first composition.
+- `src/adapters/tauri/ipc/**`: snake_case or serde-specific transport shapes.
+- `src/adapters/tauri/mappers/**`: runtime validation and explicit domain mapping.
+- `src/services/Mock*.ts`: Mock implementations; deterministic scenario runtime is introduced by F02.
+- `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
+- Build config remains at the repository root.
 
 ## Naming Conventions
 
-- React components use PascalCase filenames when they become separate files.
-- Local types may stay near the component until reused by more than one feature.
-- Keep CSS utility-first with Tailwind unless a repeated pattern warrants a component or class.
+- React component filenames use PascalCase.
+- Service interface filenames use PascalCase and end in `Service`.
+- Domain and mapper modules use descriptive camelCase filenames.
+- Wire types end in `IpcDto` or `IpcArgs`; domain types never use those suffixes.
+- Test files remain co-located with the mapper, service, feature, or component they verify.
 
 ## Anti-Patterns
 
-- Do not place frontend code in `.trellis/`, `.codex/`, `.agents/`, or `src-tauri/`.
+- Do not put frontend code in `.trellis/`, `.codex/`, `.agents/`, or `src-tauri/`.
+- Do not import `src/adapters/tauri/ipc/**` from UI or feature components.
+- Do not combine domain types and service contracts in a catch-all shared module.
+- Do not move Mock fixture/scenario data into a Tauri adapter directory.
 - Do not add global state libraries before there is a real cross-feature state need.
-- Do not put Tauri backend logic in frontend components.
