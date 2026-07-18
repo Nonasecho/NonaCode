@@ -203,3 +203,36 @@ Added typed conversation-scoped composer configuration, shared Mock message sour
 ### Next Steps
 
 - None - task complete
+
+
+## Session 7: Complete C05 mock chat streaming lifecycle
+
+**Date**: 2026-07-18
+**Task**: Complete C05 mock chat streaming lifecycle
+**Branch**: `feat/mock-chat-streaming-ui`
+
+### Summary
+
+Implemented deterministic mock assistant thinking/streaming/usage lifecycle with stop, failed same-slot retry, composer and transcript integration, scope isolation, tests, responsive browser validation, and executable frontend contracts.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `95ed38e` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
