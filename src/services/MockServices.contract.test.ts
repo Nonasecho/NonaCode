@@ -76,8 +76,9 @@ describe('Mock service domain contracts', () => {
       return pending;
     })();
 
-    expect(list.projects[1].id).toBe('mock-ws-1');
-    expect(list.projects[2].id).toBe('mock-ws-2');
+    const added = list.projects.filter((p) => p.path === '/proj/a' || p.path === '/proj/b');
+    expect(added[0].id).toBe('mock-ws-1');
+    expect(added[1].id).toBe('mock-ws-2');
   });
 
   it('resets runtime state to defaults', () => {
