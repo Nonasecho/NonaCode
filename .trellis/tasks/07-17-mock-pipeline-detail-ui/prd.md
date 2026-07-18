@@ -1,5 +1,8 @@
 # Mock Pipeline 详情与阶段时间线
 
+> [!WARNING]
+> **已于 2026-07-18 被 A02/A03 替代。不得执行本任务或创建 `feat/mock-pipeline-detail-ui`；以下内容仅作为历史记录保留。**
+
 ## Goal
 
 用确定性 Mock 验证后台任务并行、阶段推进和审计打回的最终页面表达，同时明确真实 Ledger 与 Mock Runtime 的能力差异。

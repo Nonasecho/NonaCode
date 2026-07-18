@@ -1,5 +1,8 @@
 # Implement：Mock Memory 管理页面
 
+> [!WARNING]
+> **已于 2026-07-18 被 Y01/Y02/Y03 替代。不得执行本计划或创建旧分支；以下内容仅作为历史记录保留。**
+
 ## Branch
 
 `feat/mock-memory-ui`，从依赖任务合入后的最新 master 创建。

@@ -1,5 +1,10 @@
 # 前端 Mock 契约层与页面原型
 
+> [!IMPORTANT]
+> **Approved Scope Override（2026-07-18）**
+>
+> 本父任务的权威范围已扩展为“全功能前端 Mock-first 产品表面”。完整能力边界以 `liveagent-capability-inventory.md` 为准，46 项原子任务、依赖和 Wave 以 `mock-first-task-roadmap.md` 为准。下方旧七功能描述仅作为历史背景；发生冲突时必须服从 Approved inventory/roadmap。当前阶段不新增 Rust 后端业务能力。
+
 ## Parent
 
 `07-16-multi-model-agent-app`（多模型协作式 Agent 应用）

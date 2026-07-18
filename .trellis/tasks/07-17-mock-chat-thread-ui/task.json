@@ -1,9 +1,9 @@
 {
   "id": "mock-chat-thread-ui",
   "name": "mock-chat-thread-ui",
-  "title": "Mock 持久对话线程页面",
-  "description": "用 Mock Chat API 完成单工作空间消息线程、发送、流式状态和工具调用展示。",
-  "status": "planning",
+  "title": "Mock 持久对话线程页面（已拆分）",
+  "description": "历史规划过粗，已拆分为 Chat 时间线、Composer、Streaming、Tool Approval 与 Context Compaction 原子任务。",
+  "status": "superseded",
   "dev_type": "frontend",
   "scope": "chat-thread-ui",
   "package": "frontend",
@@ -12,15 +12,21 @@
   "assignee": "Master",
   "createdAt": "2026-07-17",
   "completedAt": null,
-  "branch": "feat/mock-chat-thread-ui",
+  "branch": null,
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-17-frontend-mock-contracts",
+  "parent": null,
   "relatedFiles": ["src/features/chat", "src/App.tsx"],
-  "notes": "不包含历史搜索；搜索由独立子任务完成。",
-  "meta": {"depends_on": ["07-17-mock-scenario-runtime", "07-17-workspace-api-adapter"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "2026-07-18 起不得执行旧任务或创建旧分支；历史正文仅供追溯。",
+  "meta": {
+    "former_parent": "07-17-frontend-mock-contracts",
+    "roadmap_disposition": "superseded",
+    "supersededAt": "2026-07-18",
+    "planned_branch": "feat/mock-chat-thread-ui",
+    "superseded_by": ["C03", "C04", "C05", "C06", "C07"]
+  }
 }

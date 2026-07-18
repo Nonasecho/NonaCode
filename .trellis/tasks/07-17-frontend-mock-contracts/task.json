@@ -1,13 +1,13 @@
 {
   "id": "frontend-mock-contracts",
   "name": "frontend-mock-contracts",
-  "title": "前端 Mock 契约层与页面原型",
-  "description": "先建立稳定的前端领域契约、Mock/Tauri Adapter 和场景化 Mock 数据，再以 Mock 驱动确认聊天、流水线、设置、Memory 与 Skills 的最终页面效果，后续逐模块替换为真实后端接口。",
-  "status": "planning",
+  "title": "全功能前端 Mock-first 产品表面",
+  "description": "以已批准的公开能力清单和 46 项原子路线图为治理基线，先完成 Tauri 桌面前端、typed contracts、确定性 Mock adapters 和交互验收，再由真实后端 Adapter 逐步替换。",
+  "status": "in_progress",
   "dev_type": "frontend",
-  "scope": "src",
+  "scope": "frontend-product-surface",
   "package": "frontend",
-  "priority": "P1",
+  "priority": "P0",
   "creator": "Master",
   "assignee": "Master",
   "createdAt": "2026-07-17",
@@ -21,22 +21,30 @@
   "children": [
     "07-17-frontend-test-harness",
     "07-17-frontend-service-composition",
+    "07-18-frontend-public-surface-inventory",
+    "07-18-frontend-task-reconciliation",
+    "07-18-frontend-hardcoding-guard",
+    "07-17-mock-scenario-runtime",
     "07-17-workspace-api-adapter",
     "07-17-pipeline-api-adapter",
-    "07-17-mock-scenario-runtime",
-    "07-17-mock-chat-thread-ui",
-    "07-17-mock-history-search-ui",
-    "07-17-mock-pipeline-detail-ui",
-    "07-17-mock-stage-config-ui",
-    "07-17-mock-memory-ui",
-    "07-17-mock-skills-ui"
+    "07-17-mock-history-search-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [
+    ".trellis/tasks/07-17-frontend-mock-contracts/liveagent-capability-inventory.md",
+    ".trellis/tasks/07-17-frontend-mock-contracts/mock-first-task-roadmap.md",
     "src/App.tsx",
     "src/main.tsx",
-    "src/styles/globals.css"
+    "src/features",
+    "src/services"
   ],
-  "notes": "本任务先完成前端契约和 Mock 页面，不实现新的 Rust 业务能力；现有 Workspace 与 Pipeline Ledger 可通过 Tauri Adapter 保持真实接入。",
-  "meta": {}
+  "notes": "当前阶段只实现前端 typed contracts、Mock adapters、UI 和测试；新增 Rust 后端业务能力延期。children 仅增量登记真实存在且未 superseded 的直接任务目录。",
+  "meta": {
+    "roadmap_path": ".trellis/tasks/07-17-frontend-mock-contracts/mock-first-task-roadmap.md",
+    "capability_inventory_path": ".trellis/tasks/07-17-frontend-mock-contracts/liveagent-capability-inventory.md",
+    "approved_task_count": 46,
+    "remote_webui_wave": 4,
+    "child_registration": "incremental-existing-directories-only",
+    "merge_mode": "one-task-one-squashed-commit-then-ff"
+  }
 }

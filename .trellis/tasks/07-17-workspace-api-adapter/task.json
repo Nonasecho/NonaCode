@@ -1,8 +1,8 @@
 {
   "id": "workspace-api-adapter",
   "name": "workspace-api-adapter",
-  "title": "Workspace API Adapter 化",
-  "description": "将现有工作空间 IPC、状态和竞态保护迁入独立 feature，保持真实 Tauri 行为不变。",
+  "title": "Workspace typed API 与 Mock 场景",
+  "description": "将工作空间状态、交互和竞态保护迁入 typed feature API，并以确定性 Mock 场景驱动桌面 UI。",
   "status": "planning",
   "dev_type": "frontend",
   "scope": "workspace-feature",
@@ -20,7 +20,12 @@
   "subtasks": [],
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
-  "relatedFiles": ["src/App.tsx", "src/features/workspace", "src-tauri/src/commands/workspace.rs"],
-  "notes": "依赖 frontend-service-composition。",
-  "meta": {"depends_on": ["07-17-frontend-service-composition"], "merge_mode": "squash-to-one-then-ff"}
+  "relatedFiles": ["src/App.tsx", "src/features/workspace", "src/services", "src/shared/workspace.ts"],
+  "notes": "W01；不新增或扩展 Rust 后端能力。现有 Tauri 行为只通过边界测试保留，当前产品验收以 Mock Adapter 为主。",
+  "meta": {
+    "roadmap_id": "W01",
+    "depends_on": ["F02", "F04", "F06"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "refactor(frontend): move workspace behind typed adapter"
+  }
 }

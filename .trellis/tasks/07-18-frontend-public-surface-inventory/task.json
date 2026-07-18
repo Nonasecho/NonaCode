@@ -1,0 +1,41 @@
+{
+  "id": "frontend-public-surface-inventory",
+  "name": "frontend-public-surface-inventory",
+  "title": "公开产品能力清单与原创边界",
+  "description": "正式登记已批准的 LiveAgent 公开能力清单、原创实现边界、业务硬编码边界和 Mock 覆盖完成定义。",
+  "status": "completed",
+  "dev_type": "docs",
+  "scope": "frontend-product-governance",
+  "package": "frontend",
+  "priority": "P0",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-18",
+  "completedAt": "2026-07-18",
+  "branch": "refactor/frontend-mock-version-baseline",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": "49069692a885d0e0edc13639a4b7aa0fe974a9d1",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    ".trellis/tasks/07-17-frontend-mock-contracts/liveagent-capability-inventory.md",
+    ".trellis/tasks/07-17-frontend-mock-contracts/mock-first-task-roadmap.md"
+  ],
+  "notes": "回溯登记：G01 成果在正式任务目录创建前已随 Mock-first baseline 完成并 ff-only 合入，不伪造独立执行历史。",
+  "meta": {
+    "roadmap_id": "G01",
+    "planned_branch": "docs/frontend-public-surface-inventory",
+    "actual_branch": "refactor/frontend-mock-version-baseline",
+    "depends_on": [
+      "07-17-frontend-test-harness",
+      "07-17-frontend-service-composition"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "planned_final_commit_message": "docs(frontend): inventory public product surfaces",
+    "actual_final_commit_message": "refactor(frontend): establish mock-first product baseline",
+    "completion_mode": "retrospective-baseline"
+  }
+}

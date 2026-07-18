@@ -92,3 +92,16 @@ git branch -d <task.branch>
 5. 分支提交已压缩为一个；
 6. 已通过 `--ff-only` 合入 master；
 7. master 最小回归验证通过。
+
+## 8. task.json 最终提交哈希规则
+
+`task.json` 如果与任务实现位于同一个最终提交中，就无法在该提交内可靠保存自身最终 commit hash：写入 hash 会改变文件内容并产生新的 hash，形成自引用循环。
+
+因此：
+
+- 当前任务的 `commit` 可以保持 `null`；
+- 最终提交必须使用 PRD 约定的 commit message，并添加 `Task-Id: <roadmap-id>` trailer；
+- Git history 是最终提交身份的事实源；
+- 只有后续独立治理任务可以回填先前任务的完整 hash；
+- 禁止 amend 已共享的 master 提交，只为补写 task.json hash；
+- 回溯登记必须同时记录 planned/actual branch 与 commit message，不得伪造历史。

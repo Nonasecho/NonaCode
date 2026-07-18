@@ -1,9 +1,9 @@
 {
   "id": "mock-stage-config-ui",
   "name": "mock-stage-config-ui",
-  "title": "Mock 阶段与模型配置页面",
-  "description": "实现阶段增删改、模型映射、执行模式、apply policy 和输出路径配置原型。",
-  "status": "planning",
+  "title": "Mock 阶段与模型配置页面（已拆分）",
+  "description": "历史规划过粗，已拆分为 Provider/Model、Stage Workflow 和 Execution Policy 原子任务。",
+  "status": "superseded",
   "dev_type": "frontend",
   "scope": "stage-config-ui",
   "package": "frontend",
@@ -12,15 +12,21 @@
   "assignee": "Master",
   "createdAt": "2026-07-17",
   "completedAt": null,
-  "branch": "feat/mock-stage-config-ui",
+  "branch": null,
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-17-frontend-mock-contracts",
+  "parent": null,
   "relatedFiles": ["src/features/settings", "src/features/stages"],
-  "notes": "依赖 Mock Scenario Runtime；为 Skills 阶段绑定提供稳定 Stage ID 契约。",
-  "meta": {"depends_on": ["07-17-mock-scenario-runtime"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "2026-07-18 起不得执行旧任务或创建旧分支；历史正文仅供追溯。",
+  "meta": {
+    "former_parent": "07-17-frontend-mock-contracts",
+    "roadmap_disposition": "superseded",
+    "supersededAt": "2026-07-18",
+    "planned_branch": "feat/mock-stage-config-ui",
+    "superseded_by": ["A04", "A06", "A07"]
+  }
 }

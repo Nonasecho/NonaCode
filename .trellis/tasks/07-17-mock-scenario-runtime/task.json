@@ -2,12 +2,12 @@
   "id": "mock-scenario-runtime",
   "name": "mock-scenario-runtime",
   "title": "确定性 Mock 场景运行时",
-  "description": "提供可重置的 fixture、延迟、事件和场景脚本运行时，供各 Mock feature 共用。",
+  "description": "提供可重置的 fixture、时钟、ID、延迟、错误、事件和场景脚本运行时，供各 Mock feature 共用。",
   "status": "planning",
   "dev_type": "frontend",
   "scope": "mock-runtime",
   "package": "frontend",
-  "priority": "P1",
+  "priority": "P0",
   "creator": "Master",
   "assignee": "Master",
   "createdAt": "2026-07-17",
@@ -21,6 +21,11 @@
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
   "relatedFiles": ["src/mocks", "src/shared/events", "src/app/runtimeConfig.ts"],
-  "notes": "依赖 test harness 和 service composition。",
-  "meta": {"depends_on": ["07-17-frontend-test-harness", "07-17-frontend-service-composition"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "F02；在 G03 硬编码门禁后执行。具体 PRD 扩展留在 F02 自身任务分支。",
+  "meta": {
+    "roadmap_id": "F02",
+    "depends_on": ["G03"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add deterministic mock scenario runtime"
+  }
 }

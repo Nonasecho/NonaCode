@@ -242,7 +242,7 @@ AI 必须：
 - 在分支内完成所有开发和测试
 - 合入前完整验证质量门
 - 压缩提交并 fast-forward 合入
-- 更新 `task.json` 状态和 commit hash
+- 更新 `task.json` 状态；若任务 artifact 与实现处于同一最终提交，`commit` 可保持 `null`，以 Git history + `Task-Id` trailer 为事实源，禁止为自引用 hash 改写共享历史
 
 ### 6.3 切换会话时
 

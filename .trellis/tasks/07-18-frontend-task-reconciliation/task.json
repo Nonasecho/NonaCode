@@ -1,0 +1,37 @@
+{
+  "id": "frontend-task-reconciliation",
+  "name": "frontend-task-reconciliation",
+  "title": "Trellis 状态与旧任务重排",
+  "description": "将已批准的 46 项 Mock-first 路线图映射到正式治理任务，修正元数据漂移并停止执行过粗旧任务。",
+  "status": "completed",
+  "dev_type": "docs",
+  "scope": "trellis-task-metadata",
+  "package": "frontend",
+  "priority": "P0",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-18",
+  "completedAt": "2026-07-18",
+  "branch": "docs/frontend-task-reconciliation",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    ".trellis/tasks/07-17-frontend-mock-contracts",
+    ".trellis/tasks/07-18-frontend-public-surface-inventory",
+    ".trellis/tasks/07-18-frontend-hardcoding-guard"
+  ],
+  "notes": "纯 Trellis/docs 重排，不修改产品代码。task.json 无法在产生自身提交的同一提交内保存最终 commit hash，故 commit 保持 null，以 Git history 和 Task-Id trailer 为事实源。",
+  "meta": {
+    "roadmap_id": "G02",
+    "depends_on": ["G01"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "docs(frontend): reconcile mock-first task metadata",
+    "commit_resolution": "git-history-and-task-id-trailer",
+    "no_product_code": true
+  }
+}

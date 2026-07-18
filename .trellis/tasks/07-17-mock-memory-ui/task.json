@@ -1,9 +1,9 @@
 {
   "id": "mock-memory-ui",
   "name": "mock-memory-ui",
-  "title": "Mock Memory 管理页面",
-  "description": "实现 Memory 列表、搜索、详情、冲突、supersedes 和 quota 状态原型。",
-  "status": "planning",
+  "title": "Mock Memory 管理页面（已拆分）",
+  "description": "历史规划过粗，已拆分为 Memory Browser、Mutation/Conflict 和 Organizer 原子任务。",
+  "status": "superseded",
   "dev_type": "frontend",
   "scope": "memory-ui",
   "package": "frontend",
@@ -12,15 +12,21 @@
   "assignee": "Master",
   "createdAt": "2026-07-17",
   "completedAt": null,
-  "branch": "feat/mock-memory-ui",
+  "branch": null,
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-17-frontend-mock-contracts",
+  "parent": null,
   "relatedFiles": ["src/features/memory"],
-  "notes": "依赖 Mock Scenario Runtime；不实现 Rust Memory CRUD。",
-  "meta": {"depends_on": ["07-17-mock-scenario-runtime"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "2026-07-18 起不得执行旧任务或创建旧分支；历史正文仅供追溯。",
+  "meta": {
+    "former_parent": "07-17-frontend-mock-contracts",
+    "roadmap_disposition": "superseded",
+    "supersededAt": "2026-07-18",
+    "planned_branch": "feat/mock-memory-ui",
+    "superseded_by": ["Y01", "Y02", "Y03"]
+  }
 }

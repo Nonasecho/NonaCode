@@ -1,9 +1,9 @@
 {
   "id": "mock-skills-ui",
   "name": "mock-skills-ui",
-  "title": "Mock Skills 与 ClawHub 页面",
-  "description": "实现已安装 Skills、ClawHub 搜索、安装状态、冲突与阶段绑定原型。",
-  "status": "planning",
+  "title": "Mock Skills 与 ClawHub 页面（已拆分）",
+  "description": "历史规划过粗，已拆分为 Skills Library、ClawHub 和 Skill Authoring/Binding 原子任务。",
+  "status": "superseded",
   "dev_type": "frontend",
   "scope": "skills-ui",
   "package": "frontend",
@@ -12,15 +12,21 @@
   "assignee": "Master",
   "createdAt": "2026-07-17",
   "completedAt": null,
-  "branch": "feat/mock-skills-ui",
+  "branch": null,
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-17-frontend-mock-contracts",
+  "parent": null,
   "relatedFiles": ["src/features/skills", "src/features/stages"],
-  "notes": "依赖 Mock Scenario Runtime 和 Stage Config UI；不执行真实 Skill 安装。",
-  "meta": {"depends_on": ["07-17-mock-scenario-runtime", "07-17-mock-stage-config-ui"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "2026-07-18 起不得执行旧任务或创建旧分支；历史正文仅供追溯。",
+  "meta": {
+    "former_parent": "07-17-frontend-mock-contracts",
+    "roadmap_disposition": "superseded",
+    "supersededAt": "2026-07-18",
+    "planned_branch": "feat/mock-skills-ui",
+    "superseded_by": ["K01", "K02", "K03"]
+  }
 }

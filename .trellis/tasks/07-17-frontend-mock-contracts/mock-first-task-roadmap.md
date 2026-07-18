@@ -66,11 +66,15 @@ pnpm build
 | `07-17-mock-memory-ui` | Y01、Y02、Y03 |
 | `07-17-mock-skills-ui` | K01、K02、K03 |
 
+Superseded 规则：旧任务 `status` 设为 `superseded`，清空可执行 branch/parent/commit，在 meta 中保留 former parent、planned branch、替代 roadmap IDs 和日期；PRD/implement 顶部必须显示不可执行 banner，正文仅作历史记录。
+
+父任务 children 采用增量登记：只登记已经存在目录、仍可执行且属于直接子任务的 artifact。禁止预先登记未来任务目录，避免进度统计把缺失 child 误判为完成。
+
 ### 2.3 暂停/隔离
 
 - 07-16 后端任务保留为未来真实 Adapter 的 follow-up，不纳入当前 Mock UI 实现；
-- `07-17-workspace-catalog-management` 先做状态/范围核对，不继续新增后端能力；
-- 当前基线改动统一在 `refactor/frontend-mock-version-baseline` 收口，验证并 ff-only 合入后才能创建首个正式功能分支；`src-tauri/Cargo.toml` 仅存在工作树状态噪声时不得制造无内容提交。
+- `07-17-workspace-catalog-management` 保持 planning，但以 `meta.roadmap_disposition=paused` 暂停执行，不继续新增后端能力；
+- Mock-first baseline 已通过 `49069692a885d0e0edc13639a4b7aa0fe974a9d1` ff-only 合入；后续任务必须从最新干净 master 建独立分支。
 
 ## 3. 原子任务清单
 
@@ -82,7 +86,7 @@ pnpm build
 |---|---|---|---|---|
 | G01 | 公开产品能力清单与原创边界 | `docs/frontend-public-surface-inventory` | test harness, service composition | `docs(frontend): inventory public product surfaces` |
 | G02 | Trellis 状态与旧任务重排 | `docs/frontend-task-reconciliation` | G01 | `docs(frontend): reconcile mock-first task metadata` |
-| G03 | 业务硬编码门禁 | `test/frontend-hardcoding-guard` | G01 | `test(frontend): enforce business data boundaries` |
+| G03 | 业务硬编码门禁 | `test/frontend-hardcoding-guard` | G02 | `test(frontend): enforce business data boundaries` |
 
 **G03 独立验收：**
 
@@ -244,9 +248,9 @@ R02 -> I01
 
 1. 先将当前 Mock 接线、规划文档和任务元数据收口为单一基线版本；
 2. 基线版本通过测试、构建和 Tauri 桌面冒烟后 ff-only 合入 `master`；
-3. 为 G01/G02/G03 建正式 Trellis 任务目录；
-4. 将被拆分的旧任务标记 `superseded` 并记录替代 ID；
-5. 修正其他已完成任务的状态、日期和实际 commit；
-6. 每次只激活一个满足依赖的任务；
+3. G02 创建 G01/G02/G03 正式 Trellis 任务目录；
+4. G02 将被拆分的旧任务标记 `superseded` 并记录替代 ID；
+5. G02 修正其他已完成任务的状态、日期和实际 commit；
+6. G02 ff-only 合入后，每次只激活一个满足依赖的任务；
 7. 严格按 branch -> tests -> squash -> ff-only -> master regression 执行；
 8. 不在任务整理或元数据任务中混入业务功能实现。

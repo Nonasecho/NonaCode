@@ -1,11 +1,11 @@
 {
   "id": "pipeline-api-adapter",
   "name": "pipeline-api-adapter",
-  "title": "Pipeline Ledger API Adapter 化",
-  "description": "将现有 Pipeline Ledger 查询与创建流程封装为类型化 Adapter/Controller，保持真实账本行为不变。",
+  "title": "Pipeline typed API 与 deferred Tauri 边界",
+  "description": "将 Pipeline 查询和创建流程封装为类型化 Adapter/Controller，以 Mock 场景驱动 UI，并显式隔离未对齐的真实 Tauri 行为。",
   "status": "planning",
   "dev_type": "frontend",
-  "scope": "pipeline-ledger-feature",
+  "scope": "pipeline-feature",
   "package": "frontend",
   "priority": "P1",
   "creator": "Master",
@@ -20,7 +20,12 @@
   "subtasks": [],
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
-  "relatedFiles": ["src/App.tsx", "src/features/pipeline", "src-tauri/src/commands/ledger.rs"],
-  "notes": "依赖 frontend-service-composition；可在 Workspace Adapter 合入后执行以复用 active workspace 边界。",
-  "meta": {"depends_on": ["07-17-frontend-service-composition", "07-17-workspace-api-adapter"], "merge_mode": "squash-to-one-then-ff"}
+  "relatedFiles": ["src/App.tsx", "src/features/pipeline", "src/services", "src/shared/pipeline.ts"],
+  "notes": "A01；不新增 Rust 后端。未注册或不匹配的 Tauri command 必须显式返回 deferred/unsupported，禁止调用不存在的 request_new_pipeline。",
+  "meta": {
+    "roadmap_id": "A01",
+    "depends_on": ["F01", "F02", "W01"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "refactor(frontend): move pipeline behind typed adapter"
+  }
 }

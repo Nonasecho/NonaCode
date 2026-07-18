@@ -1,8 +1,8 @@
 {
   "id": "mock-history-search-ui",
   "name": "mock-history-search-ui",
-  "title": "Mock 用户消息历史搜索与定位",
-  "description": "独立实现只搜索用户消息的搜索面板、分页结果、消息定位和高亮反馈。",
+  "title": "Mock 历史搜索、过滤与导航",
+  "description": "独立实现 Mock 会话历史搜索、分页结果、消息定位、高亮、过滤和迟到结果保护。",
   "status": "planning",
   "dev_type": "frontend",
   "scope": "history-search-ui",
@@ -21,6 +21,11 @@
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
   "relatedFiles": ["src/features/chat", "src/features/history-search"],
-  "notes": "依赖 Mock Chat Thread；不实现 Rust FTS。",
-  "meta": {"depends_on": ["07-17-mock-chat-thread-ui"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "C02；依赖新的 C01 会话目录任务，不再依赖已 superseded 的 mock-chat-thread-ui；不实现 Rust FTS。",
+  "meta": {
+    "roadmap_id": "C02",
+    "depends_on": ["C01"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock history search and navigation"
+  }
 }

@@ -15,12 +15,18 @@
   "branch": "refactor/frontend-service-composition",
   "base_branch": "master",
   "worktree_path": null,
-  "commit": "c2e56b7",
+  "commit": "c2e56b712f60a8b7d9bc807a885d5eaf58423b5b",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": "07-17-frontend-mock-contracts",
   "relatedFiles": ["src/App.tsx", "src/main.tsx", "src/app", "src/shared"],
-  "notes": "依赖 frontend-test-harness 先合入 master。",
-  "meta": {"depends_on": ["07-17-frontend-test-harness"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "依赖 frontend-test-harness 先合入 master；作为 approved Mock-first roadmap 的 prerequisite 保留。",
+  "meta": {
+    "depends_on": ["07-17-frontend-test-harness"],
+    "merge_mode": "squash-to-one-then-ff",
+    "roadmap_role": "prerequisite",
+    "planned_final_commit_message": "refactor(frontend): add service contracts and runtime composition",
+    "actual_final_commit_message": "refactor(frontend): implement service composition pattern"
+  }
 }

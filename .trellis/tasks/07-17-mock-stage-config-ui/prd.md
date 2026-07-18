@@ -1,5 +1,8 @@
 # Mock 阶段与模型配置页面
 
+> [!WARNING]
+> **已于 2026-07-18 被 A04/A06/A07 替代。不得执行本任务或创建 `feat/mock-stage-config-ui`；以下内容仅作为历史记录保留。**
+
 ## Goal
 
 确认 workspace 级阶段配置的最终交互和 DTO，为后续真实 StageConfig 持久化提供明确接口目标。

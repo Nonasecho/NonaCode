@@ -1,5 +1,8 @@
 # Mock Skills 与 ClawHub 页面
 
+> [!WARNING]
+> **已于 2026-07-18 被 K01/K02/K03 替代。不得执行本任务或创建 `feat/mock-skills-ui`；以下内容仅作为历史记录保留。**
+
 ## Goal
 
 确认 Skills 管理、ClawHub 检索安装和阶段绑定的最终交互，为后续真实 SkillsManager Adapter 提供稳定契约。

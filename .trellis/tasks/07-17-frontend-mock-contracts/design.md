@@ -1,5 +1,10 @@
 # Design：前端 Mock 契约层与页面原型
 
+> [!IMPORTANT]
+> **Approved Architecture Override（2026-07-18）**
+>
+> 原七步 rollout 已被 G/F/W/C/A/T/R/M/K/Y/N/S/I phases 替代。设计必须遵循 typed feature APIs、deterministic Mock runtime、capability-driven shell、platform ports 和可替换 Adapter 边界；详细 DAG 见 `mock-first-task-roadmap.md`。下方旧设计仅作历史记录。
+
 Task: `07-17-frontend-mock-contracts`
 
 ## 1. 设计结论

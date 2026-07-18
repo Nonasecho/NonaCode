@@ -1,9 +1,9 @@
 {
   "id": "mock-pipeline-detail-ui",
   "name": "mock-pipeline-detail-ui",
-  "title": "Mock Pipeline 详情与阶段时间线",
-  "description": "完成多 Pipeline、详情时间线、模型信息、失败、审计打回和重试的 Mock 展示。",
-  "status": "planning",
+  "title": "Mock Pipeline 详情与阶段时间线（已拆分）",
+  "description": "历史规划过粗，已拆分为 Pipeline 列表详情和生命周期控制两个原子任务。",
+  "status": "superseded",
   "dev_type": "frontend",
   "scope": "pipeline-runtime-ui",
   "package": "frontend",
@@ -12,15 +12,21 @@
   "assignee": "Master",
   "createdAt": "2026-07-17",
   "completedAt": null,
-  "branch": "feat/mock-pipeline-detail-ui",
+  "branch": null,
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-17-frontend-mock-contracts",
+  "parent": null,
   "relatedFiles": ["src/features/pipeline", "src/mocks"],
-  "notes": "依赖 Pipeline Adapter 和 Mock Scenario Runtime。",
-  "meta": {"depends_on": ["07-17-pipeline-api-adapter", "07-17-mock-scenario-runtime"], "merge_mode": "squash-to-one-then-ff"}
+  "notes": "2026-07-18 起不得执行旧任务或创建旧分支；历史正文仅供追溯。",
+  "meta": {
+    "former_parent": "07-17-frontend-mock-contracts",
+    "roadmap_disposition": "superseded",
+    "supersededAt": "2026-07-18",
+    "planned_branch": "feat/mock-pipeline-detail-ui",
+    "superseded_by": ["A02", "A03"]
+  }
 }

@@ -1,5 +1,8 @@
 # Mock Memory 管理页面
 
+> [!WARNING]
+> **已于 2026-07-18 被 Y01/Y02/Y03 替代。不得执行本任务或创建 `feat/mock-memory-ui`；以下内容仅作为历史记录保留。**
+
 ## Goal
 
 确认结构化 Memory 的可见字段、搜索和冲突处理页面，为真实 Memory Store Adapter 提供稳定 DTO。

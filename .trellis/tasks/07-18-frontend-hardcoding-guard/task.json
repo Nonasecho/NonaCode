@@ -1,0 +1,36 @@
+{
+  "id": "frontend-hardcoding-guard",
+  "name": "frontend-hardcoding-guard",
+  "title": "业务硬编码门禁",
+  "description": "建立可测试的前端业务硬编码扫描器、精确 baseline allowlist 和 package quality gate，阻止新增边界泄漏。",
+  "status": "planning",
+  "dev_type": "frontend",
+  "scope": "frontend-hardcoding-guard",
+  "package": "frontend",
+  "priority": "P0",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-18",
+  "completedAt": null,
+  "branch": "test/frontend-hardcoding-guard",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "scripts/frontend-hardcoding-guard.mjs",
+    "scripts/frontend-hardcoding-baseline.json",
+    "src/test/hardcoding-guard.test.ts",
+    "package.json"
+  ],
+  "notes": "只建立门禁和精确 baseline，不在 G03 中顺手重构全部历史债务。",
+  "meta": {
+    "roadmap_id": "G03",
+    "depends_on": ["G02"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "test(frontend): enforce business data boundaries"
+  }
+}

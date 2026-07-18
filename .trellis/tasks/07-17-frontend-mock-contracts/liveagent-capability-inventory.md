@@ -63,17 +63,17 @@ NonaCode 必须从自己的产品模型、typed contracts、Mock scenarios、设
 
 | 能力域 | 可观察的公开界面/功能 | NonaCode Mock 合同方向 | 规划任务 |
 |---|---|---|---|
-| Desktop Shell | 自定义标题栏、侧栏、主内容区、右侧 Dock、通知、错误边界、更新入口 | `ShellApi`, `NavigationCatalog`, `NotificationApi`, `UpdateApi` | F08, S01 |
+| Desktop Shell | 自定义标题栏、侧栏、主内容区、右侧 Dock、通知、错误边界、更新入口 | `ShellApi`, `NavigationCatalog`, `NotificationApi`, `UpdateApi` | F06, S01 |
 | 会话历史 | 会话列表、搜索、选择、重命名、删除、固定、分享、加载更多 | `ConversationCatalogApi`, `HistorySearchApi` | C01, C02 |
 | Chat 时间线 | 用户/助手消息、Markdown、代码、KaTeX、Mermaid、图片、思考区、工具调用 | `ChatThreadApi`, `MessageRendererRegistry` | C03, C05, C06 |
 | Composer | 多行输入、模型/模式/工作目录、附件、系统工具、发送/停止、队列 | `ComposerApi`, `AttachmentApi`, `TurnQueueApi` | C04, C05, C06 |
 | 上下文管理 | token 使用、history compaction、checkpoint、memory/skills 注入状态 | `ContextBudgetApi`, `CompactionApi` | C07 |
-| Provider/Model | Claude/Codex/Gemini/自定义 provider、模型选择、凭据与 Base URL、导入配置 | `ProviderCatalogApi`, `ModelCatalogApi`, `CredentialSettingsApi` | A03 |
-| Agent/Subagent | Agent 配置、模板、委派、消息总线、Todo、审批/工具调用状态 | `AgentCatalogApi`, `DelegationApi`, `MessageBusApi`, `TodoApi` | A04, A06 |
+| Provider/Model | Claude/Codex/Gemini/自定义 provider、模型选择、凭据与 Base URL、导入配置 | `ProviderCatalogApi`, `ModelCatalogApi`, `CredentialSettingsApi` | A04 |
+| Agent/Subagent | Agent 配置、模板、委派、消息总线、Todo、审批/工具调用状态 | `AgentCatalogApi`, `DelegationApi`, `MessageBusApi`, `TodoApi` | A05, A07, C06 |
 | Workspace | 本地工作区、活跃目录、状态、缺失目录、刷新、远程工作区 | `WorkspaceApi` | W01 |
 | 文件浏览 | 文件树、刷新、选择、预览、文本/Markdown/图片、代码编辑器 | `FileTreeApi`, `FilePreviewApi`, `WorkspaceEditorApi` | W02, W03 |
 | Git | 分支选择、状态、diff、提交历史、代码审查 | `ScmApi`, `GitReviewApi` | W04 |
-| Pipeline/Stage | NonaCode 自有的 Pipeline、阶段时间线、审查、重试、apply、模型绑定 | `PipelineApi`, `StageConfigApi`, `ExecutionPolicyApi` | A01, A02, A05, A06 |
+| Pipeline/Stage | NonaCode 自有的 Pipeline、阶段时间线、审查、重试、apply、模型绑定 | `PipelineApi`, `StageConfigApi`, `ExecutionPolicyApi` | A01, A02, A03, A06, A07 |
 | Dock 工具 | 可增删/切换/调整大小的右侧工具标签 | `DockApi`, `ToolSurfaceCatalog` | T01 |
 | Terminal | 多终端会话、输入输出、尺寸变化、退出状态 | `TerminalApi` | T02 |
 | Background Jobs | 后台进程列表、日志、状态、停止 | `BackgroundJobApi` | T02 |
