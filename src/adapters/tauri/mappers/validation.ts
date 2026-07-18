@@ -59,3 +59,14 @@ export function invalidEnum(context: string, field: string, value: string): neve
     value,
   });
 }
+
+export function expectEnum<T extends string>(
+  record: WireRecord,
+  key: string,
+  values: readonly T[],
+  context: string,
+): T {
+  const value = expectString(record, key, context);
+  if (!values.includes(value as T)) return invalidEnum(context, key, value);
+  return value as T;
+}

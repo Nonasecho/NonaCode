@@ -18,6 +18,52 @@ export interface QueryActivePipelinesIpcArgs extends Record<string, unknown> {
 }
 
 export interface CreatePipelineIpcArgs extends Record<string, unknown> {
-  cwd: string;
+  expectedWorkspacePath: string;
   taskSummary: string;
+  stagesSnapshotJson: string | null;
+}
+
+export interface StartPipelineIpcArgs extends Record<string, unknown> {
+  pipelineId: string;
+}
+
+export interface AppendStageEntryIpcArgs extends Record<string, unknown> {
+  pipelineId: string;
+  stageId: string;
+  subagentRunId: string | null;
+  providerId: string | null;
+  model: string | null;
+}
+
+export interface QueryPipelineDetailIpcArgs extends Record<string, unknown> {
+  pipelineId: string;
+}
+
+export interface PipelineRecordIpcDto {
+  pipeline_id: string;
+  cwd: string;
+  task_summary: string;
+  pipeline_status: string;
+  stages_snapshot_json: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface PipelineLedgerEntryIpcDto {
+  id: number;
+  pipeline_id: string;
+  stage_id: string;
+  subagent_run_id: string | null;
+  provider_id: string | null;
+  model: string | null;
+  started_at: string;
+  ended_at: string | null;
+  outcome: string;
+  summary: string | null;
+  retry_count: number;
+}
+
+export interface PipelineDetailIpcDto {
+  pipeline: PipelineRecordIpcDto;
+  entries: PipelineLedgerEntryIpcDto[];
 }

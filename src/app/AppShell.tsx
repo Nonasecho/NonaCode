@@ -11,6 +11,7 @@ import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
 import { ChatComposer } from '../components/ChatComposer';
 import { RightSidebar } from '../components/RightSidebar';
+import { PipelineController } from '../features/pipeline/PipelineController';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -41,10 +42,10 @@ export function AppShell({ services }: { services: AppServices }) {
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const catalogRequestEpoch = useRef(0);
-  const pipelineRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
+  const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
 
   const activeWorkspace = useMemo(
     () =>
@@ -78,7 +79,7 @@ export function AppShell({ services }: { services: AppServices }) {
     }
 
     const nextActive = catalog.projects.find((workspace) => workspace.path === catalog.activePath) ?? null;
-    pipelineRequestEpoch.current += 1;
+    pipelineController.setActiveWorkspacePath(nextActive?.path ?? null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     setPipelines([]);
     setPipelineError(null);
@@ -86,7 +87,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, []);
+  }, [pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -112,38 +113,37 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [activeWorkspace?.path]);
 
   const refreshPipelines = useCallback(async (cwd: string) => {
-    const epoch = ++pipelineRequestEpoch.current;
+    let completedCurrentRequest = false;
     setPipelinesLoading(true);
     try {
-      const items = await services.pipeline.queryActive(cwd);
-      if (epoch !== pipelineRequestEpoch.current || activeWorkspacePathRef.current !== cwd) {
+      const result = await pipelineController.refresh(cwd);
+      if (result === null) {
         return;
       }
-      setPipelines(items);
+      completedCurrentRequest = true;
+      setPipelines(result);
       setPipelineError(null);
     } catch (err) {
-      if (epoch !== pipelineRequestEpoch.current || activeWorkspacePathRef.current !== cwd) {
-        return;
-      }
+      completedCurrentRequest = true;
       setPipelines([]);
       setPipelineError(String(err));
     } finally {
-      if (epoch === pipelineRequestEpoch.current && activeWorkspacePathRef.current === cwd) {
+      if (completedCurrentRequest && activeWorkspacePathRef.current === cwd) {
         setPipelinesLoading(false);
       }
     }
-  }, [services.pipeline]);
+  }, [pipelineController]);
 
   useEffect(() => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') {
-      pipelineRequestEpoch.current += 1;
+      pipelineController.setActiveWorkspacePath(null);
       setPipelines([]);
       setPipelineError(null);
       setPipelinesLoading(false);
       return;
     }
     void refreshPipelines(activeWorkspace.path);
-  }, [activeWorkspace, refreshPipelines]);
+  }, [activeWorkspace, pipelineController, refreshPipelines]);
 
   const addWorkspace = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -280,7 +280,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setCreatingPipeline(true);
       setPipelineError(null);
       try {
-        await services.pipeline.create({ cwd: workspacePath, taskSummary });
+        await pipelineController.create({ cwd: workspacePath, taskSummary });
         setDraft((current) => (current === summary ? '' : current));
         setRightCollapsed(false);
         if (activeWorkspacePathRef.current === workspacePath) {
@@ -312,8 +312,8 @@ export function AppShell({ services }: { services: AppServices }) {
       activeWorkspace?.path,
       applyWorkspaceCatalog,
       pipelineCreationDisabled,
+      pipelineController,
       refreshPipelines,
-      services.pipeline,
       services.workspace,
     ],
   );

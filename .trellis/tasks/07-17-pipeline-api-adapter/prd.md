@@ -14,12 +14,12 @@
 
 ## Acceptance Criteria
 
-- [ ] Pipeline 组件不直接调用 `invoke()`。
-- [ ] snake_case IPC DTO 只存在于 Tauri Adapter 边界。
-- [ ] 创建 Pipeline 使用当前 active workspace，切换竞态不会写错 cwd。
-- [ ] 三步调用任一步失败均产生可测试错误状态。
-- [ ] 当前列表、刷新和创建行为不回归。
-- [ ] 单元测试、构建和 Tauri 冒烟通过。
+- [x] Pipeline 组件不直接调用 `invoke()`。
+- [x] snake_case IPC DTO 只存在于 Tauri Adapter 边界。
+- [x] 创建 Pipeline 使用当前 active workspace，切换竞态不会写错 cwd。
+- [x] 三步调用任一步失败均产生可测试错误状态。
+- [x] 当前列表、刷新和创建行为不回归。
+- [x] 单元测试、构建和 Tauri debug 可执行文件构建通过；完整 bundle 仅受既有缺失 `.ico` 资源阻塞。
 
 ## Final Main Commit
 

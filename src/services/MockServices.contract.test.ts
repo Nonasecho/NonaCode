@@ -32,7 +32,8 @@ describe('Mock service domain contracts', () => {
     await vi.advanceTimersByTimeAsync(50);
     const workspace = await workspacePending;
 
-    const pipelinePending = new MockPipelineService(runtime).create({
+    const pipelineService = new MockPipelineService(runtime);
+    const pipelinePending = pipelineService.create({
       cwd: workspace.activePath,
       taskSummary: 'Verify domain contract',
     });
@@ -48,6 +49,13 @@ describe('Mock service domain contracts', () => {
     });
     expect(pipeline).not.toHaveProperty('pipeline_id');
     expect(pipeline).not.toHaveProperty('stages_snapshot_json');
+
+    const detailPending = pipelineService.queryDetail(pipeline.pipelineId);
+    await vi.advanceTimersByTimeAsync(50);
+    await expect(detailPending).resolves.toMatchObject({
+      pipeline: { pipelineId: pipeline.pipelineId, taskSummary: 'Verify domain contract' },
+      entries: [],
+    });
   });
 
   it('throws injected errors and logs events deterministically', async () => {
