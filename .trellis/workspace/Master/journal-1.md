@@ -104,3 +104,36 @@ Added a workspace-scoped typed conversation catalog with deterministic Mock pagi
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: Complete Mock history search
+
+**Date**: 2026-07-18
+**Task**: Complete Mock history search
+**Branch**: `feat/mock-history-search-ui`
+
+### Summary
+
+Added deterministic user-only history search with conversation filtering, cursor pagination, stale-query protection, exact locator segments, accessible scroll/highlight feedback, executable spec, and full regression coverage.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0e7f934` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
