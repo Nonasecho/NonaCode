@@ -1,9 +1,9 @@
 {
   "id": "mock-scenario-runtime",
   "name": "mock-scenario-runtime",
-  "title": "确定性 Mock 场景运行时",
-  "description": "提供可重置的 fixture、时钟、ID、延迟、错误、事件和场景脚本运行时，供各 Mock feature 共用。",
-  "status": "planning",
+  "title": "确定性 Mock 场景运行时（重复任务）",
+  "description": "旧 F02 planning 目录；已由 07-18-mock-scenario-runtime 完成并替代。",
+  "status": "superseded",
   "dev_type": "frontend",
   "scope": "mock-runtime",
   "package": "frontend",
@@ -19,13 +19,23 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-17-frontend-mock-contracts",
-  "relatedFiles": ["src/mocks", "src/shared/events", "src/app/runtimeConfig.ts"],
-  "notes": "F02；在 G03 硬编码门禁后执行。具体 PRD 扩展留在 F02 自身任务分支。",
+  "parent": null,
+  "relatedFiles": [
+    "src/mocks",
+    "src/shared/events",
+    "src/app/runtimeConfig.ts"
+  ],
+  "notes": "2026-07-18 起不得执行；同一 F02 roadmap item 已由 07-18-mock-scenario-runtime 完成。",
   "meta": {
     "roadmap_id": "F02",
-    "depends_on": ["G03"],
+    "depends_on": [
+      "G03"
+    ],
     "merge_mode": "squash-to-one-then-ff",
-    "final_commit_message": "feat(frontend): add deterministic mock scenario runtime"
+    "final_commit_message": "feat(frontend): add deterministic mock scenario runtime",
+    "former_parent": "07-17-frontend-mock-contracts",
+    "roadmap_disposition": "superseded-duplicate",
+    "supersededAt": "2026-07-18",
+    "superseded_by": "07-18-mock-scenario-runtime"
   }
 }

@@ -1,5 +1,8 @@
 # 确定性 Mock 场景运行时
 
+> [!WARNING]
+> **本目录是重复的旧 F02 planning artifact。F02 已由 `07-18-mock-scenario-runtime` 完成；不得执行本任务或创建其分支。以下正文仅供历史追溯。**
+
 ## Goal
 
 为 Chat、Pipeline、Memory、Skills 提供统一且可重复的 Mock 行为，不把随机计时器和临时状态散落到组件。

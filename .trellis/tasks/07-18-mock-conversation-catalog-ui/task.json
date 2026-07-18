@@ -1,0 +1,38 @@
+{
+  "id": "mock-conversation-catalog-ui",
+  "name": "mock-conversation-catalog-ui",
+  "title": "Mock conversation catalog flows",
+  "description": "实现单工作空间 Mock 会话目录的列表、选择、重命名、删除、固定与分享状态。",
+  "status": "planning",
+  "dev_type": "frontend",
+  "scope": "conversation-catalog-ui",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-18",
+  "completedAt": null,
+  "branch": "feat/mock-conversation-catalog-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/conversation.ts",
+    "src/contracts/ConversationCatalogService.ts",
+    "src/mocks/fixtures/conversationFixtures.ts",
+    "src/services/MockConversationCatalogService.ts",
+    "src/features/conversations",
+    "src/app/AppShell.tsx"
+  ],
+  "notes": "C01；只实现 Mock-first 会话目录与状态流，不新增 Rust command 或持久化。C02/C03 依赖本任务。",
+  "meta": {
+    "roadmap_id": "C01",
+    "depends_on": ["F02", "F06", "W01"],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock conversation catalog flows"
+  }
+}
