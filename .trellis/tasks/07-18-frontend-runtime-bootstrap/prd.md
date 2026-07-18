@@ -22,7 +22,7 @@
 - [x] F05-owned `vite.config.ts` 和 `package.json` 的 2 条 baseline 移除，0 new，0 stale。
 - [x] `tauri.conf.json` baseline entry 保留，ownerTask 更新为 R01。
 - [x] `pnpm check:hardcoding`、`pnpm test --run`、`pnpm build`、`git diff --check` 全部通过。
-- [ ] 最终提交为 `refactor(frontend): centralize runtime bootstrap config`，并 ff-only 合入 `master`。
+- [x] 最终提交为 `refactor(frontend): centralize runtime bootstrap config`，并 ff-only 合入 `master`。
 
 ## Non-Goals
 

@@ -15,7 +15,7 @@
 - [x] 删除 F05-owned `vite.config.ts` 和 `package.json` baseline。
 - [x] 添加 runtime bootstrap 测试（`describe('dev server constants')` 3 条）。
 - [x] 运行 hardcoding、完整测试、构建和 diff 检查。
-- [ ] 压缩为单一提交并 ff-only 合入。
+- [x] 压缩为单一提交并 ff-only 合入。
 
 ## Scope Guard
 
