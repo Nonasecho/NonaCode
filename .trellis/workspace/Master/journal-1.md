@@ -38,3 +38,36 @@ Moved Pipeline Ledger queries and creation behind typed domain, Tauri, mock, and
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: Reconcile remaining frontend task registry
+
+**Date**: 2026-07-18
+**Task**: Reconcile remaining frontend task registry
+**Branch**: `docs/frontend-task-registry-reconciliation`
+
+### Summary
+
+Marked the duplicate F02 task as superseded, removed it from the parent registry, and created the missing C01 conversation catalog task with roadmap-aligned requirements and dependencies.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fab6866` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
