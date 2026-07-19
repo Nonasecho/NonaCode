@@ -302,3 +302,36 @@ Implemented deterministic chat context budgets, manual/automatic compaction chec
 ### Next Steps
 
 - None - task complete
+
+
+## Session 10: Mock Pipeline list and Stage detail
+
+**Date**: 2026-07-19
+**Task**: Mock Pipeline list and Stage detail
+**Branch**: `feat/mock-pipeline-list-detail-ui`
+
+### Summary
+
+Implemented adapter-owned Pipeline capability metadata, deterministic workspace-scoped Mock lists/details, independent list/detail race protection, an accessible right-sidebar Stage timeline, executable frontend specs, 301-test regressions, zero-overflow visual checks, and a successful Tauri debug build.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9b35fb5` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
