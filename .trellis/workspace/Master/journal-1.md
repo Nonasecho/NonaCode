@@ -269,3 +269,36 @@ Implemented deterministic Mock tool approval/result lifecycles and scope-local F
 ### Next Steps
 
 - None - task complete
+
+
+## Session 9: Mock chat context compaction flows
+
+**Date**: 2026-07-19
+**Task**: Mock chat context compaction flows
+**Branch**: `feat/mock-chat-compaction-ui`
+
+### Summary
+
+Implemented deterministic chat context budgets, manual/automatic compaction checkpoints, queue-before-drain lifecycle ordering, scope-safe failure retry behavior, UI projections, executable specs, and full regressions.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f31cfd5` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
