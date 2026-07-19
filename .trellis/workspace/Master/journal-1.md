@@ -335,3 +335,36 @@ Implemented adapter-owned Pipeline capability metadata, deterministic workspace-
 ### Next Steps
 
 - None - task complete
+
+
+## Session 11: Mock workspace file browser
+
+**Date**: 2026-07-19
+**Task**: Mock workspace file browser
+**Branch**: `master`
+
+### Summary
+
+Implemented deterministic workspace-scoped Mock file trees, race-safe list and mutation control, accessible Files navigation and operations, executable frontend specs, full regressions, zero-overflow browser checks, and a successful Mock-backed Tauri debug build.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `57a067a` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
