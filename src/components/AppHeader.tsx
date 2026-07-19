@@ -6,13 +6,17 @@ export function AppHeader({
   hasError,
   activeWorkspace,
   searchOpen,
+  settingsOpen,
   onSearch,
+  onSettings,
 }: {
   statusText: string;
   hasError: boolean;
   activeWorkspace: Workspace | null;
   searchOpen: boolean;
+  settingsOpen: boolean;
   onSearch: () => void;
+  onSettings: () => void;
 }) {
   return (
     <header className="flex h-[84px] shrink-0 items-center justify-between border-b border-transparent px-7">
@@ -53,7 +57,12 @@ export function AppHeader({
         <button className="icon-button" aria-label="主题">
           <Moon size={18} />
         </button>
-        <button className="icon-button" aria-label="设置">
+        <button
+          className={['icon-button', settingsOpen ? 'bg-sky-50 text-sky-700' : ''].join(' ')}
+          aria-label="设置"
+          aria-pressed={settingsOpen}
+          onClick={onSettings}
+        >
           <Settings size={18} />
         </button>
       </div>

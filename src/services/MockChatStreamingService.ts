@@ -19,6 +19,7 @@ import {
 import { cloneChatMessage, type ChatMessage } from '../domain/chatTranscript';
 import { MockChatMessageStore, type ChatMessageStore } from '../mocks/chatMessageStore';
 import { createChatComposerConfigurationFixture } from '../mocks/fixtures/chatComposerFixtures';
+import { MockProviderModelStore, type ProviderModelCatalogSource } from '../mocks/MockProviderModelStore';
 import {
   applyChatStreamingEventFixture,
   createActiveChatStreamingRunFixture,
@@ -69,6 +70,7 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
   constructor(
     private readonly runtime: ScenarioRuntimeLike,
     private readonly messageStore: ChatMessageStore = new MockChatMessageStore(),
+    private readonly modelCatalog: ProviderModelCatalogSource = new MockProviderModelStore(runtime),
   ) {}
 
   async startResponse(
@@ -459,7 +461,11 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
     modelId: string,
     modeId: StartChatResponseInput['modeId'],
   ): void {
-    const configuration = createChatComposerConfigurationFixture(workspacePath, conversationId);
+    const configuration = createChatComposerConfigurationFixture(
+      workspacePath,
+      conversationId,
+      this.modelCatalog.getComposerCatalog(),
+    );
     if (!configuration.models.some((model) => model.id === modelId)) {
       throw new AppError('VALIDATION_ERROR', 'Assistant response model is not available');
     }

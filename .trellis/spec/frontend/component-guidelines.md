@@ -18,7 +18,10 @@
 - Keep text sizes appropriate for app panels and tool surfaces.
 - Use lucide icons for sidebar items, toolbar buttons, action cards, and composer controls.
 - Do not expose a global "select model" button in the main chat header. Per-message read-only model selection belongs inside the Chat composer; provider/model CRUD and credentials belong to settings tasks.
-- Keep composer cwd/model/attachment options in fixture/service configuration. Render them generically; do not put business option arrays in JSX.
+- Keep composer cwd/mode/attachment options in fixture/service configuration. Model options/default come from the shared Provider/Model store projection. Render them generically; do not put business option arrays in JSX.
+- Provider settings replaces Chat/composer and hides the Pipeline right sidebar. Keep Provider navigation, selected detail, credential status, Models, and import preview in bounded local panes while retaining the workspace sidebar/header.
+- Settings components own selection and form/dialog drafts only. They must not parse import JSON, infer credential status/default fallback, retain a credential for generic retry, or construct Provider/Model business arrays.
+- Credential copy must state that A04 records Mock status only. Raw credential/import values must not appear in snapshot text, errors, notifications, or post-success DOM.
 - Keep fixed bottom-surface menus and the composer inside the center viewport. Narrow layouts may scroll the context strip horizontally, but must not increase root width.
 - Both sidebars must have clear panel-toggle controls using `PanelLeft*` / `PanelRight*` style icons, not bare arrows.
 - Right sidebar expand/collapse controls belong inside the right sidebar itself; the main app header must not render a duplicate right-sidebar toggle.

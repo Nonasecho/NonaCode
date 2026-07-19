@@ -44,6 +44,7 @@ class ChatTurnQueueController {
 - Stop resolves a pending approval, cancels an approved/running call, preserves partial thinking/content/usage, and makes later decisions/results stale. Retry reuses the assistant message ID/sequence, increments attempt, assigns a new run ID, clears old tool activity, and creates new call IDs.
 - `getScopeState` rehydrates the canonical active assistant snapshot. `followScope` attaches to the active completion; if the run finishes between state lookup and subscription, it must return the canonical terminal message instead of leaving React on an active snapshot.
 - Queue enqueue uses the same `canonicalizeChatSubmission` rules as direct C04 send. Stored content/context are immutable, positions are projected from array order, and queued items do not consume transcript sequence or become searchable until C04 accepts them.
+- Queue validation receives the current Model projection from the same `MockProviderModelStore` instance as settings, Composer, and Streaming. Queue code must not own a Provider/Model array; catalog changes affect validation without changing FIFO semantics.
 - `estimatedTokens` is a non-negative fixture-owned projection. C07 sums all canonical pending items into `projectedQueuedTokens`; that sum never enters current `usedTokens`.
 - Consumption order is `claim FIFO head -> C04 send -> complete/remove head -> C05/C06 start`. A send failure blocks the same head and pauses the scope. Never remove before send acceptance and never retry an already accepted user message as a queue item.
 - Only queued/blocked items may be removed. Resume clears the blocked head back to queued, clears its error, and unpauses. One scope may have at most one sending head and one drain flight.
@@ -62,7 +63,7 @@ class ChatTurnQueueController {
 | Tool snapshot changes immutable identity/order/input or uses an illegal transition | Store/controller `VALIDATION_ERROR` or `IPC_ERROR` |
 | More than one active tool call exists in one run | Store/controller rejects the snapshot |
 | Runtime fails during tool execution plumbing | Active tool becomes a failed result as part of the failed assistant snapshot; no fake success |
-| Queue item content/context is invalid | Same C04 `VALIDATION_ERROR`; no enqueue |
+| Queue item content/context is invalid, including a Model absent from the current shared catalog | Same C04 `VALIDATION_ERROR`; no enqueue |
 | Queue item estimate is negative/non-integer | Controller `IPC_ERROR`; snapshot is rejected |
 | Remove targets a sending item | `VALIDATION_ERROR`; item remains |
 | Claim occurs while paused | Return `item: null` with the canonical snapshot |
@@ -87,7 +88,7 @@ class ChatTurnQueueController {
 
 - Domain/store: deep clones; owner identity; one-active-call rule; legal/illegal transitions; stop cancellation; retry call reset/new identity; queue position projection and detached context.
 - Mock streaming/approval: exact success/failure fixtures; approve/reject; sensitive input; success/error/denied/cancelled result; stop while waiting/running; duplicate/stale decision; runtime failure; scope lookup; follower updates; terminal fallback race.
-- Queue service: canonical enqueue; FIFO list/claim/complete; remove restrictions; pause/resume; blocked head retention; scope isolation; reset; deterministic runtime events/errors.
+- Queue service: canonical enqueue against the shared current Model catalog; FIFO list/claim/complete; remove restrictions; pause/resume; blocked head retention; scope isolation; reset; deterministic runtime events/errors.
 - C07 queue projection: default/exact/attachment estimates, detached copies, pending sum excluded from used context, compaction-before-claim order, failure retention, and resume-before-FIFO.
 - Controllers: active-scope guards; malformed outputs; replacement epochs; stale canonical completion; owning-scope callback recovery; single claim; queue send failure; follow/decision identity validation.
 - Components/AppShell: pending and disabled decision actions; success/failure/rejected/cancelled cards; long values; queue-mode Enter/IME behavior; immutable tray; remove/resume; auto-drain; explicit stop-pause; blocked recovery; scope switch/rehydration; C02-C05 regressions.

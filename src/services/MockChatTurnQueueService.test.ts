@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTurnQueueActionInput, chatTurnQueueBlockInput } from '../domain/chatTurnQueue';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockChatTurnQueueService } from './MockChatTurnQueueService';
 
 const scope = chatComposerScopeInput('/mock/workspace', 'conversation-architecture');
@@ -14,12 +15,14 @@ const context = {
 
 describe('MockChatTurnQueueService', () => {
   let runtime: ScenarioRuntime;
+  let modelStore: MockProviderModelStore;
   let service: MockChatTurnQueueService;
 
   beforeEach(() => {
     vi.useFakeTimers();
     runtime = new ScenarioRuntime();
-    service = new MockChatTurnQueueService(runtime);
+    modelStore = new MockProviderModelStore(runtime);
+    service = new MockChatTurnQueueService(runtime, modelStore);
   });
 
   afterEach(() => vi.useRealTimers());
@@ -105,5 +108,26 @@ describe('MockChatTurnQueueService', () => {
     const missingRejection = expect(missing).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await vi.advanceTimersByTimeAsync(15);
     await missingRejection;
+  });
+
+  it('rejects queued turns whose Model is disabled in the shared catalog', async () => {
+    modelStore.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'openai',
+      displayName: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: false,
+    });
+
+    const pending = expect(service.enqueue(sendChatMessageInput(
+      scope.workspacePath,
+      scope.conversationId,
+      'Use unavailable model',
+      context,
+    ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await vi.advanceTimersByTimeAsync(25);
+    await pending;
+    expect(service.getSnapshot(scope).items).toEqual([]);
   });
 });

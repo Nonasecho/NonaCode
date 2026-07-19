@@ -19,6 +19,7 @@ import { MockFileTreeService } from '../services/MockFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
 import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
+import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -68,6 +69,7 @@ describe('createAppServices', () => {
     expect(services.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
     expect(services.scm).toBeInstanceOf(MockScmService);
     expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
+    expect(services.providerModelSettings).toBeInstanceOf(MockProviderModelSettingsService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -99,6 +101,7 @@ describe('createAppServices', () => {
     expect(services.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
     expect(services.scm).toBeInstanceOf(MockScmService);
     expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
+    expect(services.providerModelSettings).toBeInstanceOf(MockProviderModelSettingsService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -171,6 +174,78 @@ describe('createAppServices', () => {
     ));
     expect(segment.targetMessageId).toBe(sent.message.id);
     expect(segment.messages.some((message) => message.id === sent.message.id)).toBe(true);
+  });
+
+  it('shares one current Provider model catalog across settings, composer, queue, and streaming', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+    const conversationId = 'conversation-architecture';
+
+    let settings = await services.providerModelSettings.loadSettings();
+    settings = await services.providerModelSettings.mutateSettings({
+      action: 'create-provider',
+      expectedRevision: settings.revision,
+      provider: {
+        id: 'team-provider',
+        displayName: 'Team Provider',
+        baseUrl: 'https://team.example.test/v1',
+        enabled: true,
+      },
+    });
+    settings = await services.providerModelSettings.mutateSettings({
+      action: 'upsert-model',
+      expectedRevision: settings.revision,
+      providerId: 'team-provider',
+      model: {
+        id: 'team-model',
+        label: 'Team Model',
+        description: 'Shared catalog model',
+        enabled: true,
+      },
+    });
+    await services.providerModelSettings.mutateSettings({
+      action: 'set-default-model',
+      expectedRevision: settings.revision,
+      modelId: 'team-model',
+    });
+
+    const configuration = await services.chatComposer.loadConfiguration(chatComposerScopeInput(
+      workspacePath,
+      conversationId,
+    ));
+    expect(configuration.defaultContext.modelId).toBe('team-model');
+    expect(configuration.models.some((model) => model.id === 'team-model')).toBe(true);
+
+    const sent = await services.chatComposer.sendMessage(sendChatMessageInput(
+      workspacePath,
+      conversationId,
+      'Shared settings model',
+      configuration.defaultContext,
+    ));
+    const queued = await services.chatTurnQueue.enqueue(sendChatMessageInput(
+      workspacePath,
+      conversationId,
+      'Queued with shared settings model',
+      configuration.defaultContext,
+    ));
+    expect(queued.item.context.modelId).toBe('team-model');
+
+    const streamed = await services.chatStreaming.startResponse(startChatResponseInput(
+      workspacePath,
+      conversationId,
+      sent.message.id,
+      sent.acceptedContext.modelId,
+      sent.acceptedContext.modeId,
+    ), () => {});
+    expect(streamed.message.assistant?.modelId).toBe('team-model');
   });
 
   it('shares one canonical workspace file store across tree and document services', async () => {

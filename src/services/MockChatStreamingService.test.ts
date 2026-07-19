@@ -13,6 +13,7 @@ import {
 } from '../mocks/fixtures/chatStreamingFixtures';
 import { chatToolDecisionInput, chatToolFollowInput, chatToolScopeInput } from '../domain/chatTools';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockChatStreamingService } from './MockChatStreamingService';
 
 function userMessage(id: string, content: string, sequence: number): ChatMessage {
@@ -30,6 +31,7 @@ function userMessage(id: string, content: string, sequence: number): ChatMessage
 describe('MockChatStreamingService', () => {
   let runtime: ScenarioRuntime;
   let store: MockChatMessageStore;
+  let modelStore: MockProviderModelStore;
   let service: MockChatStreamingService;
   let updates: ChatStreamingUpdate[];
 
@@ -37,7 +39,8 @@ describe('MockChatStreamingService', () => {
     vi.useFakeTimers();
     runtime = new ScenarioRuntime();
     store = new MockChatMessageStore();
-    service = new MockChatStreamingService(runtime, store);
+    modelStore = new MockProviderModelStore(runtime);
+    service = new MockChatStreamingService(runtime, store, modelStore);
     updates = [];
   });
 
@@ -475,5 +478,26 @@ describe('MockChatStreamingService', () => {
     ), vi.fn())).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     await vi.advanceTimersByTimeAsync(25);
     await retry;
+  });
+
+  it('rejects a Model disabled in the shared Provider catalog', async () => {
+    modelStore.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'google',
+      displayName: 'Google',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: false,
+    });
+    const rejected = expect(service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-architecture-user-11',
+      'gemini-pro',
+      'agent',
+    ), vi.fn())).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await vi.advanceTimersByTimeAsync(30);
+    await rejected;
+    expect(store.nextSequence('/mock/workspace', 'conversation-architecture')).toBe(13);
   });
 });

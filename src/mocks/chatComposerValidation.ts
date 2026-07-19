@@ -8,7 +8,6 @@ import {
   type SendChatMessageInput,
 } from '../domain/chatComposer';
 import { AppError } from '../shared/types';
-import { createChatComposerConfigurationFixture } from './fixtures/chatComposerFixtures';
 
 export interface CanonicalChatSubmission {
   workspacePath: string;
@@ -17,14 +16,19 @@ export interface CanonicalChatSubmission {
   acceptedContext: ChatComposerContext;
 }
 
-export function canonicalizeChatSubmission(input: SendChatMessageInput): CanonicalChatSubmission {
+export function canonicalizeChatSubmission(
+  input: SendChatMessageInput,
+  configuration: ChatComposerConfiguration,
+): CanonicalChatSubmission {
   const workspacePath = requireChatText(input.workspacePath, 'workspace path');
   const conversationId = requireChatText(input.conversationId, 'conversation ID');
   const content = requireChatText(input.content, 'message content');
   if (content.length > MAX_CHAT_MESSAGE_LENGTH) {
     throw new AppError('VALIDATION_ERROR', `Message content cannot exceed ${MAX_CHAT_MESSAGE_LENGTH} characters`);
   }
-  const configuration = createChatComposerConfigurationFixture(workspacePath, conversationId);
+  if (configuration.workspacePath !== workspacePath || configuration.conversationId !== conversationId) {
+    throw new AppError('VALIDATION_ERROR', 'Composer configuration does not match the submission scope');
+  }
   return {
     workspacePath,
     conversationId,

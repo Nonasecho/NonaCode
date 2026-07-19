@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a user message, connects it to transcript/search projections, or applies the C05-C07 response/queue/stop/context behavior. C04-C07 are Mock-first; follow `chat-tool-queue-contract.md` for queued-turn service and `chat-context-compaction-contract.md` for budget/compaction contracts. Real file selection, provider credentials, Rust storage, and remote send remain separate tasks.
+Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a user message, connects it to transcript/search projections, or applies the C05-C07 response/queue/stop/context behavior. C04-C07 are Mock-first; follow `provider-model-settings-contract.md` for A04 model availability, `chat-tool-queue-contract.md` for queued turns, and `chat-context-compaction-contract.md` for budget/compaction. Real file selection, Provider SDK/authentication, Rust storage, and remote send remain separate tasks.
 
 ## 2. Signatures
 
@@ -37,13 +37,14 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 ## 3. Contracts
 
 - Composer domain DTOs are camelCase. UI imports the service/controller contract and never imports Mock fixtures, Tauri APIs, provider credentials, or transport shapes.
-- `chatComposerFixtures.ts` owns model/mode/cwd/attachment business collections and the user-message factory. JSX and `MockChatComposerService` must not construct business catalogs or `ChatMessage` objects inline.
+- `chatComposerFixtures.ts` owns mode/cwd/attachment business collections and the user-message factory. The enabled Model collection and default Model come only from the shared `MockProviderModelStore` projection. JSX and `MockChatComposerService` must not construct either catalog or `ChatMessage` objects inline.
 - Known workspaces receive fixture-owned cwd/attachment options. Any non-empty dynamic workspace receives its root as the only cwd and no attachment candidates.
 - `MockChatMessageStore` is the runtime source for C02 search, C03 transcript, and C04 send. `createAppServices` injects one store instance into all three services. Reads and appends return detached copies; reset restores `chatMessageFixture`.
 - Send trims surrounding content, rejects blank/over-limit input, validates every selected option against the requested configuration, canonicalizes attachments by candidate ID, then appends one user message with runtime ID/time/event/error behavior and the next scope-local sequence.
 - Attachment validation occurs in both UI and service. Duplicate IDs, more than four items, or total size above 25 MiB are rejected. A caller-supplied attachment name/path/size never overrides the canonical candidate.
 - `ChatComposerController` owns independent configuration/send epochs. Scope change, cancellation, or a newer same-kind request makes late success and late failure resolve `null`. Current output must match request scope; send output must contain the trimmed current-scope user message.
 - AppShell stores drafts by `chatComposerScopeKey(workspacePath, conversationId)`. The component stores selected context by the same key and reconciles cached values against every newly loaded configuration.
+- AppShell passes the current Provider/Model catalog revision as `configurationVersion`. A version change reloads configuration without clearing the scoped draft; reconciliation retains a still-valid Model and falls back to `defaultContext.modelId` when the cached Model was disabled or removed.
 - Successful send clears only that scope's draft and attachments, retains cwd/model/mode, and increments transcript refresh. Failure retains draft/context/attachments. Stale completion changes nothing in the current scope.
 - Enter sends, Shift+Enter keeps a newline, and IME composition blocks accidental send. Loading/configuration error/missing conversation disables editing; configuration error exposes retry; in-flight send blocks duplicates.
 - C05 marks `responseActive` before its first assistant update. With a C06 queue controller, textarea/context controls remain editable and submit becomes `加入发送队列`; `停止响应` remains a separate accessible action. Without a queue controller, the C05 editing lock remains the compatibility fallback.
@@ -60,7 +61,7 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 |---|---|
 | Empty workspace, conversation, or trimmed content | `AppError` with `VALIDATION_ERROR`; no append |
 | Content exceeds 12,000 characters | `VALIDATION_ERROR`; draft remains |
-| Unknown cwd/model/mode/attachment ID | `VALIDATION_ERROR`; no append |
+| Unknown cwd/mode/attachment ID or a Model absent from the current shared catalog | `VALIDATION_ERROR`; no append |
 | Duplicate attachment, more than four, or total above 25 MiB | UI feedback and service `VALIDATION_ERROR`; no append |
 | Runtime injects `chatComposer.loadConfiguration` error | Configuration error state with retry; editing disabled |
 | Runtime injects `chatComposer.sendMessage` error | Draft/context/attachments remain; retry is available |
@@ -87,12 +88,12 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 ## 6. Tests Required
 
 - Domain/store: scope-key distinction, detached input/context, initial list, next sequence, append identity/sequence rejection, detached reads, and reset.
-- Mock service: known/dynamic configuration, canonical context/message, runtime ID/time/events/errors, trim/blank/length, invalid option IDs, duplicate/count/size limits, no-append failures, and reset.
+- Mock service: known/dynamic configuration, shared current Model projection/default, canonical context/message, runtime ID/time/events/errors, trim/blank/length, invalid option IDs, duplicate/count/size limits, no-append failures, and reset.
 - Controller: active-scope guards, independent replacement epochs, workspace/conversation stale success/failure, cancellation, and invalid configuration/send output.
-- Component: loading/error/retry/no-scope, cwd/model/mode menus, add/dedupe/remove/count/size attachments, scope context restore, Enter/Shift+Enter/IME, duplicate-send lock, failure preservation, and success clearing/retention.
+- Component: loading/error/retry/no-scope, cwd/model/mode menus, add/dedupe/remove/count/size attachments, scope context restore, catalog-version reload with draft preservation/default fallback, Enter/Shift+Enter/IME, duplicate-send lock, failure preservation, and success clearing/retention.
 - C05/C06 component/AppShell: queue-mode editing, distinct queue/stop actions, stop pending lock, automatic assistant start/drain, enqueue clearing/retention, paused/blocked tray, terminal unlock, and scope stale isolation.
 - C07 component/AppShell: budget control/details, actual-assistant vs transition-lock separation, compaction feedback, failed retry access, and composer unlock only after ready context.
-- Composition/AppShell: one shared message source, published six-result `adapter` baseline before send, transcript refresh, search/locator visibility, draft/context isolation, no main-composer Pipeline create, and retained Right Sidebar create.
+- Composition/AppShell: one shared message source, one shared Provider/Model store across settings/Composer/Queue/Streaming, published six-result `adapter` baseline before send, settings-to-Composer refresh, transcript refresh, search/locator visibility, draft/context isolation, no main-composer Pipeline create, and retained Right Sidebar create.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and 1440x900/1024x768 browser checks. Assert root overflow zero, bounded menus/composer, locally scrollable context strip, final message above the composer, cleared draft/attachments, and retained mode.
 
 ## 7. Wrong vs Correct

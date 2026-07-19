@@ -36,6 +36,8 @@ import {
   type GitFileDiff,
   type ScmWorkspaceSnapshot,
 } from '../domain/workspaceGit';
+import type { ProviderModelSettingsSnapshot } from '../domain/providerModelSettings';
+import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -120,6 +122,188 @@ describe('AppShell', () => {
     await waitFor(() => {
       expect(screen.getByText('即将上线')).toBeInTheDocument();
     });
+  });
+
+  it('opens Provider settings from the header and excludes the Composer and Pipeline sidebar', async () => {
+    renderAppShell();
+
+    const settingsButton = screen.getByRole('button', { name: '设置' });
+    fireEvent.click(settingsButton);
+
+    expect(await screen.findByRole('region', { name: 'Provider 与 Model 设置' })).toBeInTheDocument();
+    expect(settingsButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    expect(await screen.findByRole('textbox', { name: '消息内容' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('任务流水线')).toBeInTheDocument();
+  });
+
+  it('surfaces a Provider settings load failure and retries the canonical read', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadSettings = services.providerModelSettings.loadSettings.bind(services.providerModelSettings);
+    services.providerModelSettings.loadSettings = vi.fn()
+      .mockRejectedValueOnce(new Error('settings load failed'))
+      .mockImplementation(loadSettings);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    const settings = await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    expect(await within(settings).findByRole('alert')).toHaveTextContent('settings load failed');
+    expect(screen.getByLabelText('关闭通知')).toBeInTheDocument();
+    fireEvent.click(within(settings).getByRole('button', { name: '重试' }));
+
+    expect(await within(settings).findByRole('form', { name: 'Provider 设置表单' })).toBeInTheDocument();
+    expect(services.providerModelSettings.loadSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains and explicitly retries a failed non-credential Provider mutation', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const mutateSettings = services.providerModelSettings.mutateSettings.bind(services.providerModelSettings);
+    services.providerModelSettings.mutateSettings = vi.fn()
+      .mockRejectedValueOnce(new Error('provider update failed'))
+      .mockImplementation(mutateSettings);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
+    fireEvent.change(within(providerForm).getByLabelText('显示名称'), {
+      target: { value: 'Anthropic Team' },
+    });
+    fireEvent.submit(providerForm);
+
+    fireEvent.click(await screen.findByRole('button', { name: '重试变更' }));
+    await waitFor(() => expect(services.providerModelSettings.mutateSettings).toHaveBeenCalledTimes(2));
+    expect((await screen.findAllByText('Anthropic Team')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+  });
+
+  it('never retains a credential secret in generic retry or notification state', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const mutateSettings = services.providerModelSettings.mutateSettings.bind(services.providerModelSettings);
+    let failCredentialOnce = true;
+    services.providerModelSettings.mutateSettings = vi.fn(async (input) => {
+      if (input.action === 'set-credential' && failCredentialOnce) {
+        failCredentialOnce = false;
+        throw new Error('credential status update failed');
+      }
+      return mutateSettings(input);
+    });
+    render(<AppShell services={services} />);
+    const secret = 'credential-secret-local-to-the-input';
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    const credentialInput = await screen.findByLabelText('Provider 凭据');
+    fireEvent.change(credentialInput, { target: { value: secret } });
+    fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
+
+    expect((await screen.findAllByText(/credential status update failed/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('关闭通知').parentElement).not.toHaveTextContent(secret);
+    expect(credentialInput).toHaveValue(secret);
+
+    fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
+    await waitFor(() => expect(credentialInput).toHaveValue(''));
+    expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it('applies a redacted import, refreshes the Composer catalog, and preserves the unsent draft', async () => {
+    renderAppShell();
+    const draft = 'draft survives Provider settings import';
+    const secret = 'imported-secret-must-not-reach-the-shell';
+    const composer = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: draft } });
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    const importButton = screen.getByRole('button', { name: '导入配置' });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+    const importInput = screen.getByLabelText('导入 Provider JSON');
+    fireEvent.change(importInput, {
+      target: {
+        value: JSON.stringify({
+          version: 1,
+          defaultModelId: 'team-model',
+          providers: [{
+            id: 'team-provider',
+            kind: 'custom',
+            displayName: 'Team Provider',
+            baseUrl: 'https://team.example.test/v1',
+            enabled: true,
+            credential: secret,
+            models: [{ id: 'team-model', label: 'Team Model', description: 'Imported model', enabled: true }],
+          }],
+        }),
+      },
+    });
+    fireEvent.submit(screen.getByRole('form', { name: 'Provider 配置导入表单' }));
+
+    expect(await screen.findByRole('region', { name: '导入预览结果' })).toBeInTheDocument();
+    expect(importInput).toHaveValue('');
+    expect(document.body.textContent).not.toContain(secret);
+    fireEvent.click(screen.getByRole('button', { name: '应用导入' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '关闭导入配置' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '关闭导入配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+
+    const restoredComposer = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(restoredComposer).toBeEnabled());
+    expect(restoredComposer).toHaveValue(draft);
+    expect(await screen.findByRole('button', { name: /选择模型，当前 Team Model/ })).toBeEnabled();
+    expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it('drops late Provider settings success and failure after navigation replacement', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    let resolveFirst!: (snapshot: ProviderModelSettingsSnapshot) => void;
+    let rejectSecond!: (reason: Error) => void;
+    const first = new Promise<ProviderModelSettingsSnapshot>((resolve) => { resolveFirst = resolve; });
+    const second = new Promise<ProviderModelSettingsSnapshot>((_, reject) => { rejectSecond = reject; });
+    services.providerModelSettings.loadSettings = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => second);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(await screen.findByText('正在读取 Provider 设置')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await act(async () => {
+      resolveFirst(createProviderModelSettingsFixture());
+      await first;
+    });
+    expect(screen.queryByRole('region', { name: 'Provider 与 Model 设置' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(await screen.findByText('正在读取 Provider 设置')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await act(async () => {
+      rejectSecond(new Error('late Provider settings failure'));
+      await second.catch(() => undefined);
+    });
+    expect(screen.queryByText('late Provider settings failure')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
   });
 
   it('toggles back to workbench from Skills', async () => {

@@ -1,0 +1,119 @@
+import type { ProviderModelSettingsService } from '../../contracts/ProviderModelSettingsService';
+import type {
+  ApplyProviderModelImportInput,
+  ProviderModelImportInput,
+  ProviderModelImportPreview,
+  ProviderModelMutationInput,
+  ProviderModelSettingsSnapshot,
+} from '../../domain/providerModelSettings';
+import {
+  cloneProviderModelImportPreview,
+  cloneProviderModelSettingsSnapshot,
+  providerModelImportPreviewValidationError,
+  providerModelMutationValidationError,
+  providerModelSettingsSnapshotValidationError,
+} from '../../domain/providerModelSettings';
+import { AppError } from '../../shared/types';
+
+export class ProviderModelSettingsController {
+  private readEpoch = 0;
+  private mutationEpoch = 0;
+  private previewEpoch = 0;
+  private applyEpoch = 0;
+
+  constructor(private readonly service: ProviderModelSettingsService) {}
+
+  cancelAll(): void {
+    this.readEpoch += 1;
+    this.mutationEpoch += 1;
+    this.previewEpoch += 1;
+    this.applyEpoch += 1;
+  }
+
+  async refresh(): Promise<ProviderModelSettingsSnapshot | null> {
+    const epoch = ++this.readEpoch;
+    try {
+      const snapshot = await this.service.loadSettings();
+      if (epoch !== this.readEpoch) return null;
+      validateSnapshot(snapshot);
+      return cloneProviderModelSettingsSnapshot(snapshot);
+    } catch (error) {
+      if (epoch !== this.readEpoch) return null;
+      throw error;
+    }
+  }
+
+  async mutate(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot | null> {
+    const inputError = providerModelMutationValidationError(input);
+    if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
+    const epoch = ++this.mutationEpoch;
+    this.previewEpoch += 1;
+    this.applyEpoch += 1;
+    try {
+      const snapshot = await this.service.mutateSettings(input);
+      if (epoch !== this.mutationEpoch) return null;
+      validateSnapshot(snapshot);
+      validateResultRevision(snapshot.revision, input.expectedRevision);
+      return cloneProviderModelSettingsSnapshot(snapshot);
+    } catch (error) {
+      if (epoch !== this.mutationEpoch) return null;
+      throw error;
+    }
+  }
+
+  async previewImport(
+    input: ProviderModelImportInput,
+    expectedRevision: number,
+  ): Promise<ProviderModelImportPreview | null> {
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      throw new AppError('VALIDATION_ERROR', 'Provider import expected revision must be positive');
+    }
+    const epoch = ++this.previewEpoch;
+    this.applyEpoch += 1;
+    try {
+      const preview = await this.service.previewImport(input);
+      if (epoch !== this.previewEpoch) return null;
+      const validationError = providerModelImportPreviewValidationError(preview);
+      if (validationError) throw new AppError('IPC_ERROR', validationError);
+      if (preview.baseRevision !== expectedRevision) {
+        throw new AppError('IPC_ERROR', 'Provider import preview revision does not match current settings');
+      }
+      return cloneProviderModelImportPreview(preview);
+    } catch (error) {
+      if (epoch !== this.previewEpoch) return null;
+      throw error;
+    }
+  }
+
+  async applyImport(
+    input: ApplyProviderModelImportInput,
+  ): Promise<ProviderModelSettingsSnapshot | null> {
+    if (!input.previewId.trim() || !Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
+      throw new AppError('VALIDATION_ERROR', 'Provider import apply input is invalid');
+    }
+    const epoch = ++this.applyEpoch;
+    this.mutationEpoch += 1;
+    this.previewEpoch += 1;
+    try {
+      const snapshot = await this.service.applyImport(input);
+      if (epoch !== this.applyEpoch) return null;
+      validateSnapshot(snapshot);
+      validateResultRevision(snapshot.revision, input.expectedRevision);
+      return cloneProviderModelSettingsSnapshot(snapshot);
+    } catch (error) {
+      if (epoch !== this.applyEpoch) return null;
+      throw error;
+    }
+  }
+}
+
+function validateSnapshot(snapshot: ProviderModelSettingsSnapshot): void {
+  const validationError = providerModelSettingsSnapshotValidationError(snapshot);
+  if (validationError) throw new AppError('IPC_ERROR', validationError);
+}
+
+function validateResultRevision(received: number, expected: number): void {
+  if (received !== expected && received !== expected + 1) {
+    throw new AppError('IPC_ERROR', 'Provider settings result revision is invalid');
+  }
+}

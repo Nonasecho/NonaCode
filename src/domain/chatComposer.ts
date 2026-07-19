@@ -9,6 +9,11 @@ export interface ChatComposerModelOption {
   description: string;
 }
 
+export interface ChatComposerModelCatalog {
+  models: ChatComposerModelOption[];
+  defaultModelId: string;
+}
+
 export interface ChatComposerModeOption {
   id: ChatComposerModeId;
   label: string;

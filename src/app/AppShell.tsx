@@ -86,6 +86,14 @@ import {
   type GitReviewState,
   type ScmWorkspaceSnapshot,
 } from '../domain/workspaceGit';
+import {
+  cloneRetriableProviderModelMutation,
+  type ProviderModelImportPending,
+  type ProviderModelImportPreview,
+  type ProviderModelMutationInput,
+  type ProviderModelSettingsSnapshot,
+  type RetriableProviderModelMutationInput,
+} from '../domain/providerModelSettings';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -114,8 +122,10 @@ import {
   WorkspaceGitView,
   type WorkspaceGitTarget,
 } from '../features/git/WorkspaceGitView';
+import { ProviderModelSettingsController } from '../features/provider-settings/ProviderModelSettingsController';
+import { ProviderModelSettingsView } from '../features/provider-settings/ProviderModelSettingsView';
 
-export type AppView = 'workbench' | 'files' | 'git' | 'skills' | 'mcp';
+export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
 export interface FeatureSlot {
   view: AppView;
@@ -179,7 +189,17 @@ export function AppShell({ services }: { services: AppServices }) {
   const [gitHistoryError, setGitHistoryError] = useState<string | null>(null);
   const [gitDiffError, setGitDiffError] = useState<string | null>(null);
   const [gitReviewError, setGitReviewError] = useState<string | null>(null);
+  const [providerSettingsSnapshot, setProviderSettingsSnapshot] = useState<ProviderModelSettingsSnapshot | null>(null);
+  const [providerSettingsLoading, setProviderSettingsLoading] = useState(false);
+  const [providerSettingsError, setProviderSettingsError] = useState<string | null>(null);
+  const [providerSettingsMutationPending, setProviderSettingsMutationPending] = useState(false);
+  const [providerSettingsMutationError, setProviderSettingsMutationError] = useState<string | null>(null);
+  const [providerSettingsMutationRetryInput, setProviderSettingsMutationRetryInput] = useState<RetriableProviderModelMutationInput | null>(null);
+  const [providerSettingsImportPreview, setProviderSettingsImportPreview] = useState<ProviderModelImportPreview | null>(null);
+  const [providerSettingsImportPending, setProviderSettingsImportPending] = useState<ProviderModelImportPending | null>(null);
+  const [providerSettingsImportError, setProviderSettingsImportError] = useState<string | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
+  const [composerConfigurationVersion, setComposerConfigurationVersion] = useState(0);
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
   const [responseActive, setResponseActive] = useState(false);
@@ -226,6 +246,9 @@ export function AppShell({ services }: { services: AppServices }) {
   const gitHistoryRequestRef = useRef(0);
   const gitDiffRequestRef = useRef(0);
   const gitReviewRequestRef = useRef(0);
+  const providerSettingsReadTokenRef = useRef<symbol | null>(null);
+  const providerSettingsMutationTokenRef = useRef<symbol | null>(null);
+  const providerSettingsImportTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
@@ -280,6 +303,163 @@ export function AppShell({ services }: { services: AppServices }) {
     () => new ChatContextController(services.chatContext),
     [services.chatContext],
   );
+  const providerModelSettingsController = useMemo(
+    () => new ProviderModelSettingsController(services.providerModelSettings),
+    [services.providerModelSettings],
+  );
+
+  const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
+    setProviderSettingsSnapshot(snapshot);
+    setProviderSettingsError(null);
+    setComposerConfigurationVersion(snapshot.revision);
+  }, []);
+
+  const refreshProviderSettings = useCallback(async (): Promise<boolean> => {
+    const token = Symbol('provider-settings-read');
+    providerSettingsReadTokenRef.current = token;
+    setProviderSettingsLoading(true);
+    setProviderSettingsError(null);
+    try {
+      const snapshot = await providerModelSettingsController.refresh();
+      if (snapshot === null || providerSettingsReadTokenRef.current !== token) return false;
+      applyProviderSettingsSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (providerSettingsReadTokenRef.current === token) {
+        setProviderSettingsError(String(cause));
+      }
+      return false;
+    } finally {
+      if (providerSettingsReadTokenRef.current === token) {
+        providerSettingsReadTokenRef.current = null;
+        setProviderSettingsLoading(false);
+      }
+    }
+  }, [applyProviderSettingsSnapshot, providerModelSettingsController]);
+
+  const mutateProviderSettings = useCallback(async (
+    input: ProviderModelMutationInput,
+  ): Promise<boolean> => {
+    if (providerSettingsMutationTokenRef.current || providerSettingsImportTokenRef.current) return false;
+    const token = Symbol(input.action);
+    providerSettingsMutationTokenRef.current = token;
+    setProviderSettingsMutationPending(true);
+    setProviderSettingsMutationError(null);
+    setProviderSettingsMutationRetryInput(null);
+    setProviderSettingsImportPreview(null);
+    setProviderSettingsImportError(null);
+    try {
+      const snapshot = await providerModelSettingsController.mutate(input);
+      if (snapshot === null || providerSettingsMutationTokenRef.current !== token) return false;
+      applyProviderSettingsSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (providerSettingsMutationTokenRef.current === token) {
+        setProviderSettingsMutationError(String(cause));
+        setProviderSettingsMutationRetryInput(cloneRetriableProviderModelMutation(input));
+      }
+      return false;
+    } finally {
+      if (providerSettingsMutationTokenRef.current === token) {
+        providerSettingsMutationTokenRef.current = null;
+        setProviderSettingsMutationPending(false);
+      }
+    }
+  }, [applyProviderSettingsSnapshot, providerModelSettingsController]);
+
+  const retryProviderSettingsMutation = useCallback(() => {
+    if (providerSettingsMutationRetryInput) {
+      void mutateProviderSettings(providerSettingsMutationRetryInput);
+    }
+  }, [mutateProviderSettings, providerSettingsMutationRetryInput]);
+
+  const previewProviderSettingsImport = useCallback(async (sourceText: string): Promise<boolean> => {
+    if (
+      !providerSettingsSnapshot
+      || providerSettingsMutationTokenRef.current
+      || providerSettingsImportTokenRef.current
+    ) return false;
+    const token = Symbol('provider-settings-import-preview');
+    const expectedRevision = providerSettingsSnapshot.revision;
+    providerSettingsImportTokenRef.current = token;
+    setProviderSettingsImportPending('preview');
+    setProviderSettingsImportError(null);
+    setProviderSettingsImportPreview(null);
+    try {
+      const preview = await providerModelSettingsController.previewImport({ sourceText }, expectedRevision);
+      if (preview === null || providerSettingsImportTokenRef.current !== token) return false;
+      setProviderSettingsImportPreview(preview);
+      return true;
+    } catch (cause) {
+      if (providerSettingsImportTokenRef.current === token) {
+        setProviderSettingsImportError(String(cause));
+      }
+      return false;
+    } finally {
+      if (providerSettingsImportTokenRef.current === token) {
+        providerSettingsImportTokenRef.current = null;
+        setProviderSettingsImportPending(null);
+      }
+    }
+  }, [providerModelSettingsController, providerSettingsSnapshot]);
+
+  const applyProviderSettingsImport = useCallback(async (previewId: string): Promise<boolean> => {
+    if (
+      !providerSettingsSnapshot
+      || providerSettingsMutationTokenRef.current
+      || providerSettingsImportTokenRef.current
+    ) return false;
+    const token = Symbol('provider-settings-import-apply');
+    providerSettingsImportTokenRef.current = token;
+    setProviderSettingsImportPending('apply');
+    setProviderSettingsImportError(null);
+    try {
+      const snapshot = await providerModelSettingsController.applyImport({
+        previewId,
+        expectedRevision: providerSettingsSnapshot.revision,
+      });
+      if (snapshot === null || providerSettingsImportTokenRef.current !== token) return false;
+      applyProviderSettingsSnapshot(snapshot);
+      setProviderSettingsImportPreview(null);
+      setProviderSettingsMutationError(null);
+      setProviderSettingsMutationRetryInput(null);
+      return true;
+    } catch (cause) {
+      if (providerSettingsImportTokenRef.current === token) {
+        setProviderSettingsImportError(String(cause));
+      }
+      return false;
+    } finally {
+      if (providerSettingsImportTokenRef.current === token) {
+        providerSettingsImportTokenRef.current = null;
+        setProviderSettingsImportPending(null);
+      }
+    }
+  }, [applyProviderSettingsSnapshot, providerModelSettingsController, providerSettingsSnapshot]);
+
+  const clearProviderSettingsImport = useCallback(() => {
+    setProviderSettingsImportPreview(null);
+    setProviderSettingsImportError(null);
+  }, []);
+
+  const cancelProviderSettingsWork = useCallback(() => {
+    providerModelSettingsController.cancelAll();
+    providerSettingsReadTokenRef.current = null;
+    providerSettingsMutationTokenRef.current = null;
+    providerSettingsImportTokenRef.current = null;
+    setProviderSettingsLoading(false);
+    setProviderSettingsError(null);
+    setProviderSettingsMutationPending(false);
+    setProviderSettingsMutationError(null);
+    setProviderSettingsMutationRetryInput(null);
+    setProviderSettingsImportPreview(null);
+    setProviderSettingsImportPending(null);
+    setProviderSettingsImportError(null);
+  }, [providerModelSettingsController]);
+
+  useEffect(() => {
+    if (activeView === 'settings') void refreshProviderSettings();
+  }, [activeView, refreshProviderSettings]);
 
   const activeWorkspace = useMemo(
     () =>
@@ -1820,11 +2000,12 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [historySearchController, historySearchOpen, workspaceReady]);
 
   const locateHistorySegment = useCallback((segment: HistoryMessageSegment) => {
+    cancelProviderSettingsWork();
     setLocatedHistorySegment(segment);
     setHistorySearchOpen(false);
     setActiveView('workbench');
     activateConversationById(segment.conversationId);
-  }, [activateConversationById]);
+  }, [activateConversationById, cancelProviderSettingsWork]);
 
   const createPipelineFromPrompt = useCallback(
     async (summary: string) => {
@@ -2223,28 +2404,42 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [error, health]);
 
   const navigateToView = useCallback((view: AppView) => {
+    if (activeView === 'settings' && view !== 'settings') {
+      cancelProviderSettingsWork();
+    }
     setActiveView(view);
     if (view !== 'workbench') {
       historySearchController.cancelPending();
       setHistorySearchOpen(false);
       setLocatedHistorySegment(null);
     }
-  }, [historySearchController]);
+  }, [activeView, cancelProviderSettingsWork, historySearchController]);
 
   const toggleHeaderSearch = useCallback(() => {
-    if (activeView !== 'workbench') setActiveView('workbench');
+    if (activeView !== 'workbench') navigateToView('workbench');
     toggleHistorySearch();
-  }, [activeView, toggleHistorySearch]);
+  }, [activeView, navigateToView, toggleHistorySearch]);
 
-  const notification = workspaceError ?? fileTreeError ?? pipelineError ?? conversationError ?? chatStreamingError ?? error;
+  const notification = providerSettingsError
+    ?? providerSettingsMutationError
+    ?? providerSettingsImportError
+    ?? workspaceError
+    ?? fileTreeError
+    ?? pipelineError
+    ?? conversationError
+    ?? chatStreamingError
+    ?? error;
   const onDismissNotification = useCallback(() => {
+    if (providerSettingsError) setProviderSettingsError(null);
+    if (providerSettingsMutationError) setProviderSettingsMutationError(null);
+    if (providerSettingsImportError) setProviderSettingsImportError(null);
     if (workspaceError) setWorkspaceError(null);
     if (fileTreeError) setFileTreeError(null);
     if (pipelineError) setPipelineError(null);
     if (conversationError) setConversationError(null);
     if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [chatStreamingError, conversationError, error, fileTreeError, pipelineError, workspaceError]);
+  }, [chatStreamingError, conversationError, error, fileTreeError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -2287,10 +2482,12 @@ export function AppShell({ services }: { services: AppServices }) {
         <section className="relative flex min-w-0 flex-1 flex-col bg-white">
           <AppHeader
             statusText={statusText}
-            hasError={Boolean(error)}
+            hasError={Boolean(notification)}
             activeWorkspace={activeWorkspace}
             searchOpen={historySearchOpen}
+            settingsOpen={activeView === 'settings'}
             onSearch={toggleHeaderSearch}
+            onSettings={() => navigateToView('settings')}
           />
 
           {notification ? (
@@ -2367,6 +2564,7 @@ export function AppShell({ services }: { services: AppServices }) {
                 queueResumePending={queueResumePending}
                 contextState={chatContextState}
                 contextActionPending={chatContextActionPending}
+                configurationVersion={composerConfigurationVersion}
                 contextActionDisabled={Boolean(
                   responseActive ||
                   queueResumePending ||
@@ -2381,6 +2579,24 @@ export function AppShell({ services }: { services: AppServices }) {
                 onCompactContext={compactChatContext}
               />
             </>
+          ) : activeView === 'settings' ? (
+            <ProviderModelSettingsView
+              snapshot={providerSettingsSnapshot}
+              loading={providerSettingsLoading}
+              error={providerSettingsError}
+              mutationPending={providerSettingsMutationPending}
+              mutationError={providerSettingsMutationError}
+              mutationRetryAvailable={providerSettingsMutationRetryInput !== null}
+              importPreview={providerSettingsImportPreview}
+              importPending={providerSettingsImportPending}
+              importError={providerSettingsImportError}
+              onRefresh={() => void refreshProviderSettings()}
+              onMutate={mutateProviderSettings}
+              onRetryMutation={retryProviderSettingsMutation}
+              onPreviewImport={previewProviderSettingsImport}
+              onApplyImport={applyProviderSettingsImport}
+              onClearImport={clearProviderSettingsImport}
+            />
           ) : activeView === 'files' ? (
             <WorkspaceFilesView
               workspace={activeWorkspace}
@@ -2506,7 +2722,7 @@ function collectFileTreeNodeIds(node: FileTreeNode, nodeIds: Set<string>): void 
   node.children.forEach((child) => collectFileTreeNodeIds(child, nodeIds));
 }
 
-function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files' | 'git'> }) {
+function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files' | 'git' | 'settings'> }) {
   const config = {
     skills: { icon: Sparkles, label: 'Skills' },
     mcp: { icon: Zap, label: 'MCP' },

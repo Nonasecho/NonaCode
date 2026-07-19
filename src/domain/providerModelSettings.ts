@@ -1,0 +1,537 @@
+export type ProviderKind = 'built-in' | 'custom';
+
+export type ProviderCredentialStatus = 'missing' | 'configured' | 'needs-attention';
+
+export type ProviderCredentialSource = 'fixture' | 'mock-entry' | 'mock-import';
+
+export interface ProviderCredentialState {
+  status: ProviderCredentialStatus;
+  source: ProviderCredentialSource | null;
+  updatedAt: string | null;
+}
+
+export interface ProviderModelSettingsCapabilities {
+  mutations: 'simulated';
+  credentials: 'status-only';
+  import: 'simulated';
+}
+
+export interface ProviderModelDefinition {
+  id: string;
+  providerId: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface ProviderDefinition {
+  id: string;
+  kind: ProviderKind;
+  displayName: string;
+  baseUrl: string;
+  enabled: boolean;
+  credential: ProviderCredentialState;
+  models: ProviderModelDefinition[];
+}
+
+export interface ProviderModelSettingsSnapshot {
+  revision: number;
+  capabilities: ProviderModelSettingsCapabilities;
+  defaultModelId: string;
+  providers: ProviderDefinition[];
+}
+
+export interface CreateProviderMutationInput {
+  action: 'create-provider';
+  expectedRevision: number;
+  provider: {
+    id: string;
+    displayName: string;
+    baseUrl: string;
+    enabled: boolean;
+  };
+}
+
+export interface UpdateProviderMutationInput {
+  action: 'update-provider';
+  expectedRevision: number;
+  providerId: string;
+  displayName: string;
+  baseUrl: string;
+  enabled: boolean;
+}
+
+export interface RemoveProviderMutationInput {
+  action: 'remove-provider';
+  expectedRevision: number;
+  providerId: string;
+}
+
+export interface UpsertModelMutationInput {
+  action: 'upsert-model';
+  expectedRevision: number;
+  providerId: string;
+  model: {
+    id: string;
+    label: string;
+    description: string;
+    enabled: boolean;
+  };
+}
+
+export interface RemoveModelMutationInput {
+  action: 'remove-model';
+  expectedRevision: number;
+  providerId: string;
+  modelId: string;
+}
+
+export interface SetDefaultModelMutationInput {
+  action: 'set-default-model';
+  expectedRevision: number;
+  modelId: string;
+}
+
+export interface SetCredentialMutationInput {
+  action: 'set-credential';
+  expectedRevision: number;
+  providerId: string;
+  secret: string;
+}
+
+export interface ClearCredentialMutationInput {
+  action: 'clear-credential';
+  expectedRevision: number;
+  providerId: string;
+}
+
+export type ProviderModelMutationInput =
+  | CreateProviderMutationInput
+  | UpdateProviderMutationInput
+  | RemoveProviderMutationInput
+  | UpsertModelMutationInput
+  | RemoveModelMutationInput
+  | SetDefaultModelMutationInput
+  | SetCredentialMutationInput
+  | ClearCredentialMutationInput;
+
+export type RetriableProviderModelMutationInput = Exclude<
+  ProviderModelMutationInput,
+  SetCredentialMutationInput
+>;
+
+export interface ProviderModelImportInput {
+  sourceText: string;
+}
+
+export interface ApplyProviderModelImportInput {
+  previewId: string;
+  expectedRevision: number;
+}
+
+export interface ProviderModelImportCounts {
+  providersCreated: number;
+  providersUpdated: number;
+  modelsCreated: number;
+  modelsUpdated: number;
+  unchanged: number;
+  credentialChanges: number;
+}
+
+export interface ProviderModelImportIssue {
+  code: string;
+  message: string;
+  providerId: string | null;
+  modelId: string | null;
+}
+
+export interface ProviderModelImportPreview {
+  id: string;
+  baseRevision: number;
+  canApply: boolean;
+  hasChanges: boolean;
+  counts: ProviderModelImportCounts;
+  conflicts: ProviderModelImportIssue[];
+  warnings: ProviderModelImportIssue[];
+}
+
+export type ProviderModelImportPending = 'preview' | 'apply';
+
+export const MAX_PROVIDER_ID_LENGTH = 64;
+export const MAX_PROVIDER_NAME_LENGTH = 80;
+export const MAX_PROVIDER_BASE_URL_LENGTH = 512;
+export const MAX_PROVIDER_MODEL_ID_LENGTH = 96;
+export const MAX_PROVIDER_MODEL_LABEL_LENGTH = 80;
+export const MAX_PROVIDER_MODEL_DESCRIPTION_LENGTH = 240;
+export const MIN_PROVIDER_CREDENTIAL_LENGTH = 8;
+export const MAX_PROVIDER_CREDENTIAL_LENGTH = 4_096;
+export const MAX_PROVIDER_IMPORT_LENGTH = 100_000;
+
+const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+
+export function cloneProviderCredentialState(state: ProviderCredentialState): ProviderCredentialState {
+  return { ...state };
+}
+
+export function cloneProviderModelDefinition(model: ProviderModelDefinition): ProviderModelDefinition {
+  return { ...model };
+}
+
+export function cloneProviderDefinition(provider: ProviderDefinition): ProviderDefinition {
+  return {
+    ...provider,
+    credential: cloneProviderCredentialState(provider.credential),
+    models: provider.models.map(cloneProviderModelDefinition),
+  };
+}
+
+export function cloneProviderModelSettingsSnapshot(
+  snapshot: ProviderModelSettingsSnapshot,
+): ProviderModelSettingsSnapshot {
+  return {
+    revision: snapshot.revision,
+    capabilities: { ...snapshot.capabilities },
+    defaultModelId: snapshot.defaultModelId,
+    providers: snapshot.providers.map(cloneProviderDefinition),
+  };
+}
+
+export function cloneProviderModelImportPreview(
+  preview: ProviderModelImportPreview,
+): ProviderModelImportPreview {
+  return {
+    ...preview,
+    counts: { ...preview.counts },
+    conflicts: preview.conflicts.map((issue) => ({ ...issue })),
+    warnings: preview.warnings.map((issue) => ({ ...issue })),
+  };
+}
+
+export function projectProviderModelComposerCatalog(
+  snapshot: ProviderModelSettingsSnapshot,
+): ChatComposerModelCatalog {
+  const models = snapshot.providers.flatMap((provider) => (
+    provider.enabled
+      ? provider.models
+        .filter((model) => model.enabled)
+        .map((model) => ({
+          id: model.id,
+          providerId: provider.id,
+          label: model.label,
+          description: model.description,
+        }))
+      : []
+  ));
+  if (!models.some((model) => model.id === snapshot.defaultModelId)) {
+    throw new Error('Provider settings have no available default Model');
+  }
+  return {
+    models: models.map((model) => ({ ...model })),
+    defaultModelId: snapshot.defaultModelId,
+  };
+}
+
+export function cloneRetriableProviderModelMutation(
+  input: ProviderModelMutationInput,
+): RetriableProviderModelMutationInput | null {
+  switch (input.action) {
+    case 'create-provider':
+      return { ...input, provider: { ...input.provider } };
+    case 'update-provider':
+    case 'remove-provider':
+    case 'remove-model':
+    case 'set-default-model':
+    case 'clear-credential':
+      return { ...input };
+    case 'upsert-model':
+      return { ...input, model: { ...input.model } };
+    case 'set-credential':
+      return null;
+    default:
+      return assertNever(input);
+  }
+}
+
+export function providerModelMutationValidationError(input: ProviderModelMutationInput): string | null {
+  if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
+    return 'Provider settings expected revision must be positive';
+  }
+  switch (input.action) {
+    case 'create-provider':
+      return providerDraftValidationError(input.provider);
+    case 'update-provider':
+      return providerIdValidationError(input.providerId)
+        ?? displayNameValidationError(input.displayName)
+        ?? baseUrlValidationError(input.baseUrl);
+    case 'remove-provider':
+    case 'clear-credential':
+      return providerIdValidationError(input.providerId);
+    case 'upsert-model':
+      return providerIdValidationError(input.providerId)
+        ?? modelDraftValidationError(input.model);
+    case 'remove-model':
+      return providerIdValidationError(input.providerId)
+        ?? modelIdValidationError(input.modelId);
+    case 'set-default-model':
+      return modelIdValidationError(input.modelId);
+    case 'set-credential': {
+      const providerError = providerIdValidationError(input.providerId);
+      if (providerError) return providerError;
+      if (
+        typeof input.secret !== 'string'
+        || input.secret.trim().length < MIN_PROVIDER_CREDENTIAL_LENGTH
+        || input.secret.length > MAX_PROVIDER_CREDENTIAL_LENGTH
+      ) {
+        return 'Provider credential must satisfy the configured length bounds';
+      }
+      return null;
+    }
+    default:
+      return assertNever(input);
+  }
+}
+
+export function providerModelSettingsSnapshotValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Provider settings snapshot must be an object';
+  if (!Number.isInteger(value.revision) || (value.revision as number) < 1) {
+    return 'Provider settings revision must be positive';
+  }
+  if (!isRecord(value.capabilities)) return 'Provider settings capabilities must be an object';
+  if (
+    value.capabilities.mutations !== 'simulated'
+    || value.capabilities.credentials !== 'status-only'
+    || value.capabilities.import !== 'simulated'
+  ) {
+    return 'Provider settings capabilities are invalid';
+  }
+  if (!canonicalText(value.defaultModelId) || !Array.isArray(value.providers) || value.providers.length === 0) {
+    return 'Provider settings require Providers and a default Model';
+  }
+
+  const providerIds = new Set<string>();
+  const modelIds = new Set<string>();
+  let defaultModelEnabled = false;
+  for (const providerValue of value.providers) {
+    if (!isRecord(providerValue)) return 'Provider settings contain an invalid Provider';
+    const providerIdError = providerIdValidationError(providerValue.id);
+    if (providerIdError) return providerIdError;
+    const providerId = providerValue.id as string;
+    if (providerIds.has(providerId)) return 'Provider settings Provider IDs must be unique';
+    providerIds.add(providerId);
+    if (providerValue.kind !== 'built-in' && providerValue.kind !== 'custom') {
+      return 'Provider settings Provider kind is invalid';
+    }
+    const displayNameError = displayNameValidationError(providerValue.displayName);
+    if (displayNameError) return displayNameError;
+    const urlError = baseUrlValidationError(providerValue.baseUrl);
+    if (urlError) return urlError;
+    if (typeof providerValue.enabled !== 'boolean') return 'Provider enabled state must be boolean';
+    const credentialError = credentialValidationError(providerValue.credential);
+    if (credentialError) return credentialError;
+    if (!Array.isArray(providerValue.models)) return 'Provider models must be an array';
+    for (const modelValue of providerValue.models) {
+      if (!isRecord(modelValue)) return 'Provider settings contain an invalid Model';
+      const modelIdError = modelIdValidationError(modelValue.id);
+      if (modelIdError) return modelIdError;
+      const modelId = modelValue.id as string;
+      if (modelIds.has(modelId)) return 'Provider settings Model IDs must be unique';
+      modelIds.add(modelId);
+      if (modelValue.providerId !== providerId) return 'Provider settings Model owner is invalid';
+      const labelError = modelLabelValidationError(modelValue.label);
+      if (labelError) return labelError;
+      const descriptionError = modelDescriptionValidationError(modelValue.description);
+      if (descriptionError) return descriptionError;
+      if (typeof modelValue.enabled !== 'boolean') return 'Model enabled state must be boolean';
+      if (
+        modelValue.id === value.defaultModelId
+        && providerValue.enabled
+        && modelValue.enabled
+      ) {
+        defaultModelEnabled = true;
+      }
+    }
+  }
+  if (!defaultModelEnabled) return 'Provider settings default Model must be enabled';
+  return null;
+}
+
+export function providerModelImportPreviewValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Provider import preview must be an object';
+  if (!canonicalText(value.id)) return 'Provider import preview ID is invalid';
+  if (!Number.isInteger(value.baseRevision) || (value.baseRevision as number) < 1) {
+    return 'Provider import preview revision must be positive';
+  }
+  if (typeof value.canApply !== 'boolean' || typeof value.hasChanges !== 'boolean') {
+    return 'Provider import preview flags are invalid';
+  }
+  if (!isRecord(value.counts)) return 'Provider import preview counts are invalid';
+  for (const key of [
+    'providersCreated',
+    'providersUpdated',
+    'modelsCreated',
+    'modelsUpdated',
+    'unchanged',
+    'credentialChanges',
+  ]) {
+    const count = value.counts[key];
+    if (!Number.isInteger(count) || (count as number) < 0) {
+      return 'Provider import preview counts must be non-negative integers';
+    }
+  }
+  if (!Array.isArray(value.conflicts) || !Array.isArray(value.warnings)) {
+    return 'Provider import preview issues must be arrays';
+  }
+  for (const issue of [...value.conflicts, ...value.warnings]) {
+    const issueError = importIssueValidationError(issue);
+    if (issueError) return issueError;
+  }
+  if (value.conflicts.length > 0 && value.canApply) {
+    return 'Provider import preview with conflicts cannot be applied';
+  }
+  return null;
+}
+
+export function providerCredentialStatusLabel(status: ProviderCredentialStatus): string {
+  switch (status) {
+    case 'missing':
+      return '未配置';
+    case 'configured':
+      return '已配置';
+    case 'needs-attention':
+      return '需要处理';
+    default:
+      return assertNever(status);
+  }
+}
+
+export function providerKindLabel(kind: ProviderKind): string {
+  return kind === 'built-in' ? '内置 Provider' : '自定义 Provider';
+}
+
+function providerDraftValidationError(value: {
+  id: string;
+  displayName: string;
+  baseUrl: string;
+}): string | null {
+  return providerIdValidationError(value.id)
+    ?? displayNameValidationError(value.displayName)
+    ?? baseUrlValidationError(value.baseUrl);
+}
+
+function modelDraftValidationError(value: {
+  id: string;
+  label: string;
+  description: string;
+}): string | null {
+  return modelIdValidationError(value.id)
+    ?? modelLabelValidationError(value.label)
+    ?? modelDescriptionValidationError(value.description);
+}
+
+function providerIdValidationError(value: unknown): string | null {
+  if (
+    !canonicalText(value)
+    || (value as string).length > MAX_PROVIDER_ID_LENGTH
+    || !PROVIDER_ID_PATTERN.test(value as string)
+  ) {
+    return 'Provider ID is invalid';
+  }
+  return null;
+}
+
+function modelIdValidationError(value: unknown): string | null {
+  if (
+    !canonicalText(value)
+    || (value as string).length > MAX_PROVIDER_MODEL_ID_LENGTH
+    || !PROVIDER_ID_PATTERN.test(value as string)
+  ) {
+    return 'Model ID is invalid';
+  }
+  return null;
+}
+
+function displayNameValidationError(value: unknown): string | null {
+  if (!canonicalText(value) || (value as string).length > MAX_PROVIDER_NAME_LENGTH) {
+    return 'Provider display name is invalid';
+  }
+  return null;
+}
+
+function baseUrlValidationError(value: unknown): string | null {
+  if (!canonicalText(value) || (value as string).length > MAX_PROVIDER_BASE_URL_LENGTH) {
+    return 'Provider Base URL is invalid';
+  }
+  try {
+    const url = new URL(value as string);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'Provider Base URL must use HTTP or HTTPS';
+  } catch {
+    return 'Provider Base URL is invalid';
+  }
+  return null;
+}
+
+function modelLabelValidationError(value: unknown): string | null {
+  if (!canonicalText(value) || (value as string).length > MAX_PROVIDER_MODEL_LABEL_LENGTH) {
+    return 'Model label is invalid';
+  }
+  return null;
+}
+
+function modelDescriptionValidationError(value: unknown): string | null {
+  if (
+    typeof value !== 'string'
+    || value !== value.trim()
+    || value.length > MAX_PROVIDER_MODEL_DESCRIPTION_LENGTH
+  ) {
+    return 'Model description is invalid';
+  }
+  return null;
+}
+
+function credentialValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Provider credential state is invalid';
+  if (value.status !== 'missing' && value.status !== 'configured' && value.status !== 'needs-attention') {
+    return 'Provider credential status is invalid';
+  }
+  if (value.status === 'missing') {
+    if (value.source !== null || value.updatedAt !== null) {
+      return 'Missing Provider credential cannot have source metadata';
+    }
+    return null;
+  }
+  if (value.source !== 'fixture' && value.source !== 'mock-entry' && value.source !== 'mock-import') {
+    return 'Provider credential source is invalid';
+  }
+  if (!validTimestamp(value.updatedAt)) return 'Provider credential timestamp is invalid';
+  return null;
+}
+
+function importIssueValidationError(value: unknown): string | null {
+  if (!isRecord(value) || !canonicalText(value.code) || !canonicalText(value.message)) {
+    return 'Provider import issue is invalid';
+  }
+  if (value.providerId !== null && !canonicalText(value.providerId)) {
+    return 'Provider import issue Provider ID is invalid';
+  }
+  if (value.modelId !== null && !canonicalText(value.modelId)) {
+    return 'Provider import issue Model ID is invalid';
+  }
+  return null;
+}
+
+function canonicalText(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value === value.trim();
+}
+
+function validTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && !Number.isNaN(new Date(value).getTime());
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled Provider settings value: ${String(value)}`);
+}
+import type { ChatComposerModelCatalog } from './chatComposer';

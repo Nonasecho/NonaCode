@@ -6,6 +6,7 @@ import {
   type ChatComposerContext,
 } from '../domain/chatComposer';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockChatComposerService } from './MockChatComposerService';
 
@@ -17,13 +18,15 @@ async function settle<T>(pending: Promise<T>, ms: number): Promise<T> {
 describe('MockChatComposerService', () => {
   let runtime: ScenarioRuntime;
   let store: MockChatMessageStore;
+  let modelStore: MockProviderModelStore;
   let service: MockChatComposerService;
 
   beforeEach(() => {
     vi.useFakeTimers();
     runtime = new ScenarioRuntime();
     store = new MockChatMessageStore();
-    service = new MockChatComposerService(runtime, store);
+    modelStore = new MockProviderModelStore(runtime);
+    service = new MockChatComposerService(runtime, store, modelStore);
   });
 
   afterEach(() => {
@@ -140,5 +143,32 @@ describe('MockChatComposerService', () => {
       await pending;
     }
     expect(store.listMessages()).toHaveLength(initialCount);
+  });
+
+  it('loads and validates against the current shared Provider model catalog', async () => {
+    modelStore.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      displayName: 'Anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      enabled: false,
+    });
+    const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    )), 45);
+
+    expect(configuration.models.map((model) => model.id)).toEqual(['gpt-5-codex', 'gemini-pro']);
+    expect(configuration.defaultContext.modelId).toBe('gpt-5-codex');
+
+    const rejected = expect(service.sendMessage(sendChatMessageInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'Unavailable model',
+      { ...configuration.defaultContext, modelId: 'claude-sonnet' },
+    ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await vi.advanceTimersByTimeAsync(70);
+    await rejected;
   });
 });

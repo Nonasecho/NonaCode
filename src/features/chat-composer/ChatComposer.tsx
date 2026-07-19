@@ -51,6 +51,7 @@ export interface ChatComposerProps {
   contextState?: ChatContextScopeState | null;
   contextActionPending?: boolean;
   contextActionDisabled?: boolean;
+  configurationVersion?: number;
   onDraftChange: (value: string) => void;
   onSent: (result: SendChatMessageResult) => void;
   onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
@@ -79,6 +80,7 @@ export function ChatComposer({
   contextState = null,
   contextActionPending = false,
   contextActionDisabled = false,
+  configurationVersion = 0,
   onDraftChange,
   onSent,
   onQueued,
@@ -97,6 +99,7 @@ export function ChatComposer({
   const [openMenu, setOpenMenu] = useState<ComposerMenu>(null);
   const contextByScopeRef = useRef(new Map<string, ChatComposerContext>());
   const activeScopeKeyRef = useRef<string | null>(null);
+  const configurationVersionRef = useRef(configurationVersion);
   const loadRequestRef = useRef(0);
   const sendRequestRef = useRef(0);
   const currentScopeKey = workspacePath && conversationId
@@ -160,6 +163,13 @@ export function ChatComposer({
     void loadConfiguration(workspacePath, conversationId, currentScopeKey);
     return () => controller.cancelPending();
   }, [controller, conversationId, currentScopeKey, loadConfiguration, workspacePath]);
+
+  useEffect(() => {
+    if (configurationVersionRef.current === configurationVersion) return;
+    configurationVersionRef.current = configurationVersion;
+    if (!workspacePath || !conversationId || !currentScopeKey) return;
+    void loadConfiguration(workspacePath, conversationId, currentScopeKey);
+  }, [configurationVersion, conversationId, currentScopeKey, loadConfiguration, workspacePath]);
 
   const selectedWorkingDirectory = useMemo(
     () => configuration?.workingDirectories.find((option) => option.path === context?.workingDirectory) ?? null,

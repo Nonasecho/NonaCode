@@ -15,6 +15,7 @@ import type { FileTreeService } from '../contracts/FileTreeService';
 import type { WorkspaceDocumentService } from '../contracts/WorkspaceDocumentService';
 import type { ScmService } from '../contracts/ScmService';
 import type { GitReviewService } from '../contracts/GitReviewService';
+import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -36,10 +37,12 @@ import { MockFileTreeService } from '../services/MockFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
 import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
+import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
 import { MockGitRepositoryStore } from '../mocks/MockGitRepositoryStore';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 
 export interface AppServices {
   health: HealthService;
@@ -58,6 +61,7 @@ export interface AppServices {
   workspaceDocument: WorkspaceDocumentService;
   scm: ScmService;
   gitReview: GitReviewService;
+  providerModelSettings: ProviderModelSettingsService;
   platform: PlatformPort;
 }
 
@@ -69,6 +73,7 @@ export function createAppServices(
   const chatMessageStore = new MockChatMessageStore();
   const workspaceFileStore = new MockWorkspaceFileStore();
   const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);
+  const providerModelStore = new MockProviderModelStore(runtime);
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -86,10 +91,14 @@ export function createAppServices(
   const conversationCatalogService: ConversationCatalogService = new MockConversationCatalogService(runtime);
   const historySearchService: HistorySearchService = new MockHistorySearchService(runtime, chatMessageStore);
   const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime, chatMessageStore);
-  const chatComposerService: ChatComposerService = new MockChatComposerService(runtime, chatMessageStore);
-  const chatStreamingService = new MockChatStreamingService(runtime, chatMessageStore);
+  const chatComposerService: ChatComposerService = new MockChatComposerService(
+    runtime,
+    chatMessageStore,
+    providerModelStore,
+  );
+  const chatStreamingService = new MockChatStreamingService(runtime, chatMessageStore, providerModelStore);
   const chatToolApprovalService: ChatToolApprovalService = chatStreamingService;
-  const chatTurnQueueService = new MockChatTurnQueueService(runtime);
+  const chatTurnQueueService = new MockChatTurnQueueService(runtime, providerModelStore);
   const chatContextService: ChatContextService = new MockChatContextService(
     runtime,
     chatMessageStore,
@@ -102,6 +111,10 @@ export function createAppServices(
   );
   const scmService: ScmService = new MockScmService(runtime, gitRepositoryStore);
   const gitReviewService: GitReviewService = new MockGitReviewService(runtime, gitRepositoryStore);
+  const providerModelSettingsService: ProviderModelSettingsService = new MockProviderModelSettingsService(
+    runtime,
+    providerModelStore,
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -124,6 +137,7 @@ export function createAppServices(
     workspaceDocument: workspaceDocumentService,
     scm: scmService,
     gitReview: gitReviewService,
+    providerModelSettings: providerModelSettingsService,
     platform: platformPort,
   };
 }

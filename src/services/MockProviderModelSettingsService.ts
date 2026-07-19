@@ -1,0 +1,55 @@
+import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
+import type {
+  ApplyProviderModelImportInput,
+  ProviderModelImportInput,
+  ProviderModelImportPreview,
+  ProviderModelMutationInput,
+  ProviderModelSettingsSnapshot,
+} from '../domain/providerModelSettings';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
+import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
+
+export class MockProviderModelSettingsService implements ProviderModelSettingsService {
+  constructor(
+    private readonly runtime: ScenarioRuntimeLike,
+    private readonly store: MockProviderModelStore = new MockProviderModelStore(runtime),
+  ) {}
+
+  async loadSettings(): Promise<ProviderModelSettingsSnapshot> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.load', 45);
+    this.store.assertGeneration(generation);
+    return this.store.read();
+  }
+
+  async mutateSettings(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot> {
+    const generation = this.store.getGeneration();
+    await this.prepare(`providerSettings.${input.action}`, 70);
+    this.store.assertGeneration(generation);
+    return this.store.mutate(input);
+  }
+
+  async previewImport(input: ProviderModelImportInput): Promise<ProviderModelImportPreview> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.previewImport', 80);
+    this.store.assertGeneration(generation);
+    return this.store.previewImport(input.sourceText);
+  }
+
+  async applyImport(input: ApplyProviderModelImportInput): Promise<ProviderModelSettingsSnapshot> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.applyImport', 90);
+    this.store.assertGeneration(generation);
+    return this.store.applyImport(input);
+  }
+
+  reset(): void {
+    this.store.reset();
+  }
+
+  private async prepare(operation: string, delayMs: number): Promise<void> {
+    this.runtime.logEvent(operation);
+    this.runtime.maybeThrow(operation);
+    await this.runtime.delay(delayMs);
+  }
+}

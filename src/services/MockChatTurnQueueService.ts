@@ -9,6 +9,8 @@ import {
   type ChatTurnQueueSnapshot,
 } from '../domain/chatTurnQueue';
 import { canonicalizeChatSubmission, requireChatText } from '../mocks/chatComposerValidation';
+import { createChatComposerConfigurationFixture } from '../mocks/fixtures/chatComposerFixtures';
+import { MockProviderModelStore, type ProviderModelCatalogSource } from '../mocks/MockProviderModelStore';
 import {
   createChatQueuedTurnFixture,
   createChatTurnQueueEnqueueResultFixture,
@@ -25,7 +27,10 @@ interface MutableChatTurnQueue {
 export class MockChatTurnQueueService implements ChatTurnQueueService, ChatTurnQueueSnapshotSource {
   private readonly queues = new Map<string, MutableChatTurnQueue>();
 
-  constructor(private readonly runtime: ScenarioRuntimeLike) {}
+  constructor(
+    private readonly runtime: ScenarioRuntimeLike,
+    private readonly modelCatalog: ProviderModelCatalogSource = new MockProviderModelStore(runtime),
+  ) {}
 
   async list(input: ChatComposerScopeInput): Promise<ChatTurnQueueSnapshot> {
     await this.prepare('chatTurnQueue.list', 15);
@@ -40,7 +45,13 @@ export class MockChatTurnQueueService implements ChatTurnQueueService, ChatTurnQ
 
   async enqueue(input: SendChatMessageInput): Promise<ChatTurnQueueEnqueueResult> {
     await this.prepare('chatTurnQueue.enqueue', 25);
-    const submission = canonicalizeChatSubmission(input);
+    const workspacePath = requireChatText(input.workspacePath, 'workspace path');
+    const conversationId = requireChatText(input.conversationId, 'conversation ID');
+    const submission = canonicalizeChatSubmission(input, createChatComposerConfigurationFixture(
+      workspacePath,
+      conversationId,
+      this.modelCatalog.getComposerCatalog(),
+    ));
     const queue = this.queue(submission.workspacePath, submission.conversationId);
     const item = createChatQueuedTurnFixture(
       this.runtime.nextId('queued-turn'),

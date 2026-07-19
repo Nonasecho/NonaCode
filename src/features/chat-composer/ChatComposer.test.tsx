@@ -96,6 +96,7 @@ function ComposerHarness({
   onStopResponse,
   queueController,
   onQueued,
+  configurationVersion = 0,
 }: {
   controller: ChatComposerController;
   conversationId: string | null;
@@ -107,6 +108,7 @@ function ComposerHarness({
   onStopResponse?: () => void;
   queueController?: ChatTurnQueueController;
   onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
+  configurationVersion?: number;
 }) {
   const [draft, setDraft] = useState('');
   return (
@@ -121,6 +123,7 @@ function ComposerHarness({
       responseActive={responseActive}
       responseStopping={responseStopping}
       canStopResponse={canStopResponse}
+      configurationVersion={configurationVersion}
       onDraftChange={setDraft}
       onSent={onSent}
       onQueued={onQueued}
@@ -199,6 +202,36 @@ describe('ChatComposer', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /选择模型，当前 GPT-5 Codex/ })).toBeEnabled());
     expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument();
+  });
+
+  it('reloads a changed Model catalog without clearing the scoped draft and falls back to the canonical default', async () => {
+    let currentConfiguration = configuration('conversation-1');
+    const loadConfiguration = vi.fn(async () => currentConfiguration);
+    const controller = new ChatComposerController(createService({ loadConfiguration }));
+    const { rerender } = render(
+      <ComposerHarness controller={controller} conversationId="conversation-1" configurationVersion={1} />,
+    );
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+
+    fireEvent.change(textarea, { target: { value: 'draft survives catalog refresh' } });
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /GPT-5 Codex/ }));
+    expect(screen.getByRole('button', { name: /选择模型，当前 GPT-5 Codex/ })).toBeInTheDocument();
+
+    const base = configuration('conversation-1');
+    currentConfiguration = {
+      ...base,
+      models: [base.models[0]],
+      defaultContext: { ...base.defaultContext, modelId: base.models[0].id },
+    };
+    rerender(
+      <ComposerHarness controller={controller} conversationId="conversation-1" configurationVersion={2} />,
+    );
+
+    await waitFor(() => expect(loadConfiguration).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: /选择模型，当前 Claude Sonnet/ })).toBeEnabled();
+    expect(textarea).toHaveValue('draft survives catalog refresh');
   });
 
   it('sends with Enter while preserving Shift+Enter and IME composition', async () => {

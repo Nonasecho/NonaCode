@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever a successful Chat composer send starts an assistant response, a Mock fixture publishes thinking/content/usage snapshots, the user stops or retries a response, or AppShell projects an active assistant message into the transcript. C05 is Mock-first, C06 extends the snapshot lifecycle with structured tool activity, and C07 interposes typed context refresh/compaction after terminal results; follow the tool/queue and context-compaction contracts. Provider SDKs and transport streaming remain separate.
+Use this contract whenever a successful Chat composer send starts an assistant response, a Mock fixture publishes thinking/content/usage snapshots, the user stops or retries a response, or AppShell projects an active assistant message into the transcript. C05 is Mock-first, C06 extends the snapshot lifecycle with structured tool activity, and C07 interposes typed context refresh/compaction after terminal results; follow the Provider/Model, tool/queue, and context-compaction contracts. Provider SDKs and transport streaming remain separate.
 
 ## 2. Signatures
 
@@ -35,6 +35,7 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 - Assistant metadata is optional on legacy messages and required for C05 responses: `triggerMessageId`, `runId`, `attempt`, `status`, `thinking`, `modelId`, `modeId`, `usage`, `startedAt`, `updatedAt`, `endedAt`, and `error`.
 - Status is `pending | thinking | streaming | awaitingApproval | toolRunning | completed | stopped | failed`. Only the last three are terminal. `usage` is fixture-owned `{ inputTokens, outputTokens, totalTokens, elapsedMs }`; React never estimates tokens, duration, or billing.
 - Start validates the same-scope trigger user message and composer model/mode, appends one empty assistant message at the next sequence, and emits `started -> thinkingDelta* -> contentDelta* -> usage -> completed|failed`.
+- Model validation reads the current projection from the same `MockProviderModelStore` instance used by settings, Composer, and Turn Queue. Streaming must not retain a static Model array; a disabled or removed Model is rejected before a new assistant row is appended.
 - Active-run identity is message-local. A monotonic generation may distinguish replacement/reset of the same assistant slot, but starting another workspace/conversation must not invalidate an existing run. Cancellation checks read the registered `activeRuns.get(assistantMessageId)` entry, not one global current-generation value.
 - Stop waits for the owning run, preserves its latest thinking/content/usage snapshot, and returns `stopped`; it never fabricates completion or appends a second row.
 - Retry is allowed only for current-scope `stopped|failed`. It keeps message ID, scope, sequence, created time, and trigger association; increments `attempt`, assigns a new `runId`, clears old partial/error/usage, and replaces the same store slot.
@@ -54,7 +55,7 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 |---|---|
 | Blank scope/message/model fields | `VALIDATION_ERROR`; no append/replacement |
 | Missing or non-user trigger | `NOT_FOUND`; no assistant row |
-| Unknown model/mode | `VALIDATION_ERROR` |
+| Unknown mode or Model absent from the current shared catalog | `VALIDATION_ERROR` |
 | Another active run in the same scope | `VALIDATION_ERROR`; other scopes remain active |
 | Existing response for the trigger | `VALIDATION_ERROR` |
 | Stop target is absent, terminal, wrong scope, or already stopping | `NOT_FOUND` or `VALIDATION_ERROR` |
@@ -79,7 +80,7 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 ## 6. Tests Required
 
 - Store/domain: detached deep clones, same-scope trigger association, immutable replacement identity, attempt/run rules, reset, and user metadata rejection.
-- Mock service: lifecycle event order, progressive snapshots/usage, two-scope concurrent completion, stop preservation, deterministic failure, same-slot retry, injected post-append failure, validation, and reset.
+- Mock service: lifecycle event order, current shared Model validation, progressive snapshots/usage, two-scope concurrent completion, stop preservation, deterministic failure, same-slot retry, injected post-append failure, validation, and reset.
 - Controller: active-scope rejection, update/result validation, replacement epoch, stale start/stop/retry success and failure, prefix/usage/tool-transition monotonicity, and terminal enforcement.
 - C06 approval follow: pending scope lookup, follower updates, switch-away stale suppression, and terminal fallback when completion wins the subscription race.
 - Transcript/response panel: pending/thinking/streaming/completed/stopped/failed, disclosure behavior, cursor, usage/error, retry lock, live upsert, ResizeObserver follow, and explicit user scroll-away.

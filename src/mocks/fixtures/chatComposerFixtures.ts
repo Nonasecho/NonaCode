@@ -1,38 +1,19 @@
 import type {
   ChatComposerAttachment,
   ChatComposerConfiguration,
+  ChatComposerModelCatalog,
   ChatComposerModeOption,
-  ChatComposerModelOption,
   ChatComposerWorkingDirectoryOption,
 } from '../../domain/chatComposer';
 import type { ChatMessage } from '../../domain/chatTranscript';
+import { projectProviderModelComposerCatalog } from '../../domain/providerModelSettings';
+import { createProviderModelSettingsFixture } from './providerModelSettingsFixtures';
 
 interface WorkspaceComposerFixture {
   workspacePath: string;
   workingDirectories: ChatComposerWorkingDirectoryOption[];
   attachmentCandidates: ChatComposerAttachment[];
 }
-
-export const chatComposerModelFixture: ChatComposerModelOption[] = [
-  {
-    id: 'claude-sonnet',
-    providerId: 'anthropic',
-    label: 'Claude Sonnet',
-    description: 'Balanced reasoning and implementation',
-  },
-  {
-    id: 'gpt-5-codex',
-    providerId: 'openai',
-    label: 'GPT-5 Codex',
-    description: 'Code-focused agent work',
-  },
-  {
-    id: 'gemini-pro',
-    providerId: 'google',
-    label: 'Gemini Pro',
-    description: 'Long-context analysis',
-  },
-];
 
 export const chatComposerModeFixture: ChatComposerModeOption[] = [
   { id: 'agent', label: 'Agent', description: 'Plan and execute changes' },
@@ -82,6 +63,7 @@ const workspaceComposerFixture: WorkspaceComposerFixture[] = [
 export function createChatComposerConfigurationFixture(
   workspacePath: string,
   conversationId: string,
+  modelCatalog: ChatComposerModelCatalog = createChatComposerModelCatalogFixture(),
 ): ChatComposerConfiguration {
   const workspace = workspaceComposerFixture.find((item) => item.workspacePath === workspacePath);
   const workingDirectories = workspace?.workingDirectories ?? [{ path: workspacePath, label: 'Workspace root' }];
@@ -89,17 +71,21 @@ export function createChatComposerConfigurationFixture(
   return {
     workspacePath,
     conversationId,
-    models: chatComposerModelFixture.map((model) => ({ ...model })),
+    models: modelCatalog.models.map((model) => ({ ...model })),
     modes: chatComposerModeFixture.map((mode) => ({ ...mode })),
     workingDirectories: workingDirectories.map((directory) => ({ ...directory })),
     attachmentCandidates: attachmentCandidates.map((candidate) => ({ ...candidate })),
     defaultContext: {
       workingDirectory: workingDirectories[0].path,
-      modelId: chatComposerModelFixture[0].id,
+      modelId: modelCatalog.defaultModelId,
       modeId: chatComposerModeFixture[0].id,
       attachments: [],
     },
   };
+}
+
+export function createChatComposerModelCatalogFixture(): ChatComposerModelCatalog {
+  return projectProviderModelComposerCatalog(createProviderModelSettingsFixture());
 }
 
 export function cloneChatComposerConfiguration(

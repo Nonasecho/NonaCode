@@ -1,0 +1,53 @@
+{
+  "id": "mock-provider-model-settings",
+  "name": "mock-provider-model-settings",
+  "title": "Mock Provider/Model 配置、凭据状态与导入",
+  "description": "在 F03 typed capability 与 F06 App Shell 基础上，交付确定性 Mock Provider/Model 设置、仅状态化凭据管理和安全 JSON 导入，并让 Chat Composer/Streaming 共用同一模型目录；不新增真实 Provider、密钥存储或后端能力。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-provider-model-settings",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-19",
+  "completedAt": null,
+  "branch": "feat/mock-provider-model-settings",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/providerModelSettings.ts",
+    "src/contracts/ProviderModelSettingsService.ts",
+    "src/mocks/fixtures/providerModelSettingsFixtures.ts",
+    "src/mocks/MockProviderModelStore.ts",
+    "src/services/MockProviderModelSettingsService.ts",
+    "src/services/MockChatComposerService.ts",
+    "src/services/MockChatStreamingService.ts",
+    "src/features/provider-settings/ProviderModelSettingsController.ts",
+    "src/features/provider-settings/ProviderModelSettingsView.tsx",
+    "src/components/AppHeader.tsx",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx",
+    ".trellis/spec/frontend/provider-model-settings-contract.md"
+  ],
+  "notes": "A04；仅实现确定性 session-memory Mock 设置。凭据原文不得进入 snapshot、事件、错误、DOM 或持久化；导入采用预览后按稳定 ID 非破坏性 upsert。A05 Agent、A06 Stage workflow 与 A07 execution policy 均延期。",
+  "meta": {
+    "roadmap_id": "A04",
+    "depends_on": [
+      "F03",
+      "F06"
+    ],
+    "unlocks": [
+      "A05",
+      "A06"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock provider and model settings",
+    "required_trailer": "Task-Id: A04"
+  }
+}

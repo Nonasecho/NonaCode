@@ -43,7 +43,8 @@
     "07-19-mock-file-browser-ui",
     "07-19-mock-workspace-editor-ui",
     "07-19-mock-git-review-ui",
-    "07-19-mock-pipeline-lifecycle-ui"
+    "07-19-mock-pipeline-lifecycle-ui",
+    "07-19-mock-provider-model-settings"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [
