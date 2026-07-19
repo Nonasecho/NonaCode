@@ -2,7 +2,7 @@
   "id": "frontend-mock-contracts",
   "name": "frontend-mock-contracts",
   "title": "全功能前端 Mock-first 产品表面",
-  "description": "以已批准的公开能力清单和 46 项原子路线图为治理基线，先完成 Tauri 桌面前端、typed contracts、确定性 Mock adapters 和交互验收，再由真实后端 Adapter 逐步替换。",
+  "description": "以已批准的公开能力清单和 43 项原子路线图为治理基线，先完成 Tauri 桌面前端、typed contracts、确定性 Mock adapters 和交互验收，再由真实后端 Adapter 逐步替换。",
   "status": "in_progress",
   "dev_type": "frontend",
   "scope": "frontend-product-surface",
@@ -44,7 +44,8 @@
     "07-19-mock-workspace-editor-ui",
     "07-19-mock-git-review-ui",
     "07-19-mock-pipeline-lifecycle-ui",
-    "07-19-mock-provider-model-settings"
+    "07-19-mock-provider-model-settings",
+    "07-20-mock-agent-settings"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [
@@ -55,12 +56,18 @@
     "src/features",
     "src/services"
   ],
-  "notes": "当前阶段只实现前端 typed contracts、Mock adapters、UI 和测试；新增 Rust 后端业务能力延期。children 仅增量登记真实存在且未 superseded 的直接任务目录。",
+  "notes": "当前阶段只实现前端 typed contracts、Mock adapters、UI 和测试；新增 Rust 后端业务能力延期。children 仅增量登记真实存在且未 superseded 的直接任务目录。用户于 2026-07-20 取消 T04、R01、R02；三项不建档、不实现，也不计入 I01 覆盖缺口。",
   "meta": {
     "roadmap_path": ".trellis/tasks/07-17-frontend-mock-contracts/mock-first-task-roadmap.md",
     "capability_inventory_path": ".trellis/tasks/07-17-frontend-mock-contracts/liveagent-capability-inventory.md",
-    "approved_task_count": 46,
-    "remote_webui_wave": 4,
+    "approved_task_count": 43,
+    "original_approved_task_count": 46,
+    "scope_revision_date": "2026-07-20",
+    "excluded_roadmap_ids": [
+      "T04",
+      "R01",
+      "R02"
+    ],
     "child_registration": "incremental-existing-directories-only",
     "merge_mode": "one-task-one-squashed-commit-then-ff"
   }

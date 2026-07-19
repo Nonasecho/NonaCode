@@ -3,6 +3,7 @@
 > 状态：Approved
 > 基线日期：2026-07-18
 > 批准日期：2026-07-18
+> 范围修订：2026-07-20（SSH/SFTP、Gateway、Remote WebUI 不纳入 NonaCode 当前产品范围）
 > 用途：用于约束 NonaCode 前端产品能力覆盖与技术可行性验证，不复制 LiveAgent 源码。
 
 ## 1. 原创实现与尊重劳动成果
@@ -78,8 +79,8 @@ NonaCode 必须从自己的产品模型、typed contracts、Mock scenarios、设
 | Terminal | 多终端会话、输入输出、尺寸变化、退出状态 | `TerminalApi` | T02 |
 | Background Jobs | 后台进程列表、日志、状态、停止 | `BackgroundJobApi` | T02 |
 | Local Tunnel | HTTP 服务暴露、URL、状态、停止 | `TunnelApi` | T03 |
-| SSH/SFTP | SSH 终端、连接配置、SFTP 文件浏览和远程工作区 | `SshApi`, `SftpApi` | T04 |
-| Gateway/Remote | Gateway 状态、启动停止、局域网/公网、同步、重连、远程会话 | `GatewayApi`, `RemoteSessionApi` | R01, R02 |
+| SSH/SFTP | SSH 终端、连接配置、SFTP 文件浏览和远程工作区 | `SshApi`, `SftpApi` | 不纳入（用户于 2026-07-20 取消） |
+| Gateway/Remote | Gateway 状态、启动停止、局域网/公网、同步、重连、远程会话 | `GatewayApi`, `RemoteSessionApi` | 不纳入（用户于 2026-07-20 取消） |
 | MCP Hub | MCP 目录浏览、分类、搜索、安装状态 | `McpHubApi` | M01 |
 | MCP Servers | Server CRUD、启停、测试、诊断、重启、tools/list | `McpServerApi` | M02 |
 | Skills | 本地 Skill 列表、启停、预览、导入、验证、打包、创建 | `SkillLibraryApi` | K01, K03 |
@@ -90,6 +91,8 @@ NonaCode 必须从自己的产品模型、typed contracts、Mock scenarios、设
 | Cron | bash/http/prompt 定时任务 CRUD、启停、剩余次数、日志 | `CronApi` | N01, N02 |
 | Hooks/System Tools | Hooks 配置、系统工具开关、能力说明和权限 | `HookApi`, `SystemToolSettingsApi` | S02 |
 | App Settings | 主题、语言、通用设置、关于、版本、更新检查/下载 | `AppSettingsApi`, `UpdateApi` | S01 |
+
+SSH/SFTP 与 Gateway/Remote 仍保留为公开能力参考记录，但属于明确的产品范围排除项；I01 不得将它们报告为缺失覆盖。
 
 ## 4. 当前 NonaCode 发现的直接违规
 
@@ -124,7 +127,7 @@ NonaCode 必须从自己的产品模型、typed contracts、Mock scenarios、设
 4. happy path、empty、loading、error、retry、race/late-result 至少按适用范围覆盖；
 5. UI 行为由组件测试验证；
 6. Mock Adapter 有独立契约/行为测试；
-7. capability matrix 标记为 covered；
+7. capability matrix 标记为 covered，或记录为用户明确排除；
 8. 后续真实 Adapter 可在不改 UI 的情况下替换；
 9. 未复制 LiveAgent 代码、结构、样式或资产；
 10. 按一任务一分支、压缩单提交、ff-only 合入。

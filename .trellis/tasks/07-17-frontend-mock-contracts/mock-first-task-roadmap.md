@@ -1,9 +1,10 @@
 # NonaCode 全功能 Mock-first 前端任务路线图
 
-> 状态：Approved
+> 状态：Approved（范围已修订）
 > 基线日期：2026-07-18
 > 批准日期：2026-07-18
-> 已批准决策：接受 46 个原子任务；Remote WebUI 保留在 Wave 4。
+> 范围修订：2026-07-20
+> 当前批准决策：执行 43 个原子任务；T04、R01、R02 已由用户取消，不再实现。
 > 范围：Tauri 桌面应用前端、typed contracts、deterministic Mock adapters、组件测试与桌面冒烟。
 > 明确延期：新增 Rust 后端业务能力、数据库功能和真实远程服务接入。
 
@@ -31,7 +32,7 @@ pnpm test --run
 pnpm build
 ```
 
-涉及桌面交互、Tauri shell、窗口、原生 dialog、terminal、SSH、Gateway 等表面的任务，还必须执行 Mock-backed Tauri desktop smoke。
+涉及桌面交互、Tauri shell、窗口、原生 dialog、terminal 等表面的任务，还必须执行 Mock-backed Tauri desktop smoke。
 
 ### 1.3 Mock-first 和可替换要求
 
@@ -145,18 +146,15 @@ Superseded 规则：旧任务 `status` 设为 `superseded`，清空可执行 bra
 | A06 | Mock Stage workflow CRUD、排序与模型绑定 | `feat/mock-stage-workflow-editor` | A04, A05 | `feat(frontend): add mock stage workflow editor` |
 | A07 | Mock worktree/apply policy、消息总线与 Todo | `feat/mock-execution-policy-controls` | A03, A05, A06 | `feat(frontend): add mock execution policy controls` |
 
-### Phase T/R — Dock、终端和远程能力
+### Phase T — Dock、终端和本地 Tunnel
 
 | ID | 任务 | Branch | Depends | Final Main Commit |
 |---|---|---|---|---|
 | T01 | Mock Dock tabs、切换、关闭、排序与尺寸 | `feat/mock-tool-dock-ui` | F03, F06 | `feat(frontend): add mock tool dock interactions` |
 | T02 | Mock Terminal sessions 与 Background Jobs | `feat/mock-terminal-jobs-ui` | T01, W01 | `feat(frontend): add mock terminal and background jobs` |
 | T03 | Mock Local Tunnel 创建、状态与停止 | `feat/mock-local-tunnel-ui` | T01 | `feat(frontend): add mock local tunnel flows` |
-| T04 | Mock SSH connection、terminal、SFTP 与 tunnel | `feat/mock-ssh-sftp-ui` | T01, W02 | `feat(frontend): add mock ssh and sftp surfaces` |
-| R01 | Mock Gateway 设置、状态、同步与重连 | `feat/mock-gateway-management-ui` | F06, C01 | `feat(frontend): add mock gateway management flows` |
-| R02 | Mock Remote WebUI 会话/工具能力对等 | `feat/mock-remote-webui-parity` | R01, C06, T02, T04 | `feat(frontend): add mock remote session parity` |
 
-R02 排在后期；桌面应用仍是主产品，但不能从总覆盖矩阵中消失。
+2026-07-20 范围修订：用户明确取消 `T04`（SSH/SFTP）、`R01`（Gateway）和 `R02`（Remote WebUI）。这些 ID 已退役，不创建任务目录、不进入依赖 DAG/Wave，也不计入 I01 覆盖缺口。
 
 ### Phase M/K — MCP 与 Skills
 
@@ -206,7 +204,7 @@ F06 + F02
   -> Workspace/File/Git
   -> Chat/History
   -> Pipeline/Agent
-  -> Dock/Remote
+  -> Dock/Local tools
   -> MCP/Skills
   -> Memory/Cron/Settings
 
@@ -236,15 +234,15 @@ W02/W03/W04、C02/C06/C07、A03/A04/A05/A06/A07、T01/T02
 
 ### Wave 3 — 扩展与本地工具
 
-T03/T04、M01/M02、K01/K02/K03、Y01/Y02/Y03、N01/N02、S01/S02、R01
+T03、M01/M02、K01/K02/K03、Y01/Y02/Y03、N01/N02、S01/S02
 
-### Wave 4 — 远程对等与总验收
+### Wave 4 — 总验收
 
-R02 -> I01
+I01
 
 ## 6. 已批准的执行动作
 
-用户于 2026-07-18 批准 46 个原子任务，并确认 Remote WebUI 保留在 Wave 4：
+用户于 2026-07-18 初始批准 46 个原子任务；2026-07-20 又明确取消 T04、R01、R02。当前批准范围为 43 个原子任务，原 Remote WebUI Wave 4 决策已被本次范围修订取代：
 
 1. 先将当前 Mock 接线、规划文档和任务元数据收口为单一基线版本；
 2. 基线版本通过测试、构建和 Tauri 桌面冒烟后 ff-only 合入 `master`；

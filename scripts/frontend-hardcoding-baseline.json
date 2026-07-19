@@ -4,8 +4,8 @@
     {
       "rule": "network-config-literal",
       "file": "src-tauri/tauri.conf.json",
-      "ownerTask": "R01",
-      "removalCondition": "Rust bridge task centralizes devUrl from runtimeConfig constants.",
+      "ownerTask": "F05",
+      "removalCondition": "Remove if Tauri configuration gains supported typed runtime interpolation; no remote feature is required.",
       "matches": [
         {
           "fingerprint": "bb16fd4d9819047e",
