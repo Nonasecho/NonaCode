@@ -46,7 +46,7 @@ Add deterministic, workspace-scoped Mock Pipeline lifecycle controls on top of t
 - [x] Mock apply leaves Files/document/Git canonical state unchanged and does not add any real worktree, filesystem, SCM, or execution mutation.
 - [x] 1440x900 and 1024x768 browser checks cover review, rejected/retry, completed/apply-ready, mutation error/retry, and applied states with zero root/body horizontal overflow.
 - [x] The executable lifecycle contract and related frontend specs are synchronized without weakening A01/A02 or claiming A04-A07 capabilities.
-- [ ] Focused Pipeline/AppShell tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, and post-merge master regression all pass.
+- [x] Focused Pipeline/AppShell tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, and post-merge master regression all pass.
 
 ## Out of Scope
 
