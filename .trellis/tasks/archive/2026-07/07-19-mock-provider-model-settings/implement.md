@@ -64,6 +64,7 @@ Verification evidence:
 
 - Focused A04/Composer/AppShell verification passed `11` test files / `120` tests. Full Vitest passed `72` files / `491` tests.
 - `pnpm check:hardcoding` remained at `4` baselined findings with `0` new and `0` stale; production build, `git diff --check`, task validation, and `pnpm tauri build --debug --no-bundle` passed.
+- After `ff-only` merge to `master`, the full `72` files / `491` tests and production build passed again.
 - Real Chrome CDP captured the settings surface with long Provider fields at 1440x900 and import conflict/error plus a real last-enabled-Model mutation failure/retry state at 1024x768. Every measurement reported root/body horizontal overflow `0`, no Header/left-sidebar overlap, no viewport-right overflow, and no Composer or Pipeline sidebar in settings; the mutation retry action remained visible.
 - At 1440x900 the settings detail used local scrolling (`770 px` content in a `699 px` pane). At 1024x768 the detail/import panes scrolled locally (`806/676 px` content in `567/542 px` panes for the conflict state) while all actions remained reachable.
 

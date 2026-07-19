@@ -89,7 +89,7 @@ Add an original, deterministic Mock settings surface for Provider and Model conf
 - [x] Security regressions prove raw credentials and import secrets never enter service results, runtime events, errors/context, controller state, notifications, DOM after success, or committed fixtures.
 - [x] 1440x900 and 1024x768 real-browser checks cover initial settings, long Provider/Model values, credential missing/configured/needs-attention, import preview/conflict/error, and mutation failure with zero root/body horizontal overflow.
 - [x] The Provider/Model contract and related frontend specs are synchronized without claiming A05-A07 or real backend capabilities.
-- [ ] Focused A04/Composer/AppShell tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, and post-merge master regression all pass.
+- [x] Focused A04/Composer/AppShell tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, and post-merge master regression all pass.
 
 ## Out of Scope
 
