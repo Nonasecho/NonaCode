@@ -66,6 +66,17 @@ import {
   workspaceDocumentScopeInput,
   type WorkspaceDocument,
 } from '../domain/workspaceDocument';
+import {
+  gitDiffInput,
+  gitHistoryInput,
+  gitReviewScopeInput,
+  scmScopeInput,
+  setGitChangeViewedInput,
+  type GitFileDiff,
+  type GitHistorySnapshot,
+  type GitReviewState,
+  type ScmWorkspaceSnapshot,
+} from '../domain/workspaceGit';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -89,8 +100,13 @@ import {
   WorkspaceFilesView,
   type FileTreeMutationAction,
 } from '../features/files/WorkspaceFilesView';
+import { WorkspaceGitController } from '../features/git/WorkspaceGitController';
+import {
+  WorkspaceGitView,
+  type WorkspaceGitTarget,
+} from '../features/git/WorkspaceGitView';
 
-export type AppView = 'workbench' | 'files' | 'skills' | 'mcp';
+export type AppView = 'workbench' | 'files' | 'git' | 'skills' | 'mcp';
 
 export interface FeatureSlot {
   view: AppView;
@@ -133,6 +149,21 @@ export function AppShell({ services }: { services: AppServices }) {
   const [workspaceDocumentSaving, setWorkspaceDocumentSaving] = useState(false);
   const [workspaceDocumentLoadError, setWorkspaceDocumentLoadError] = useState<string | null>(null);
   const [workspaceDocumentSaveError, setWorkspaceDocumentSaveError] = useState<string | null>(null);
+  const [gitRepository, setGitRepository] = useState<ScmWorkspaceSnapshot | null>(null);
+  const [gitHistory, setGitHistory] = useState<GitHistorySnapshot | null>(null);
+  const [gitTarget, setGitTarget] = useState<WorkspaceGitTarget | null>(null);
+  const [gitSelectedChangeId, setGitSelectedChangeId] = useState<string | null>(null);
+  const [gitDiff, setGitDiff] = useState<GitFileDiff | null>(null);
+  const [gitReview, setGitReview] = useState<GitReviewState | null>(null);
+  const [gitRepositoryLoading, setGitRepositoryLoading] = useState(false);
+  const [gitHistoryLoading, setGitHistoryLoading] = useState(false);
+  const [gitDiffLoading, setGitDiffLoading] = useState(false);
+  const [gitReviewLoading, setGitReviewLoading] = useState(false);
+  const [gitViewedMutationPending, setGitViewedMutationPending] = useState(false);
+  const [gitRepositoryError, setGitRepositoryError] = useState<string | null>(null);
+  const [gitHistoryError, setGitHistoryError] = useState<string | null>(null);
+  const [gitDiffError, setGitDiffError] = useState<string | null>(null);
+  const [gitReviewError, setGitReviewError] = useState<string | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
@@ -171,6 +202,14 @@ export function AppShell({ services }: { services: AppServices }) {
   const pipelineCreationRef = useRef(false);
   const fileTreeMutationTokenRef = useRef<symbol | null>(null);
   const workspaceDocumentSaveTokenRef = useRef<symbol | null>(null);
+  const gitInspectedBranchRef = useRef<string | null>(null);
+  const gitTargetRef = useRef<WorkspaceGitTarget | null>(null);
+  const gitSelectedChangeIdRef = useRef<string | null>(null);
+  const gitTargetChangeIdsRef = useRef(new Set<string>());
+  const gitRepositoryRequestRef = useRef(0);
+  const gitHistoryRequestRef = useRef(0);
+  const gitDiffRequestRef = useRef(0);
+  const gitReviewRequestRef = useRef(0);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
@@ -180,6 +219,14 @@ export function AppShell({ services }: { services: AppServices }) {
   const workspaceDocumentController = useMemo(
     () => new WorkspaceDocumentController(services.workspaceDocument),
     [services.workspaceDocument],
+  );
+  const workspaceGitController = useMemo(
+    () => new WorkspaceGitController(services.scm, services.gitReview),
+    [services.gitReview, services.scm],
+  );
+  const workspaceGitCapabilities = useMemo(
+    () => workspaceGitController.getCapabilities(),
+    [workspaceGitController],
   );
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
@@ -257,6 +304,325 @@ export function AppShell({ services }: { services: AppServices }) {
     chatContextActionPending ||
     chatContextStateBlocksInteraction(chatContextState)
   );
+
+  const clearGitProjection = useCallback((workspacePath: string | null) => {
+    workspaceGitController.setActiveWorkspacePath(workspacePath);
+    workspaceGitController.setInspectionBranch(null);
+    workspaceGitController.setReviewTarget(null);
+    workspaceGitController.setSelectedChangeId(null);
+    gitInspectedBranchRef.current = null;
+    gitTargetRef.current = null;
+    gitSelectedChangeIdRef.current = null;
+    gitTargetChangeIdsRef.current = new Set();
+    gitRepositoryRequestRef.current += 1;
+    gitHistoryRequestRef.current += 1;
+    gitDiffRequestRef.current += 1;
+    gitReviewRequestRef.current += 1;
+    setGitRepository(null);
+    setGitHistory(null);
+    setGitTarget(null);
+    setGitSelectedChangeId(null);
+    setGitDiff(null);
+    setGitReview(null);
+    setGitRepositoryLoading(false);
+    setGitHistoryLoading(false);
+    setGitDiffLoading(false);
+    setGitReviewLoading(false);
+    setGitViewedMutationPending(false);
+    setGitRepositoryError(null);
+    setGitHistoryError(null);
+    setGitDiffError(null);
+    setGitReviewError(null);
+  }, [workspaceGitController]);
+
+  const loadGitDiff = useCallback(async (
+    workspacePath: string,
+    branchName: string,
+    target: WorkspaceGitTarget,
+    changeId: string,
+  ) => {
+    const request = ++gitDiffRequestRef.current;
+    setGitDiff(null);
+    setGitDiffLoading(true);
+    setGitDiffError(null);
+    try {
+      const result = await workspaceGitController.loadDiff(gitDiffInput(
+        workspacePath,
+        branchName,
+        target.kind,
+        target.id,
+        changeId,
+      ));
+      if (result === null || request !== gitDiffRequestRef.current) return;
+      setGitDiff(result);
+      setGitDiffError(null);
+    } catch (cause) {
+      if (request === gitDiffRequestRef.current) {
+        setGitDiff(null);
+        setGitDiffError(String(cause));
+      }
+    } finally {
+      if (request === gitDiffRequestRef.current) setGitDiffLoading(false);
+    }
+  }, [workspaceGitController]);
+
+  const loadGitReview = useCallback(async (
+    workspacePath: string,
+    branchName: string,
+    target: WorkspaceGitTarget,
+  ) => {
+    const request = ++gitReviewRequestRef.current;
+    setGitReview(null);
+    setGitReviewLoading(true);
+    setGitReviewError(null);
+    try {
+      const result = await workspaceGitController.loadReview(gitReviewScopeInput(
+        workspacePath,
+        branchName,
+        target.kind,
+        target.id,
+      ));
+      if (result === null || request !== gitReviewRequestRef.current) return;
+      setGitReview(result);
+      setGitReviewError(null);
+    } catch (cause) {
+      if (request === gitReviewRequestRef.current) {
+        setGitReview(null);
+        setGitReviewError(String(cause));
+      }
+    } finally {
+      if (request === gitReviewRequestRef.current) setGitReviewLoading(false);
+    }
+  }, [workspaceGitController]);
+
+  const activateGitTarget = useCallback(async (
+    workspacePath: string,
+    branchName: string,
+    target: WorkspaceGitTarget,
+    changes: readonly { id: string }[],
+    preferredChangeId: string | null = null,
+  ) => {
+    if (!workspaceGitController.isActiveBranch(workspacePath, branchName)) return;
+    const targetChangeIds = new Set(changes.map((change) => change.id));
+    const selectedChangeId = preferredChangeId && targetChangeIds.has(preferredChangeId)
+      ? preferredChangeId
+      : changes[0]?.id ?? null;
+    const nextTarget = { ...target };
+    workspaceGitController.setReviewTarget(nextTarget);
+    workspaceGitController.setSelectedChangeId(selectedChangeId);
+    gitTargetRef.current = nextTarget;
+    gitSelectedChangeIdRef.current = selectedChangeId;
+    gitTargetChangeIdsRef.current = targetChangeIds;
+    setGitTarget(nextTarget);
+    setGitSelectedChangeId(selectedChangeId);
+    setGitViewedMutationPending(false);
+
+    if (selectedChangeId === null) {
+      gitDiffRequestRef.current += 1;
+      setGitDiff(null);
+      setGitDiffLoading(false);
+      setGitDiffError(null);
+      await loadGitReview(workspacePath, branchName, nextTarget);
+      return;
+    }
+
+    await Promise.all([
+      loadGitReview(workspacePath, branchName, nextTarget),
+      loadGitDiff(workspacePath, branchName, nextTarget, selectedChangeId),
+    ]);
+  }, [loadGitDiff, loadGitReview, workspaceGitController]);
+
+  const loadGitHistory = useCallback(async (workspacePath: string, branchName: string) => {
+    const request = ++gitHistoryRequestRef.current;
+    setGitHistoryLoading(true);
+    setGitHistoryError(null);
+    try {
+      const result = await workspaceGitController.loadHistory(gitHistoryInput(workspacePath, branchName));
+      if (result === null || request !== gitHistoryRequestRef.current) return;
+      setGitHistory(result);
+      setGitHistoryError(null);
+    } catch (cause) {
+      if (request === gitHistoryRequestRef.current) {
+        setGitHistory(null);
+        setGitHistoryError(String(cause));
+      }
+    } finally {
+      if (request === gitHistoryRequestRef.current) setGitHistoryLoading(false);
+    }
+  }, [workspaceGitController]);
+
+  const loadGitRepository = useCallback(async (
+    workspacePath: string,
+    branchName: string | null,
+  ) => {
+    const request = ++gitRepositoryRequestRef.current;
+    workspaceGitController.setActiveWorkspacePath(workspacePath);
+    workspaceGitController.setInspectionBranch(branchName);
+    workspaceGitController.setReviewTarget(null);
+    workspaceGitController.setSelectedChangeId(null);
+    gitInspectedBranchRef.current = branchName;
+    gitTargetRef.current = null;
+    gitSelectedChangeIdRef.current = null;
+    gitTargetChangeIdsRef.current = new Set();
+    gitHistoryRequestRef.current += 1;
+    gitDiffRequestRef.current += 1;
+    gitReviewRequestRef.current += 1;
+    setGitRepository(null);
+    setGitHistory(null);
+    setGitTarget(null);
+    setGitSelectedChangeId(null);
+    setGitDiff(null);
+    setGitReview(null);
+    setGitRepositoryLoading(true);
+    setGitHistoryLoading(false);
+    setGitDiffLoading(false);
+    setGitReviewLoading(false);
+    setGitViewedMutationPending(false);
+    setGitRepositoryError(null);
+    setGitHistoryError(null);
+    setGitDiffError(null);
+    setGitReviewError(null);
+
+    try {
+      const result = await workspaceGitController.loadRepository(scmScopeInput(workspacePath, branchName));
+      if (result === null || request !== gitRepositoryRequestRef.current) return;
+      setGitRepository(result);
+      setGitRepositoryError(null);
+
+      if (result.repositoryState === 'no-repository' || result.inspectedBranch === null) {
+        gitInspectedBranchRef.current = null;
+        workspaceGitController.setInspectionBranch(null);
+        return;
+      }
+
+      const inspectedBranch = result.inspectedBranch;
+      gitInspectedBranchRef.current = inspectedBranch;
+      workspaceGitController.setInspectionBranch(inspectedBranch);
+      const target: WorkspaceGitTarget = {
+        kind: 'working-tree',
+        id: String(result.generation),
+      };
+      void loadGitHistory(workspacePath, inspectedBranch);
+      void activateGitTarget(workspacePath, inspectedBranch, target, result.changes);
+    } catch (cause) {
+      if (request === gitRepositoryRequestRef.current) {
+        setGitRepository(null);
+        setGitRepositoryError(String(cause));
+      }
+    } finally {
+      if (request === gitRepositoryRequestRef.current) setGitRepositoryLoading(false);
+    }
+  }, [activateGitTarget, loadGitHistory, workspaceGitController]);
+
+  const refreshGitRepository = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath) return;
+    void loadGitRepository(workspacePath, gitInspectedBranchRef.current);
+  }, [loadGitRepository]);
+
+  const retryGitHistory = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    if (workspacePath && branchName) void loadGitHistory(workspacePath, branchName);
+  }, [loadGitHistory]);
+
+  const selectGitBranch = useCallback((branchName: string) => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath || !branchName) return;
+    void loadGitRepository(workspacePath, branchName);
+  }, [loadGitRepository]);
+
+  const selectGitWorkingTree = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    if (!workspacePath || !branchName || !gitRepository) return;
+    void activateGitTarget(
+      workspacePath,
+      branchName,
+      { kind: 'working-tree', id: String(gitRepository.generation) },
+      gitRepository.changes,
+      gitTargetRef.current?.kind === 'working-tree' ? gitSelectedChangeIdRef.current : null,
+    );
+  }, [activateGitTarget, gitRepository]);
+
+  const selectGitCommit = useCallback((commitHash: string) => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const commit = gitHistory?.commits.find((candidate) => candidate.hash === commitHash);
+    if (!workspacePath || !branchName || !commit) return;
+    void activateGitTarget(
+      workspacePath,
+      branchName,
+      { kind: 'commit', id: commit.hash },
+      commit.changes,
+      gitTargetRef.current?.kind === 'commit' && gitTargetRef.current.id === commit.hash
+        ? gitSelectedChangeIdRef.current
+        : null,
+    );
+  }, [activateGitTarget, gitHistory]);
+
+  const selectGitChange = useCallback((changeId: string) => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const target = gitTargetRef.current;
+    if (
+      !workspacePath
+      || !branchName
+      || !target
+      || !gitTargetChangeIdsRef.current.has(changeId)
+    ) return;
+    workspaceGitController.setSelectedChangeId(changeId);
+    gitSelectedChangeIdRef.current = changeId;
+    setGitSelectedChangeId(changeId);
+    setGitViewedMutationPending(false);
+    void Promise.all([
+      loadGitDiff(workspacePath, branchName, target, changeId),
+      loadGitReview(workspacePath, branchName, target),
+    ]);
+  }, [loadGitDiff, loadGitReview, workspaceGitController]);
+
+  const retryGitDiff = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const target = gitTargetRef.current;
+    const changeId = gitSelectedChangeIdRef.current;
+    if (workspacePath && branchName && target && changeId) {
+      void loadGitDiff(workspacePath, branchName, target, changeId);
+    }
+  }, [loadGitDiff]);
+
+  const toggleGitViewed = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const target = gitTargetRef.current;
+    const changeId = gitSelectedChangeIdRef.current;
+    if (
+      !workspacePath
+      || !branchName
+      || !target
+      || !changeId
+      || !gitReview
+      || gitViewedMutationPending
+    ) return;
+    const viewed = gitReview.viewedChangeIds.includes(changeId);
+    const request = ++gitReviewRequestRef.current;
+    setGitViewedMutationPending(true);
+    setGitReviewError(null);
+    void workspaceGitController.setViewed(setGitChangeViewedInput(
+      workspacePath,
+      branchName,
+      target.kind,
+      target.id,
+      changeId,
+      !viewed,
+    )).then((result) => {
+      if (result && request === gitReviewRequestRef.current) setGitReview(result);
+    }).catch((cause) => {
+      if (request === gitReviewRequestRef.current) setGitReviewError(String(cause));
+    }).finally(() => {
+      if (request === gitReviewRequestRef.current) setGitViewedMutationPending(false);
+    });
+  }, [gitReview, gitViewedMutationPending, workspaceGitController]);
 
   const updateComposerDraft = useCallback((value: string) => {
     if (!activeComposerScopeKey) {
@@ -400,6 +766,7 @@ export function AppShell({ services }: { services: AppServices }) {
       nextActive?.status === 'available' ? nextActive.path : null,
       null,
     );
+    clearGitProjection(nextActive?.status === 'available' ? nextActive.path : null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     activeConversationIdRef.current = null;
     setPipelines([]);
@@ -446,7 +813,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, fileTreeController, historySearchController, pipelineController, workspaceDocumentController]);
+  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, conversationController, fileTreeController, historySearchController, pipelineController, workspaceDocumentController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -760,6 +1127,15 @@ export function AppShell({ services }: { services: AppServices }) {
     fileTreeController.setActiveWorkspacePath(activeWorkspace.path);
     void loadFileTree(activeWorkspace.path);
   }, [activeView, activeWorkspace, fileTreeController, loadFileTree]);
+
+  useEffect(() => {
+    if (activeView !== 'git') return;
+    if (!activeWorkspace || activeWorkspace.status !== 'available') {
+      clearGitProjection(null);
+      return;
+    }
+    void loadGitRepository(activeWorkspace.path, gitInspectedBranchRef.current);
+  }, [activeView, activeWorkspace, clearGitProjection, loadGitRepository]);
 
   const loadWorkspaceDocument = useCallback(async (
     workspacePath: string,
@@ -1877,6 +2253,35 @@ export function AppShell({ services }: { services: AppServices }) {
               onDocumentSave={() => void saveWorkspaceDocument()}
               onDocumentRevert={revertWorkspaceDocument}
             />
+          ) : activeView === 'git' ? (
+            <WorkspaceGitView
+              workspace={activeWorkspace}
+              capabilities={workspaceGitCapabilities}
+              repository={gitRepository}
+              history={gitHistory}
+              target={gitTarget}
+              selectedChangeId={gitSelectedChangeId}
+              diff={gitDiff}
+              review={gitReview}
+              repositoryLoading={gitRepositoryLoading}
+              historyLoading={gitHistoryLoading}
+              diffLoading={gitDiffLoading}
+              reviewLoading={gitReviewLoading}
+              viewedMutationPending={gitViewedMutationPending}
+              repositoryError={gitRepositoryError}
+              historyError={gitHistoryError}
+              diffError={gitDiffError}
+              reviewError={gitReviewError}
+              onRefresh={refreshGitRepository}
+              onRetryRepository={refreshGitRepository}
+              onRetryHistory={retryGitHistory}
+              onRetryDiff={retryGitDiff}
+              onSelectBranch={selectGitBranch}
+              onSelectWorkingTree={selectGitWorkingTree}
+              onSelectCommit={selectGitCommit}
+              onSelectChange={selectGitChange}
+              onToggleViewed={toggleGitViewed}
+            />
           ) : (
             <PlaceholderView view={activeView} />
           )}
@@ -1939,7 +2344,7 @@ function collectFileTreeNodeIds(node: FileTreeNode, nodeIds: Set<string>): void 
   node.children.forEach((child) => collectFileTreeNodeIds(child, nodeIds));
 }
 
-function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files'> }) {
+function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files' | 'git'> }) {
   const config = {
     skills: { icon: Sparkles, label: 'Skills' },
     mcp: { icon: Zap, label: 'MCP' },

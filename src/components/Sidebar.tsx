@@ -7,6 +7,7 @@ import {
   BookOpen,
   Code2,
   Folder,
+  GitBranch,
   Loader2,
   MessageSquareText,
   PanelLeftClose,
@@ -99,6 +100,7 @@ export function Sidebar({
           <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
           <RailButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
           <RailButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
+          <RailButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
           <RailButton icon={BookOpen} label="最近会话" />
         </nav>
         <div className="mt-auto h-2 w-2 rounded-full bg-emerald-500" />
@@ -125,6 +127,7 @@ export function Sidebar({
         <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
         <SidebarButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
         <SidebarButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
+        <SidebarButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
       </nav>
 
       <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-4">

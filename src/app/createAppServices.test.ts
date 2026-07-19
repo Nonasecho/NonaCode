@@ -17,10 +17,14 @@ import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
+import { MockScmService } from '../services/MockScmService';
+import { MockGitReviewService } from '../services/MockGitReviewService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import { startChatResponseInput } from '../domain/chatStreaming';
+import { gitDiffInput, scmScopeInput } from '../domain/workspaceGit';
+import { findFileTreeNode } from '../domain/fileTree';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -61,6 +65,8 @@ describe('createAppServices', () => {
     expect(services.chatContext).toBeInstanceOf(MockChatContextService);
     expect(services.fileTree).toBeInstanceOf(MockFileTreeService);
     expect(services.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
+    expect(services.scm).toBeInstanceOf(MockScmService);
+    expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -90,6 +96,8 @@ describe('createAppServices', () => {
     expect(services.chatContext).toBeInstanceOf(MockChatContextService);
     expect(services.fileTree).toBeInstanceOf(MockFileTreeService);
     expect(services.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
+    expect(services.scm).toBeInstanceOf(MockScmService);
+    expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -199,5 +207,64 @@ describe('createAppServices', () => {
       name: 'GUIDE.md',
       content: '# Shared canonical save',
     });
+  });
+
+  it('projects tree and saved-document mutations through the shared Git services', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+    const before = await services.scm.load(scmScopeInput(workspacePath));
+    const created = await services.fileTree.create({
+      workspacePath,
+      parentPath: workspacePath,
+      kind: 'file',
+      name: 'runtime-review.md',
+    });
+    const node = findFileTreeNode(created.snapshot.root, created.selectedPath);
+    expect(node).toMatchObject({ kind: 'file' });
+
+    const document = await services.workspaceDocument.load({
+      workspacePath,
+      nodeId: node!.id,
+      path: node!.path,
+    });
+    await services.workspaceDocument.save({
+      workspacePath,
+      nodeId: node!.id,
+      path: node!.path,
+      baseRevision: document.revision,
+      content: '# Runtime review\n',
+    });
+
+    const after = await services.scm.load(scmScopeInput(workspacePath));
+    expect(after.generation).toBeGreaterThan(before.generation);
+    const change = after.changes.find((candidate) => (
+      candidate.nodeId === node!.id && candidate.area === 'untracked'
+    ));
+    expect(change).toMatchObject({
+      status: 'untracked',
+      path: created.selectedPath,
+    });
+
+    const diff = await services.gitReview.diff(gitDiffInput(
+      workspacePath,
+      after.inspectedBranch!,
+      'working-tree',
+      String(after.generation),
+      change!.id,
+    ));
+    expect(diff).toMatchObject({
+      changeId: change!.id,
+      status: 'untracked',
+      path: created.selectedPath,
+    });
+    expect(diff.additions).toBeGreaterThan(0);
   });
 });

@@ -110,6 +110,16 @@ export class MockWorkspaceFileStore {
     return cloneWorkspaceDocument(projectWorkspaceDocument(snapshot, node, fixture));
   }
 
+  loadDocuments(workspacePath: string): WorkspaceDocument[] {
+    const snapshot = this.requireSnapshot(workspacePath);
+    const documents: WorkspaceDocument[] = [];
+    forEachFileNode(snapshot.root, (node) => {
+      const fixture = this.requireDocumentFixture(workspacePath, node.id);
+      documents.push(cloneWorkspaceDocument(projectWorkspaceDocument(snapshot, node, fixture)));
+    });
+    return documents.sort((left, right) => left.path === right.path ? 0 : left.path < right.path ? -1 : 1);
+  }
+
   create(
     input: CreateFileTreeNodeInput,
     nodeId: string,

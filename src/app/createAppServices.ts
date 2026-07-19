@@ -13,6 +13,8 @@ import type { ChatTurnQueueService } from '../contracts/ChatTurnQueueService';
 import type { ChatContextService } from '../contracts/ChatContextService';
 import type { FileTreeService } from '../contracts/FileTreeService';
 import type { WorkspaceDocumentService } from '../contracts/WorkspaceDocumentService';
+import type { ScmService } from '../contracts/ScmService';
+import type { GitReviewService } from '../contracts/GitReviewService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -32,9 +34,12 @@ import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
+import { MockScmService } from '../services/MockScmService';
+import { MockGitReviewService } from '../services/MockGitReviewService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
+import { MockGitRepositoryStore } from '../mocks/MockGitRepositoryStore';
 
 export interface AppServices {
   health: HealthService;
@@ -51,6 +56,8 @@ export interface AppServices {
   chatContext: ChatContextService;
   fileTree: FileTreeService;
   workspaceDocument: WorkspaceDocumentService;
+  scm: ScmService;
+  gitReview: GitReviewService;
   platform: PlatformPort;
 }
 
@@ -61,6 +68,7 @@ export function createAppServices(
   const isMock = (source: string) => source === 'mock';
   const chatMessageStore = new MockChatMessageStore();
   const workspaceFileStore = new MockWorkspaceFileStore();
+  const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -92,6 +100,8 @@ export function createAppServices(
     runtime,
     workspaceFileStore,
   );
+  const scmService: ScmService = new MockScmService(runtime, gitRepositoryStore);
+  const gitReviewService: GitReviewService = new MockGitReviewService(runtime, gitRepositoryStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -112,6 +122,8 @@ export function createAppServices(
     chatContext: chatContextService,
     fileTree: fileTreeService,
     workspaceDocument: workspaceDocumentService,
+    scm: scmService,
+    gitReview: gitReviewService,
     platform: platformPort,
   };
 }

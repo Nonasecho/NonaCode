@@ -57,6 +57,7 @@ interface SaveWorkspaceDocumentResult {
 - Runtime operation keys are `workspaceDocument.load` and `workspaceDocument.save`. IDs/timestamps/delays/errors/events come from the shared `ScenarioRuntime`; no wall-clock, random, host filesystem, or placeholder Tauri command is allowed.
 - `WorkspaceDocumentController` owns active workspace plus selected node ID/path and independent load/save epochs. Selection/workspace changes invalidate both; a newer load replaces only loads and a newer save replaces only saves.
 - AppShell clears the visible document before each selected-file load. Drafts use stable `(workspacePath, nodeId)` identity and store `{ content, baseRevision }`. Switching files/workspaces hides rather than deletes surviving drafts; rename retains them; delete/refresh prunes only IDs absent from the returned tree.
+- W04 Git comparison reads only canonical saved documents from `MockWorkspaceFileStore`. A React draft becomes visible to Git only after a successful atomic save result; navigation to Git must preserve but never project the unsaved draft.
 - Save failure preserves the draft. Save success atomically replaces the visible document and tree snapshot and removes the saved draft. Revert removes the draft and restores canonical content. Saving locks workspace selection, file selection, refresh, create, rename, delete, repeat save, and editor input.
 - Markdown preview uses `src/shared/markdown/MarkdownContent.tsx`, the same strict GFM/KaTeX/Mermaid/link/image/raw-HTML implementation as Chat. Code uses an accessible monospaced textarea with a bounded line-number gutter and local scrolling. Images are bounded read-only previews; unsupported files render an explicit typed state.
 
@@ -86,6 +87,7 @@ interface SaveWorkspaceDocumentResult {
 - Base: a runtime-created empty file loads as editable text with size 0, one visible line number when code-like, and explicit empty copy.
 - Base: an unsupported binary renders MIME/size and no textarea/save action.
 - Bad: key drafts by path, mutate tree metadata after document commit, accept a stale revision, let a late previous file replace current state, duplicate Markdown parsing in Files, or invoke host filesystem/Tauri APIs.
+- Bad: derive Git status/diff from `workspaceDocumentDrafts`, clear a surviving draft when entering Git, or save implicitly as part of Git refresh.
 
 ## 6. Tests Required
 

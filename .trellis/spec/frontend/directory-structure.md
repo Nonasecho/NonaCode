@@ -36,6 +36,9 @@ src/
 - `src/mocks/fixtures/fileTreeFixtures.ts`: seeded file-tree business objects and runtime node factory.
 - `src/domain/workspaceDocument.ts` and `src/contracts/WorkspaceDocumentService.ts`: content DTO/validation and replaceable load/save port.
 - `src/mocks/fixtures/workspaceDocumentFixtures.ts`: seeded editable/image/unsupported payloads aligned by file node ID.
+- `src/domain/workspaceGit.ts`, `src/contracts/ScmService.ts`, and `src/contracts/GitReviewService.ts`: read-only repository/status/history/diff/review models and replaceable Mock-first ports.
+- `src/mocks/fixtures/gitRepositoryFixtures.ts` and `src/mocks/MockGitRepositoryStore.ts`: fixture-owned HEAD/index/history plus saved working-tree comparison and viewed memory.
+- `src/features/git/**`: Git request controller and first-class two-pane review view; no fixture, host Git, or filesystem ownership.
 - `src/shared/markdown/**`: the one strict Markdown/Mermaid renderer imported by Chat and Files.
 - `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
 - Build config remains at the repository root.

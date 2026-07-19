@@ -37,6 +37,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Pipeline command availability and workflow semantics remain owned by A01.
 - File tree uses camelCase `FileTreeNode`/`FileTreeSnapshot`/mutation DTOs behind `FileTreeService`. W02 has no wire DTO or Tauri mapper because browser and desktop explicitly compose the Mock-only adapter.
 - Workspace documents use separate camelCase `WorkspaceDocument`/load/save DTOs behind `WorkspaceDocumentService`. They remain Mock-only and share `MockWorkspaceFileStore` with the tree service; content and revisions never enter `FileTreeNode`.
+- Git inspection uses separate camelCase `ScmWorkspaceSnapshot`, `GitHistorySnapshot`, `GitFileDiff`, and `GitReviewState` DTOs behind `ScmService`/`GitReviewService`. It remains Mock-only, derives only from saved shared-store state, and never adds Git fields to file/document DTOs.
 
 ## Rules
 
@@ -45,6 +46,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Keep Mock and Tauri services assignable to the same service contract.
 - Validate complete file-tree ownership, paths, IDs, sizes, ordering, and next selection in the shared domain/controller boundary before React receives current data.
 - Validate complete document identity, presentation/content shape, revision, UTF-8 size, and atomic returned tree metadata before React receives a current load/save result.
+- Validate complete repository scope/branch/count/order, commit history, diff line numbers/counts/bounds, and target-scoped review state after stale checks and before React receives current Git data.
 - Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
 - Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.
 

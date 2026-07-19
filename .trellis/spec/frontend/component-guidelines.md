@@ -31,6 +31,10 @@
 - File delete uses the injected confirmation port. A cancelled confirmation must not call the service, and all repeat mutation/refresh actions stay disabled while busy.
 - File documents render through `WorkspaceDocumentPane`: text/Markdown/code share explicit dirty/save/revert state, Markdown uses the shared strict renderer, code uses a bounded textarea/gutter, and image/unsupported content remains read-only.
 - Ctrl/Cmd+S is intercepted only for a dirty editable selected document. Editors, images, long lines, preview tables/diagrams, and paths must overflow locally without increasing root width.
+- The Git view replaces Chat/composer and hides the Pipeline right sidebar. Keep branch/status/history navigation and unified diff detail in bounded local panes; it is not a checkout or generic Dock surface.
+- Render Git status/area/repository/target copy through `workspaceGit` presentation helpers. Branch names, authors, commits, paths, status arrays, and diff content come from validated service results, never JSX fixtures.
+- Git branch selection must visibly say it changes read-only inspection context only. Binary, oversized, conflict, rename, delete, clean, no-repository, loading, and retry states remain explicit.
+- Unified diff line numbers and long content use local horizontal/vertical scrolling. At 1024x768 and 1440x900, the app root must not gain horizontal overflow.
 - Do not nest decorative cards inside cards.
 - Ensure long filesystem paths use wrapping such as `break-all`.
 

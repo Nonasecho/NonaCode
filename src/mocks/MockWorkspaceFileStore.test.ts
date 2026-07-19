@@ -28,6 +28,40 @@ describe('MockWorkspaceFileStore', () => {
     }
   });
 
+  it('enumerates path-sorted detached documents from the canonical saved workspace state', () => {
+    const store = new MockWorkspaceFileStore();
+    const documents = store.loadDocuments('/mock/workspace');
+    const expectedCount = initialWorkspaceDocumentFixtures.filter(
+      (fixture) => fixture.workspacePath === '/mock/workspace',
+    ).length;
+
+    expect(documents).toHaveLength(expectedCount);
+    expect(documents.map((document) => document.path)).toEqual(
+      documents.map((document) => document.path).sort(),
+    );
+
+    documents[0].name = 'outside mutation';
+    if (documents[0].content !== null) documents[0].content = 'outside mutation';
+    expect(store.loadDocuments('/mock/workspace')[0]).not.toMatchObject({
+      name: 'outside mutation',
+      content: 'outside mutation',
+    });
+
+    const created = store.create({
+      workspacePath: '/mock/workspace',
+      parentPath: '/mock/workspace',
+      kind: 'file',
+      name: '00-runtime.md',
+    }, 'runtime-enumerated-file', '2026-07-19T00:30:00.000Z');
+    expect(store.loadDocuments('/mock/workspace')).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        nodeId: 'runtime-enumerated-file',
+        path: created.selectedPath,
+        content: '',
+      }),
+    ]));
+  });
+
   it('rejects missing, duplicate, and non-file document fixture identities', () => {
     const missing = initialWorkspaceDocumentFixtures.filter((fixture) => fixture.nodeId !== 'file-root-readme');
     expect(() => new MockWorkspaceFileStore(initialFileTreeFixtures, missing)).toThrow(/no workspace document fixture/i);

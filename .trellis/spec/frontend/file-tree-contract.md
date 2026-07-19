@@ -53,6 +53,7 @@ interface FileTreeCapabilities {
 - Directory children are sorted by kind (directories first), then a deterministic path-style name key, then stable ID. IDs and paths are unique across the entire snapshot; every descendant path must equal `join(parent.path, node.name)`.
 - `src/mocks/fixtures/fileTreeFixtures.ts` owns seeded tree shape and Mock tree capability metadata. `workspaceDocumentFixtures.ts` owns the aligned payload/size source for every file node.
 - `MockWorkspaceFileStore` owns canonical trees and documents. `MockFileTreeService` owns operation events/delays/errors and delegates mutations to that shared store. Every public result is detached; failures leave canonical state unchanged.
+- W04 may enumerate detached, path-sorted saved documents through `loadDocuments(workspacePath)` for read-only Git comparison. This helper must not expose or accept React drafts and must preserve W02/W03 mutation semantics.
 - Runtime-created IDs and timestamps come from the shared `ScenarioRuntime`. Operation keys are `fileTree.load`, `fileTree.refresh`, `fileTree.create`, `fileTree.rename`, and `fileTree.delete`; reads and mutations use deterministic delays.
 - Rename retains node/descendant IDs and rewrites the renamed node plus every descendant `path`/`parentPath`. Recursive delete removes the whole subtree and its document payloads. Create file initializes an empty payload; create/rename select the affected node; delete selects the former parent.
 - `FileTreeController` owns independent read and mutation epochs. Workspace changes invalidate both. A newer read replaces an older read; a newer mutation replaces an older mutation; reads and mutations do not invalidate each other.
@@ -91,6 +92,7 @@ interface FileTreeCapabilities {
 - Base: the Windows workspace renders a deeply nested long path with local pane scrolling and no root horizontal overflow.
 - Bad: create `readme.md` beside `README.md` on Windows, create below a file, rename/delete root, or return a selected path that is absent from the snapshot.
 - Bad: place fixture arrays in JSX, import host filesystem/path APIs into React, invent file content, or add nonexistent Tauri commands.
+- Bad: add Git status fields to `FileTreeNode`, key tracked Git identity by path instead of stable node ID, or let Git inspection rewrite the Files snapshot.
 
 ## 6. Tests Required
 
