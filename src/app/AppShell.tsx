@@ -51,6 +51,16 @@ import {
   type ChatContextScopeState,
 } from '../domain/chatContext';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
+import {
+  createFileTreeNodeInput,
+  deleteFileTreeNodeInput,
+  findFileTreeNode,
+  renameFileTreeNodeInput,
+  type FileTreeNode,
+  type FileTreeNodeKind,
+  type FileTreeMutationResult,
+  type FileTreeSnapshot,
+} from '../domain/fileTree';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -68,8 +78,13 @@ import { ChatStreamingController } from '../features/chat-streaming/ChatStreamin
 import { ChatToolApprovalController } from '../features/chat-tools/ChatToolApprovalController';
 import { ChatTurnQueueController } from '../features/chat-queue/ChatTurnQueueController';
 import { ChatContextController } from '../features/chat-context/ChatContextController';
+import { FileTreeController } from '../features/files/FileTreeController';
+import {
+  WorkspaceFilesView,
+  type FileTreeMutationAction,
+} from '../features/files/WorkspaceFilesView';
 
-export type AppView = 'workbench' | 'skills' | 'mcp';
+export type AppView = 'workbench' | 'files' | 'skills' | 'mcp';
 
 export interface FeatureSlot {
   view: AppView;
@@ -94,6 +109,11 @@ export function AppShell({ services }: { services: AppServices }) {
   const [pipelineDetail, setPipelineDetail] = useState<PipelineDetail | null>(null);
   const [pipelineDetailLoading, setPipelineDetailLoading] = useState(false);
   const [pipelineDetailError, setPipelineDetailError] = useState<string | null>(null);
+  const [fileTreeSnapshot, setFileTreeSnapshot] = useState<FileTreeSnapshot | null>(null);
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [fileTreeLoading, setFileTreeLoading] = useState(false);
+  const [fileTreeMutation, setFileTreeMutation] = useState<FileTreeMutationAction | null>(null);
+  const [fileTreeError, setFileTreeError] = useState<string | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
@@ -127,12 +147,16 @@ export function AppShell({ services }: { services: AppServices }) {
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
   const selectedPipelineIdRef = useRef<string | null>(null);
+  const selectedFilePathRef = useRef<string | null>(null);
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
+  const fileTreeMutationTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
   const pipelineCapabilities = useMemo(() => pipelineController.getCapabilities(), [pipelineController]);
+  const fileTreeController = useMemo(() => new FileTreeController(services.fileTree), [services.fileTree]);
+  const fileTreeCapabilities = useMemo(() => fileTreeController.getCapabilities(), [fileTreeController]);
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
     [services.conversationCatalog],
@@ -332,6 +356,7 @@ export function AppShell({ services }: { services: AppServices }) {
     chatToolApprovalController.setActiveScope(nextActive?.path ?? null, null);
     chatTurnQueueController.setActiveScope(nextActive?.path ?? null, null);
     chatContextController.setActiveScope(nextActive?.path ?? null, null);
+    fileTreeController.setActiveWorkspacePath(nextActive?.status === 'available' ? nextActive.path : null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     activeConversationIdRef.current = null;
     setPipelines([]);
@@ -343,6 +368,13 @@ export function AppShell({ services }: { services: AppServices }) {
     setPipelineDetail(null);
     setPipelineDetailLoading(false);
     setPipelineDetailError(null);
+    selectedFilePathRef.current = null;
+    fileTreeMutationTokenRef.current = null;
+    setFileTreeSnapshot(null);
+    setSelectedFilePath(null);
+    setFileTreeLoading(false);
+    setFileTreeMutation(null);
+    setFileTreeError(null);
     setConversations([]);
     setConversationTotal(0);
     setActiveConversationId(null);
@@ -365,7 +397,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, historySearchController, pipelineController]);
+  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, fileTreeController, historySearchController, pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -625,6 +657,158 @@ export function AppShell({ services }: { services: AppServices }) {
     }
     void refreshPipelines(activeWorkspace.path);
   }, [activeWorkspace, clearPipelineSelection, pipelineController, refreshPipelines]);
+
+  const applyFileTreeMutationResult = useCallback((result: FileTreeMutationResult) => {
+    selectedFilePathRef.current = result.selectedPath;
+    setFileTreeSnapshot(result.snapshot);
+    setSelectedFilePath(result.selectedPath);
+    setFileTreeError(null);
+  }, []);
+
+  const loadFileTree = useCallback(async (workspacePath: string, refresh = false) => {
+    let completedCurrentRequest = false;
+    setFileTreeLoading(true);
+    setFileTreeError(null);
+    try {
+      const snapshot = refresh
+        ? await fileTreeController.refresh({ workspacePath })
+        : await fileTreeController.load({ workspacePath });
+      if (snapshot === null) return;
+      completedCurrentRequest = true;
+      const currentSelection = selectedFilePathRef.current;
+      const nextSelection = currentSelection && findFileTreeNode(snapshot.root, currentSelection)
+        ? currentSelection
+        : snapshot.root.path;
+      selectedFilePathRef.current = nextSelection;
+      setFileTreeSnapshot(snapshot);
+      setSelectedFilePath(nextSelection);
+      setFileTreeError(null);
+    } catch (cause) {
+      completedCurrentRequest = true;
+      if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
+        setFileTreeError(String(cause));
+      }
+    } finally {
+      if (completedCurrentRequest && fileTreeController.getActiveWorkspacePath() === workspacePath) {
+        setFileTreeLoading(false);
+      }
+    }
+  }, [fileTreeController]);
+
+  useEffect(() => {
+    if (activeView !== 'files') return;
+    if (!activeWorkspace || activeWorkspace.status !== 'available') {
+      fileTreeController.setActiveWorkspacePath(null);
+      selectedFilePathRef.current = null;
+      setFileTreeSnapshot(null);
+      setSelectedFilePath(null);
+      setFileTreeLoading(false);
+      setFileTreeError(null);
+      return;
+    }
+    fileTreeController.setActiveWorkspacePath(activeWorkspace.path);
+    void loadFileTree(activeWorkspace.path);
+  }, [activeView, activeWorkspace, fileTreeController, loadFileTree]);
+
+  const selectFilePath = useCallback((path: string) => {
+    if (!fileTreeSnapshot || !findFileTreeNode(fileTreeSnapshot.root, path)) return;
+    selectedFilePathRef.current = path;
+    setSelectedFilePath(path);
+  }, [fileTreeSnapshot]);
+
+  const runFileTreeMutation = useCallback(async (
+    action: FileTreeMutationAction,
+    workspacePath: string,
+    operation: () => Promise<FileTreeMutationResult | null>,
+  ): Promise<boolean> => {
+    if (
+      fileTreeMutationTokenRef.current ||
+      fileTreeController.getActiveWorkspacePath() !== workspacePath
+    ) {
+      return false;
+    }
+    const token = Symbol(action);
+    fileTreeMutationTokenRef.current = token;
+    setFileTreeMutation(action);
+    setFileTreeError(null);
+    try {
+      const result = await operation();
+      if (result === null) return false;
+      applyFileTreeMutationResult(result);
+      return true;
+    } catch (cause) {
+      if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
+        setFileTreeError(String(cause));
+      }
+      return false;
+    } finally {
+      if (fileTreeMutationTokenRef.current === token) {
+        fileTreeMutationTokenRef.current = null;
+        setFileTreeMutation(null);
+      }
+    }
+  }, [applyFileTreeMutationResult, fileTreeController]);
+
+  const createFileTreeNode = useCallback((
+    parentPath: string,
+    kind: FileTreeNodeKind,
+    name: string,
+  ): Promise<boolean> => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath) return Promise.resolve(false);
+    return runFileTreeMutation(
+      'create',
+      workspacePath,
+      () => fileTreeController.create(createFileTreeNodeInput(workspacePath, parentPath, kind, name)),
+    );
+  }, [fileTreeController, runFileTreeMutation]);
+
+  const renameFileTreeNode = useCallback((path: string, name: string): Promise<boolean> => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath) return Promise.resolve(false);
+    return runFileTreeMutation(
+      'rename',
+      workspacePath,
+      () => fileTreeController.rename(renameFileTreeNodeInput(workspacePath, path, name)),
+    );
+  }, [fileTreeController, runFileTreeMutation]);
+
+  const deleteFileTreeNode = useCallback(async (node: FileTreeNode): Promise<boolean> => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (
+      !workspacePath ||
+      node.workspacePath !== workspacePath ||
+      fileTreeMutationTokenRef.current ||
+      fileTreeController.getActiveWorkspacePath() !== workspacePath
+    ) {
+      return false;
+    }
+
+    const token = Symbol('delete');
+    fileTreeMutationTokenRef.current = token;
+    setFileTreeMutation('delete');
+    setFileTreeError(null);
+    try {
+      const confirmed = await services.platform.confirm.confirm(
+        `递归删除“${node.name}”？\n\n此 Mock 操作会移除该节点及其全部子节点。`,
+      );
+      if (!confirmed) return false;
+      const result = await fileTreeController.delete(deleteFileTreeNodeInput(workspacePath, node.path));
+      if (result === null) return false;
+      applyFileTreeMutationResult(result);
+      return true;
+    } catch (cause) {
+      if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
+        setFileTreeError(String(cause));
+      }
+      return false;
+    } finally {
+      if (fileTreeMutationTokenRef.current === token) {
+        fileTreeMutationTokenRef.current = null;
+        setFileTreeMutation(null);
+      }
+    }
+  }, [applyFileTreeMutationResult, fileTreeController, services.platform.confirm]);
 
   const addWorkspace = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -1281,14 +1465,29 @@ export function AppShell({ services }: { services: AppServices }) {
     return `Record v${health.chatHistoryUserVersion} · Config v${health.configUserVersion} · Memory v${health.memoryIndexUserVersion}`;
   }, [error, health]);
 
-  const notification = workspaceError ?? pipelineError ?? conversationError ?? chatStreamingError ?? error;
+  const navigateToView = useCallback((view: AppView) => {
+    setActiveView(view);
+    if (view !== 'workbench') {
+      historySearchController.cancelPending();
+      setHistorySearchOpen(false);
+      setLocatedHistorySegment(null);
+    }
+  }, [historySearchController]);
+
+  const toggleHeaderSearch = useCallback(() => {
+    if (activeView !== 'workbench') setActiveView('workbench');
+    toggleHistorySearch();
+  }, [activeView, toggleHistorySearch]);
+
+  const notification = workspaceError ?? fileTreeError ?? pipelineError ?? conversationError ?? chatStreamingError ?? error;
   const onDismissNotification = useCallback(() => {
     if (workspaceError) setWorkspaceError(null);
+    if (fileTreeError) setFileTreeError(null);
     if (pipelineError) setPipelineError(null);
     if (conversationError) setConversationError(null);
     if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [chatStreamingError, conversationError, error, pipelineError, workspaceError]);
+  }, [chatStreamingError, conversationError, error, fileTreeError, pipelineError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -1297,7 +1496,7 @@ export function AppShell({ services }: { services: AppServices }) {
           collapsed={leftCollapsed}
           onToggle={() => setLeftCollapsed((value) => !value)}
           activeView={activeView}
-          onNavigate={setActiveView}
+          onNavigate={navigateToView}
           health={health}
           workspaces={workspaceCatalog?.projects ?? []}
           activeWorkspace={activeWorkspace}
@@ -1334,7 +1533,7 @@ export function AppShell({ services }: { services: AppServices }) {
             hasError={Boolean(error)}
             activeWorkspace={activeWorkspace}
             searchOpen={historySearchOpen}
-            onSearch={toggleHistorySearch}
+            onSearch={toggleHeaderSearch}
           />
 
           {notification ? (
@@ -1350,7 +1549,7 @@ export function AppShell({ services }: { services: AppServices }) {
             </div>
           ) : null}
 
-          {historySearchOpen && activeWorkspace?.status === 'available' ? (
+          {activeView === 'workbench' && historySearchOpen && activeWorkspace?.status === 'available' ? (
             <HistorySearchPanel
               controller={historySearchController}
               workspacePath={activeWorkspace.path}
@@ -1425,6 +1624,22 @@ export function AppShell({ services }: { services: AppServices }) {
                 onCompactContext={compactChatContext}
               />
             </>
+          ) : activeView === 'files' ? (
+            <WorkspaceFilesView
+              workspace={activeWorkspace}
+              snapshot={fileTreeSnapshot}
+              capabilities={fileTreeCapabilities}
+              selectedPath={selectedFilePath}
+              loading={fileTreeLoading}
+              mutation={fileTreeMutation}
+              error={fileTreeError}
+              onRefresh={() => activeWorkspace && void loadFileTree(activeWorkspace.path, true)}
+              onRetry={() => activeWorkspace && void loadFileTree(activeWorkspace.path)}
+              onSelect={selectFilePath}
+              onCreate={createFileTreeNode}
+              onRename={renameFileTreeNode}
+              onDelete={deleteFileTreeNode}
+            />
           ) : (
             <PlaceholderView view={activeView} />
           )}
@@ -1459,7 +1674,7 @@ export function AppShell({ services }: { services: AppServices }) {
   );
 }
 
-function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench'> }) {
+function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files'> }) {
   const config = {
     skills: { icon: Sparkles, label: 'Skills' },
     mcp: { icon: Zap, label: 'MCP' },

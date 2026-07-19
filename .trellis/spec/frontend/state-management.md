@@ -15,6 +15,7 @@
 - `chatContextState` and `chatContextActionPending` project only the active scope. `MockChatContextService` owns generation/checkpoints/pending state, `ChatContextController` owns list/action/follow epochs, and `contextCompactionScopesRef` keeps one compaction flight per scope.
 - `responseActive` may remain true internally through the terminal-to-context transition so queue drain cannot race. `assistantResponseActive` is derived from the live message and is the value passed to the composer for queue/stop rendering.
 - `creatingPipeline` belongs only to the Right Sidebar Pipeline workflow; Chat composer send state is feature-local and must not create a Pipeline.
+- `fileTreeSnapshot`, `selectedFilePath`, `fileTreeLoading`, `fileTreeMutation`, and `fileTreeError` project only the active Files workspace. `FileTreeController` owns independent read/mutation epochs; `MockFileTreeService` owns canonical per-workspace trees.
 - There is no global store or server-state cache.
 
 ## Rules
@@ -32,6 +33,8 @@
 - A non-stop terminal calls context refresh/automatic compaction before releasing the transition lock or claiming another queue item. A stopped terminal refreshes context only. Resume with pending context compacts before publishing the unpaused queue snapshot.
 - Context loading, automatic pending, compacting, or failed state blocks direct composer/queue drain while keeping context details/retry accessible. Scope return reloads canonical context and follows an existing compaction flight, but it must not implicitly retry a failed checkpoint; only explicit queue resume or the visible retry action may do so.
 - Derive display-only values in render unless the computation becomes expensive or repeated.
+- Workspace changes clear visible file snapshot/selection/error immediately and invalidate both file epochs. Files view entry reloads canonical data; a current refresh preserves selection only while its path still exists.
+- UI-only file expansion/form state stays in `WorkspaceFilesView` and must never mutate a `FileTreeSnapshot`. Mutation results atomically replace snapshot and next selection.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 
 ## Anti-Patterns

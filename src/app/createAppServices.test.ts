@@ -15,6 +15,7 @@ import { MockChatComposerService } from '../services/MockChatComposerService';
 import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
+import { MockFileTreeService } from '../services/MockFileTreeService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -57,6 +58,7 @@ describe('createAppServices', () => {
     expect(services.chatToolApproval).toBe(services.chatStreaming);
     expect(services.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
     expect(services.chatContext).toBeInstanceOf(MockChatContextService);
+    expect(services.fileTree).toBeInstanceOf(MockFileTreeService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -84,6 +86,7 @@ describe('createAppServices', () => {
     expect(services.chatToolApproval).toBe(services.chatStreaming);
     expect(services.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
     expect(services.chatContext).toBeInstanceOf(MockChatContextService);
+    expect(services.fileTree).toBeInstanceOf(MockFileTreeService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 

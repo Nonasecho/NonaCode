@@ -98,7 +98,7 @@ export function Sidebar({
           <RailButton icon={Sparkles} label="Skills" active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
           <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
           <RailButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
-          <RailButton icon={Folder} label="工作空间" />
+          <RailButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
           <RailButton icon={BookOpen} label="最近会话" />
         </nav>
         <div className="mt-auto h-2 w-2 rounded-full bg-emerald-500" />
@@ -124,6 +124,7 @@ export function Sidebar({
         <SidebarButton icon={Sparkles} label="Skills" active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
         <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
         <SidebarButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
+        <SidebarButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
       </nav>
 
       <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-4">

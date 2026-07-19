@@ -117,3 +117,42 @@ textarea {
   background: #f1f5f9;
   color: #334155;
 }
+
+.file-action-button {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  border: 1px solid #dbe3ef;
+  background: #ffffff;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #475569;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.file-action-button:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.file-action-button:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+.file-action-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.file-action-button.file-action-danger {
+  color: #e11d48;
+}
+
+.file-action-button.file-action-danger:hover {
+  border-color: #fecdd3;
+  background: #fff1f2;
+}

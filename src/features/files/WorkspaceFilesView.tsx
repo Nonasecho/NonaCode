@@ -1,0 +1,417 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  File,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  HardDrive,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import type { Workspace } from '../../domain/workspace';
+import {
+  findFileTreeNode,
+  type FileTreeCapabilities,
+  type FileTreeNode,
+  type FileTreeNodeKind,
+  type FileTreeSnapshot,
+} from '../../domain/fileTree';
+
+export type FileTreeMutationAction = 'create' | 'rename' | 'delete';
+
+type FileFormMode = 'create-file' | 'create-directory' | 'rename' | null;
+
+export function WorkspaceFilesView({
+  workspace,
+  snapshot,
+  capabilities,
+  selectedPath,
+  loading,
+  mutation,
+  error,
+  onRefresh,
+  onRetry,
+  onSelect,
+  onCreate,
+  onRename,
+  onDelete,
+}: {
+  workspace: Workspace | null;
+  snapshot: FileTreeSnapshot | null;
+  capabilities: FileTreeCapabilities;
+  selectedPath: string | null;
+  loading: boolean;
+  mutation: FileTreeMutationAction | null;
+  error: string | null;
+  onRefresh: () => void;
+  onRetry: () => void;
+  onSelect: (path: string) => void;
+  onCreate: (parentPath: string, kind: FileTreeNodeKind, name: string) => Promise<boolean>;
+  onRename: (path: string, name: string) => Promise<boolean>;
+  onDelete: (node: FileTreeNode) => Promise<boolean>;
+}) {
+  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
+  const [formMode, setFormMode] = useState<FileFormMode>(null);
+  const [formName, setFormName] = useState('');
+  const [formSubmitting, setFormSubmitting] = useState(false);
+  const selectedNode = useMemo(
+    () => snapshot && selectedPath ? findFileTreeNode(snapshot.root, selectedPath) : null,
+    [selectedPath, snapshot],
+  );
+  const createParent = useMemo(() => {
+    if (!snapshot) return null;
+    if (selectedNode?.kind === 'directory') return selectedNode;
+    if (selectedNode?.parentPath) return findFileTreeNode(snapshot.root, selectedNode.parentPath);
+    return snapshot.root;
+  }, [selectedNode, snapshot]);
+  const busy = loading || mutation !== null || formSubmitting;
+
+  useEffect(() => {
+    setExpandedPaths((current) => {
+      if (!snapshot) return new Set();
+      const next = new Set(
+        [...current].filter((path) => findFileTreeNode(snapshot.root, path)?.kind === 'directory'),
+      );
+      next.add(snapshot.root.path);
+      if (selectedNode?.kind === 'directory') next.add(selectedNode.path);
+      return next;
+    });
+  }, [selectedNode?.kind, selectedNode?.path, snapshot]);
+
+  useEffect(() => {
+    setFormMode(null);
+    setFormName('');
+    setFormSubmitting(false);
+  }, [snapshot?.workspacePath]);
+
+  useEffect(() => {
+    setFormMode(null);
+    setFormName('');
+  }, [selectedPath]);
+
+  const toggleExpanded = (path: string) => {
+    if (snapshot && path === snapshot.root.path) return;
+    setExpandedPaths((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const openForm = (mode: Exclude<FileFormMode, null>) => {
+    setFormMode(mode);
+    setFormName(mode === 'rename' ? selectedNode?.name ?? '' : '');
+  };
+
+  const closeForm = () => {
+    if (formSubmitting) return;
+    setFormMode(null);
+    setFormName('');
+  };
+
+  const submitForm = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!formMode || busy) return;
+    setFormSubmitting(true);
+    let succeeded = false;
+    try {
+      if (formMode === 'rename' && selectedNode) {
+        succeeded = await onRename(selectedNode.path, formName);
+      } else if (createParent) {
+        succeeded = await onCreate(
+          createParent.path,
+          formMode === 'create-directory' ? 'directory' : 'file',
+          formName,
+        );
+      }
+    } finally {
+      setFormSubmitting(false);
+    }
+    if (succeeded) {
+      setFormMode(null);
+      setFormName('');
+    }
+  };
+
+  if (!workspace) {
+    return <FilesUnavailable title="未选择工作空间" description="选择一个可用工作空间后即可浏览 Mock 文件树。" />;
+  }
+  if (workspace.status !== 'available') {
+    return <FilesUnavailable title="工作空间不可用" description={`无法浏览缺失目录：${workspace.path}`} />;
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-6 pb-6">
+      <div className="flex shrink-0 items-center justify-between gap-4 pb-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <HardDrive size={18} className="text-orange-500" />
+            <h1 className="text-[17px] font-semibold text-slate-900">文件</h1>
+            <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
+              {capabilities.source === 'mock-scenario' ? 'Mock 场景' : capabilities.source}
+            </span>
+          </div>
+          <p className="mt-1 break-all text-[11px] text-slate-500">{workspace.path}</p>
+        </div>
+        <button
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={onRefresh}
+          disabled={busy}
+          aria-label="刷新文件树"
+        >
+          {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          刷新
+        </button>
+      </div>
+
+      {error ? (
+        <div role="alert" className="mb-3 flex shrink-0 items-center gap-3 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          <button
+            className="shrink-0 rounded-[5px] border border-rose-200 bg-white px-2.5 py-1 font-medium hover:bg-rose-100 disabled:opacity-50"
+            onClick={onRetry}
+            disabled={busy}
+          >
+            重试加载文件树
+          </button>
+        </div>
+      ) : null}
+
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,0.85fr)_minmax(320px,1.15fr)] gap-4 overflow-hidden">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-slate-50/60">
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 px-3">
+            <h2 className="text-[12px] font-semibold text-slate-800">工作空间树</h2>
+            {snapshot ? <span className="text-[10px] text-slate-400">revision {snapshot.revision}</span> : null}
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto py-2" data-testid="file-tree-scroll-pane">
+            {loading && !snapshot ? (
+              <div className="flex h-full min-h-40 items-center justify-center gap-2 text-[12px] text-slate-500">
+                <Loader2 size={17} className="animate-spin" />
+                正在加载文件树
+              </div>
+            ) : snapshot ? (
+              <div role="tree" aria-label={`${workspace.name} 文件树`} className="min-w-max px-2">
+                <FileTreeRow
+                  node={snapshot.root}
+                  depth={0}
+                  selectedPath={selectedPath}
+                  expandedPaths={expandedPaths}
+                  onToggle={toggleExpanded}
+                  onSelect={onSelect}
+                />
+              </div>
+            ) : error ? null : (
+              <div className="flex h-full min-h-40 items-center justify-center text-[12px] text-slate-500">
+                文件树尚未加载
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="min-h-0 min-w-0 overflow-auto rounded-[10px] border border-slate-200 bg-white p-5" data-testid="file-details-scroll-pane">
+          {selectedNode && snapshot ? (
+            <div className="min-w-0">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-orange-50 text-orange-600">
+                  {selectedNode.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="break-all text-[15px] font-semibold text-slate-900">{selectedNode.name}</h2>
+                  <p className="mt-1 break-all text-[11px] leading-4 text-slate-500">{selectedNode.path}</p>
+                </div>
+              </div>
+
+              <dl className="mt-5 grid grid-cols-[110px_minmax(0,1fr)] gap-x-4 gap-y-3 border-y border-slate-100 py-4 text-[12px]">
+                <dt className="text-slate-500">类型</dt>
+                <dd className="font-medium text-slate-800">{selectedNode.kind === 'directory' ? '文件夹' : '文件'}</dd>
+                <dt className="text-slate-500">节点 ID</dt>
+                <dd className="break-all font-mono text-[11px] text-slate-700">{selectedNode.id}</dd>
+                <dt className="text-slate-500">父路径</dt>
+                <dd className="break-all text-slate-700">{selectedNode.parentPath ?? '工作空间根'}</dd>
+                <dt className="text-slate-500">修改时间</dt>
+                <dd className="break-all text-slate-700">{selectedNode.modifiedAt}</dd>
+                <dt className="text-slate-500">大小</dt>
+                <dd className="text-slate-700">{selectedNode.sizeBytes === null ? '—' : `${selectedNode.sizeBytes} bytes`}</dd>
+              </dl>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button className="file-action-button" onClick={() => openForm('create-file')} disabled={busy || !createParent}>
+                  <Plus size={14} />新建文件
+                </button>
+                <button className="file-action-button" onClick={() => openForm('create-directory')} disabled={busy || !createParent}>
+                  <FolderPlus size={14} />新建文件夹
+                </button>
+                <button
+                  className="file-action-button"
+                  onClick={() => openForm('rename')}
+                  disabled={busy || selectedNode.path === snapshot.root.path}
+                >
+                  <Pencil size={14} />重命名
+                </button>
+                <button
+                  className="file-action-button file-action-danger"
+                  onClick={() => void onDelete(selectedNode)}
+                  disabled={busy || selectedNode.path === snapshot.root.path}
+                >
+                  {mutation === 'delete' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                  删除
+                </button>
+              </div>
+
+              {formMode ? (
+                <form
+                  className="mt-4 rounded-[8px] border border-sky-200 bg-sky-50/60 p-3"
+                  aria-label={fileFormLabel(formMode)}
+                  onSubmit={(event) => void submitForm(event)}
+                >
+                  <label className="block text-[11px] font-medium text-slate-700" htmlFor="file-action-name">
+                    {formMode === 'rename' ? '新名称' : '名称'}
+                  </label>
+                  <input
+                    id="file-action-name"
+                    className="mt-1.5 h-9 w-full rounded-[6px] border border-slate-300 bg-white px-3 text-[12px] text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                    value={formName}
+                    onChange={(event) => setFormName(event.target.value)}
+                    autoFocus
+                    disabled={formSubmitting || mutation !== null}
+                  />
+                  <p className="mt-1.5 break-all text-[10px] text-slate-500">
+                    {formMode === 'rename'
+                      ? selectedNode.path
+                      : `创建到：${createParent?.path ?? snapshot.root.path}`}
+                  </p>
+                  <div className="mt-3 flex justify-end gap-2">
+                    <button type="button" className="rounded-[6px] px-3 py-1.5 text-[11px] text-slate-600 hover:bg-white" onClick={closeForm} disabled={formSubmitting}>
+                      取消
+                    </button>
+                    <button type="submit" className="rounded-[6px] bg-sky-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" disabled={busy || !formName.trim()}>
+                      {formSubmitting || mutation === 'create' || mutation === 'rename' ? '正在提交' : '提交'}
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
+              <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-[12px] leading-5 text-slate-500">
+                {selectedNode.kind === 'file'
+                  ? '文件内容预览与编辑将在 W03 提供；W02 仅展示文件树与元数据。'
+                  : selectedNode.children.length === 0
+                    ? '这是一个空文件夹，可以在此创建文件或子文件夹。'
+                    : `包含 ${selectedNode.children.length} 个直接子节点。`}
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-h-60 items-center justify-center text-center text-[12px] leading-5 text-slate-500">
+              从左侧文件树选择一个节点以查看元数据和操作。
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function FileTreeRow({
+  node,
+  depth,
+  selectedPath,
+  expandedPaths,
+  onToggle,
+  onSelect,
+}: {
+  node: FileTreeNode;
+  depth: number;
+  selectedPath: string | null;
+  expandedPaths: ReadonlySet<string>;
+  onToggle: (path: string) => void;
+  onSelect: (path: string) => void;
+}) {
+  const isDirectory = node.kind === 'directory';
+  const expanded = isDirectory && (depth === 0 || expandedPaths.has(node.path));
+  const selected = node.path === selectedPath;
+
+  return (
+    <div role="treeitem" aria-selected={selected} aria-expanded={isDirectory ? expanded : undefined}>
+      <div
+        className={[
+          'flex h-8 min-w-[250px] items-center rounded-[6px] pr-2 text-[12px]',
+          selected ? 'bg-sky-100 text-sky-900' : 'text-slate-700 hover:bg-white',
+        ].join(' ')}
+        style={{ paddingLeft: `${8 + depth * 16}px` }}
+      >
+        {isDirectory && depth === 0 ? (
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-400" aria-hidden="true">
+            <ChevronDown size={14} />
+          </span>
+        ) : isDirectory ? (
+          <button
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-slate-500 hover:bg-slate-200/70"
+            onClick={() => onToggle(node.path)}
+            aria-label={`${expanded ? '收起' : '展开'} ${node.name}`}
+          >
+            {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+        ) : (
+          <span className="h-7 w-7 shrink-0" />
+        )}
+        <button
+          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+          onClick={() => onSelect(node.path)}
+          aria-label={`选择 ${node.name}`}
+          aria-pressed={selected}
+          title={node.path}
+        >
+          {isDirectory
+            ? expanded ? <FolderOpen size={15} className="shrink-0 text-orange-500" /> : <Folder size={15} className="shrink-0 text-orange-500" />
+            : <File size={15} className="shrink-0 text-slate-400" />}
+          <span className="whitespace-nowrap">{node.name}</span>
+        </button>
+      </div>
+      {expanded ? (
+        <div role="group">
+          {node.children.length === 0 ? (
+            <div className="h-7 whitespace-nowrap pr-3 text-[11px] leading-7 text-slate-400" style={{ paddingLeft: `${51 + depth * 16}px` }}>
+              空文件夹
+            </div>
+          ) : node.children.map((child) => (
+            <FileTreeRow
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              selectedPath={selectedPath}
+              expandedPaths={expandedPaths}
+              onToggle={onToggle}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function FilesUnavailable({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-24 text-center">
+      <div className="max-w-md">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-slate-100 text-slate-500">
+          <HardDrive size={24} />
+        </div>
+        <h1 className="mt-4 text-[17px] font-semibold text-slate-900">{title}</h1>
+        <p className="mt-2 break-all text-[12px] leading-5 text-slate-500">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+function fileFormLabel(mode: Exclude<FileFormMode, null>): string {
+  if (mode === 'create-file') return '新建文件';
+  if (mode === 'create-directory') return '新建文件夹';
+  return '重命名节点';
+}

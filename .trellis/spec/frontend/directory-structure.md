@@ -14,6 +14,9 @@ src/
 │       ├── ipc/            # private Tauri wire DTOs and command arguments
 │       └── mappers/        # runtime validation and wire-to-domain mapping
 ├── services/               # Mock and Tauri service implementations
+├── features/               # focused controllers and view components by product surface
+├── mocks/
+│   └── fixtures/           # deterministic Mock business objects and factories
 ├── shared/                 # cross-cutting errors and generic utility types
 ├── styles/
 └── test/
@@ -28,6 +31,8 @@ src/
 - `src/adapters/tauri/ipc/**`: snake_case or serde-specific transport shapes.
 - `src/adapters/tauri/mappers/**`: runtime validation and explicit domain mapping.
 - `src/services/Mock*.ts`: Mock implementations; deterministic scenario runtime is introduced by F02.
+- `src/features/files/**`: FileTreeController plus the recursive Files view; no fixture or host-filesystem ownership.
+- `src/mocks/fixtures/fileTreeFixtures.ts`: seeded file-tree business objects and runtime node factory.
 - `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
 - Build config remains at the repository root.
 

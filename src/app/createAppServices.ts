@@ -11,6 +11,7 @@ import type { ChatStreamingService } from '../contracts/ChatStreamingService';
 import type { ChatToolApprovalService } from '../contracts/ChatToolApprovalService';
 import type { ChatTurnQueueService } from '../contracts/ChatTurnQueueService';
 import type { ChatContextService } from '../contracts/ChatContextService';
+import type { FileTreeService } from '../contracts/FileTreeService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -28,6 +29,7 @@ import { MockChatComposerService } from '../services/MockChatComposerService';
 import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
+import { MockFileTreeService } from '../services/MockFileTreeService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 
@@ -44,6 +46,7 @@ export interface AppServices {
   chatToolApproval: ChatToolApprovalService;
   chatTurnQueue: ChatTurnQueueService;
   chatContext: ChatContextService;
+  fileTree: FileTreeService;
   platform: PlatformPort;
 }
 
@@ -79,6 +82,7 @@ export function createAppServices(
     chatMessageStore,
     chatTurnQueueService,
   );
+  const fileTreeService: FileTreeService = new MockFileTreeService(runtime);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -97,6 +101,7 @@ export function createAppServices(
     chatToolApproval: chatToolApprovalService,
     chatTurnQueue: chatTurnQueueService,
     chatContext: chatContextService,
+    fileTree: fileTreeService,
     platform: platformPort,
   };
 }

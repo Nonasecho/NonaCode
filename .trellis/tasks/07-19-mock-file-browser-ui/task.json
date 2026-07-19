@@ -1,0 +1,46 @@
+{
+  "id": "mock-file-browser-ui",
+  "name": "mock-file-browser-ui",
+  "title": "Mock 文件树与文件操作表面",
+  "description": "实现 workspace-scoped 确定性 Mock 文件树、选择与基础文件操作主视图，为 W03 预览/编辑和 W04 Git 表面建立稳定契约。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-workspace-file-browser",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-19",
+  "completedAt": null,
+  "branch": "feat/mock-file-browser-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/workspace.ts",
+    "src/contracts/WorkspaceService.ts",
+    "src/mocks/fixtures/workspaceFixture.ts",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx",
+    "src/components/Sidebar.tsx"
+  ],
+  "notes": "W02；只实现 Mock 文件树与 create/rename/delete/refresh/select/expand 表面。真实文件系统、内容读取/预览/编辑、上传/拖拽、移动复制与 Git 状态延期。",
+  "meta": {
+    "roadmap_id": "W02",
+    "depends_on": [
+      "W01"
+    ],
+    "unlocks": [
+      "W03",
+      "W04",
+      "T04"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock workspace file browser",
+    "required_trailer": "Task-Id: W02"
+  }
+}

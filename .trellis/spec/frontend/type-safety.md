@@ -35,12 +35,14 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Workspace keeps its camelCase serde payload separate from the domain model and validates `kind` and `status`.
 - Pipeline maps snake_case ledger summaries into a UI domain subset; transport-only `stages_snapshot_json` is validated but not exposed to React.
 - Pipeline command availability and workflow semantics remain owned by A01.
+- File tree uses camelCase `FileTreeNode`/`FileTreeSnapshot`/mutation DTOs behind `FileTreeService`. W02 has no wire DTO or Tauri mapper because browser and desktop explicitly compose the Mock-only adapter.
 
 ## Rules
 
 - Keep domain nullability explicit.
 - Use type-only imports when importing interfaces and DTO declarations.
 - Keep Mock and Tauri services assignable to the same service contract.
+- Validate complete file-tree ownership, paths, IDs, sizes, ordering, and next selection in the shared domain/controller boundary before React receives current data.
 - Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
 - Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.
 

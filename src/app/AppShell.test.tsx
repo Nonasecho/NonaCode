@@ -23,6 +23,9 @@ import {
   createPipelineSummaryFixture,
   initialPipelineWorkspaceFixtures,
 } from '../mocks/fixtures/pipelineFixture';
+import { cloneFileTreeSnapshot, type FileTreeSnapshot } from '../domain/fileTree';
+import { initialFileTreeFixtures } from '../mocks/fixtures/fileTreeFixtures';
+import { MockPlatformPort } from '../services/MockPlatformPort';
 
 function renderAppShell() {
   const services = createAppServices({
@@ -794,6 +797,107 @@ describe('AppShell', () => {
 
     // 展开后应有收起按钮
     expect(screen.getByLabelText('收起左侧栏')).toBeTruthy();
+  });
+
+  it('opens Files from expanded and collapsed navigation and restores the workbench', async () => {
+    renderAppShell();
+
+    fireEvent.click(screen.getByRole('button', { name: '文件' }));
+    expect(await screen.findByRole('heading', { name: '文件' })).toBeInTheDocument();
+    expect(await screen.findByRole('tree', { name: 'Mock Project 文件树' })).toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await waitFor(() => {
+      expect(document.querySelector('textarea')).toBeTruthy();
+      expect(screen.getByText('任务流水线')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByLabelText('收起左侧栏'));
+    fireEvent.click(screen.getByRole('button', { name: '文件' }));
+    expect(await screen.findByRole('tree', { name: 'Mock Project 文件树' })).toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+  });
+
+  it('creates and renames a workspace-scoped Mock file from the Files view', async () => {
+    renderAppShell();
+    fireEvent.click(screen.getByRole('button', { name: '文件' }));
+    await screen.findByRole('tree', { name: 'Mock Project 文件树' });
+
+    fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
+    const createForm = screen.getByRole('form', { name: '新建文件' });
+    fireEvent.change(within(createForm).getByLabelText('名称'), { target: { value: 'notes.md' } });
+    fireEvent.submit(createForm);
+
+    expect(await screen.findByRole('button', { name: '选择 notes.md' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'notes.md' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }));
+    const renameForm = screen.getByRole('form', { name: '重命名节点' });
+    fireEvent.change(within(renameForm).getByLabelText('新名称'), { target: { value: 'renamed-notes.md' } });
+    fireEvent.submit(renameForm);
+
+    expect(await screen.findByRole('button', { name: '选择 renamed-notes.md' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '选择 notes.md' })).not.toBeInTheDocument();
+  });
+
+  it('does not call delete after cancelled confirmation and applies confirmed recursive deletion', async () => {
+    const { services } = renderAppShellWithServices();
+    const platform = services.platform as MockPlatformPort;
+    const deleteSpy = vi.spyOn(services.fileTree, 'delete');
+    platform.configure({ confirmResult: false });
+
+    fireEvent.click(screen.getByRole('button', { name: '文件' }));
+    await screen.findByRole('tree', { name: 'Mock Project 文件树' });
+    fireEvent.click(await screen.findByRole('button', { name: '选择 README.md' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '删除' })).toBeEnabled());
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '选择 README.md' })).toBeInTheDocument();
+
+    platform.configure({ confirmResult: true });
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole('button', { name: '选择 README.md' })).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: '选择 workspace' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('reloads per workspace and ignores a late tree from the previous workspace', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const defaultSnapshot = cloneFileTreeSnapshot(
+      initialFileTreeFixtures.find((item) => item.workspacePath === '/mock/workspace')!,
+    );
+    const posixSnapshot = cloneFileTreeSnapshot(
+      initialFileTreeFixtures.find((item) => item.workspacePath === '/home/user/projects/posix-project')!,
+    );
+    let resolveDefault!: (snapshot: FileTreeSnapshot) => void;
+    services.fileTree.load = vi.fn(({ workspacePath }) => {
+      if (workspacePath === defaultSnapshot.workspacePath) {
+        return new Promise<FileTreeSnapshot>((resolve) => { resolveDefault = resolve; });
+      }
+      return Promise.resolve(cloneFileTreeSnapshot(posixSnapshot));
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '文件' }));
+    await waitFor(() => expect(services.fileTree.load).toHaveBeenCalledWith({ workspacePath: '/mock/workspace' }));
+    fireEvent.click(screen.getByRole('button', {
+      name: /posix-project.*\/home\/user\/projects\/posix-project/,
+    }));
+
+    expect(await screen.findByRole('tree', { name: 'posix-project 文件树' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '展开 src' }));
+    expect(await screen.findByRole('button', { name: '选择 index.ts' })).toBeInTheDocument();
+    await act(async () => {
+      resolveDefault(defaultSnapshot);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('tree', { name: 'posix-project 文件树' })).toBeInTheDocument();
+    expect(screen.queryByRole('tree', { name: 'Mock Project 文件树' })).not.toBeInTheDocument();
   });
 
   it('does not render MAC address watermark', () => {
