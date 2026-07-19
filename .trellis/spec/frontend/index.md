@@ -24,6 +24,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Type Safety](./type-safety.md) | Strict TypeScript and IPC payload typing | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
+| [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |
 | [Workspace File Tree Contract](./file-tree-contract.md) | Path/tree invariants, Mock mutations, request epochs, and Files view | Active |
 | [Workspace Document and Editor Contract](./workspace-document-contract.md) | Shared tree/document store, revisions, drafts, strict previews, and explicit save | Active |
 | [Workspace Git Status and Review Contract](./workspace-git-review-contract.md) | Mock repository baselines, branch inspection, status/history/diff, viewed progress, and races | Active |
@@ -42,6 +43,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.
+- Read `pipeline-lifecycle-contract.md` before changing lifecycle phases/actions, Mock transitions, lifecycle epochs, AppShell lifecycle state, rejection/apply controls, or Apply isolation.
 - Read `file-tree-contract.md` before changing file-tree paths/nodes, Mock file fixtures/service, file request epochs, Files navigation, or file browser UI state.
 - Read `workspace-document-contract.md` before changing document DTOs/fixtures/store/service/controller, Files previews/editors, stable-node drafts, or explicit save behavior.
 - Read `workspace-git-review-contract.md` before changing Git/SCM DTOs, fixtures/store/services/controller, Git navigation/status/history/diff/review state, or shared saved-file projection.

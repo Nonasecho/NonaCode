@@ -1,0 +1,50 @@
+{
+  "id": "mock-pipeline-lifecycle-ui",
+  "name": "mock-pipeline-lifecycle-ui",
+  "title": "Mock Pipeline 生命周期控制",
+  "description": "在已合入的 A01/A02 typed Pipeline Ledger 与列表/详情基础上，实现确定性、workspace-scoped 的 Mock 审查、拒绝、重试、完成与 apply 生命周期控制，不新增真实执行后端。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-pipeline-lifecycle",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-19",
+  "completedAt": null,
+  "branch": "feat/mock-pipeline-lifecycle-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/pipeline.ts",
+    "src/domain/pipelinePresentation.ts",
+    "src/contracts/PipelineService.ts",
+    "src/mocks/fixtures/pipelineFixture.ts",
+    "src/services/MockPipelineService.ts",
+    "src/services/TauriPipelineService.ts",
+    "src/features/pipeline/PipelineController.ts",
+    "src/features/pipeline/PipelinePanel.tsx",
+    "src/components/RightSidebar.tsx",
+    "src/app/AppShell.tsx",
+    ".trellis/spec/frontend/pipeline-lifecycle-contract.md"
+  ],
+  "notes": "A03；apply 仅记录确定性 session-memory Mock receipt，不写工作空间、Git 或 worktree。A04-A07 的 Provider/Agent/Stage workflow/apply policy 均延期。",
+  "meta": {
+    "roadmap_id": "A03",
+    "depends_on": [
+      "A01",
+      "A02"
+    ],
+    "unlocks": [
+      "A07"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock pipeline lifecycle controls",
+    "required_trailer": "Task-Id: A03"
+  }
+}

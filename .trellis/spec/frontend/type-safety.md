@@ -34,6 +34,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Health maps the complete `health_check` snake_case response into `HealthStatus`.
 - Workspace keeps its camelCase serde payload separate from the domain model and validates `kind` and `status`.
 - Pipeline maps snake_case ledger summaries into a UI domain subset; transport-only `stages_snapshot_json` is validated but not exposed to React.
+- Pipeline lifecycle uses camelCase domain-only snapshots, scoped optimistic-revision inputs, and atomic summary/detail/lifecycle results. It has no wire DTO because Mock owns the simulation and Tauri rejects both lifecycle methods before invoke.
 - Pipeline command availability and workflow semantics remain owned by A01.
 - File tree uses camelCase `FileTreeNode`/`FileTreeSnapshot`/mutation DTOs behind `FileTreeService`. W02 has no wire DTO or Tauri mapper because browser and desktop explicitly compose the Mock-only adapter.
 - Workspace documents use separate camelCase `WorkspaceDocument`/load/save DTOs behind `WorkspaceDocumentService`. They remain Mock-only and share `MockWorkspaceFileStore` with the tree service; content and revisions never enter `FileTreeNode`.
@@ -44,6 +45,8 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Keep domain nullability explicit.
 - Use type-only imports when importing interfaces and DTO declarations.
 - Keep Mock and Tauri services assignable to the same service contract.
+- Validate lifecycle scope, phase/action ordering, revision, active Stage, rejection/apply metadata, entry ownership, and summary/detail agreement before a current result reaches React. Return detached clones from Mock, controller, and fixture helpers.
+- Keep `lifecycleMutations: 'simulated' | 'unavailable'` adapter-owned. Do not reintroduce the retired `deferred` literal or cast around the capability union.
 - Validate complete file-tree ownership, paths, IDs, sizes, ordering, and next selection in the shared domain/controller boundary before React receives current data.
 - Validate complete document identity, presentation/content shape, revision, UTF-8 size, and atomic returned tree metadata before React receives a current load/save result.
 - Validate complete repository scope/branch/count/order, commit history, diff line numbers/counts/bounds, and target-scoped review state after stale checks and before React receives current Git data.

@@ -18,9 +18,10 @@ import {
   type ChatContextScopeState,
 } from '../domain/chatContext';
 import type { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
-import { clonePipelineDetail } from '../domain/pipeline';
+import { clonePipelineDetail, clonePipelineLifecycleSnapshot } from '../domain/pipeline';
 import {
   createPipelineSummaryFixture,
+  initialPipelineLifecycleFixtures,
   initialPipelineWorkspaceFixtures,
 } from '../mocks/fixtures/pipelineFixture';
 import { cloneFileTreeSnapshot, type FileTreeSnapshot } from '../domain/fileTree';
@@ -66,6 +67,15 @@ function renderAppShellWithServices() {
 describe('AppShell', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
+    const nativeGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudoElement) => {
+      // jsdom 29 does not expose inline style for MathML, while Testing Library
+      // checks computed visibility for every role candidate rendered by KaTeX.
+      if (element.namespaceURI === 'http://www.w3.org/1998/Math/MathML') {
+        return nativeGetComputedStyle(element.ownerDocument.createElement('span'), pseudoElement);
+      }
+      return nativeGetComputedStyle(element, pseudoElement);
+    });
     appShellMermaidMocks.render.mockReset();
     appShellMermaidMocks.render.mockResolvedValue({
       svg: '<svg data-diagram="ready"><rect width="40" height="20" /></svg>',
@@ -215,6 +225,7 @@ describe('AppShell', () => {
     fireEvent.click(pipelineButton);
     const detail = await screen.findByRole('region', { name: '任务流水线详情' });
     await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
+    await waitFor(() => expect(within(detail).getByRole('region', { name: 'Pipeline 生命周期' })).toHaveTextContent('返工重试中'));
     expect(pipelineButton).toHaveAttribute('aria-pressed', 'true');
     expect(within(detail).getByText('Mock 场景')).toBeInTheDocument();
     expect(within(detail).getByText(/长摘要用于验证 420 px 侧栏/)).toBeInTheDocument();
@@ -228,7 +239,7 @@ describe('AppShell', () => {
     const restoredButton = screen.getByRole('button', { name: '查看任务流水线 校验工作空间切换竞态' });
     expect(restoredButton).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(restoredButton);
-    expect(screen.getByRole('region', { name: '任务流水线详情' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '任务流水线详情' })).toHaveTextContent('返工重试中');
 
     fireEvent.click(screen.getByRole('button', { name: '刷新任务流水线' }));
     await waitFor(() => expect(screen.getByRole('button', {
@@ -296,6 +307,38 @@ describe('AppShell', () => {
     })).not.toBeInTheDocument();
   });
 
+  it('keeps the newest Pipeline lifecycle when an older selection resolves late', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const originalQueryLifecycle = services.pipeline.queryLifecycle.bind(services.pipeline);
+    let resolveReview!: (lifecycle: ReturnType<typeof clonePipelineLifecycleSnapshot>) => void;
+    vi.spyOn(services.pipeline, 'queryLifecycle')
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveReview = resolve; }))
+      .mockImplementation((input) => originalQueryLifecycle(input));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    fireEvent.click(screen.getByRole('button', {
+      name: '查看任务流水线 校验工作空间切换竞态',
+    }));
+
+    const lifecycle = await screen.findByRole('region', { name: 'Pipeline 生命周期' });
+    await waitFor(() => expect(lifecycle).toHaveTextContent('返工重试中'));
+    const reviewLifecycle = initialPipelineLifecycleFixtures.find(
+      (fixture) => fixture.pipelineId === 'pipeline-mock-review',
+    );
+    expect(reviewLifecycle).toBeDefined();
+    await act(async () => resolveReview(clonePipelineLifecycleSnapshot(reviewLifecycle!.initial)));
+
+    await waitFor(() => expect(lifecycle).toHaveTextContent('返工重试中'));
+    expect(lifecycle).not.toHaveTextContent('等待审查');
+  });
+
   it('shows a Pipeline detail error and retries the selected Pipeline', async () => {
     const services = createAppServices({
       dataSource: 'mock',
@@ -317,6 +360,32 @@ describe('AppShell', () => {
 
     await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
     expect(within(detail).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a Pipeline lifecycle read error and retries without discarding detail', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const originalQueryLifecycle = services.pipeline.queryLifecycle.bind(services.pipeline);
+    vi.spyOn(services.pipeline, 'queryLifecycle')
+      .mockRejectedValueOnce(new Error('Injected lifecycle read failure'))
+      .mockImplementation((input) => originalQueryLifecycle(input));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    const detail = await screen.findByRole('region', { name: '任务流水线详情' });
+    await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
+    const lifecycle = within(detail).getByRole('region', { name: 'Pipeline 生命周期' });
+    expect(await within(lifecycle).findByRole('alert')).toHaveTextContent('Injected lifecycle read failure');
+    expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument();
+
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '重试生命周期' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
+    expect(within(lifecycle).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('clears selected Pipeline detail when refresh removes it from the active list', async () => {
@@ -342,6 +411,160 @@ describe('AppShell', () => {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
     })).not.toBeInTheDocument());
     expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
+  });
+
+  it('runs the visible reject/retry/review/complete/apply chain with atomic projections and confirmation', async () => {
+    const { services } = renderAppShellWithServices();
+    const platform = services.platform as MockPlatformPort;
+    const mutateLifecycle = vi.spyOn(services.pipeline, 'mutateLifecycle');
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm');
+
+    const reviewCard = await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    });
+    fireEvent.click(reviewCard);
+    const detail = await screen.findByRole('region', { name: '任务流水线详情' });
+    const lifecycle = await within(detail).findByRole('region', { name: 'Pipeline 生命周期' });
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
+
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '打回审查' }));
+    fireEvent.change(within(lifecycle).getByRole('textbox', { name: '打回原因' }), {
+      target: { value: '需要补齐 Apply 不修改 Files 与 Git 的证明。' },
+    });
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '提交打回' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('审查已打回'));
+    expect(within(detail).getByRole('listitem', { name: '质量检查 · 已打回' })).toBeInTheDocument();
+
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '重试返工阶段' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('返工重试中'));
+    expect(within(detail).getByText('重试 1 次')).toBeInTheDocument();
+
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '完成当前阶段' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '通过审查并完成' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待 Apply'));
+    expect(within(reviewCard).getByText('已完成')).toBeInTheDocument();
+    expect(within(detail).getByText('状态').parentElement).toHaveTextContent('已完成');
+
+    platform.configure({ confirmResult: false });
+    const callsBeforeCancelledApply = mutateLifecycle.mock.calls.length;
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '记录 Mock Apply' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(within(lifecycle).getByRole('button', { name: '记录 Mock Apply' })).toBeEnabled());
+    expect(mutateLifecycle).toHaveBeenCalledTimes(callsBeforeCancelledApply);
+
+    platform.configure({ confirmResult: true });
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '记录 Mock Apply' }));
+    expect(await within(lifecycle).findByRole('status', { name: 'Mock Apply 已记录' }))
+      .toHaveTextContent('未写入工作空间、Git 或真实 worktree');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(mutateLifecycle).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: 'apply-result',
+      pipelineId: 'pipeline-mock-review',
+    }));
+    expect(within(detail).getByRole('listitem', { name: '应用结果 · 已完成' })).toBeInTheDocument();
+  });
+
+  it('retains a failed lifecycle mutation for explicit retry', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const originalMutateLifecycle = services.pipeline.mutateLifecycle.bind(services.pipeline);
+    vi.spyOn(services.pipeline, 'mutateLifecycle')
+      .mockRejectedValueOnce(new Error('Injected lifecycle mutation failure'))
+      .mockImplementation((input) => originalMutateLifecycle(input));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    const lifecycle = await screen.findByRole('region', { name: 'Pipeline 生命周期' });
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '通过审查并完成' }));
+
+    expect(await within(lifecycle).findByRole('alert')).toHaveTextContent('Injected lifecycle mutation failure');
+    expect(lifecycle).toHaveTextContent('等待审查');
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '重试上次生命周期操作' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待 Apply'));
+    expect(within(lifecycle).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps parallel Pipeline lifecycle state isolated across selection changes', async () => {
+    renderAppShell();
+    const reviewCard = await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    });
+
+    fireEvent.click(reviewCard);
+    const lifecycle = await screen.findByRole('region', { name: 'Pipeline 生命周期' });
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '打回审查' }));
+    fireEvent.change(within(lifecycle).getByRole('textbox', { name: '打回原因' }), {
+      target: { value: 'Parallel Pipeline isolation marker' },
+    });
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '提交打回' }));
+    await waitFor(() => expect(lifecycle).toHaveTextContent('审查已打回'));
+
+    fireEvent.click(screen.getByRole('button', {
+      name: '查看任务流水线 校验工作空间切换竞态',
+    }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Pipeline 生命周期' })).toHaveTextContent('返工重试中'));
+    expect(screen.getByRole('region', { name: 'Pipeline 生命周期' }))
+      .not.toHaveTextContent('Parallel Pipeline isolation marker');
+
+    fireEvent.click(screen.getByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Pipeline 生命周期' })).toHaveTextContent('审查已打回'));
+    expect(screen.getByRole('region', { name: 'Pipeline 生命周期' }))
+      .toHaveTextContent('Parallel Pipeline isolation marker');
+  });
+
+  it('suppresses a stale lifecycle mutation after workspace switch and reloads its canonical result on return', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const originalMutateLifecycle = services.pipeline.mutateLifecycle.bind(services.pipeline);
+    let releaseMutation!: () => Promise<void>;
+    vi.spyOn(services.pipeline, 'mutateLifecycle').mockImplementationOnce((input) => new Promise((resolve, reject) => {
+      releaseMutation = async () => {
+        try {
+          resolve(await originalMutateLifecycle(input));
+        } catch (error) {
+          reject(error);
+        }
+      };
+    }));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    const lifecycle = await screen.findByRole('region', { name: 'Pipeline 生命周期' });
+    await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
+    fireEvent.click(within(lifecycle).getByRole('button', { name: '通过审查并完成' }));
+    await within(lifecycle).findByRole('status', { name: '生命周期操作处理中' });
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+    expect(await screen.findByRole('button', {
+      name: '查看任务流水线 复核 POSIX 工作空间 Pipeline',
+    })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
+    await act(async () => releaseMutation());
+    expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Project：/mock/workspace' }));
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    const restoredLifecycle = await screen.findByRole('region', { name: 'Pipeline 生命周期' });
+    await waitFor(() => expect(restoredLifecycle).toHaveTextContent('等待 Apply'));
   });
 
   it('automatically streams an assistant response and drains one queued follow-up in FIFO order', async () => {

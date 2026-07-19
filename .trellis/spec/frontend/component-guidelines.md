@@ -25,7 +25,12 @@
 - The right sidebar's primary expanded content is the Pipeline Ledger status panel; auxiliary tool launchers should stay secondary.
 - Pipeline summaries are accessible selection controls. Selected state, adapter capability, detail loading/error/retry, and the ordered Stage timeline stay inside the 420 px right sidebar.
 - Render Pipeline status/Stage/outcome/source copy through typed presentation catalogs. Missing Tauri ledger fields must say they were not recorded and must never be replaced with invented provider/model/execution data.
+- Render lifecycle phase/action/capability copy through the Pipeline presentation helpers and the validated `availableActions` list. Components must not infer legal actions from Pipeline status or hardcode Stage order.
+- `PipelinePanel` owns only the inline rejection form. The form requires a trimmed reason, exposes the 500-character bound, supports submit/cancel, announces validation, and disables all lifecycle controls while confirmation or mutation is pending.
+- Mock lifecycle UI distinguishes loading, unavailable, no-action, pending, mutation error/retry, rejected, completed/apply-ready, and applied receipt states. Tauri ledger mode has no enabled lifecycle mutation control.
+- Mock Apply copy must explicitly state that no workspace, Git, or real worktree write occurred. Apply confirmation and service mutation remain AppShell responsibilities.
 - Long Pipeline cwd, model, run ID, and Stage summary values wrap or scroll locally without increasing root width.
+- Long rejection reasons and Apply receipts use bounded local overflow inside the already scrollable 420 px sidebar.
 - The Files view replaces Chat/composer and hides the Pipeline right sidebar. Keep its recursive tree and metadata/document panes locally scrollable; root stays expanded and long POSIX/Windows paths use `break-all`.
 - File browser components own expansion and form state only. AppShell owns the validated snapshot, selected path, loading, mutation, and error projection.
 - File delete uses the injected confirmation port. A cancelled confirmation must not call the service, and all repeat mutation/refresh actions stay disabled while busy.

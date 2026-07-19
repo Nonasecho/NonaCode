@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TauriHealthService } from './TauriHealthService';
 import { TauriPipelineService } from './TauriPipelineService';
 import { TauriWorkspaceService } from './TauriWorkspaceService';
+import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -116,7 +117,7 @@ describe('Tauri service transport boundaries', () => {
       source: 'tauri-ledger',
       execution: 'unavailable',
       detail: 'ledger',
-      lifecycleMutations: 'deferred',
+      lifecycleMutations: 'unavailable',
     });
     invokeMock.mockResolvedValueOnce([pipelinePayload]);
 
@@ -134,6 +135,19 @@ describe('Tauri service transport boundaries', () => {
       entries: [{ stageId: 'intake', outcome: 'running' }],
     });
     expect(invokeMock).toHaveBeenCalledWith('query_pipeline_detail', { pipelineId: 'pipeline-1' });
+  });
+
+  it('rejects lifecycle reads and mutations without invoking a Tauri command', async () => {
+    const service = new TauriPipelineService();
+    await expect(service.queryLifecycle(pipelineLifecycleScopeInput('D:/code/NonaCode', 'pipeline-1')))
+      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
+    await expect(service.mutateLifecycle(pipelineLifecycleMutationInput(
+      'D:/code/NonaCode',
+      'pipeline-1',
+      1,
+      'complete-stage',
+    ))).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it('runs the registered ledger create workflow in order', async () => {

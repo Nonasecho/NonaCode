@@ -33,6 +33,10 @@ src/
 - `src/adapters/tauri/mappers/**`: runtime validation and explicit domain mapping.
 - `src/services/Mock*.ts`: Mock implementations; deterministic scenario runtime is introduced by F02.
 - `src/features/files/**`: FileTreeController plus the recursive Files view; no fixture or host-filesystem ownership.
+- `src/domain/pipeline.ts` and `src/domain/pipelinePresentation.ts`: Pipeline ledger/lifecycle DTOs, validation, cloning, legal action catalogs, and typed UI copy; no React, fixture, Tauri, filesystem, or Git ownership.
+- `src/mocks/fixtures/pipelineFixture.ts` and `src/services/MockPipelineService.ts`: aligned Pipeline details/lifecycle policies plus the canonical deterministic in-memory lifecycle state machine.
+- `src/features/pipeline/**`: request-epoch controller and the 420 px list/detail/lifecycle presentation. It consumes validated actions and owns no Stage sequence, provider/model catalog, worktree policy, or external mutation.
+- `src/app/AppShell.tsx`: selected lifecycle loading/mutation/retry projection and Apply confirmation; atomic result projection belongs here rather than `PipelinePanel`.
 - `src/mocks/fixtures/fileTreeFixtures.ts`: seeded file-tree business objects and runtime node factory.
 - `src/domain/workspaceDocument.ts` and `src/contracts/WorkspaceDocumentService.ts`: content DTO/validation and replaceable load/save port.
 - `src/mocks/fixtures/workspaceDocumentFixtures.ts`: seeded editable/image/unsupported payloads aligned by file node ID.
@@ -41,6 +45,7 @@ src/
 - `src/features/git/**`: Git request controller and first-class two-pane review view; no fixture, host Git, or filesystem ownership.
 - `src/shared/markdown/**`: the one strict Markdown/Mermaid renderer imported by Chat and Files.
 - `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
+- `src/services/TauriPipelineService.ts`: ledger commands only; lifecycle methods return `UNSUPPORTED_OPERATION` before invoke and must not gain placeholder lifecycle commands.
 - Build config remains at the repository root.
 
 ## Naming Conventions

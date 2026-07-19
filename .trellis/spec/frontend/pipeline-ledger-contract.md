@@ -13,6 +13,8 @@ interface PipelineService {
   readonly capabilities: PipelineCapabilities;
   queryActive(cwd: string): Promise<PipelineSummary[]>;
   queryDetail(pipelineId: string): Promise<PipelineDetail>;
+  queryLifecycle(input: PipelineLifecycleScopeInput): Promise<PipelineLifecycleSnapshot>;
+  mutateLifecycle(input: PipelineLifecycleMutationInput): Promise<PipelineLifecycleMutationResult>;
   create(input: CreatePipelineInput): Promise<PipelineSummary>;
 }
 ```
@@ -27,6 +29,8 @@ start_pipeline({ pipelineId }) -> void
 append_stage_entry({ pipelineId, stageId, subagentRunId, providerId, model }) -> number
 ```
 
+There are no registered Tauri lifecycle commands. The A03 query/mutation methods are simulated by Mock and explicitly unsupported by the Tauri ledger adapter.
+
 ## 3. Contracts
 
 - JavaScript command arguments use camelCase because Tauri maps them to Rust snake_case parameters.
@@ -36,6 +40,7 @@ append_stage_entry({ pipelineId, stageId, subagentRunId, providerId, model }) ->
 - `expectedWorkspacePath` is always the currently active workspace path. The Rust command validates it while holding the workspace operation lock.
 - `PipelineController` invalidates an outstanding active-list response when its request epoch or workspace path is no longer current. This applies to both fulfilled and rejected service promises, so a late failure cannot clear the state or loading indicator for a newer refresh.
 - A02 adds adapter-owned capability metadata plus a separate detail request epoch. See `pipeline-list-detail-contract.md` for selected-detail validation and UI behavior; A01 command names and mapper ownership remain unchanged.
+- A03 adds a separate lifecycle snapshot and atomic summary/detail/lifecycle mutation result without changing the Rust ledger schema or command sequence. See `pipeline-lifecycle-contract.md`; Mock Apply is session-memory only.
 
 ## 4. Validation & Error Matrix
 
@@ -47,6 +52,7 @@ append_stage_entry({ pipelineId, stageId, subagentRunId, providerId, model }) ->
 | Active workspace changes during create | Rust rejects `create_pipeline`, or controller rejects the late result |
 | Any create/start/append command fails | `AppError` with `IPC_ERROR`; later workflow commands are not invoked |
 | Created ID is absent from refreshed active list | `AppError` with `IPC_ERROR`; no fabricated summary |
+| Tauri lifecycle query/mutation | `AppError` with `UNSUPPORTED_OPERATION`; no invoke |
 
 ## 5. Good / Base / Bad Cases
 
@@ -61,6 +67,7 @@ append_stage_entry({ pipelineId, stageId, subagentRunId, providerId, model }) ->
 - Mapper: valid summary/detail, nullable fields, invalid primitives, invalid enums, and non-array list responses.
 - Tauri service: exact command names/arguments/order, each create-step failure, detail mapping, and proof that `request_new_pipeline` is never invoked.
 - Controller: mismatched create path, late query after workspace switch, late rejection after a same-workspace refresh, current query, and delegated create.
+- Lifecycle: Mock/Tauri capability semantics, zero-invoke unsupported Tauri calls, atomic Mock projection, and no-write Apply isolation per `pipeline-lifecycle-contract.md`.
 - Integration: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, Rust ledger tests, and a Tauri debug executable build.
 
 ## 7. Wrong vs Correct

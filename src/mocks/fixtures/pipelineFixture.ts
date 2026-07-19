@@ -1,10 +1,30 @@
-import type { PipelineDetail, PipelineLedgerEntry, PipelineSummary } from '../../domain/pipeline';
-import { clonePipelineDetail } from '../../domain/pipeline';
+import type {
+  PipelineDetail,
+  PipelineLedgerEntry,
+  PipelineLifecycleSnapshot,
+  PipelineSummary,
+} from '../../domain/pipeline';
+import {
+  clonePipelineDetail,
+  clonePipelineLifecycleSnapshot,
+  pipelineLifecycleActionsForPhase,
+} from '../../domain/pipeline';
 
 export interface PipelineWorkspaceFixture {
   workspacePath: string;
   details: readonly PipelineDetail[];
 }
+
+export interface PipelineLifecycleFixture {
+  workspacePath: string;
+  pipelineId: string;
+  stageSequence: readonly string[];
+  applySummary: string;
+  initial: PipelineLifecycleSnapshot;
+}
+
+const STANDARD_STAGE_SEQUENCE = ['intake', 'design', 'coding', 'review'] as const;
+const MOCK_APPLY_SUMMARY = 'Mock Apply receipt 已记录；未写入工作空间、Git 或真实 worktree。';
 
 const reviewPipeline: PipelineDetail = {
   pipeline: {
@@ -117,6 +137,19 @@ export const initialPipelineWorkspaceFixtures: readonly PipelineWorkspaceFixture
   },
 ];
 
+export const initialPipelineLifecycleFixtures: readonly PipelineLifecycleFixture[] = [
+  lifecycleFixture('/mock/workspace', reviewPipeline.pipeline.pipelineId, 'reviewing', 'review'),
+  lifecycleFixture(
+    '/mock/workspace',
+    codingPipeline.pipeline.pipelineId,
+    'retrying',
+    'coding',
+    codingPipeline.entries.find((entry) => entry.outcome === 'rejected')?.summary ?? '审查要求返工。',
+  ),
+  lifecycleFixture('/mock/workspace', dispatchedPipeline.pipeline.pipelineId, 'executing', 'intake'),
+  lifecycleFixture('/home/user/projects/posix-project', posixPipeline.pipeline.pipelineId, 'idle', null),
+];
+
 export function createPipelineSummaryFixture(detail: PipelineDetail): PipelineSummary {
   const lastEntry = detail.entries.at(-1) ?? null;
   return {
@@ -150,10 +183,81 @@ export function createNewPipelineDetailFixture(
   };
 }
 
+export function createNewPipelineLifecycleFixture(
+  workspacePath: string,
+  pipelineId: string,
+): PipelineLifecycleFixture {
+  return lifecycleFixture(workspacePath, pipelineId, 'executing', 'intake');
+}
+
 export function clonePipelineWorkspaceFixture(fixture: PipelineWorkspaceFixture): PipelineWorkspaceFixture {
   return {
     workspacePath: fixture.workspacePath,
     details: fixture.details.map(clonePipelineDetail),
+  };
+}
+
+export function clonePipelineLifecycleFixture(fixture: PipelineLifecycleFixture): PipelineLifecycleFixture {
+  return {
+    workspacePath: fixture.workspacePath,
+    pipelineId: fixture.pipelineId,
+    stageSequence: [...fixture.stageSequence],
+    applySummary: fixture.applySummary,
+    initial: clonePipelineLifecycleSnapshot(fixture.initial),
+  };
+}
+
+export function createRunningPipelineLifecycleEntryFixture(
+  id: number,
+  pipelineId: string,
+  stageId: string,
+  subagentRunId: string,
+  providerId: string | null,
+  model: string | null,
+  startedAt: string,
+  summary: string | null,
+  retryCount: number,
+): PipelineLedgerEntry {
+  return entry(id, pipelineId, stageId, startedAt, null, 'running', {
+    subagentRunId,
+    providerId,
+    model,
+    summary,
+    retryCount,
+  });
+}
+
+export function createPipelineApplyReceiptEntryFixture(
+  id: number,
+  pipelineId: string,
+  timestamp: string,
+  summary: string,
+): PipelineLedgerEntry {
+  return entry(id, pipelineId, 'apply', timestamp, timestamp, 'completed', { summary });
+}
+
+function lifecycleFixture(
+  workspacePath: string,
+  pipelineId: string,
+  phase: PipelineLifecycleSnapshot['phase'],
+  activeStageId: string | null,
+  rejectionReason: string | null = null,
+): PipelineLifecycleFixture {
+  return {
+    workspacePath,
+    pipelineId,
+    stageSequence: [...STANDARD_STAGE_SEQUENCE],
+    applySummary: MOCK_APPLY_SUMMARY,
+    initial: {
+      workspacePath,
+      pipelineId,
+      phase,
+      revision: 1,
+      activeStageId,
+      availableActions: pipelineLifecycleActionsForPhase(phase),
+      rejectionReason,
+      appliedAt: null,
+    },
   };
 }
 

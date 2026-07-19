@@ -1,12 +1,19 @@
-import type {
-  PipelineCapabilities,
-  PipelineDetail,
-  PipelineLedgerEntry,
-  PipelineSummary,
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  PIPELINE_REJECTION_REASON_MAX_LENGTH,
+  type PipelineLifecycleAction,
+  type PipelineLifecycleSnapshot,
+  type PipelineCapabilities,
+  type PipelineDetail,
+  type PipelineLedgerEntry,
+  type PipelineSummary,
 } from '../../domain/pipeline';
 import {
   formatPipelineDuration,
   formatPipelineTimestamp,
+  pipelineLifecycleActionPresentation,
+  pipelineLifecycleCapabilityPresentation,
+  pipelineLifecyclePhasePresentation,
   pipelineOutcomePresentation,
   pipelineSourcePresentation,
   pipelineStagePresentation,
@@ -21,6 +28,7 @@ import {
   Loader2,
   RotateCcw,
   ServerCog,
+  Workflow,
   X,
 } from 'lucide-react';
 
@@ -33,9 +41,17 @@ export function PipelinePanel({
   detail,
   detailLoading,
   detailError,
+  lifecycle,
+  lifecycleLoading,
+  lifecycleError,
+  lifecycleMutationPending,
+  lifecycleMutationError,
   onSelectPipeline,
   onCloseDetail,
   onRetryDetail,
+  onRetryLifecycle,
+  onLifecycleAction,
+  onRetryLifecycleMutation,
   onCreatePipeline,
   creatingPipeline,
   creationDisabled,
@@ -48,9 +64,17 @@ export function PipelinePanel({
   detail: PipelineDetail | null;
   detailLoading: boolean;
   detailError: string | null;
+  lifecycle: PipelineLifecycleSnapshot | null;
+  lifecycleLoading: boolean;
+  lifecycleError: string | null;
+  lifecycleMutationPending: PipelineLifecycleAction | null;
+  lifecycleMutationError: string | null;
   onSelectPipeline: (pipelineId: string) => void;
   onCloseDetail: () => void;
   onRetryDetail: () => void;
+  onRetryLifecycle: () => void;
+  onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
+  onRetryLifecycleMutation: () => void;
   onCreatePipeline: () => void;
   creatingPipeline: boolean;
   creationDisabled: boolean;
@@ -100,8 +124,16 @@ export function PipelinePanel({
           detail={detail}
           loading={detailLoading}
           error={detailError}
+          lifecycle={lifecycle}
+          lifecycleLoading={lifecycleLoading}
+          lifecycleError={lifecycleError}
+          lifecycleMutationPending={lifecycleMutationPending}
+          lifecycleMutationError={lifecycleMutationError}
           onClose={onCloseDetail}
           onRetry={onRetryDetail}
+          onRetryLifecycle={onRetryLifecycle}
+          onLifecycleAction={onLifecycleAction}
+          onRetryLifecycleMutation={onRetryLifecycleMutation}
         />
       ) : null}
     </div>
@@ -161,15 +193,31 @@ function PipelineDetailPanel({
   detail,
   loading,
   error,
+  lifecycle,
+  lifecycleLoading,
+  lifecycleError,
+  lifecycleMutationPending,
+  lifecycleMutationError,
   onClose,
   onRetry,
+  onRetryLifecycle,
+  onLifecycleAction,
+  onRetryLifecycleMutation,
 }: {
   capabilities: PipelineCapabilities;
   detail: PipelineDetail | null;
   loading: boolean;
   error: string | null;
+  lifecycle: PipelineLifecycleSnapshot | null;
+  lifecycleLoading: boolean;
+  lifecycleError: string | null;
+  lifecycleMutationPending: PipelineLifecycleAction | null;
+  lifecycleMutationError: string | null;
   onClose: () => void;
   onRetry: () => void;
+  onRetryLifecycle: () => void;
+  onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
+  onRetryLifecycleMutation: () => void;
 }) {
   const source = pipelineSourcePresentation(capabilities);
   return (
@@ -211,7 +259,18 @@ function PipelineDetailPanel({
           </button>
         </div>
       ) : detail ? (
-        <PipelineDetailContent detail={detail} />
+        <PipelineDetailContent
+          capabilities={capabilities}
+          detail={detail}
+          lifecycle={lifecycle}
+          lifecycleLoading={lifecycleLoading}
+          lifecycleError={lifecycleError}
+          lifecycleMutationPending={lifecycleMutationPending}
+          lifecycleMutationError={lifecycleMutationError}
+          onRetryLifecycle={onRetryLifecycle}
+          onLifecycleAction={onLifecycleAction}
+          onRetryLifecycleMutation={onRetryLifecycleMutation}
+        />
       ) : (
         <div className="mt-3 text-[12px] text-slate-500">选择一个 Pipeline 查看详情。</div>
       )}
@@ -219,7 +278,29 @@ function PipelineDetailPanel({
   );
 }
 
-function PipelineDetailContent({ detail }: { detail: PipelineDetail }) {
+function PipelineDetailContent({
+  capabilities,
+  detail,
+  lifecycle,
+  lifecycleLoading,
+  lifecycleError,
+  lifecycleMutationPending,
+  lifecycleMutationError,
+  onRetryLifecycle,
+  onLifecycleAction,
+  onRetryLifecycleMutation,
+}: {
+  capabilities: PipelineCapabilities;
+  detail: PipelineDetail;
+  lifecycle: PipelineLifecycleSnapshot | null;
+  lifecycleLoading: boolean;
+  lifecycleError: string | null;
+  lifecycleMutationPending: PipelineLifecycleAction | null;
+  lifecycleMutationError: string | null;
+  onRetryLifecycle: () => void;
+  onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
+  onRetryLifecycleMutation: () => void;
+}) {
   const status = pipelineStatusPresentation(detail.pipeline.pipelineStatus);
   return (
     <div className="mt-4 space-y-4">
@@ -233,6 +314,18 @@ function PipelineDetailContent({ detail }: { detail: PipelineDetail }) {
           <dd className="mt-1 break-all font-medium text-slate-700">{detail.pipeline.cwd}</dd>
         </div>
       </dl>
+
+      <PipelineLifecycleControls
+        capabilities={capabilities}
+        lifecycle={lifecycle}
+        loading={lifecycleLoading}
+        error={lifecycleError}
+        mutationPending={lifecycleMutationPending}
+        mutationError={lifecycleMutationError}
+        onRetryLoad={onRetryLifecycle}
+        onAction={onLifecycleAction}
+        onRetryMutation={onRetryLifecycleMutation}
+      />
 
       <div>
         <div className="mb-3 flex items-center gap-2">
@@ -250,6 +343,233 @@ function PipelineDetailContent({ detail }: { detail: PipelineDetail }) {
         )}
       </div>
     </div>
+  );
+}
+
+function PipelineLifecycleControls({
+  capabilities,
+  lifecycle,
+  loading,
+  error,
+  mutationPending,
+  mutationError,
+  onRetryLoad,
+  onAction,
+  onRetryMutation,
+}: {
+  capabilities: PipelineCapabilities;
+  lifecycle: PipelineLifecycleSnapshot | null;
+  loading: boolean;
+  error: string | null;
+  mutationPending: PipelineLifecycleAction | null;
+  mutationError: string | null;
+  onRetryLoad: () => void;
+  onAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
+  onRetryMutation: () => void;
+}) {
+  const capability = pipelineLifecycleCapabilityPresentation(capabilities);
+  const [rejectionFormOpen, setRejectionFormOpen] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectionValidation, setRejectionValidation] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRejectionFormOpen(false);
+    setRejectionReason('');
+    setRejectionValidation(null);
+  }, [lifecycle?.pipelineId, lifecycle?.revision]);
+
+  const submitRejection = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedReason = rejectionReason.trim();
+    if (!trimmedReason) {
+      setRejectionValidation('请输入打回原因。');
+      return;
+    }
+    if (trimmedReason.length > PIPELINE_REJECTION_REASON_MAX_LENGTH) {
+      setRejectionValidation(`打回原因不能超过 ${PIPELINE_REJECTION_REASON_MAX_LENGTH} 个字符。`);
+      return;
+    }
+    setRejectionValidation(null);
+    onAction('reject-review', trimmedReason);
+  };
+
+  const closeRejectionForm = () => {
+    setRejectionFormOpen(false);
+    setRejectionReason('');
+    setRejectionValidation(null);
+  };
+
+  return (
+    <section
+      className="rounded-[8px] border border-slate-200 bg-white px-3 py-3"
+      aria-label="Pipeline 生命周期"
+    >
+      <div className="flex items-start gap-2">
+        <Workflow size={15} className="mt-0.5 shrink-0 text-slate-600" />
+        <div className="min-w-0">
+          <h4 className="text-[12px] font-semibold text-slate-800">{capability.label}</h4>
+          <p className="mt-1 break-words text-[11px] leading-4 text-slate-500">{capability.description}</p>
+        </div>
+      </div>
+
+      {capabilities.lifecycleMutations === 'unavailable' ? (
+        <div className="mt-3 rounded-[7px] bg-slate-50 px-3 py-2 text-[11px] leading-4 text-slate-500" role="status">
+          当前适配器仅提供只读 Ledger；没有可用的生命周期写入操作。
+        </div>
+      ) : loading ? (
+        <div className="mt-3 flex min-h-16 items-center justify-center gap-2 text-[11px] text-slate-500" role="status" aria-label="正在加载 Pipeline 生命周期">
+          <Loader2 className="animate-spin" size={14} />
+          正在加载生命周期
+        </div>
+      ) : error ? (
+        <div className="mt-3 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2.5" role="alert">
+          <p className="break-words text-[11px] text-rose-700">{error}</p>
+          <button
+            className="mt-2 inline-flex h-8 items-center gap-2 rounded-[7px] border border-rose-200 bg-white px-3 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+            onClick={onRetryLoad}
+          >
+            <RotateCcw size={13} />
+            重试生命周期
+          </button>
+        </div>
+      ) : lifecycle ? (
+        <div className="mt-3 space-y-3">
+          <dl className="grid grid-cols-2 gap-2 text-[11px]">
+            <Metadata label="生命周期">
+              <PresentationPill
+                label={pipelineLifecyclePhasePresentation(lifecycle.phase).label}
+                tone={pipelineLifecyclePhasePresentation(lifecycle.phase).tone}
+              />
+            </Metadata>
+            <Metadata label="当前 Stage">
+              {pipelineStagePresentation(lifecycle.activeStageId).label}
+            </Metadata>
+            <Metadata label="修订版本">{lifecycle.revision}</Metadata>
+            <Metadata label="Apply 时间">{formatPipelineTimestamp(lifecycle.appliedAt)}</Metadata>
+          </dl>
+
+          {lifecycle.rejectionReason ? (
+            <div className="rounded-[7px] border border-amber-200 bg-amber-50 px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-amber-700">最近打回原因</div>
+              <p className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-4 text-amber-800">
+                {lifecycle.rejectionReason}
+              </p>
+            </div>
+          ) : null}
+
+          {mutationPending ? (
+            <div className="flex items-center gap-2 rounded-[7px] bg-sky-50 px-3 py-2 text-[11px] text-sky-700" role="status" aria-label="生命周期操作处理中">
+              <Loader2 className="animate-spin" size={13} />
+              正在{pipelineLifecycleActionPresentation(mutationPending, lifecycle.phase).label}
+            </div>
+          ) : null}
+
+          {mutationError ? (
+            <div className="rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2.5" role="alert">
+              <p className="break-words text-[11px] text-rose-700">{mutationError}</p>
+              <button
+                className="mt-2 inline-flex h-8 items-center gap-2 rounded-[7px] border border-rose-200 bg-white px-3 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={onRetryMutation}
+                disabled={mutationPending !== null}
+              >
+                <RotateCcw size={13} />
+                重试上次生命周期操作
+              </button>
+            </div>
+          ) : null}
+
+          {lifecycle.phase === 'applied' ? (
+            <div className="max-h-28 overflow-y-auto rounded-[7px] border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[11px] leading-4 text-emerald-800" role="status" aria-label="Mock Apply 已记录">
+              Mock Apply 回执已记录。未写入工作空间、Git 或真实 worktree。
+            </div>
+          ) : lifecycle.availableActions.length === 0 ? (
+            <div className="rounded-[7px] bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+              当前没有可执行的生命周期操作。
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2" aria-label="可用生命周期操作">
+                {lifecycle.availableActions.map((action) => {
+                  if (action === 'reject-review' && rejectionFormOpen) return null;
+                  const presentation = pipelineLifecycleActionPresentation(action, lifecycle.phase);
+                  return (
+                    <button
+                      key={action}
+                      className={`inline-flex min-h-9 items-center justify-center rounded-[7px] px-3 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${lifecycleActionButtonClasses(presentation.tone)}`}
+                      onClick={() => {
+                        if (action === 'reject-review') {
+                          setRejectionFormOpen(true);
+                          setRejectionValidation(null);
+                        } else {
+                          onAction(action, null);
+                        }
+                      }}
+                      disabled={mutationPending !== null}
+                    >
+                      {presentation.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {rejectionFormOpen && lifecycle.availableActions.includes('reject-review') ? (
+                <form
+                  className="rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-3"
+                  aria-label="打回审查表单"
+                  onSubmit={submitRejection}
+                >
+                  <label className="block text-[11px] font-semibold text-rose-800" htmlFor="pipeline-rejection-reason">
+                    打回原因
+                  </label>
+                  <textarea
+                    id="pipeline-rejection-reason"
+                    className="mt-2 min-h-24 w-full resize-y rounded-[7px] border border-rose-200 bg-white px-2.5 py-2 text-[12px] leading-5 text-slate-800 outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-100 disabled:cursor-not-allowed disabled:bg-slate-100"
+                    value={rejectionReason}
+                    onChange={(event) => {
+                      setRejectionReason(event.target.value);
+                      if (rejectionValidation) setRejectionValidation(null);
+                    }}
+                    maxLength={PIPELINE_REJECTION_REASON_MAX_LENGTH}
+                    aria-invalid={rejectionValidation !== null}
+                    aria-describedby={`pipeline-rejection-count${rejectionValidation ? ' pipeline-rejection-error' : ''}`}
+                    disabled={mutationPending !== null}
+                  />
+                  <div className="mt-1 flex items-start justify-between gap-2 text-[10px]">
+                    <span id="pipeline-rejection-error" className="break-words text-rose-700" role={rejectionValidation ? 'alert' : undefined}>
+                      {rejectionValidation}
+                    </span>
+                    <span id="pipeline-rejection-count" className="ml-auto shrink-0 text-slate-400">
+                      {rejectionReason.length}/{PIPELINE_REJECTION_REASON_MAX_LENGTH}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      className="inline-flex h-8 items-center rounded-[7px] bg-rose-600 px-3 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-300"
+                      type="submit"
+                      disabled={mutationPending !== null}
+                    >
+                      提交打回
+                    </button>
+                    <button
+                      className="inline-flex h-8 items-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      type="button"
+                      onClick={closeRejectionForm}
+                      disabled={mutationPending !== null}
+                    >
+                      取消打回
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3 rounded-[7px] bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+          暂无可用的生命周期状态。
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -288,7 +608,7 @@ function Metadata({ label, children }: { label: string; children: React.ReactNod
   return (
     <div className="rounded-[7px] bg-white px-2.5 py-2">
       <dt className="text-slate-400">{label}</dt>
-      <dd className="mt-1 font-medium text-slate-700">{children}</dd>
+      <dd className="mt-1 min-w-0 break-words font-medium text-slate-700">{children}</dd>
     </div>
   );
 }
@@ -342,6 +662,14 @@ function tonePillClasses(tone: PipelineTone): string {
   if (tone === 'amber') return 'bg-amber-50 text-amber-700';
   if (tone === 'rose') return 'bg-rose-50 text-rose-700';
   return 'bg-slate-100 text-slate-600';
+}
+
+function lifecycleActionButtonClasses(tone: PipelineTone): string {
+  if (tone === 'emerald') return 'bg-emerald-600 text-white hover:bg-emerald-700';
+  if (tone === 'sky') return 'bg-sky-600 text-white hover:bg-sky-700';
+  if (tone === 'amber') return 'bg-amber-500 text-white hover:bg-amber-600';
+  if (tone === 'rose') return 'bg-rose-600 text-white hover:bg-rose-700';
+  return 'bg-slate-700 text-white hover:bg-slate-800';
 }
 
 function pipelineExecutionLabel(entry: PipelineLedgerEntry): string {

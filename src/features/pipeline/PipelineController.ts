@@ -3,9 +3,19 @@ import type {
   CreatePipelineInput,
   PipelineCapabilities,
   PipelineDetail,
+  PipelineLifecycleMutationInput,
+  PipelineLifecycleMutationResult,
+  PipelineLifecycleScopeInput,
+  PipelineLifecycleSnapshot,
   PipelineSummary,
 } from '../../domain/pipeline';
-import { clonePipelineDetail } from '../../domain/pipeline';
+import {
+  clonePipelineDetail,
+  clonePipelineLifecycleMutationResult,
+  clonePipelineLifecycleSnapshot,
+  pipelineLifecycleMutationResultValidationError,
+  pipelineLifecycleSnapshotValidationError,
+} from '../../domain/pipeline';
 import { AppError } from '../../shared/types';
 
 /** Coordinates workspace-scoped ledger requests without allowing late results to replace current state. */
@@ -14,6 +24,8 @@ export class PipelineController {
   private workspaceEpoch = 0;
   private listRequestEpoch = 0;
   private detailRequestEpoch = 0;
+  private lifecycleRequestEpoch = 0;
+  private lifecycleMutationEpoch = 0;
   private selectedPipelineId: string | null = null;
 
   constructor(private readonly service: PipelineService) {}
@@ -30,6 +42,8 @@ export class PipelineController {
     this.workspaceEpoch += 1;
     this.listRequestEpoch += 1;
     this.detailRequestEpoch += 1;
+    this.lifecycleRequestEpoch += 1;
+    this.lifecycleMutationEpoch += 1;
     this.selectedPipelineId = null;
   }
 
@@ -42,8 +56,11 @@ export class PipelineController {
   }
 
   clearDetailSelection(): void {
+    if (this.selectedPipelineId === null) return;
     this.selectedPipelineId = null;
     this.detailRequestEpoch += 1;
+    this.lifecycleRequestEpoch += 1;
+    this.lifecycleMutationEpoch += 1;
   }
 
   async refresh(cwd: string): Promise<PipelineSummary[] | null> {
@@ -66,19 +83,56 @@ export class PipelineController {
     if (!this.activeWorkspacePath) {
       throw new AppError('VALIDATION_ERROR', 'Cannot load Pipeline detail without an active workspace');
     }
-    this.selectedPipelineId = pipelineId;
+    this.selectPipeline(pipelineId);
     const epoch = ++this.detailRequestEpoch;
     try {
       const detail = await this.service.queryDetail(pipelineId);
       if (epoch !== this.detailRequestEpoch || this.selectedPipelineId !== pipelineId) {
         return null;
       }
-      validatePipelineDetail(detail, pipelineId);
+      validatePipelineDetail(detail, pipelineId, this.activeWorkspacePath);
       return clonePipelineDetail(detail);
     } catch (error) {
       if (epoch !== this.detailRequestEpoch || this.selectedPipelineId !== pipelineId) {
         return null;
       }
+      throw error;
+    }
+  }
+
+  async loadLifecycle(input: PipelineLifecycleScopeInput): Promise<PipelineLifecycleSnapshot | null> {
+    this.assertLifecycleWorkspace(input);
+    this.selectPipeline(input.pipelineId);
+    const epoch = ++this.lifecycleRequestEpoch;
+    try {
+      const lifecycle = await this.service.queryLifecycle(input);
+      if (!this.isCurrentLifecycleRequest(epoch, input)) return null;
+      const validationError = pipelineLifecycleSnapshotValidationError(lifecycle, input);
+      if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
+      return clonePipelineLifecycleSnapshot(lifecycle);
+    } catch (error) {
+      if (!this.isCurrentLifecycleRequest(epoch, input)) return null;
+      throw error;
+    }
+  }
+
+  async mutateLifecycle(
+    input: PipelineLifecycleMutationInput,
+  ): Promise<PipelineLifecycleMutationResult | null> {
+    this.assertLifecycleScope(input);
+    if (this.service.capabilities.lifecycleMutations !== 'simulated') {
+      throw AppError.unsupported('pipeline lifecycle mutation');
+    }
+    const epoch = ++this.lifecycleMutationEpoch;
+    try {
+      const result = await this.service.mutateLifecycle(input);
+      if (!this.isCurrentLifecycleMutation(epoch, input)) return null;
+      validatePipelineDetail(result.detail, input.pipelineId, input.workspacePath);
+      const validationError = pipelineLifecycleMutationResultValidationError(result, input);
+      if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
+      return clonePipelineLifecycleMutationResult(result);
+    } catch (error) {
+      if (!this.isCurrentLifecycleMutation(epoch, input)) return null;
       throw error;
     }
   }
@@ -100,13 +154,56 @@ export class PipelineController {
     }
     return pipeline;
   }
+
+  private selectPipeline(pipelineId: string): void {
+    if (pipelineId === this.selectedPipelineId) return;
+    this.selectedPipelineId = pipelineId;
+    this.detailRequestEpoch += 1;
+    this.lifecycleRequestEpoch += 1;
+    this.lifecycleMutationEpoch += 1;
+  }
+
+  private assertLifecycleScope(input: PipelineLifecycleScopeInput): void {
+    this.assertLifecycleWorkspace(input);
+    if (input.pipelineId !== this.selectedPipelineId) {
+      throw new AppError('VALIDATION_ERROR', 'Pipeline lifecycle request is outside the selected Pipeline');
+    }
+  }
+
+  private assertLifecycleWorkspace(input: PipelineLifecycleScopeInput): void {
+    if (!this.activeWorkspacePath || input.workspacePath !== this.activeWorkspacePath) {
+      throw new AppError('VALIDATION_ERROR', 'Pipeline lifecycle request is outside the active workspace');
+    }
+  }
+
+  private isCurrentLifecycleRequest(epoch: number, input: PipelineLifecycleScopeInput): boolean {
+    return epoch === this.lifecycleRequestEpoch
+      && input.workspacePath === this.activeWorkspacePath
+      && input.pipelineId === this.selectedPipelineId;
+  }
+
+  private isCurrentLifecycleMutation(epoch: number, input: PipelineLifecycleScopeInput): boolean {
+    return epoch === this.lifecycleMutationEpoch
+      && input.workspacePath === this.activeWorkspacePath
+      && input.pipelineId === this.selectedPipelineId;
+  }
 }
 
-function validatePipelineDetail(detail: PipelineDetail, requestedPipelineId: string): void {
+function validatePipelineDetail(
+  detail: PipelineDetail,
+  requestedPipelineId: string,
+  expectedWorkspacePath: string,
+): void {
   if (detail.pipeline.pipelineId !== requestedPipelineId) {
     throw new AppError('VALIDATION_ERROR', 'Pipeline detail does not match the requested Pipeline', {
       requestedPipelineId,
       receivedPipelineId: detail.pipeline.pipelineId,
+    });
+  }
+  if (detail.pipeline.cwd !== expectedWorkspacePath) {
+    throw new AppError('VALIDATION_ERROR', 'Pipeline detail belongs to another workspace', {
+      expectedWorkspacePath,
+      receivedWorkspacePath: detail.pipeline.cwd,
     });
   }
 

@@ -8,6 +8,7 @@
 - `activeWorkspacePath` stores the selected workspace; `activeWorkspace` is derived from the static workspace catalog.
 - `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the right sidebar.
 - `selectedPipelineId`, `pipelineDetailOpen`, `pipelineDetail`, `pipelineDetailLoading`, and `pipelineDetailError` project the selected read-only Pipeline detail. `PipelineController` owns independent list/detail epochs and adapter capability metadata.
+- `pipelineLifecycle`, lifecycle loading/error, mutation pending/error, and the retained retry input project only the selected Pipeline. `PipelineController` owns independent lifecycle read/mutation epochs; `MockPipelineService` remains canonical.
 - `composerDrafts` stores unsent text by `(workspacePath, conversationId)` scope; `ChatComposer` separately caches validated cwd/model/mode/attachments by the same domain scope key.
 - `transcriptRefreshVersion` invalidates the active C03 read after C04 accepts a user message.
 - `liveAssistantMessage`, `responseActive`, `responseStopping`, `assistantActionMessageId`, `toolActionCallId`, and `chatStreamingError` coordinate only the current C05/C06 scope. Streaming/tool controllers own independent epochs; the shared Mock message store remains canonical.
@@ -26,7 +27,10 @@
 - Keep IPC response data typed and immutable from the rendering perspective.
 - Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
 - Workspace changes clear Pipeline selection/detail and invalidate both list and detail requests. Rapid detail selection uses a detail-only epoch, so it cannot invalidate or be validated by an unrelated list refresh.
+- Workspace or selected-Pipeline changes also clear visible lifecycle/mutation/retry state and invalidate lifecycle read/mutation epochs. A stale canonical Mock completion may finish in its old scope, but cannot update the new UI scope.
 - Closing or collapsing the Pipeline detail surface keeps the selected ID and detached detail. A current list refresh preserves them only while the selected summary remains present; removal or list failure clears them together.
+- Closing/collapsing also preserves the detached lifecycle. A current lifecycle mutation result replaces the matching list summary, selected detail, and lifecycle together; a current failure keeps the prior projection and exact input for explicit retry.
+- Apply confirmation is part of the pending lifecycle action. Cancellation calls no service; selection/workspace replacement invalidates an outstanding confirmation token so it cannot start a stale mutation.
 - Conversation/workspace selection must derive the active composer draft/context key. A late request from another key must not clear or refresh the active scope.
 - Workspace/conversation changes must update the streaming controller scope and clear only the current live/action projection. Background Mock runs may finish canonically, but their late callback/error must not enter the newly active scope.
 - Workspace/conversation changes must also update tool/queue controller scope, reload canonical queue and active tool state, and follow an active run. If the run becomes terminal between lookup and follow subscription, use the canonical terminal fallback rather than retaining an active UI projection.

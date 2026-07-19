@@ -3,7 +3,16 @@ import type { LucideIcon } from 'lucide-react';
 import { CircleHelp, Code2, Sparkles, Zap } from 'lucide-react';
 import type { AppServices } from './createAppServices';
 import type { HealthStatus } from '../domain/health';
-import type { PipelineDetail, PipelineSummary } from '../domain/pipeline';
+import {
+  pipelineLifecycleMutationInput,
+  pipelineLifecycleScopeInput,
+  type PipelineDetail,
+  type PipelineLifecycleAction,
+  type PipelineLifecycleMutationInput,
+  type PipelineLifecycleMutationResult,
+  type PipelineLifecycleSnapshot,
+  type PipelineSummary,
+} from '../domain/pipeline';
 import type { QuickAction, ToolAction } from '../domain/capability';
 import {
   conversationListInput,
@@ -136,6 +145,12 @@ export function AppShell({ services }: { services: AppServices }) {
   const [pipelineDetail, setPipelineDetail] = useState<PipelineDetail | null>(null);
   const [pipelineDetailLoading, setPipelineDetailLoading] = useState(false);
   const [pipelineDetailError, setPipelineDetailError] = useState<string | null>(null);
+  const [pipelineLifecycle, setPipelineLifecycle] = useState<PipelineLifecycleSnapshot | null>(null);
+  const [pipelineLifecycleLoading, setPipelineLifecycleLoading] = useState(false);
+  const [pipelineLifecycleError, setPipelineLifecycleError] = useState<string | null>(null);
+  const [pipelineLifecycleMutationPending, setPipelineLifecycleMutationPending] = useState<PipelineLifecycleAction | null>(null);
+  const [pipelineLifecycleMutationError, setPipelineLifecycleMutationError] = useState<string | null>(null);
+  const [pipelineLifecycleRetryInput, setPipelineLifecycleRetryInput] = useState<PipelineLifecycleMutationInput | null>(null);
   const [fileTreeSnapshot, setFileTreeSnapshot] = useState<FileTreeSnapshot | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [fileTreeLoading, setFileTreeLoading] = useState(false);
@@ -200,6 +215,7 @@ export function AppShell({ services }: { services: AppServices }) {
   const selectedFilePathRef = useRef<string | null>(null);
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
+  const pipelineLifecycleMutationTokenRef = useRef<symbol | null>(null);
   const fileTreeMutationTokenRef = useRef<symbol | null>(null);
   const workspaceDocumentSaveTokenRef = useRef<symbol | null>(null);
   const gitInspectedBranchRef = useRef<string | null>(null);
@@ -304,6 +320,16 @@ export function AppShell({ services }: { services: AppServices }) {
     chatContextActionPending ||
     chatContextStateBlocksInteraction(chatContextState)
   );
+
+  const clearPipelineLifecycleProjection = useCallback(() => {
+    pipelineLifecycleMutationTokenRef.current = null;
+    setPipelineLifecycle(null);
+    setPipelineLifecycleLoading(false);
+    setPipelineLifecycleError(null);
+    setPipelineLifecycleMutationPending(null);
+    setPipelineLifecycleMutationError(null);
+    setPipelineLifecycleRetryInput(null);
+  }, []);
 
   const clearGitProjection = useCallback((workspacePath: string | null) => {
     workspaceGitController.setActiveWorkspacePath(workspacePath);
@@ -778,6 +804,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setPipelineDetail(null);
     setPipelineDetailLoading(false);
     setPipelineDetailError(null);
+    clearPipelineLifecycleProjection();
     selectedFilePathRef.current = null;
     fileTreeMutationTokenRef.current = null;
     workspaceDocumentSaveTokenRef.current = null;
@@ -813,7 +840,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, conversationController, fileTreeController, historySearchController, pipelineController, workspaceDocumentController]);
+  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, fileTreeController, historySearchController, pipelineController, workspaceDocumentController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -987,7 +1014,37 @@ export function AppShell({ services }: { services: AppServices }) {
     setPipelineDetail(null);
     setPipelineDetailLoading(false);
     setPipelineDetailError(null);
-  }, [pipelineController]);
+    clearPipelineLifecycleProjection();
+  }, [clearPipelineLifecycleProjection, pipelineController]);
+
+  const loadPipelineLifecycle = useCallback(async (workspacePath: string, pipelineId: string) => {
+    if (pipelineCapabilities.lifecycleMutations !== 'simulated') return;
+
+    let completedCurrentRequest = false;
+    setPipelineLifecycleLoading(true);
+    setPipelineLifecycleError(null);
+    try {
+      const lifecycle = await pipelineController.loadLifecycle(
+        pipelineLifecycleScopeInput(workspacePath, pipelineId),
+      );
+      if (lifecycle === null) return;
+      completedCurrentRequest = true;
+      setPipelineLifecycle(lifecycle);
+      setPipelineLifecycleError(null);
+    } catch (err) {
+      completedCurrentRequest = true;
+      setPipelineLifecycle(null);
+      setPipelineLifecycleError(String(err));
+    } finally {
+      if (
+        completedCurrentRequest
+        && activeWorkspacePathRef.current === workspacePath
+        && selectedPipelineIdRef.current === pipelineId
+      ) {
+        setPipelineLifecycleLoading(false);
+      }
+    }
+  }, [pipelineCapabilities.lifecycleMutations, pipelineController]);
 
   const loadPipelineDetail = useCallback(async (pipelineId: string) => {
     const replacingSelection = selectedPipelineIdRef.current !== pipelineId;
@@ -998,6 +1055,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setPipelineDetailError(null);
     if (replacingSelection) {
       setPipelineDetail(null);
+      clearPipelineLifecycleProjection();
     }
 
     let completedCurrentRequest = false;
@@ -1016,7 +1074,7 @@ export function AppShell({ services }: { services: AppServices }) {
         setPipelineDetailLoading(false);
       }
     }
-  }, [pipelineController]);
+  }, [clearPipelineLifecycleProjection, pipelineController]);
 
   const selectPipeline = useCallback((pipelineId: string) => {
     if (
@@ -1025,15 +1083,111 @@ export function AppShell({ services }: { services: AppServices }) {
       !pipelineDetailError
     ) {
       setPipelineDetailOpen(true);
+      if (
+        pipelineCapabilities.lifecycleMutations === 'simulated'
+        && pipelineLifecycle?.pipelineId !== pipelineId
+        && !pipelineLifecycleLoading
+        && !pipelineLifecycleError
+        && activeWorkspacePathRef.current
+      ) {
+        void loadPipelineLifecycle(activeWorkspacePathRef.current, pipelineId);
+      }
       return;
     }
     void loadPipelineDetail(pipelineId);
-  }, [loadPipelineDetail, pipelineDetail, pipelineDetailError]);
+    const workspacePath = activeWorkspacePathRef.current;
+    if (workspacePath && pipelineCapabilities.lifecycleMutations === 'simulated') {
+      void loadPipelineLifecycle(workspacePath, pipelineId);
+    }
+  }, [loadPipelineDetail, loadPipelineLifecycle, pipelineCapabilities.lifecycleMutations, pipelineDetail, pipelineDetailError, pipelineLifecycle?.pipelineId, pipelineLifecycleError, pipelineLifecycleLoading]);
 
   const retryPipelineDetail = useCallback(() => {
     const pipelineId = selectedPipelineIdRef.current;
     if (pipelineId) void loadPipelineDetail(pipelineId);
   }, [loadPipelineDetail]);
+
+  const retryPipelineLifecycle = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const pipelineId = selectedPipelineIdRef.current;
+    if (workspacePath && pipelineId) void loadPipelineLifecycle(workspacePath, pipelineId);
+  }, [loadPipelineLifecycle]);
+
+  const applyPipelineLifecycleMutationResult = useCallback((result: PipelineLifecycleMutationResult) => {
+    setPipelines((current) => current.map((pipeline) => (
+      pipeline.pipelineId === result.summary.pipelineId ? result.summary : pipeline
+    )));
+    setPipelineDetail(result.detail);
+    setPipelineDetailError(null);
+    setPipelineLifecycle(result.lifecycle);
+    setPipelineLifecycleError(null);
+    setPipelineLifecycleMutationError(null);
+    setPipelineLifecycleRetryInput(null);
+  }, []);
+
+  const runPipelineLifecycleMutation = useCallback(async (input: PipelineLifecycleMutationInput) => {
+    if (pipelineLifecycleMutationTokenRef.current) return;
+
+    const token = Symbol(input.action);
+    pipelineLifecycleMutationTokenRef.current = token;
+    setPipelineLifecycleMutationPending(input.action);
+    setPipelineLifecycleMutationError(null);
+    setPipelineLifecycleRetryInput(null);
+    try {
+      if (input.action === 'apply-result') {
+        const confirmed = await services.platform.confirm.confirm(
+          '记录 Mock Apply 回执？此操作只更新当前会话中的 Pipeline 状态，不会写入工作空间文件、Git 或真实 worktree。',
+        );
+        if (pipelineLifecycleMutationTokenRef.current !== token || !confirmed) return;
+      }
+
+      const result = await pipelineController.mutateLifecycle(input);
+      if (result === null || pipelineLifecycleMutationTokenRef.current !== token) return;
+      applyPipelineLifecycleMutationResult(result);
+    } catch (err) {
+      if (
+        pipelineLifecycleMutationTokenRef.current === token
+        && activeWorkspacePathRef.current === input.workspacePath
+        && selectedPipelineIdRef.current === input.pipelineId
+      ) {
+        setPipelineLifecycleMutationError(String(err));
+        setPipelineLifecycleRetryInput({ ...input });
+      }
+    } finally {
+      if (pipelineLifecycleMutationTokenRef.current === token) {
+        pipelineLifecycleMutationTokenRef.current = null;
+        setPipelineLifecycleMutationPending(null);
+      }
+    }
+  }, [applyPipelineLifecycleMutationResult, pipelineController, services.platform.confirm]);
+
+  const mutatePipelineLifecycle = useCallback((
+    action: PipelineLifecycleAction,
+    rejectionReason: string | null = null,
+  ) => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const pipelineId = selectedPipelineIdRef.current;
+    if (
+      !workspacePath
+      || !pipelineId
+      || pipelineCapabilities.lifecycleMutations !== 'simulated'
+      || pipelineLifecycle?.workspacePath !== workspacePath
+      || pipelineLifecycle.pipelineId !== pipelineId
+      || !pipelineLifecycle.availableActions.includes(action)
+    ) {
+      return;
+    }
+    void runPipelineLifecycleMutation(pipelineLifecycleMutationInput(
+      workspacePath,
+      pipelineId,
+      pipelineLifecycle.revision,
+      action,
+      rejectionReason,
+    ));
+  }, [pipelineCapabilities.lifecycleMutations, pipelineLifecycle, runPipelineLifecycleMutation]);
+
+  const retryPipelineLifecycleMutation = useCallback(() => {
+    if (pipelineLifecycleRetryInput) void runPipelineLifecycleMutation(pipelineLifecycleRetryInput);
+  }, [pipelineLifecycleRetryInput, runPipelineLifecycleMutation]);
 
   const refreshPipelines = useCallback(async (cwd: string) => {
     let completedCurrentRequest = false;
@@ -2300,6 +2454,11 @@ export function AppShell({ services }: { services: AppServices }) {
             pipelineDetail={pipelineDetail}
             detailLoading={pipelineDetailLoading}
             detailError={pipelineDetailError}
+            pipelineLifecycle={pipelineLifecycle}
+            lifecycleLoading={pipelineLifecycleLoading}
+            lifecycleError={pipelineLifecycleError}
+            lifecycleMutationPending={pipelineLifecycleMutationPending}
+            lifecycleMutationError={pipelineLifecycleMutationError}
             creatingPipeline={creatingPipeline}
             creationDisabled={pipelineCreationDisabled}
             activeWorkspace={activeWorkspace}
@@ -2309,6 +2468,9 @@ export function AppShell({ services }: { services: AppServices }) {
             onSelectPipeline={selectPipeline}
             onCloseDetail={() => setPipelineDetailOpen(false)}
             onRetryDetail={retryPipelineDetail}
+            onRetryLifecycle={retryPipelineLifecycle}
+            onLifecycleAction={mutatePipelineLifecycle}
+            onRetryLifecycleMutation={retryPipelineLifecycleMutation}
           />
         ) : null}
       </div>

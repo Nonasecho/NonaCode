@@ -1,4 +1,10 @@
-import type { PipelineCapabilities, PipelineDetail, PipelineSummary } from '../domain/pipeline';
+import type {
+  PipelineCapabilities,
+  PipelineDetail,
+  PipelineLifecycleAction,
+  PipelineLifecycleSnapshot,
+  PipelineSummary,
+} from '../domain/pipeline';
 import type { ToolAction } from '../domain/capability';
 import type { Workspace } from '../domain/workspace';
 import {
@@ -24,6 +30,11 @@ export function RightSidebar({
   pipelineDetail,
   detailLoading,
   detailError,
+  pipelineLifecycle,
+  lifecycleLoading,
+  lifecycleError,
+  lifecycleMutationPending,
+  lifecycleMutationError,
   creatingPipeline,
   creationDisabled,
   activeWorkspace,
@@ -33,6 +44,9 @@ export function RightSidebar({
   onSelectPipeline,
   onCloseDetail,
   onRetryDetail,
+  onRetryLifecycle,
+  onLifecycleAction,
+  onRetryLifecycleMutation,
 }: {
   collapsed: boolean;
   onToggle: () => void;
@@ -45,6 +59,11 @@ export function RightSidebar({
   pipelineDetail: PipelineDetail | null;
   detailLoading: boolean;
   detailError: string | null;
+  pipelineLifecycle: PipelineLifecycleSnapshot | null;
+  lifecycleLoading: boolean;
+  lifecycleError: string | null;
+  lifecycleMutationPending: PipelineLifecycleAction | null;
+  lifecycleMutationError: string | null;
   creatingPipeline: boolean;
   creationDisabled: boolean;
   activeWorkspace: Workspace | null;
@@ -54,6 +73,9 @@ export function RightSidebar({
   onSelectPipeline: (pipelineId: string) => void;
   onCloseDetail: () => void;
   onRetryDetail: () => void;
+  onRetryLifecycle: () => void;
+  onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
+  onRetryLifecycleMutation: () => void;
 }) {
   if (collapsed) {
     return (
@@ -124,9 +146,17 @@ export function RightSidebar({
           detail={pipelineDetail}
           detailLoading={detailLoading}
           detailError={detailError}
+          lifecycle={pipelineLifecycle}
+          lifecycleLoading={lifecycleLoading}
+          lifecycleError={lifecycleError}
+          lifecycleMutationPending={lifecycleMutationPending}
+          lifecycleMutationError={lifecycleMutationError}
           onSelectPipeline={onSelectPipeline}
           onCloseDetail={onCloseDetail}
           onRetryDetail={onRetryDetail}
+          onRetryLifecycle={onRetryLifecycle}
+          onLifecycleAction={onLifecycleAction}
+          onRetryLifecycleMutation={onRetryLifecycleMutation}
           onCreatePipeline={onCreatePipeline}
           creatingPipeline={creatingPipeline}
           creationDisabled={creationDisabled}

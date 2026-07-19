@@ -1,5 +1,7 @@
 import type {
   PipelineCapabilities,
+  PipelineLifecycleAction,
+  PipelineLifecyclePhase,
   PipelineSource,
   PipelineStageOutcome,
   PipelineStatus,
@@ -26,6 +28,17 @@ const PIPELINE_STAGE_CATALOG: Readonly<Record<string, PipelinePresentation>> = {
   design: { label: '方案设计', tone: 'amber' },
   coding: { label: '编码实现', tone: 'emerald' },
   review: { label: '质量检查', tone: 'rose' },
+  apply: { label: '应用结果', tone: 'emerald' },
+};
+
+const PIPELINE_LIFECYCLE_PHASE_CATALOG: Readonly<Record<PipelineLifecyclePhase, PipelinePresentation>> = {
+  idle: { label: '等待执行', tone: 'slate' },
+  executing: { label: '阶段执行中', tone: 'sky' },
+  reviewing: { label: '等待审查', tone: 'amber' },
+  rejected: { label: '审查已打回', tone: 'rose' },
+  retrying: { label: '返工重试中', tone: 'sky' },
+  completed: { label: '等待 Apply', tone: 'emerald' },
+  applied: { label: '已记录 Apply', tone: 'emerald' },
 };
 
 const PIPELINE_OUTCOME_CATALOG: Readonly<Record<PipelineStageOutcome, PipelinePresentation>> = {
@@ -59,6 +72,39 @@ export function pipelineStagePresentation(stageId: string | null): PipelinePrese
 
 export function pipelineOutcomePresentation(outcome: PipelineStageOutcome): PipelinePresentation {
   return PIPELINE_OUTCOME_CATALOG[outcome];
+}
+
+export function pipelineLifecyclePhasePresentation(phase: PipelineLifecyclePhase): PipelinePresentation {
+  return { ...PIPELINE_LIFECYCLE_PHASE_CATALOG[phase] };
+}
+
+export function pipelineLifecycleActionPresentation(
+  action: PipelineLifecycleAction,
+  phase: PipelineLifecyclePhase,
+): PipelinePresentation {
+  if (action === 'complete-stage') {
+    return phase === 'reviewing'
+      ? { label: '通过审查并完成', tone: 'emerald' }
+      : { label: '完成当前阶段', tone: 'emerald' };
+  }
+  if (action === 'reject-review') return { label: '打回审查', tone: 'rose' };
+  if (action === 'retry-stage') return { label: '重试返工阶段', tone: 'sky' };
+  return { label: '记录 Mock Apply', tone: 'emerald' };
+}
+
+export function pipelineLifecycleCapabilityPresentation(capabilities: PipelineCapabilities): {
+  label: string;
+  description: string;
+} {
+  return capabilities.lifecycleMutations === 'simulated'
+    ? {
+        label: 'Mock 生命周期控制',
+        description: '操作只推进确定性内存场景，不会执行真实 Agent、写入工作空间或修改 Git。',
+      }
+    : {
+        label: '生命周期控制不可用',
+        description: 'Tauri Ledger 当前仅支持读取记录，不提供审查、重试、完成或 Apply 写入。',
+      };
 }
 
 export function pipelineSourcePresentation(capabilities: PipelineCapabilities): {

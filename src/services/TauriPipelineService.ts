@@ -1,6 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { PipelineService } from '../contracts/PipelineService';
-import type { CreatePipelineInput, PipelineCapabilities, PipelineDetail, PipelineSummary } from '../domain/pipeline';
+import type {
+  CreatePipelineInput,
+  PipelineCapabilities,
+  PipelineDetail,
+  PipelineLifecycleMutationInput,
+  PipelineLifecycleMutationResult,
+  PipelineLifecycleScopeInput,
+  PipelineLifecycleSnapshot,
+  PipelineSummary,
+} from '../domain/pipeline';
 import type {
   AppendStageEntryIpcArgs,
   CreatePipelineIpcArgs,
@@ -21,7 +30,7 @@ export class TauriPipelineService implements PipelineService {
     source: 'tauri-ledger',
     execution: 'unavailable',
     detail: 'ledger',
-    lifecycleMutations: 'deferred',
+    lifecycleMutations: 'unavailable',
   };
 
   async queryActive(cwd: string): Promise<PipelineSummary[]> {
@@ -42,6 +51,14 @@ export class TauriPipelineService implements PipelineService {
     } catch (error) {
       throw AppError.fromUnknown(error, 'IPC_ERROR');
     }
+  }
+
+  async queryLifecycle(_input: PipelineLifecycleScopeInput): Promise<PipelineLifecycleSnapshot> {
+    throw AppError.unsupported('pipeline lifecycle query');
+  }
+
+  async mutateLifecycle(_input: PipelineLifecycleMutationInput): Promise<PipelineLifecycleMutationResult> {
+    throw AppError.unsupported('pipeline lifecycle mutation');
   }
 
   async create(input: CreatePipelineInput): Promise<PipelineSummary> {

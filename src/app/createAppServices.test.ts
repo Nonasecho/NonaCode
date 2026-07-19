@@ -23,8 +23,9 @@ import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComp
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import { startChatResponseInput } from '../domain/chatStreaming';
-import { gitDiffInput, scmScopeInput } from '../domain/workspaceGit';
+import { gitDiffInput, gitReviewScopeInput, scmScopeInput } from '../domain/workspaceGit';
 import { findFileTreeNode } from '../domain/fileTree';
+import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -266,5 +267,82 @@ describe('createAppServices', () => {
       path: created.selectedPath,
     });
     expect(diff.additions).toBeGreaterThan(0);
+  });
+
+  it('records Mock Pipeline Apply without changing Files, documents, Git, or review state', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+    const pipelineId = 'pipeline-mock-review';
+    const documentInput = {
+      workspacePath,
+      nodeId: 'file-root-readme',
+      path: '/mock/workspace/README.md',
+    };
+
+    const beforeTree = await services.fileTree.load({ workspacePath });
+    const beforeDocument = await services.workspaceDocument.load(documentInput);
+    const beforeRepository = await services.scm.load(scmScopeInput(workspacePath));
+    expect(beforeRepository.inspectedBranch).not.toBeNull();
+    const reviewInput = gitReviewScopeInput(
+      workspacePath,
+      beforeRepository.inspectedBranch!,
+      'working-tree',
+      String(beforeRepository.generation),
+    );
+    const beforeReview = await services.gitReview.review(reviewInput);
+    const firstChange = beforeRepository.changes[0] ?? null;
+    const beforeDiff = firstChange
+      ? await services.gitReview.diff(gitDiffInput(
+          workspacePath,
+          beforeRepository.inspectedBranch!,
+          'working-tree',
+          String(beforeRepository.generation),
+          firstChange.id,
+        ))
+      : null;
+
+    const initialLifecycle = await services.pipeline.queryLifecycle(
+      pipelineLifecycleScopeInput(workspacePath, pipelineId),
+    );
+    const completed = await services.pipeline.mutateLifecycle(pipelineLifecycleMutationInput(
+      workspacePath,
+      pipelineId,
+      initialLifecycle.revision,
+      'complete-stage',
+    ));
+    const applied = await services.pipeline.mutateLifecycle(pipelineLifecycleMutationInput(
+      workspacePath,
+      pipelineId,
+      completed.lifecycle.revision,
+      'apply-result',
+    ));
+
+    expect(applied.lifecycle.phase).toBe('applied');
+    expect(applied.detail.entries.at(-1)).toMatchObject({
+      stageId: 'apply',
+      outcome: 'completed',
+      summary: expect.stringContaining('未写入工作空间、Git 或真实 worktree'),
+    });
+    expect(await services.fileTree.load({ workspacePath })).toEqual(beforeTree);
+    expect(await services.workspaceDocument.load(documentInput)).toEqual(beforeDocument);
+    expect(await services.scm.load(scmScopeInput(workspacePath))).toEqual(beforeRepository);
+    expect(await services.gitReview.review(reviewInput)).toEqual(beforeReview);
+    if (beforeDiff && firstChange) {
+      expect(await services.gitReview.diff(gitDiffInput(
+        workspacePath,
+        beforeRepository.inspectedBranch!,
+        'working-tree',
+        String(beforeRepository.generation),
+        firstChange.id,
+      ))).toEqual(beforeDiff);
+    }
   });
 });
