@@ -19,7 +19,9 @@ Moved Pipeline Ledger queries and creation behind typed domain, Tauri, mock, and
 
 ### Main Changes
 
-- Detailed change bullets were not supplied; see the summary above.
+- Added typed workspace-document DTOs, fixtures, service/controller boundaries, and a canonical Mock tree/document store.
+- Added text, Markdown, code, image, empty, and unsupported document surfaces with stable drafts, explicit save/revert, and race isolation.
+- Moved strict Markdown/Mermaid rendering to a shared owner used by both Chat and Files, and synchronized the frontend specs.
 
 ### Git Commits
 
@@ -29,7 +31,9 @@ Moved Pipeline Ledger queries and creation behind typed domain, Tauri, mock, and
 
 ### Testing
 
-- Validation was not recorded for this session.
+- `pnpm test --run`: 59 files / 387 tests passed before and after the ff-only merge.
+- `pnpm check:hardcoding`: 4 existing baseline findings, 0 new, 0 stale.
+- `pnpm build`, task validation, `git diff --check`, browser visual checks, and `pnpm tauri build --debug --no-bundle` passed.
 
 ### Status
 
@@ -37,7 +41,7 @@ Moved Pipeline Ledger queries and creation behind typed domain, Tauri, mock, and
 
 ### Next Steps
 
-- None - task complete
+- Select and activate the next dependency-ready atomic Mock-first roadmap task.
 
 
 ## Session 2: Reconcile remaining frontend task registry
@@ -356,6 +360,39 @@ Implemented deterministic workspace-scoped Mock file trees, race-safe list and m
 | Hash | Message |
 |------|---------|
 | `57a067a` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 12: Complete W03 mock workspace editor and previews
+
+**Date**: 2026-07-19
+**Task**: Complete W03 mock workspace editor and previews
+**Branch**: `master`
+
+### Summary
+
+Implemented and verified deterministic Mock workspace document loading, editing, previews, explicit save, stable drafts, shared Markdown, and canonical tree/document synchronization; ff-only merged W03 after full browser, Vitest, build, hardcoding, task, visual, and Tauri gates.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2856593` | (see git log) |
 
 ### Testing
 
