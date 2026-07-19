@@ -56,7 +56,9 @@ Marked the duplicate F02 task as superseded, removed it from the parent registry
 
 ### Main Changes
 
-- Detailed change bullets were not supplied; see the summary above.
+- Added typed Git domain contracts, deterministic repository fixtures/store, Mock SCM/review services, and race-safe controller validation.
+- Added first-class Git navigation and two-pane Changes/History/unified-diff UI with viewed progress, explicit read-only boundaries, accessibility semantics, and bounded loading/error/empty states.
+- Projected only saved W02/W03 tree/document mutations into Git status, synchronized the executable frontend contracts, and kept real Git/Tauri mutation work out of scope.
 
 ### Git Commits
 
@@ -66,7 +68,9 @@ Marked the duplicate F02 task as superseded, removed it from the parent registry
 
 ### Testing
 
-- Validation was not recorded for this session.
+- Focused gate: 15 files / 136 tests; full Vitest before and after merge: 65 files / 422 tests.
+- `pnpm check:hardcoding`, `pnpm build`, staged diff check, task validation, and `pnpm tauri build --debug --no-bundle` passed.
+- Browser checks at 1440x900 and 1024x768 covered changed, History/viewed, clean, Windows long-path, no-repository, error, and retry-loading states with zero root/body horizontal overflow.
 
 ### Status
 
@@ -393,6 +397,39 @@ Implemented and verified deterministic Mock workspace document loading, editing,
 | Hash | Message |
 |------|---------|
 | `2856593` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 13: W04 Mock Git status and review surfaces
+
+**Date**: 2026-07-19
+**Task**: W04 Mock Git status and review surfaces
+**Branch**: `master`
+
+### Summary
+
+Completed, verified, and ff-only merged deterministic workspace-scoped Mock Git status, branch history, unified diff, and viewed-progress surfaces with synchronized frontend contracts.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bae66be` | (see git log) |
 
 ### Testing
 
