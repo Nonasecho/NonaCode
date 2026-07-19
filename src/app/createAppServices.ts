@@ -12,6 +12,7 @@ import type { ChatToolApprovalService } from '../contracts/ChatToolApprovalServi
 import type { ChatTurnQueueService } from '../contracts/ChatTurnQueueService';
 import type { ChatContextService } from '../contracts/ChatContextService';
 import type { FileTreeService } from '../contracts/FileTreeService';
+import type { WorkspaceDocumentService } from '../contracts/WorkspaceDocumentService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -30,8 +31,10 @@ import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
+import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
+import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
 
 export interface AppServices {
   health: HealthService;
@@ -47,6 +50,7 @@ export interface AppServices {
   chatTurnQueue: ChatTurnQueueService;
   chatContext: ChatContextService;
   fileTree: FileTreeService;
+  workspaceDocument: WorkspaceDocumentService;
   platform: PlatformPort;
 }
 
@@ -56,6 +60,7 @@ export function createAppServices(
 ): AppServices {
   const isMock = (source: string) => source === 'mock';
   const chatMessageStore = new MockChatMessageStore();
+  const workspaceFileStore = new MockWorkspaceFileStore();
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -82,7 +87,11 @@ export function createAppServices(
     chatMessageStore,
     chatTurnQueueService,
   );
-  const fileTreeService: FileTreeService = new MockFileTreeService(runtime);
+  const fileTreeService: FileTreeService = new MockFileTreeService(runtime, workspaceFileStore);
+  const workspaceDocumentService: WorkspaceDocumentService = new MockWorkspaceDocumentService(
+    runtime,
+    workspaceFileStore,
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -102,6 +111,7 @@ export function createAppServices(
     chatTurnQueue: chatTurnQueueService,
     chatContext: chatContextService,
     fileTree: fileTreeService,
+    workspaceDocument: workspaceDocumentService,
     platform: platformPort,
   };
 }

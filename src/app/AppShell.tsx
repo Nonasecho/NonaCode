@@ -61,6 +61,11 @@ import {
   type FileTreeMutationResult,
   type FileTreeSnapshot,
 } from '../domain/fileTree';
+import {
+  saveWorkspaceDocumentInput,
+  workspaceDocumentScopeInput,
+  type WorkspaceDocument,
+} from '../domain/workspaceDocument';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -79,6 +84,7 @@ import { ChatToolApprovalController } from '../features/chat-tools/ChatToolAppro
 import { ChatTurnQueueController } from '../features/chat-queue/ChatTurnQueueController';
 import { ChatContextController } from '../features/chat-context/ChatContextController';
 import { FileTreeController } from '../features/files/FileTreeController';
+import { WorkspaceDocumentController } from '../features/files/WorkspaceDocumentController';
 import {
   WorkspaceFilesView,
   type FileTreeMutationAction,
@@ -91,6 +97,11 @@ export interface FeatureSlot {
   label: string;
   icon: LucideIcon;
   render: () => React.ReactNode;
+}
+
+interface WorkspaceDocumentDraft {
+  content: string;
+  baseRevision: number;
 }
 
 export function AppShell({ services }: { services: AppServices }) {
@@ -114,6 +125,14 @@ export function AppShell({ services }: { services: AppServices }) {
   const [fileTreeLoading, setFileTreeLoading] = useState(false);
   const [fileTreeMutation, setFileTreeMutation] = useState<FileTreeMutationAction | null>(null);
   const [fileTreeError, setFileTreeError] = useState<string | null>(null);
+  const [workspaceDocument, setWorkspaceDocument] = useState<WorkspaceDocument | null>(null);
+  const [workspaceDocumentDrafts, setWorkspaceDocumentDrafts] = useState(
+    () => new Map<string, WorkspaceDocumentDraft>(),
+  );
+  const [workspaceDocumentLoading, setWorkspaceDocumentLoading] = useState(false);
+  const [workspaceDocumentSaving, setWorkspaceDocumentSaving] = useState(false);
+  const [workspaceDocumentLoadError, setWorkspaceDocumentLoadError] = useState<string | null>(null);
+  const [workspaceDocumentSaveError, setWorkspaceDocumentSaveError] = useState<string | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
@@ -151,12 +170,17 @@ export function AppShell({ services }: { services: AppServices }) {
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
   const fileTreeMutationTokenRef = useRef<symbol | null>(null);
+  const workspaceDocumentSaveTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
   const pipelineCapabilities = useMemo(() => pipelineController.getCapabilities(), [pipelineController]);
   const fileTreeController = useMemo(() => new FileTreeController(services.fileTree), [services.fileTree]);
   const fileTreeCapabilities = useMemo(() => fileTreeController.getCapabilities(), [fileTreeController]);
+  const workspaceDocumentController = useMemo(
+    () => new WorkspaceDocumentController(services.workspaceDocument),
+    [services.workspaceDocument],
+  );
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
     [services.conversationCatalog],
@@ -199,6 +223,21 @@ export function AppShell({ services }: { services: AppServices }) {
       workspaceCatalog?.projects.find((workspace) => workspace.path === workspaceCatalog.activePath) ?? null,
     [workspaceCatalog],
   );
+  const selectedFileNode = useMemo(
+    () => fileTreeSnapshot && selectedFilePath
+      ? findFileTreeNode(fileTreeSnapshot.root, selectedFilePath)
+      : null,
+    [fileTreeSnapshot, selectedFilePath],
+  );
+  const selectedDocumentDraftKey = activeWorkspace && selectedFileNode?.kind === 'file'
+    ? workspaceDocumentDraftKey(activeWorkspace.path, selectedFileNode.id)
+    : null;
+  const selectedDocumentDraft = selectedDocumentDraftKey
+    ? workspaceDocumentDrafts.get(selectedDocumentDraftKey) ?? null
+    : null;
+  const visibleWorkspaceDocumentDraft = workspaceDocument?.editable
+    ? selectedDocumentDraft?.content ?? workspaceDocument.content
+    : null;
   const activeConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === activeConversationId) ?? null,
     [activeConversationId, conversations],
@@ -208,7 +247,7 @@ export function AppShell({ services }: { services: AppServices }) {
     : null;
   const composerDraft = activeComposerScopeKey ? composerDrafts.get(activeComposerScopeKey) ?? '' : '';
   const workspaceReady = activeWorkspace?.status === 'available';
-  const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null;
+  const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null || workspaceDocumentSaving;
   const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null || conversationMutation !== null;
   const assistantResponseActive = Boolean(
     liveAssistantMessage?.assistant && isActiveChatAssistantStatus(liveAssistantMessage.assistant.status)
@@ -357,6 +396,10 @@ export function AppShell({ services }: { services: AppServices }) {
     chatTurnQueueController.setActiveScope(nextActive?.path ?? null, null);
     chatContextController.setActiveScope(nextActive?.path ?? null, null);
     fileTreeController.setActiveWorkspacePath(nextActive?.status === 'available' ? nextActive.path : null);
+    workspaceDocumentController.setActiveSelection(
+      nextActive?.status === 'available' ? nextActive.path : null,
+      null,
+    );
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     activeConversationIdRef.current = null;
     setPipelines([]);
@@ -370,11 +413,17 @@ export function AppShell({ services }: { services: AppServices }) {
     setPipelineDetailError(null);
     selectedFilePathRef.current = null;
     fileTreeMutationTokenRef.current = null;
+    workspaceDocumentSaveTokenRef.current = null;
     setFileTreeSnapshot(null);
     setSelectedFilePath(null);
     setFileTreeLoading(false);
     setFileTreeMutation(null);
     setFileTreeError(null);
+    setWorkspaceDocument(null);
+    setWorkspaceDocumentLoading(false);
+    setWorkspaceDocumentSaving(false);
+    setWorkspaceDocumentLoadError(null);
+    setWorkspaceDocumentSaveError(null);
     setConversations([]);
     setConversationTotal(0);
     setActiveConversationId(null);
@@ -397,7 +446,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, fileTreeController, historySearchController, pipelineController]);
+  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, fileTreeController, historySearchController, pipelineController, workspaceDocumentController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -663,6 +712,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setFileTreeSnapshot(result.snapshot);
     setSelectedFilePath(result.selectedPath);
     setFileTreeError(null);
+    setWorkspaceDocumentDrafts((current) => pruneWorkspaceDocumentDrafts(current, result.snapshot));
   }, []);
 
   const loadFileTree = useCallback(async (workspacePath: string, refresh = false) => {
@@ -683,6 +733,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setFileTreeSnapshot(snapshot);
       setSelectedFilePath(nextSelection);
       setFileTreeError(null);
+      setWorkspaceDocumentDrafts((current) => pruneWorkspaceDocumentDrafts(current, snapshot));
     } catch (cause) {
       completedCurrentRequest = true;
       if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
@@ -710,8 +761,182 @@ export function AppShell({ services }: { services: AppServices }) {
     void loadFileTree(activeWorkspace.path);
   }, [activeView, activeWorkspace, fileTreeController, loadFileTree]);
 
+  const loadWorkspaceDocument = useCallback(async (
+    workspacePath: string,
+    nodeId: string,
+    path: string,
+  ) => {
+    let completedCurrentRequest = false;
+    setWorkspaceDocument(null);
+    setWorkspaceDocumentLoading(true);
+    setWorkspaceDocumentLoadError(null);
+    setWorkspaceDocumentSaveError(null);
+    try {
+      const document = await workspaceDocumentController.load(
+        workspaceDocumentScopeInput(workspacePath, nodeId, path),
+      );
+      if (document === null) return;
+      completedCurrentRequest = true;
+      setWorkspaceDocument(document);
+      const draftKey = workspaceDocumentDraftKey(document.workspacePath, document.nodeId);
+      setWorkspaceDocumentDrafts((current) => {
+        const draft = current.get(draftKey);
+        if (!draft) return current;
+        const next = new Map(current);
+        if (draft.content === document.content) {
+          next.delete(draftKey);
+        } else if (draft.baseRevision !== document.revision) {
+          next.set(draftKey, { ...draft, baseRevision: document.revision });
+        }
+        return next;
+      });
+    } catch (cause) {
+      completedCurrentRequest = true;
+      if (workspaceDocumentController.isActiveSelection(workspacePath, nodeId, path)) {
+        setWorkspaceDocumentLoadError(String(cause));
+      }
+    } finally {
+      if (
+        completedCurrentRequest
+        && workspaceDocumentController.isActiveSelection(workspacePath, nodeId, path)
+      ) {
+        setWorkspaceDocumentLoading(false);
+      }
+    }
+  }, [workspaceDocumentController]);
+
+  useEffect(() => {
+    if (activeView !== 'files') return;
+    const workspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
+    if (!workspacePath || selectedFileNode?.kind !== 'file') {
+      workspaceDocumentController.setActiveSelection(workspacePath, null);
+      workspaceDocumentSaveTokenRef.current = null;
+      setWorkspaceDocument(null);
+      setWorkspaceDocumentLoading(false);
+      setWorkspaceDocumentSaving(false);
+      setWorkspaceDocumentLoadError(null);
+      setWorkspaceDocumentSaveError(null);
+      return;
+    }
+
+    workspaceDocumentController.setActiveSelection(workspacePath, {
+      nodeId: selectedFileNode.id,
+      path: selectedFileNode.path,
+    });
+    workspaceDocumentSaveTokenRef.current = null;
+    setWorkspaceDocumentSaving(false);
+    void loadWorkspaceDocument(workspacePath, selectedFileNode.id, selectedFileNode.path);
+  }, [
+    activeView,
+    activeWorkspace?.path,
+    activeWorkspace?.status,
+    loadWorkspaceDocument,
+    selectedFileNode?.id,
+    selectedFileNode?.kind,
+    selectedFileNode?.path,
+    workspaceDocumentController,
+  ]);
+
+  const retryWorkspaceDocument = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath || selectedFileNode?.kind !== 'file') return;
+    workspaceDocumentController.setActiveSelection(workspacePath, {
+      nodeId: selectedFileNode.id,
+      path: selectedFileNode.path,
+    });
+    void loadWorkspaceDocument(workspacePath, selectedFileNode.id, selectedFileNode.path);
+  }, [loadWorkspaceDocument, selectedFileNode, workspaceDocumentController]);
+
+  const updateWorkspaceDocumentDraft = useCallback((content: string) => {
+    if (!workspaceDocument?.editable || !selectedDocumentDraftKey) return;
+    setWorkspaceDocumentSaveError(null);
+    setWorkspaceDocumentDrafts((current) => {
+      const next = new Map(current);
+      if (content === workspaceDocument.content) {
+        next.delete(selectedDocumentDraftKey);
+      } else {
+        next.set(selectedDocumentDraftKey, {
+          content,
+          baseRevision: current.get(selectedDocumentDraftKey)?.baseRevision ?? workspaceDocument.revision,
+        });
+      }
+      return next;
+    });
+  }, [selectedDocumentDraftKey, workspaceDocument]);
+
+  const revertWorkspaceDocument = useCallback(() => {
+    if (!selectedDocumentDraftKey) return;
+    setWorkspaceDocumentDrafts((current) => {
+      if (!current.has(selectedDocumentDraftKey)) return current;
+      const next = new Map(current);
+      next.delete(selectedDocumentDraftKey);
+      return next;
+    });
+    setWorkspaceDocumentSaveError(null);
+  }, [selectedDocumentDraftKey]);
+
+  const saveWorkspaceDocument = useCallback(async () => {
+    if (
+      !workspaceDocument?.editable
+      || !selectedDocumentDraftKey
+      || !selectedDocumentDraft
+      || selectedDocumentDraft.content === workspaceDocument.content
+      || workspaceDocumentSaveTokenRef.current
+    ) {
+      return;
+    }
+    const token = Symbol('workspace-document-save');
+    workspaceDocumentSaveTokenRef.current = token;
+    setWorkspaceDocumentSaving(true);
+    setWorkspaceDocumentSaveError(null);
+    try {
+      const result = await workspaceDocumentController.save(saveWorkspaceDocumentInput(
+        workspaceDocument.workspacePath,
+        workspaceDocument.nodeId,
+        workspaceDocument.path,
+        selectedDocumentDraft.baseRevision,
+        selectedDocumentDraft.content,
+      ));
+      if (result === null) return;
+      setWorkspaceDocument(result.document);
+      setFileTreeSnapshot(result.snapshot);
+      selectedFilePathRef.current = result.document.path;
+      setSelectedFilePath(result.document.path);
+      setWorkspaceDocumentDrafts((current) => {
+        if (!current.has(selectedDocumentDraftKey)) return current;
+        const next = new Map(current);
+        next.delete(selectedDocumentDraftKey);
+        return next;
+      });
+      setWorkspaceDocumentLoadError(null);
+      setWorkspaceDocumentSaveError(null);
+    } catch (cause) {
+      if (workspaceDocumentController.isActiveSelection(
+        workspaceDocument.workspacePath,
+        workspaceDocument.nodeId,
+        workspaceDocument.path,
+      )) {
+        setWorkspaceDocumentSaveError(String(cause));
+      }
+    } finally {
+      if (workspaceDocumentSaveTokenRef.current === token) {
+        workspaceDocumentSaveTokenRef.current = null;
+        setWorkspaceDocumentSaving(false);
+      }
+    }
+  }, [
+    selectedDocumentDraft,
+    selectedDocumentDraftKey,
+    workspaceDocument,
+    workspaceDocumentController,
+  ]);
+
   const selectFilePath = useCallback((path: string) => {
-    if (!fileTreeSnapshot || !findFileTreeNode(fileTreeSnapshot.root, path)) return;
+    if (
+      workspaceDocumentSaveTokenRef.current
+      || !fileTreeSnapshot
+      || !findFileTreeNode(fileTreeSnapshot.root, path)
+    ) return;
     selectedFilePathRef.current = path;
     setSelectedFilePath(path);
   }, [fileTreeSnapshot]);
@@ -723,6 +948,7 @@ export function AppShell({ services }: { services: AppServices }) {
   ): Promise<boolean> => {
     if (
       fileTreeMutationTokenRef.current ||
+      workspaceDocumentSaveTokenRef.current ||
       fileTreeController.getActiveWorkspacePath() !== workspacePath
     ) {
       return false;
@@ -779,6 +1005,7 @@ export function AppShell({ services }: { services: AppServices }) {
       !workspacePath ||
       node.workspacePath !== workspacePath ||
       fileTreeMutationTokenRef.current ||
+      workspaceDocumentSaveTokenRef.current ||
       fileTreeController.getActiveWorkspacePath() !== workspacePath
     ) {
       return false;
@@ -1633,12 +1860,22 @@ export function AppShell({ services }: { services: AppServices }) {
               loading={fileTreeLoading}
               mutation={fileTreeMutation}
               error={fileTreeError}
+              document={workspaceDocument}
+              documentDraft={visibleWorkspaceDocumentDraft}
+              documentLoading={workspaceDocumentLoading}
+              documentSaving={workspaceDocumentSaving}
+              documentLoadError={workspaceDocumentLoadError}
+              documentSaveError={workspaceDocumentSaveError}
               onRefresh={() => activeWorkspace && void loadFileTree(activeWorkspace.path, true)}
               onRetry={() => activeWorkspace && void loadFileTree(activeWorkspace.path)}
               onSelect={selectFilePath}
               onCreate={createFileTreeNode}
               onRename={renameFileTreeNode}
               onDelete={deleteFileTreeNode}
+              onDocumentRetry={retryWorkspaceDocument}
+              onDocumentDraftChange={updateWorkspaceDocumentDraft}
+              onDocumentSave={() => void saveWorkspaceDocument()}
+              onDocumentRevert={revertWorkspaceDocument}
             />
           ) : (
             <PlaceholderView view={activeView} />
@@ -1672,6 +1909,34 @@ export function AppShell({ services }: { services: AppServices }) {
       </div>
     </main>
   );
+}
+
+function workspaceDocumentDraftKey(workspacePath: string, nodeId: string): string {
+  return workspacePath + '\u0000' + nodeId;
+}
+
+function pruneWorkspaceDocumentDrafts(
+  drafts: Map<string, WorkspaceDocumentDraft>,
+  snapshot: FileTreeSnapshot,
+): Map<string, WorkspaceDocumentDraft> {
+  const nodeIds = new Set<string>();
+  collectFileTreeNodeIds(snapshot.root, nodeIds);
+  const prefix = snapshot.workspacePath + '\u0000';
+  let next: Map<string, WorkspaceDocumentDraft> | null = null;
+  for (const key of drafts.keys()) {
+    if (!key.startsWith(prefix)) continue;
+    const nodeId = key.slice(prefix.length);
+    if (!nodeIds.has(nodeId)) {
+      next ??= new Map(drafts);
+      next.delete(key);
+    }
+  }
+  return next ?? drafts;
+}
+
+function collectFileTreeNodeIds(node: FileTreeNode, nodeIds: Set<string>): void {
+  nodeIds.add(node.id);
+  node.children.forEach((child) => collectFileTreeNodeIds(child, nodeIds));
 }
 
 function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files'> }) {

@@ -26,9 +26,11 @@
 - Pipeline summaries are accessible selection controls. Selected state, adapter capability, detail loading/error/retry, and the ordered Stage timeline stay inside the 420 px right sidebar.
 - Render Pipeline status/Stage/outcome/source copy through typed presentation catalogs. Missing Tauri ledger fields must say they were not recorded and must never be replaced with invented provider/model/execution data.
 - Long Pipeline cwd, model, run ID, and Stage summary values wrap or scroll locally without increasing root width.
-- The Files view replaces Chat/composer and hides the Pipeline right sidebar. Keep its recursive tree and metadata/actions panes locally scrollable; root stays expanded and long POSIX/Windows paths use `break-all`.
+- The Files view replaces Chat/composer and hides the Pipeline right sidebar. Keep its recursive tree and metadata/document panes locally scrollable; root stays expanded and long POSIX/Windows paths use `break-all`.
 - File browser components own expansion and form state only. AppShell owns the validated snapshot, selected path, loading, mutation, and error projection.
 - File delete uses the injected confirmation port. A cancelled confirmation must not call the service, and all repeat mutation/refresh actions stay disabled while busy.
+- File documents render through `WorkspaceDocumentPane`: text/Markdown/code share explicit dirty/save/revert state, Markdown uses the shared strict renderer, code uses a bounded textarea/gutter, and image/unsupported content remains read-only.
+- Ctrl/Cmd+S is intercepted only for a dirty editable selected document. Editors, images, long lines, preview tables/diagrams, and paths must overflow locally without increasing root width.
 - Do not nest decorative cards inside cards.
 - Ensure long filesystem paths use wrapping such as `break-all`.
 

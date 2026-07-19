@@ -17,6 +17,21 @@ const workspace: Workspace = {
 
 const defaultSnapshot = initialFileTreeFixtures.find((item) => item.workspacePath === workspace.path)!;
 
+function emptyDocumentProps() {
+  return {
+    document: null,
+    documentDraft: null,
+    documentLoading: false,
+    documentSaving: false,
+    documentLoadError: null,
+    documentSaveError: null,
+    onDocumentRetry: vi.fn(),
+    onDocumentDraftChange: vi.fn(),
+    onDocumentSave: vi.fn(),
+    onDocumentRevert: vi.fn(),
+  };
+}
+
 function renderView(overrides: Partial<ComponentProps<typeof WorkspaceFilesView>> = {}) {
   const props: ComponentProps<typeof WorkspaceFilesView> = {
     workspace,
@@ -26,6 +41,7 @@ function renderView(overrides: Partial<ComponentProps<typeof WorkspaceFilesView>
     loading: false,
     mutation: null,
     error: null,
+    ...emptyDocumentProps(),
     onRefresh: vi.fn(),
     onRetry: vi.fn(),
     onSelect: vi.fn(),
@@ -50,7 +66,7 @@ describe('WorkspaceFilesView', () => {
 
     rerender(<WorkspaceFilesView {...props} selectedPath="/mock/workspace/src/app/AppShell.tsx" />);
     expect(screen.getByRole('heading', { name: 'AppShell.tsx' })).toBeInTheDocument();
-    expect(screen.getByText('文件内容预览与编辑将在 W03 提供；W02 仅展示文件树与元数据。')).toBeInTheDocument();
+    expect(screen.getByText('文档尚未加载。')).toBeInTheDocument();
   });
 
   it('shows loading, error/retry, unavailable, and empty-directory states', () => {
@@ -59,6 +75,7 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByText('正在加载文件树')).toBeInTheDocument();
 
     rerender(<WorkspaceFilesView
+      {...emptyDocumentProps()}
       workspace={workspace}
       snapshot={null}
       capabilities={mockFileTreeCapabilities}
@@ -78,6 +95,7 @@ describe('WorkspaceFilesView', () => {
 
     const missing = { ...workspace, status: 'missing' as const };
     rerender(<WorkspaceFilesView
+      {...emptyDocumentProps()}
       workspace={missing}
       snapshot={null}
       capabilities={mockFileTreeCapabilities}
@@ -97,6 +115,7 @@ describe('WorkspaceFilesView', () => {
     const empty = cloneFileTreeSnapshot(initialFileTreeFixtures.find((item) => item.workspacePath === '/home/user/projects/legacy-project')!);
     const emptyWorkspace = { ...workspace, id: 'legacy', name: 'legacy-project', path: empty.workspacePath, kind: 'history' as const };
     rerender(<WorkspaceFilesView
+      {...emptyDocumentProps()}
       workspace={emptyWorkspace}
       snapshot={empty}
       capabilities={mockFileTreeCapabilities}
@@ -150,6 +169,7 @@ describe('WorkspaceFilesView', () => {
     expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ path: selected.path }));
 
     rerender(<WorkspaceFilesView
+      {...emptyDocumentProps()}
       workspace={workspace}
       snapshot={cloneFileTreeSnapshot(defaultSnapshot)}
       capabilities={mockFileTreeCapabilities}
@@ -167,6 +187,18 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByRole('button', { name: '刷新文件树' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '新建文件' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '新建文件夹' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '重命名' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '删除' })).toBeDisabled();
+  });
+
+  it('locks selection and tree mutations while an explicit document save is pending', () => {
+    renderView({
+      selectedPath: '/mock/workspace/README.md',
+      documentSaving: true,
+    });
+    expect(screen.getByRole('button', { name: '选择 package.json' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '刷新文件树' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '新建文件' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '重命名' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '删除' })).toBeDisabled();
   });

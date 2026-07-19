@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Workspace } from '../../domain/workspace';
+import type { WorkspaceDocument } from '../../domain/workspaceDocument';
 import {
   findFileTreeNode,
   type FileTreeCapabilities,
@@ -22,6 +23,7 @@ import {
   type FileTreeNodeKind,
   type FileTreeSnapshot,
 } from '../../domain/fileTree';
+import { WorkspaceDocumentPane } from './WorkspaceDocumentPane';
 
 export type FileTreeMutationAction = 'create' | 'rename' | 'delete';
 
@@ -35,12 +37,22 @@ export function WorkspaceFilesView({
   loading,
   mutation,
   error,
+  document,
+  documentDraft,
+  documentLoading,
+  documentSaving,
+  documentLoadError,
+  documentSaveError,
   onRefresh,
   onRetry,
   onSelect,
   onCreate,
   onRename,
   onDelete,
+  onDocumentRetry,
+  onDocumentDraftChange,
+  onDocumentSave,
+  onDocumentRevert,
 }: {
   workspace: Workspace | null;
   snapshot: FileTreeSnapshot | null;
@@ -49,12 +61,22 @@ export function WorkspaceFilesView({
   loading: boolean;
   mutation: FileTreeMutationAction | null;
   error: string | null;
+  document: WorkspaceDocument | null;
+  documentDraft: string | null;
+  documentLoading: boolean;
+  documentSaving: boolean;
+  documentLoadError: string | null;
+  documentSaveError: string | null;
   onRefresh: () => void;
   onRetry: () => void;
   onSelect: (path: string) => void;
   onCreate: (parentPath: string, kind: FileTreeNodeKind, name: string) => Promise<boolean>;
   onRename: (path: string, name: string) => Promise<boolean>;
   onDelete: (node: FileTreeNode) => Promise<boolean>;
+  onDocumentRetry: () => void;
+  onDocumentDraftChange: (content: string) => void;
+  onDocumentSave: () => void;
+  onDocumentRevert: () => void;
 }) {
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
   const [formMode, setFormMode] = useState<FileFormMode>(null);
@@ -70,7 +92,7 @@ export function WorkspaceFilesView({
     if (selectedNode?.parentPath) return findFileTreeNode(snapshot.root, selectedNode.parentPath);
     return snapshot.root;
   }, [selectedNode, snapshot]);
-  const busy = loading || mutation !== null || formSubmitting;
+  const busy = loading || mutation !== null || formSubmitting || documentSaving;
 
   useEffect(() => {
     setExpandedPaths((current) => {
@@ -203,6 +225,7 @@ export function WorkspaceFilesView({
                   depth={0}
                   selectedPath={selectedPath}
                   expandedPaths={expandedPaths}
+                  selectionDisabled={documentSaving}
                   onToggle={toggleExpanded}
                   onSelect={onSelect}
                 />
@@ -298,13 +321,27 @@ export function WorkspaceFilesView({
                 </form>
               ) : null}
 
-              <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-[12px] leading-5 text-slate-500">
-                {selectedNode.kind === 'file'
-                  ? '文件内容预览与编辑将在 W03 提供；W02 仅展示文件树与元数据。'
-                  : selectedNode.children.length === 0
+              {selectedNode.kind === 'file' ? (
+                <WorkspaceDocumentPane
+                  node={selectedNode}
+                  document={document}
+                  draft={documentDraft}
+                  loading={documentLoading}
+                  saving={documentSaving}
+                  loadError={documentLoadError}
+                  saveError={documentSaveError}
+                  onRetry={onDocumentRetry}
+                  onDraftChange={onDocumentDraftChange}
+                  onSave={onDocumentSave}
+                  onRevert={onDocumentRevert}
+                />
+              ) : (
+                <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-[12px] leading-5 text-slate-500">
+                  {selectedNode.children.length === 0
                     ? '这是一个空文件夹，可以在此创建文件或子文件夹。'
                     : `包含 ${selectedNode.children.length} 个直接子节点。`}
-              </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex min-h-60 items-center justify-center text-center text-[12px] leading-5 text-slate-500">
@@ -322,6 +359,7 @@ function FileTreeRow({
   depth,
   selectedPath,
   expandedPaths,
+  selectionDisabled,
   onToggle,
   onSelect,
 }: {
@@ -329,6 +367,7 @@ function FileTreeRow({
   depth: number;
   selectedPath: string | null;
   expandedPaths: ReadonlySet<string>;
+  selectionDisabled: boolean;
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
 }) {
@@ -363,6 +402,7 @@ function FileTreeRow({
         <button
           className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
           onClick={() => onSelect(node.path)}
+          disabled={selectionDisabled}
           aria-label={`选择 ${node.name}`}
           aria-pressed={selected}
           title={node.path}
@@ -386,6 +426,7 @@ function FileTreeRow({
               depth={depth + 1}
               selectedPath={selectedPath}
               expandedPaths={expandedPaths}
+              selectionDisabled={selectionDisabled}
               onToggle={onToggle}
               onSelect={onSelect}
             />

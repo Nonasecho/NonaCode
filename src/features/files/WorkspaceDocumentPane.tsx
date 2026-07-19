@@ -1,0 +1,286 @@
+import { useEffect, useRef, useState, type UIEvent } from 'react';
+import { AlertCircle, FileQuestion, ImageOff, Loader2, RotateCcw, Save } from 'lucide-react';
+import type { FileTreeNode } from '../../domain/fileTree';
+import type { WorkspaceDocument } from '../../domain/workspaceDocument';
+import { StrictMarkdownContent } from '../../shared/markdown/MarkdownContent';
+
+const MAX_VISIBLE_LINE_NUMBERS = 1_000;
+
+export interface WorkspaceDocumentPaneProps {
+  node: FileTreeNode;
+  document: WorkspaceDocument | null;
+  draft: string | null;
+  loading: boolean;
+  saving: boolean;
+  loadError: string | null;
+  saveError: string | null;
+  onRetry: () => void;
+  onDraftChange: (content: string) => void;
+  onSave: () => void;
+  onRevert: () => void;
+}
+
+export function WorkspaceDocumentPane({
+  node,
+  document,
+  draft,
+  loading,
+  saving,
+  loadError,
+  saveError,
+  onRetry,
+  onDraftChange,
+  onSave,
+  onRevert,
+}: WorkspaceDocumentPaneProps) {
+  const [markdownMode, setMarkdownMode] = useState<'edit' | 'preview'>('preview');
+  const [imageFailed, setImageFailed] = useState(false);
+  const editableDraft = draft ?? document?.content ?? '';
+  const dirty = Boolean(document?.editable && editableDraft !== document.content);
+
+  useEffect(() => {
+    setMarkdownMode('preview');
+    setImageFailed(false);
+  }, [document?.nodeId, document?.revision]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        document?.editable
+        && dirty
+        && !saving
+        && (event.ctrlKey || event.metaKey)
+        && event.key.toLocaleLowerCase() === 's'
+      ) {
+        event.preventDefault();
+        onSave();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [dirty, document?.editable, onSave, saving]);
+
+  if (loading && !document) {
+    return (
+      <div className="mt-5 flex min-h-52 items-center justify-center gap-2 rounded-[8px] border border-slate-200 bg-slate-50 text-[12px] text-slate-500" role="status">
+        <Loader2 size={16} className="animate-spin" />
+        正在加载文档
+      </div>
+    );
+  }
+
+  if (loadError && !document) {
+    return (
+      <div className="mt-5 rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-[12px] text-rose-700" role="alert">
+        <div className="flex items-start gap-2">
+          <AlertCircle size={16} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 flex-1 break-words">{loadError}</span>
+        </div>
+        <button
+          type="button"
+          className="mt-3 rounded-[6px] border border-rose-200 bg-white px-3 py-1.5 font-medium hover:bg-rose-100"
+          onClick={onRetry}
+        >
+          重试加载文档
+        </button>
+      </div>
+    );
+  }
+
+  if (!document) {
+    return (
+      <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-[12px] text-slate-500">
+        文档尚未加载。
+      </div>
+    );
+  }
+
+  if (document.nodeId !== node.id || document.path !== node.path) {
+    return (
+      <div className="mt-5 rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-5 text-[12px] text-amber-700" role="alert">
+        当前文档与所选文件不匹配，请重新加载。
+      </div>
+    );
+  }
+
+  if (document.kind === 'image') {
+    return (
+      <div className="mt-5 min-w-0 overflow-hidden rounded-[8px] border border-slate-200 bg-slate-50">
+        <div className="border-b border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500">
+          只读图片 · {document.mimeType} · {document.image?.width ?? 0} × {document.image?.height ?? 0}
+        </div>
+        {document.image && !imageFailed ? (
+          <div className="flex min-h-52 items-center justify-center overflow-auto p-4">
+            <img
+              src={document.image.src}
+              alt={document.image.alt}
+              className="block max-h-[520px] max-w-full rounded-[7px] border border-slate-200 object-contain shadow-sm"
+              onError={() => setImageFailed(true)}
+            />
+          </div>
+        ) : (
+          <div className="flex min-h-52 items-center justify-center gap-2 p-4 text-[12px] text-slate-500" role="img" aria-label={document.image?.alt ?? node.name}>
+            <ImageOff size={18} />
+            图片无法加载
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (document.kind === 'unsupported') {
+    return (
+      <div className="mt-5 flex min-h-40 items-center gap-3 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 p-4 text-[12px] text-slate-600">
+        <FileQuestion size={20} className="shrink-0 text-slate-400" />
+        <div>
+          <p className="font-medium text-slate-700">暂不支持预览此文件</p>
+          <p className="mt-1 break-all text-[11px] text-slate-500">{document.mimeType} · {document.sizeBytes} bytes · 只读</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 min-w-0 overflow-hidden rounded-[8px] border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2 text-[11px]">
+          <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+            {document.language ?? document.kind}
+          </span>
+          <span className={dirty ? 'font-medium text-amber-700' : 'text-emerald-700'}>
+            {dirty ? '已修改，尚未保存' : '已保存'}
+          </span>
+          {saving ? <span className="inline-flex items-center gap-1 text-sky-700"><Loader2 size={12} className="animate-spin" />正在保存</span> : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={onRevert}
+            disabled={!dirty || saving}
+            aria-label="还原更改"
+          >
+            <RotateCcw size={13} />还原
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-sky-600 px-2.5 text-[11px] font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={onSave}
+            disabled={!dirty || saving}
+            aria-label="保存文件"
+          >
+            <Save size={13} />保存
+          </button>
+        </div>
+      </div>
+
+      {saveError ? (
+        <div className="border-b border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700" role="alert">
+          {saveError}
+        </div>
+      ) : null}
+
+      {document.kind === 'markdown' ? (
+        <>
+          <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2" role="group" aria-label="Markdown 模式">
+            <button
+              type="button"
+              className={markdownMode === 'edit' ? 'document-mode-button document-mode-active' : 'document-mode-button'}
+              onClick={() => setMarkdownMode('edit')}
+              aria-pressed={markdownMode === 'edit'}
+            >
+              编辑
+            </button>
+            <button
+              type="button"
+              className={markdownMode === 'preview' ? 'document-mode-button document-mode-active' : 'document-mode-button'}
+              onClick={() => setMarkdownMode('preview')}
+              aria-pressed={markdownMode === 'preview'}
+            >
+              预览
+            </button>
+          </div>
+          {markdownMode === 'preview' ? (
+            <div className="max-h-[520px] min-h-52 overflow-auto p-4" data-testid="markdown-preview-scroll-pane">
+              <StrictMarkdownContent content={editableDraft} />
+            </div>
+          ) : (
+            <DocumentTextarea
+              name={node.name}
+              value={editableDraft}
+              disabled={saving}
+              onChange={onDraftChange}
+              code={false}
+            />
+          )}
+        </>
+      ) : (
+        <DocumentTextarea
+          name={node.name}
+          value={editableDraft}
+          disabled={saving}
+          onChange={onDraftChange}
+          code={document.kind === 'code'}
+        />
+      )}
+    </div>
+  );
+}
+
+function DocumentTextarea({
+  name,
+  value,
+  disabled,
+  onChange,
+  code,
+}: {
+  name: string;
+  value: string;
+  disabled: boolean;
+  onChange: (content: string) => void;
+  code: boolean;
+}) {
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const lineCount = Math.max(1, value.split('\n').length);
+  const visibleLineCount = Math.min(lineCount, MAX_VISIBLE_LINE_NUMBERS);
+  const lineNumbers = Array.from({ length: visibleLineCount }, (_, index) => index + 1);
+
+  const synchronizeGutter = (event: UIEvent<HTMLTextAreaElement>) => {
+    if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop;
+  };
+
+  return (
+    <div className="relative min-h-52 max-h-[520px] min-w-0 overflow-hidden bg-white">
+      {value.length === 0 ? (
+        <span className={`pointer-events-none absolute top-3 z-10 text-[11px] text-slate-400 ${code ? 'left-16' : 'left-4'}`}>
+          此文件为空，可以开始输入。
+        </span>
+      ) : null}
+      <div className="flex min-h-52 max-h-[520px] min-w-0">
+        {code ? (
+          <div
+            ref={gutterRef}
+            data-testid="code-line-gutter"
+            className="max-h-[520px] w-12 shrink-0 overflow-hidden border-r border-slate-200 bg-slate-50 py-3 pr-2 text-right font-mono text-[11px] leading-5 text-slate-400"
+            aria-hidden="true"
+          >
+            {lineNumbers.map((line) => <div key={line}>{line}</div>)}
+            {lineCount > MAX_VISIBLE_LINE_NUMBERS ? <div>…</div> : null}
+          </div>
+        ) : null}
+        <textarea
+          className={code
+            ? 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto whitespace-pre p-3 font-mono text-[12px] leading-5 text-slate-800 outline-none'
+            : 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto p-3 text-[13px] leading-6 text-slate-800 outline-none'}
+          aria-label={'编辑 ' + name}
+          value={value}
+          disabled={disabled}
+          spellCheck={!code}
+          wrap={code ? 'off' : 'soft'}
+          onScroll={code ? synchronizeGutter : undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
+    </div>
+  );
+}

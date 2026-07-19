@@ -1,0 +1,42 @@
+{
+  "id": "mock-workspace-editor-ui",
+  "name": "mock-workspace-editor-ui",
+  "title": "Mock 工作空间预览与编辑表面",
+  "description": "在 W02 typed 文件树之上实现 workspace-scoped 确定性 Mock 文本、Markdown、图片与代码预览/编辑/保存表面，不引入真实文件系统、Git 或通用 Dock。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-workspace-editor",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-19",
+  "completedAt": null,
+  "branch": "feat/mock-workspace-editor-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/fileTree.ts",
+    "src/services/MockFileTreeService.ts",
+    "src/features/files/WorkspaceFilesView.tsx",
+    "src/features/chat/ChatMessageContent.tsx",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx"
+  ],
+  "notes": "W03；实现 Mock 文本/Markdown/代码编辑与图片预览、显式保存/还原和脏状态。图片编辑、autosave、真实文件系统、Git、Dock 与多标签页延期。",
+  "meta": {
+    "roadmap_id": "W03",
+    "depends_on": [
+      "W02"
+    ],
+    "unlocks": [],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock workspace editor and previews",
+    "required_trailer": "Task-Id: W03"
+  }
+}

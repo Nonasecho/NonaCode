@@ -15,7 +15,8 @@
 - `chatContextState` and `chatContextActionPending` project only the active scope. `MockChatContextService` owns generation/checkpoints/pending state, `ChatContextController` owns list/action/follow epochs, and `contextCompactionScopesRef` keeps one compaction flight per scope.
 - `responseActive` may remain true internally through the terminal-to-context transition so queue drain cannot race. `assistantResponseActive` is derived from the live message and is the value passed to the composer for queue/stop rendering.
 - `creatingPipeline` belongs only to the Right Sidebar Pipeline workflow; Chat composer send state is feature-local and must not create a Pipeline.
-- `fileTreeSnapshot`, `selectedFilePath`, `fileTreeLoading`, `fileTreeMutation`, and `fileTreeError` project only the active Files workspace. `FileTreeController` owns independent read/mutation epochs; `MockFileTreeService` owns canonical per-workspace trees.
+- `fileTreeSnapshot`, `selectedFilePath`, `fileTreeLoading`, `fileTreeMutation`, and `fileTreeError` project only the active Files workspace. `FileTreeController` owns independent read/mutation epochs.
+- `workspaceDocument`, load/save/error state, and `workspaceDocumentDrafts` project the selected file. `WorkspaceDocumentController` owns independent load/save epochs; `MockWorkspaceFileStore` is canonical for both trees and documents.
 - There is no global store or server-state cache.
 
 ## Rules
@@ -35,6 +36,8 @@
 - Derive display-only values in render unless the computation becomes expensive or repeated.
 - Workspace changes clear visible file snapshot/selection/error immediately and invalidate both file epochs. Files view entry reloads canonical data; a current refresh preserves selection only while its path still exists.
 - UI-only file expansion/form state stays in `WorkspaceFilesView` and must never mutate a `FileTreeSnapshot`. Mutation results atomically replace snapshot and next selection.
+- Document drafts are keyed by `(workspacePath, nodeId)` and retain `content` plus `baseRevision`. Rename preserves the key; delete/refresh prune absent IDs; save success replaces document/tree together and removes the draft; failure keeps it.
+- Clear the visible document before loading a new selected file. Directories do not call the document service. Saving locks workspace/file selection and tree mutations so a committed current save cannot be discarded by a scope change.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 
 ## Anti-Patterns

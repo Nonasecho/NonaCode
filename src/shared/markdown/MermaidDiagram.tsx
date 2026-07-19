@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-type DiagramState =
+export type DiagramState =
   | { status: 'loading'; svg: null }
   | { status: 'ready'; svg: string }
   | { status: 'error'; svg: null };

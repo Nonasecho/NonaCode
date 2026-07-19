@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code defines file-tree paths/nodes, changes seeded workspace trees, performs tree mutations, coordinates file-tree requests, renders the Files view, or composes a future filesystem adapter. W02 is Mock-first: it owns navigation and basic metadata mutations, while W03 owns file content preview/editing and W04 owns Git state.
+Use this contract whenever frontend code defines file-tree paths/nodes, changes seeded workspace trees, performs tree mutations, coordinates file-tree requests, renders the Files view, or composes a future filesystem adapter. W02 owns navigation and metadata mutations; W03 extends the same stable nodes through `workspace-document-contract.md`; W04 owns Git state.
 
 ## 2. Signatures
 
@@ -51,18 +51,18 @@ interface FileTreeCapabilities {
 - The root is an immutable directory whose path equals `snapshot.workspacePath`, whose `parentPath` is `null`, and whose identity survives all descendant mutations. Create may target the root; rename/delete may not target it.
 - Names are trimmed single segments. Empty names, `.`, `..`, `/`, `\\`, and Windows drive-qualified names are invalid. POSIX sibling comparison is case-sensitive; Windows sibling comparison is case-insensitive.
 - Directory children are sorted by kind (directories first), then a deterministic path-style name key, then stable ID. IDs and paths are unique across the entire snapshot; every descendant path must equal `join(parent.path, node.name)`.
-- `src/mocks/fixtures/fileTreeFixtures.ts` is the only owner of seeded business trees and Mock capability metadata. It provides nested default, POSIX, long-path Windows, and empty available workspace snapshots.
-- `MockFileTreeService` owns a private canonical clone per workspace and instance. Every public result is detached. Successful mutations increment revision exactly once; failures leave the canonical tree and revision unchanged.
+- `src/mocks/fixtures/fileTreeFixtures.ts` owns seeded tree shape and Mock tree capability metadata. `workspaceDocumentFixtures.ts` owns the aligned payload/size source for every file node.
+- `MockWorkspaceFileStore` owns canonical trees and documents. `MockFileTreeService` owns operation events/delays/errors and delegates mutations to that shared store. Every public result is detached; failures leave canonical state unchanged.
 - Runtime-created IDs and timestamps come from the shared `ScenarioRuntime`. Operation keys are `fileTree.load`, `fileTree.refresh`, `fileTree.create`, `fileTree.rename`, and `fileTree.delete`; reads and mutations use deterministic delays.
-- Rename retains node/descendant IDs and rewrites the renamed node plus every descendant `path`/`parentPath`. Recursive delete removes the whole subtree. Create/rename select the affected node; delete selects the deleted node's former parent.
+- Rename retains node/descendant IDs and rewrites the renamed node plus every descendant `path`/`parentPath`. Recursive delete removes the whole subtree and its document payloads. Create file initializes an empty payload; create/rename select the affected node; delete selects the former parent.
 - `FileTreeController` owns independent read and mutation epochs. Workspace changes invalidate both. A newer read replaces an older read; a newer mutation replaces an older mutation; reads and mutations do not invalidate each other.
 - The controller validates the returned workspace, complete snapshot, and `selectedPath` before AppShell receives current data. A stale success or rejection returns `null` without validating or surfacing the obsolete result.
 - `createAppServices` composes `MockFileTreeService` for both browser and Tauri runtime until an approved real filesystem command/adapter exists. Do not add placeholder Tauri invokes.
-- `AppShell` owns canonical visible snapshot, selected path, loading, mutation, and error state. Workspace change clears them immediately. File view entry loads the active available workspace; refresh preserves selection only when it still exists.
+- `AppShell` owns canonical visible snapshot, selected path, loading, mutation, and error state plus the W03 selected document/draft projection. Workspace change clears visible tree/document state immediately. File view entry loads the active available workspace; refresh preserves selection/draft only while stable identity exists.
 - `WorkspaceFilesView` owns expansion and form state only. Root is always expanded. Component expansion must never mutate the service snapshot.
 - Files is a first-class `AppView` available from expanded and collapsed navigation. It replaces Chat/composer and hides the Pipeline right sidebar. It is not a Dock tab implementation.
 - Delete confirmation uses the injected `ConfirmPort`. Cancellation must not call `FileTreeService.delete`. While a mutation or form submission is pending, repeat create/rename/delete/refresh actions are disabled.
-- W02 renders metadata and an explicit W03 deferral message only. It must not read, synthesize, preview, or edit content, and must not add Git fields to `FileTreeNode`.
+- Files renders metadata/actions for directories and delegates files to the typed W03 document surface. Content never enters `FileTreeNode`, and Git fields remain out of scope.
 
 ## 4. Validation & Error Matrix
 
@@ -97,7 +97,7 @@ interface FileTreeCapabilities {
 - Domain: POSIX/Windows join/base/parent behavior, traversal and separator rejection, sibling comparison, deterministic ordering, deep clone isolation, lookup, global ID/path uniqueness, parent ownership, file/directory invariants, and root invariants.
 - Mock service: capabilities, nested/empty/Windows/POSIX fixtures, load/refresh event keys, detached results, create file/folder, empty-root creation, recursive rename/delete, revision increments, root/file-parent rejection, path-style collisions, injected errors, reset, and instance isolation.
 - Controller: active-scope rejection, detached current reads/mutations, invalid returned scope/tree/selection, read replacement, mutation replacement, workspace-switch stale success/failure, and read/mutation epoch independence.
-- Component: accessible tree/expand/select controls, empty directory, loading/error/retry, create/rename submit/cancel, delete delegation, busy locks, unavailable workspace, W03 deferral copy, and long-path/local-scroll classes.
+- Component: accessible tree/expand/select controls, empty directory, loading/error/retry, create/rename submit/cancel, delete delegation, document-save busy locks, unavailable workspace, document delegation, and long-path/local-scroll classes.
 - AppShell: expanded/collapsed Files navigation, Chat/composer/Pipeline hiding, create/rename, delete confirm cancel/accept, workspace reload, late old-workspace isolation, and return-to-workbench regression.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, 1440x900 and 1024x768 overflow checks, and Mock-backed `pnpm tauri build --debug --no-bundle`.
 

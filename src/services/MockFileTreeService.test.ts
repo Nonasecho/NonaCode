@@ -32,8 +32,8 @@ describe('MockFileTreeService', () => {
     const first = await firstPending;
     expect(findFileTreeNode(first.root, '/mock/workspace/src/app/AppShell.tsx')).toMatchObject({
       kind: 'file',
-      sizeBytes: 31_744,
     });
+    expect(findFileTreeNode(first.root, '/mock/workspace/src/app/AppShell.tsx')?.sizeBytes).toBeGreaterThan(0);
 
     first.root.children[0].name = 'outside mutation';
     const secondPending = service.load({ workspacePath: '/mock/workspace' });

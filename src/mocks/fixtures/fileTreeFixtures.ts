@@ -8,6 +8,7 @@ import {
   type FileTreeCapabilities,
   type FileTreeSnapshot,
 } from '../../domain/fileTree';
+import { workspaceDocumentFixtureSizeBytes } from './workspaceDocumentFixtures';
 
 interface FileTreeNodeSeed {
   id: string;
@@ -29,25 +30,27 @@ export const mockFileTreeCapabilities: FileTreeCapabilities = {
 export const initialFileTreeFixtures: readonly FileTreeSnapshot[] = [
   createFileTreeFixture('/mock/workspace', '/', 'file-root-default', 'workspace', [
     directory('file-dir-assets', 'assets', [
-      file('file-asset-overview', 'product-overview.png', 245_760),
+      documentFile('file-asset-overview', 'history-search.png'),
     ]),
     directory('file-dir-config', 'config', [
-      file('file-config-agents', 'agents.json', 2_184),
-      file('file-config-workspace', 'workspace.toml', 947),
+      documentFile('file-config-agents', 'agents.json'),
+      documentFile('file-config-workspace', 'workspace.toml'),
     ]),
     directory('file-dir-src', 'src', [
       directory('file-dir-app', 'app', [
-        file('file-app-shell', 'AppShell.tsx', 31_744),
-        file('file-app-services', 'createAppServices.ts', 6_842),
+        documentFile('file-app-shell', 'AppShell.tsx'),
+        documentFile('file-app-services', 'createAppServices.ts'),
       ]),
       directory('file-dir-domain', 'domain', [
-        file('file-domain-pipeline', 'pipeline.ts', 8_624),
-        file('file-domain-workspace', 'workspace.ts', 3_216),
+        documentFile('file-domain-pipeline', 'pipeline.ts'),
+        documentFile('file-domain-workspace', 'workspace.ts'),
       ]),
-      file('file-src-main', 'main.tsx', 1_392),
+      documentFile('file-src-main', 'main.tsx'),
     ]),
-    file('file-root-readme', 'README.md', 4_096),
-    file('file-root-package', 'package.json', 2_731),
+    documentFile('file-root-archive', 'snapshot.bin'),
+    documentFile('file-root-notes', 'notes.txt'),
+    documentFile('file-root-package', 'package.json'),
+    documentFile('file-root-readme', 'README.md'),
   ]),
   createFileTreeFixture(
     '/home/user/projects/posix-project',
@@ -56,12 +59,12 @@ export const initialFileTreeFixtures: readonly FileTreeSnapshot[] = [
     'posix-project',
     [
       directory('file-posix-src', 'src', [
-        file('file-posix-index', 'index.ts', 1_024),
+        documentFile('file-posix-index', 'index.ts'),
       ]),
       directory('file-posix-tests', 'tests', [
-        file('file-posix-test', 'index.test.ts', 2_048),
+        documentFile('file-posix-test', 'index.test.ts'),
       ]),
-      file('file-posix-readme', 'README.md', 768),
+      documentFile('file-posix-readme', 'README.md'),
     ],
   ),
   createFileTreeFixture(
@@ -74,16 +77,15 @@ export const initialFileTreeFixtures: readonly FileTreeSnapshot[] = [
         directory('file-windows-features', 'features', [
           directory('file-windows-workspace', 'workspace-management', [
             directory('file-windows-components', 'components', [
-              file(
+              documentFile(
                 'file-windows-long',
                 'WorkspaceSelectionAndRecoveryPanelWithLongName.tsx',
-                18_432,
               ),
             ]),
           ]),
         ]),
       ]),
-      file('file-windows-readme', 'README.md', 1_536),
+      documentFile('file-windows-readme', 'README.md'),
     ],
   ),
   createFileTreeFixture(
@@ -178,4 +180,8 @@ function directory(
 
 function file(id: string, name: string, sizeBytes: number): FileTreeNodeSeed {
   return { id, name, kind: 'file', sizeBytes };
+}
+
+function documentFile(id: string, name: string): FileTreeNodeSeed {
+  return file(id, name, workspaceDocumentFixtureSizeBytes(id));
 }

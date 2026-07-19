@@ -16,8 +16,9 @@ src/
 ├── services/               # Mock and Tauri service implementations
 ├── features/               # focused controllers and view components by product surface
 ├── mocks/
-│   └── fixtures/           # deterministic Mock business objects and factories
-├── shared/                 # cross-cutting errors and generic utility types
+│   ├── fixtures/           # deterministic Mock business objects and factories
+│   └── MockWorkspaceFileStore.ts # canonical Mock tree/document state
+├── shared/                 # cross-cutting errors, generic types, shared Markdown
 ├── styles/
 └── test/
 ```
@@ -33,6 +34,9 @@ src/
 - `src/services/Mock*.ts`: Mock implementations; deterministic scenario runtime is introduced by F02.
 - `src/features/files/**`: FileTreeController plus the recursive Files view; no fixture or host-filesystem ownership.
 - `src/mocks/fixtures/fileTreeFixtures.ts`: seeded file-tree business objects and runtime node factory.
+- `src/domain/workspaceDocument.ts` and `src/contracts/WorkspaceDocumentService.ts`: content DTO/validation and replaceable load/save port.
+- `src/mocks/fixtures/workspaceDocumentFixtures.ts`: seeded editable/image/unsupported payloads aligned by file node ID.
+- `src/shared/markdown/**`: the one strict Markdown/Mermaid renderer imported by Chat and Files.
 - `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
 - Build config remains at the repository root.
 

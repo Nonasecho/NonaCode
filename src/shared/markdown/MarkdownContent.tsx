@@ -1,0 +1,154 @@
+import { Children, isValidElement, useEffect, useState, type ReactNode } from 'react';
+import { ExternalLink, ImageOff } from 'lucide-react';
+import ReactMarkdown, { type Components, type UrlTransform } from 'react-markdown';
+import rehypeKatex from 'rehype-katex';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import 'katex/dist/katex.min.css';
+import { MermaidDiagram } from './MermaidDiagram';
+
+export function StrictMarkdownContent({ content }: { content: string }) {
+  return (
+    <div className="min-w-0 break-words text-[13px] leading-6 text-slate-700">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        components={markdownComponents}
+        urlTransform={safeMarkdownUrl}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+const safeMarkdownUrl: UrlTransform = (url, key) => {
+  const value = url.trim();
+  if (!value || /[\u0000-\u001f\u007f]/.test(value)) {
+    return '';
+  }
+  if (value.startsWith('//')) {
+    return `https:${value}`;
+  }
+  if (/^(?:#|\/(?!\/)|\.\.?\/)/.test(value) || !/^[a-z][a-z\d+.-]*:/i.test(value)) {
+    return value;
+  }
+
+  const scheme = value.slice(0, value.indexOf(':')).toLocaleLowerCase();
+  if (key === 'src') {
+    return scheme === 'http' || scheme === 'https' ? value : '';
+  }
+  return ['http', 'https', 'mailto'].includes(scheme) ? value : '';
+};
+
+const markdownComponents: Components = {
+  h1: ({ children }) => <h1 className="mb-3 mt-5 text-[18px] font-semibold text-slate-950">{children}</h1>,
+  h2: ({ children }) => <h2 className="mb-2 mt-4 text-[16px] font-semibold text-slate-950">{children}</h2>,
+  h3: ({ children }) => <h3 className="mb-2 mt-4 text-[14px] font-semibold text-slate-900">{children}</h3>,
+  p: ({ children }) => <p className="my-2 whitespace-pre-wrap">{children}</p>,
+  ul: ({ children, className }) => (
+    <ul className={`my-2 space-y-1 pl-5 ${className?.includes('contains-task-list') ? 'list-none pl-1' : 'list-disc'}`}>
+      {children}
+    </ul>
+  ),
+  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5">{children}</ol>,
+  li: ({ children }) => <li className="pl-0.5">{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className="my-3 border-l-2 border-sky-300 bg-sky-50/60 px-3 py-1 text-slate-600">
+      {children}
+    </blockquote>
+  ),
+  a: ({ href, children, ...props }) => {
+    if (!href) {
+      return <span className="text-slate-500 underline decoration-dotted">{children}</span>;
+    }
+    const external = /^https?:\/\//i.test(href);
+    return (
+      <a
+        {...props}
+        href={href}
+        className="inline-flex max-w-full items-baseline gap-1 break-all font-medium text-sky-700 underline decoration-sky-300 underline-offset-2 hover:text-sky-900"
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noopener noreferrer' : undefined}
+      >
+        <span>{children}</span>
+        {external ? <ExternalLink className="inline shrink-0" size={11} aria-hidden="true" /> : null}
+      </a>
+    );
+  },
+  img: ({ src, alt, title }) => <MarkdownImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} title={title} />,
+  pre: ({ children }) => <MarkdownCodeBlock>{children}</MarkdownCodeBlock>,
+  code: ({ children, className, ...props }) => (
+    <code
+      {...props}
+      className={`${className ?? ''} rounded-[4px] bg-slate-100 px-1 py-0.5 font-mono text-[12px] text-slate-900`}
+    >
+      {children}
+    </code>
+  ),
+  table: ({ children }) => (
+    <div className="my-3 max-w-full overflow-x-auto rounded-[6px] border border-slate-200">
+      <table className="w-full min-w-[480px] border-collapse text-left text-[12px]">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-slate-50 text-slate-600">{children}</thead>,
+  th: ({ children }) => <th className="border-b border-slate-200 px-3 py-2 font-semibold">{children}</th>,
+  td: ({ children }) => <td className="border-b border-slate-100 px-3 py-2 align-top last:border-b-0">{children}</td>,
+  hr: () => <hr className="my-4 border-slate-200" />,
+};
+
+function MarkdownCodeBlock({ children }: { children: ReactNode }) {
+  const element = Children.toArray(children).find((child) => isValidElement(child));
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(element)) {
+    return <pre className="my-3 overflow-x-auto rounded-[7px] bg-slate-950 p-3 text-slate-100">{children}</pre>;
+  }
+
+  const source = String(element.props.children ?? '').replace(/\n$/, '');
+  const language = /(?:^|\s)language-([^\s]+)/.exec(element.props.className ?? '')?.[1] ?? '';
+  if (language.toLocaleLowerCase() === 'mermaid') {
+    return <MermaidDiagram source={source} />;
+  }
+
+  return (
+    <div className="my-3 max-w-full overflow-hidden rounded-[7px] border border-slate-800 bg-slate-950">
+      <div className="flex h-8 items-center border-b border-slate-800 px-3 text-[10px] font-medium uppercase text-slate-400">
+        {language || 'code'}
+      </div>
+      <pre className="max-w-full overflow-x-auto p-3 text-[12px] leading-5 text-slate-100">
+        <code className="font-mono">{source}</code>
+      </pre>
+    </div>
+  );
+}
+
+function MarkdownImage({ src, alt, title }: { src: string; alt: string; title?: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <span
+        className="my-3 flex min-h-24 items-center justify-center gap-2 rounded-[7px] border border-dashed border-slate-300 bg-slate-50 px-4 text-[11px] text-slate-500"
+        role="img"
+        aria-label={alt || '图片无法加载'}
+      >
+        <ImageOff size={16} aria-hidden="true" />
+        {alt || '图片无法加载'}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      title={title}
+      loading="lazy"
+      className="my-3 block max-h-[420px] w-auto max-w-full rounded-[7px] border border-slate-200 object-contain"
+      onError={() => setFailed(true)}
+    />
+  );
+}

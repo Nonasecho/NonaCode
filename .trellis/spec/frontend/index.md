@@ -25,6 +25,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Workspace File Tree Contract](./file-tree-contract.md) | Path/tree invariants, Mock mutations, request epochs, and Files view | Active |
+| [Workspace Document and Editor Contract](./workspace-document-contract.md) | Shared tree/document store, revisions, drafts, strict previews, and explicit save | Active |
 | [Conversation Catalog Contract](./conversation-catalog-contract.md) | Workspace-scoped Mock catalog, pagination, mutations, and race handling | Active |
 | [History Search Contract](./history-search-contract.md) | User-only search, cursor pages, locator segments, and stale-result handling | Active |
 | [Chat Transcript Contract](./chat-transcript-contract.md) | Workspace/conversation message pages, canonical fixtures, rich rendering, and race handling | Active |
@@ -41,6 +42,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.
 - Read `file-tree-contract.md` before changing file-tree paths/nodes, Mock file fixtures/service, file request epochs, Files navigation, or file browser UI state.
+- Read `workspace-document-contract.md` before changing document DTOs/fixtures/store/service/controller, Files previews/editors, stable-node drafts, or explicit save behavior.
 - Read `conversation-catalog-contract.md` before changing conversation list/mutation contracts, fixtures, controllers, or sidebar behavior.
 - Read `history-search-contract.md` before changing history query/filter/cursor/locator contracts or search UI state.
 - Read `chat-transcript-contract.md` before changing Chat message identity, transcript pagination, rich message rendering, or C02 locator content rendering.

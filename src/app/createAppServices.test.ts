@@ -16,6 +16,7 @@ import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
+import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -59,6 +60,7 @@ describe('createAppServices', () => {
     expect(services.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
     expect(services.chatContext).toBeInstanceOf(MockChatContextService);
     expect(services.fileTree).toBeInstanceOf(MockFileTreeService);
+    expect(services.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -87,6 +89,7 @@ describe('createAppServices', () => {
     expect(services.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
     expect(services.chatContext).toBeInstanceOf(MockChatContextService);
     expect(services.fileTree).toBeInstanceOf(MockFileTreeService);
+    expect(services.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -159,5 +162,42 @@ describe('createAppServices', () => {
     ));
     expect(segment.targetMessageId).toBe(sent.message.id);
     expect(segment.messages.some((message) => message.id === sent.message.id)).toBe(true);
+  });
+
+  it('shares one canonical workspace file store across tree and document services', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+    const nodeId = 'file-root-readme';
+    const originalPath = '/mock/workspace/README.md';
+    const document = await services.workspaceDocument.load({ workspacePath, nodeId, path: originalPath });
+    const saved = await services.workspaceDocument.save({
+      workspacePath,
+      nodeId,
+      path: originalPath,
+      baseRevision: document.revision,
+      content: '# Shared canonical save',
+    });
+    expect((await services.fileTree.load({ workspacePath })).revision).toBe(saved.snapshot.revision);
+
+    const renamed = await services.fileTree.rename({
+      workspacePath,
+      path: originalPath,
+      name: 'GUIDE.md',
+    });
+    const nextPath = renamed.selectedPath;
+    await expect(services.workspaceDocument.load({ workspacePath, nodeId, path: nextPath })).resolves.toMatchObject({
+      nodeId,
+      path: nextPath,
+      name: 'GUIDE.md',
+      content: '# Shared canonical save',
+    });
   });
 });

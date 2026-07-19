@@ -40,7 +40,8 @@
     "07-18-mock-chat-tool-approval-ui",
     "07-19-mock-chat-compaction-ui",
     "07-19-mock-pipeline-list-detail-ui",
-    "07-19-mock-file-browser-ui"
+    "07-19-mock-file-browser-ui",
+    "07-19-mock-workspace-editor-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [
