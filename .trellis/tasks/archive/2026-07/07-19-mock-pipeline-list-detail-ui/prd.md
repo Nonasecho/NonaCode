@@ -41,7 +41,7 @@ Turn the existing Pipeline Ledger sidebar into a deterministic, readable master-
 - [x] Existing Pipeline create/refresh behavior and C01-C07 Chat/workspace interactions remain green.
 - [x] 1440x900 and 1024x768 visual checks show usable list/detail/timeline surfaces, wrapped long content, zero root horizontal overflow, and no Chat composer/queue/tool overlap.
 - [x] A dedicated English Pipeline list/detail executable contract is added and relevant existing frontend specs are synchronized.
-- [ ] `pnpm check:hardcoding`, focused Pipeline tests, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri desktop smoke, and post-merge master regression all pass.
+- [x] `pnpm check:hardcoding`, focused Pipeline tests, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri desktop smoke, and post-merge master regression all pass.
 
 ## Out of Scope
 
