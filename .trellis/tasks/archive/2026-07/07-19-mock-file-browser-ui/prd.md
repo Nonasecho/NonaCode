@@ -42,7 +42,7 @@ Add a deterministic, workspace-scoped file browser where users can navigate a ty
 - [x] W03 preview/editor, W04 Git, T01 dock, C04 attachment, and existing Workspace/Pipeline/Chat behavior remain outside the mutation boundary and green.
 - [x] 1440x900 and 1024x768 visual checks show bounded tree/details panes, long-path wrapping, local scrolling, and zero root overflow.
 - [x] English executable spec and related frontend indexes are synchronized.
-- [ ] `pnpm check:hardcoding`, focused file/workspace tests, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri desktop smoke, and post-merge master regression all pass.
+- [x] `pnpm check:hardcoding`, focused file/workspace tests, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri desktop smoke, and post-merge master regression all pass.
 
 ## Out of Scope
 

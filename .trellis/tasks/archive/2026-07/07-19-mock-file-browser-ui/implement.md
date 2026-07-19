@@ -59,6 +59,7 @@ Visual checks: 1440x900 and 1024x768 for nested/default tree, long Windows path,
 - Browser measurements at 1440x900 and 1024x768 reported root overflow `0`, no Chat composer or Pipeline sidebar, bounded tree/details panes, and local Windows-tree scrolling (`495px` scroll width inside a `290px` pane at 1024px).
 - Nested default selection, long Windows path, empty available workspace, and create-folder form were visually inspected at desktop sizes.
 - `pnpm tauri build --debug --no-bundle` produced `src-tauri/target/debug/nonacode.exe`; no Rust command, schema, or filesystem adapter was added.
+- Post-merge `master` regression repeated 54 files / 344 tests, hardcoding, and the production build successfully.
 
 ## Commit and Merge Plan
 
