@@ -23,6 +23,9 @@
 - Both sidebars must have clear panel-toggle controls using `PanelLeft*` / `PanelRight*` style icons, not bare arrows.
 - Right sidebar expand/collapse controls belong inside the right sidebar itself; the main app header must not render a duplicate right-sidebar toggle.
 - The right sidebar's primary expanded content is the Pipeline Ledger status panel; auxiliary tool launchers should stay secondary.
+- Pipeline summaries are accessible selection controls. Selected state, adapter capability, detail loading/error/retry, and the ordered Stage timeline stay inside the 420 px right sidebar.
+- Render Pipeline status/Stage/outcome/source copy through typed presentation catalogs. Missing Tauri ledger fields must say they were not recorded and must never be replaced with invented provider/model/execution data.
+- Long Pipeline cwd, model, run ID, and Stage summary values wrap or scroll locally without increasing root width.
 - Do not nest decorative cards inside cards.
 - Ensure long filesystem paths use wrapping such as `break-all`.
 

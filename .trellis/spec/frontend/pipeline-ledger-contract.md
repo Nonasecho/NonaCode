@@ -10,6 +10,7 @@ Frontend service:
 
 ```typescript
 interface PipelineService {
+  readonly capabilities: PipelineCapabilities;
   queryActive(cwd: string): Promise<PipelineSummary[]>;
   queryDetail(pipelineId: string): Promise<PipelineDetail>;
   create(input: CreatePipelineInput): Promise<PipelineSummary>;
@@ -34,6 +35,7 @@ append_stage_entry({ pipelineId, stageId, subagentRunId, providerId, model }) ->
 - `create()` runs `create_pipeline -> start_pipeline -> append_stage_entry(intake) -> query_active_pipelines` and returns the mapped summary matching the created ID.
 - `expectedWorkspacePath` is always the currently active workspace path. The Rust command validates it while holding the workspace operation lock.
 - `PipelineController` invalidates an outstanding active-list response when its request epoch or workspace path is no longer current. This applies to both fulfilled and rejected service promises, so a late failure cannot clear the state or loading indicator for a newer refresh.
+- A02 adds adapter-owned capability metadata plus a separate detail request epoch. See `pipeline-list-detail-contract.md` for selected-detail validation and UI behavior; A01 command names and mapper ownership remain unchanged.
 
 ## 4. Validation & Error Matrix
 

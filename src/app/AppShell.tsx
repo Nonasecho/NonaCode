@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import { CircleHelp, Code2, Sparkles, Zap } from 'lucide-react';
 import type { AppServices } from './createAppServices';
 import type { HealthStatus } from '../domain/health';
-import type { PipelineSummary } from '../domain/pipeline';
+import type { PipelineDetail, PipelineSummary } from '../domain/pipeline';
 import type { QuickAction, ToolAction } from '../domain/capability';
 import {
   conversationListInput,
@@ -89,6 +89,11 @@ export function AppShell({ services }: { services: AppServices }) {
   const [pipelines, setPipelines] = useState<PipelineSummary[]>([]);
   const [pipelinesLoading, setPipelinesLoading] = useState(false);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null);
+  const [pipelineDetailOpen, setPipelineDetailOpen] = useState(false);
+  const [pipelineDetail, setPipelineDetail] = useState<PipelineDetail | null>(null);
+  const [pipelineDetailLoading, setPipelineDetailLoading] = useState(false);
+  const [pipelineDetailError, setPipelineDetailError] = useState<string | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
@@ -121,11 +126,13 @@ export function AppShell({ services }: { services: AppServices }) {
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
+  const selectedPipelineIdRef = useRef<string | null>(null);
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
+  const pipelineCapabilities = useMemo(() => pipelineController.getCapabilities(), [pipelineController]);
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
     [services.conversationCatalog],
@@ -330,6 +337,12 @@ export function AppShell({ services }: { services: AppServices }) {
     setPipelines([]);
     setPipelineError(null);
     setPipelinesLoading(nextActive?.status === 'available');
+    selectedPipelineIdRef.current = null;
+    setSelectedPipelineId(null);
+    setPipelineDetailOpen(false);
+    setPipelineDetail(null);
+    setPipelineDetailLoading(false);
+    setPipelineDetailError(null);
     setConversations([]);
     setConversationTotal(0);
     setActiveConversationId(null);
@@ -518,6 +531,62 @@ export function AppShell({ services }: { services: AppServices }) {
     void refreshConversations(activeWorkspace.path);
   }, [activeWorkspace, conversationController, refreshConversations]);
 
+  const clearPipelineSelection = useCallback(() => {
+    pipelineController.clearDetailSelection();
+    selectedPipelineIdRef.current = null;
+    setSelectedPipelineId(null);
+    setPipelineDetailOpen(false);
+    setPipelineDetail(null);
+    setPipelineDetailLoading(false);
+    setPipelineDetailError(null);
+  }, [pipelineController]);
+
+  const loadPipelineDetail = useCallback(async (pipelineId: string) => {
+    const replacingSelection = selectedPipelineIdRef.current !== pipelineId;
+    selectedPipelineIdRef.current = pipelineId;
+    setSelectedPipelineId(pipelineId);
+    setPipelineDetailOpen(true);
+    setPipelineDetailLoading(true);
+    setPipelineDetailError(null);
+    if (replacingSelection) {
+      setPipelineDetail(null);
+    }
+
+    let completedCurrentRequest = false;
+    try {
+      const detail = await pipelineController.loadDetail(pipelineId);
+      if (detail === null) return;
+      completedCurrentRequest = true;
+      setPipelineDetail(detail);
+      setPipelineDetailError(null);
+    } catch (err) {
+      completedCurrentRequest = true;
+      setPipelineDetail(null);
+      setPipelineDetailError(String(err));
+    } finally {
+      if (completedCurrentRequest && selectedPipelineIdRef.current === pipelineId) {
+        setPipelineDetailLoading(false);
+      }
+    }
+  }, [pipelineController]);
+
+  const selectPipeline = useCallback((pipelineId: string) => {
+    if (
+      selectedPipelineIdRef.current === pipelineId &&
+      pipelineDetail?.pipeline.pipelineId === pipelineId &&
+      !pipelineDetailError
+    ) {
+      setPipelineDetailOpen(true);
+      return;
+    }
+    void loadPipelineDetail(pipelineId);
+  }, [loadPipelineDetail, pipelineDetail, pipelineDetailError]);
+
+  const retryPipelineDetail = useCallback(() => {
+    const pipelineId = selectedPipelineIdRef.current;
+    if (pipelineId) void loadPipelineDetail(pipelineId);
+  }, [loadPipelineDetail]);
+
   const refreshPipelines = useCallback(async (cwd: string) => {
     let completedCurrentRequest = false;
     setPipelinesLoading(true);
@@ -529,16 +598,21 @@ export function AppShell({ services }: { services: AppServices }) {
       completedCurrentRequest = true;
       setPipelines(result);
       setPipelineError(null);
+      const selectedId = selectedPipelineIdRef.current;
+      if (selectedId && !result.some((pipeline) => pipeline.pipelineId === selectedId)) {
+        clearPipelineSelection();
+      }
     } catch (err) {
       completedCurrentRequest = true;
       setPipelines([]);
       setPipelineError(String(err));
+      clearPipelineSelection();
     } finally {
       if (completedCurrentRequest && activeWorkspacePathRef.current === cwd) {
         setPipelinesLoading(false);
       }
     }
-  }, [pipelineController]);
+  }, [clearPipelineSelection, pipelineController]);
 
   useEffect(() => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') {
@@ -546,10 +620,11 @@ export function AppShell({ services }: { services: AppServices }) {
       setPipelines([]);
       setPipelineError(null);
       setPipelinesLoading(false);
+      clearPipelineSelection();
       return;
     }
     void refreshPipelines(activeWorkspace.path);
-  }, [activeWorkspace, pipelineController, refreshPipelines]);
+  }, [activeWorkspace, clearPipelineSelection, pipelineController, refreshPipelines]);
 
   const addWorkspace = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -1360,14 +1435,23 @@ export function AppShell({ services }: { services: AppServices }) {
             collapsed={rightCollapsed}
             onToggle={() => setRightCollapsed((value) => !value)}
             pipelines={pipelines}
+            capabilities={pipelineCapabilities}
             loading={pipelinesLoading}
             error={pipelineError}
+            selectedPipelineId={selectedPipelineId}
+            detailOpen={pipelineDetailOpen}
+            pipelineDetail={pipelineDetail}
+            detailLoading={pipelineDetailLoading}
+            detailError={pipelineDetailError}
             creatingPipeline={creatingPipeline}
             creationDisabled={pipelineCreationDisabled}
             activeWorkspace={activeWorkspace}
             toolActions={toolActions}
             onRefresh={() => activeWorkspace && void refreshPipelines(activeWorkspace.path)}
             onCreatePipeline={() => void createPipelineFromPrompt(pipelineQuickPrompt)}
+            onSelectPipeline={selectPipeline}
+            onCloseDetail={() => setPipelineDetailOpen(false)}
+            onRetryDetail={retryPipelineDetail}
           />
         ) : null}
       </div>

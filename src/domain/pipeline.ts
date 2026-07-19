@@ -1,5 +1,4 @@
 export type PipelineStatus =
-  | 'intake'
   | 'created'
   | 'dispatched'
   | 'running'
@@ -8,6 +7,15 @@ export type PipelineStatus =
   | 'cancelled';
 
 export type PipelineStageOutcome = 'running' | 'completed' | 'failed' | 'rejected';
+
+export type PipelineSource = 'mock-scenario' | 'tauri-ledger';
+
+export interface PipelineCapabilities {
+  source: PipelineSource;
+  execution: 'simulated' | 'unavailable';
+  detail: 'full' | 'ledger';
+  lifecycleMutations: 'deferred';
+}
 
 export interface PipelineSummary {
   pipelineId: string;
@@ -52,4 +60,19 @@ export interface PipelineLedgerEntry {
 export interface PipelineDetail {
   pipeline: PipelineRecord;
   entries: PipelineLedgerEntry[];
+}
+
+export function clonePipelineSummary(summary: PipelineSummary): PipelineSummary {
+  return { ...summary };
+}
+
+export function clonePipelineLedgerEntry(entry: PipelineLedgerEntry): PipelineLedgerEntry {
+  return { ...entry };
+}
+
+export function clonePipelineDetail(detail: PipelineDetail): PipelineDetail {
+  return {
+    pipeline: { ...detail.pipeline },
+    entries: detail.entries.map(clonePipelineLedgerEntry),
+  };
 }

@@ -44,7 +44,7 @@ describe('Mock service domain contracts', () => {
     expect(pipeline).toMatchObject({
       pipelineId: 'mock-pipeline-1',
       taskSummary: 'Verify domain contract',
-      pipelineStatus: 'intake',
+      pipelineStatus: 'running',
       lastStageId: 'intake',
     });
     expect(pipeline).not.toHaveProperty('pipeline_id');
@@ -54,7 +54,7 @@ describe('Mock service domain contracts', () => {
     await vi.advanceTimersByTimeAsync(50);
     await expect(detailPending).resolves.toMatchObject({
       pipeline: { pipelineId: pipeline.pipelineId, taskSummary: 'Verify domain contract' },
-      entries: [],
+      entries: [{ pipelineId: pipeline.pipelineId, stageId: 'intake', outcome: 'running' }],
     });
   });
 

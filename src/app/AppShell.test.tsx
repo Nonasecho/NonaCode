@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import {
@@ -18,6 +18,11 @@ import {
   type ChatContextScopeState,
 } from '../domain/chatContext';
 import type { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
+import { clonePipelineDetail } from '../domain/pipeline';
+import {
+  createPipelineSummaryFixture,
+  initialPipelineWorkspaceFixtures,
+} from '../mocks/fixtures/pipelineFixture';
 
 function renderAppShell() {
   const services = createAppServices({
@@ -174,6 +179,144 @@ describe('AppShell', () => {
     await waitFor(() => expect(pipelineButton).toBeEnabled());
     fireEvent.click(pipelineButton);
     await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens Pipeline detail and preserves selection through close, sidebar collapse, reopen, and refresh', async () => {
+    renderAppShell();
+    const pipelineButton = await screen.findByRole('button', {
+      name: '查看任务流水线 校验工作空间切换竞态',
+    });
+
+    fireEvent.click(pipelineButton);
+    const detail = await screen.findByRole('region', { name: '任务流水线详情' });
+    await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
+    expect(pipelineButton).toHaveAttribute('aria-pressed', 'true');
+    expect(within(detail).getByText('Mock 场景')).toBeInTheDocument();
+    expect(within(detail).getByText(/长摘要用于验证 420 px 侧栏/)).toBeInTheDocument();
+
+    fireEvent.click(within(detail).getByRole('button', { name: '关闭任务流水线详情' }));
+    expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
+    expect(pipelineButton).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
+    const restoredButton = screen.getByRole('button', { name: '查看任务流水线 校验工作空间切换竞态' });
+    expect(restoredButton).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(restoredButton);
+    expect(screen.getByRole('region', { name: '任务流水线详情' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务流水线' }));
+    await waitFor(() => expect(screen.getByRole('button', {
+      name: '查看任务流水线 校验工作空间切换竞态',
+    })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByRole('region', { name: '任务流水线详情' })).toBeInTheDocument();
+  });
+
+  it('clears Pipeline selection on workspace switch and loads the new workspace list', async () => {
+    renderAppShell();
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    await waitFor(() => expect(screen.getByRole('region', { name: '任务流水线详情' })).toHaveTextContent('Stage 时间线'));
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+
+    const posixPipeline = await screen.findByRole('button', {
+      name: '查看任务流水线 复核 POSIX 工作空间 Pipeline',
+    }, { timeout: 3_000 });
+    expect(posixPipeline).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    })).not.toBeInTheDocument();
+  });
+
+  it('keeps the newest Pipeline detail when an older selection resolves late', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const originalQueryDetail = services.pipeline.queryDetail.bind(services.pipeline);
+    let resolveReview!: (detail: ReturnType<typeof clonePipelineDetail>) => void;
+    vi.spyOn(services.pipeline, 'queryDetail')
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveReview = resolve; }))
+      .mockImplementation((pipelineId) => originalQueryDetail(pipelineId));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    fireEvent.click(screen.getByRole('button', {
+      name: '查看任务流水线 校验工作空间切换竞态',
+    }));
+
+    const detail = await screen.findByRole('region', { name: '任务流水线详情' });
+    await waitFor(() => expect(within(detail).getByRole('heading', {
+      name: '校验工作空间切换竞态',
+    })).toBeInTheDocument());
+    const reviewDetail = initialPipelineWorkspaceFixtures[0].details.find(
+      (item) => item.pipeline.pipelineId === 'pipeline-mock-review',
+    );
+    expect(reviewDetail).toBeDefined();
+    await act(async () => resolveReview(clonePipelineDetail(reviewDetail!)));
+
+    await waitFor(() => expect(within(detail).getByRole('heading', {
+      name: '校验工作空间切换竞态',
+    })).toBeInTheDocument());
+    expect(within(detail).queryByRole('heading', {
+      name: '完善 Pipeline Ledger 只读详情',
+    })).not.toBeInTheDocument();
+  });
+
+  it('shows a Pipeline detail error and retries the selected Pipeline', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const originalQueryDetail = services.pipeline.queryDetail.bind(services.pipeline);
+    vi.spyOn(services.pipeline, 'queryDetail')
+      .mockRejectedValueOnce(new Error('Injected Pipeline detail failure'))
+      .mockImplementation((pipelineId) => originalQueryDetail(pipelineId));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    const detail = await screen.findByRole('region', { name: '任务流水线详情' });
+    expect(await within(detail).findByRole('alert')).toHaveTextContent('Injected Pipeline detail failure');
+    fireEvent.click(within(detail).getByRole('button', { name: '重试任务详情' }));
+
+    await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
+    expect(within(detail).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears selected Pipeline detail when refresh removes it from the active list', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const details = initialPipelineWorkspaceFixtures[0].details;
+    const summaries = details.map(createPipelineSummaryFixture);
+    vi.spyOn(services.pipeline, 'queryActive')
+      .mockResolvedValueOnce(summaries)
+      .mockResolvedValueOnce(summaries.filter((item) => item.pipelineId !== 'pipeline-mock-review'));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    }));
+    await waitFor(() => expect(screen.getByRole('region', { name: '任务流水线详情' })).toHaveTextContent('Stage 时间线'));
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务流水线' }));
+
+    await waitFor(() => expect(screen.queryByRole('button', {
+      name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
+    })).not.toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
   });
 
   it('automatically streams an assistant response and drains one queued follow-up in FIFO order', async () => {

@@ -32,22 +32,6 @@
           "occurrence": 1
         }
       ]
-    },
-    {
-      "rule": "workflow-mapping-in-ui",
-      "file": "src/components/RightSidebar.tsx",
-      "ownerTask": "A01",
-      "removalCondition": "Move workflow state presentation into typed status/stage catalogs.",
-      "matches": [
-        {
-          "fingerprint": "deacce1ab707327e",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "d4505782455768f9",
-          "occurrence": 1
-        }
-      ]
     }
   ]
 }

@@ -112,6 +112,12 @@ describe('Tauri service transport boundaries', () => {
   });
 
   it('maps pipeline query responses into domain summaries', async () => {
+    expect(new TauriPipelineService().capabilities).toEqual({
+      source: 'tauri-ledger',
+      execution: 'unavailable',
+      detail: 'ledger',
+      lifecycleMutations: 'deferred',
+    });
     invokeMock.mockResolvedValueOnce([pipelinePayload]);
 
     await expect(new TauriPipelineService().queryActive('D:/code/NonaCode')).resolves.toEqual([

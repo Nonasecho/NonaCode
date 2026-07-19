@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { PipelineService } from '../contracts/PipelineService';
-import type { CreatePipelineInput, PipelineDetail, PipelineSummary } from '../domain/pipeline';
+import type { CreatePipelineInput, PipelineCapabilities, PipelineDetail, PipelineSummary } from '../domain/pipeline';
 import type {
   AppendStageEntryIpcArgs,
   CreatePipelineIpcArgs,
@@ -17,6 +17,13 @@ import {
 import { AppError } from '../shared/types';
 
 export class TauriPipelineService implements PipelineService {
+  readonly capabilities: PipelineCapabilities = {
+    source: 'tauri-ledger',
+    execution: 'unavailable',
+    detail: 'ledger',
+    lifecycleMutations: 'deferred',
+  };
+
   async queryActive(cwd: string): Promise<PipelineSummary[]> {
     try {
       const args: QueryActivePipelinesIpcArgs = { cwd };
