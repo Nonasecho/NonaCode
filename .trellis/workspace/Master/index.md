@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 16
+- **Total Sessions**: 17
 - **Last Active**: 2026-07-20
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~544 | Active |
+| `journal-1.md` | ~577 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 17 | 2026-07-20 | Deliver mock Stage workflow editor | `f69fa2b` | `master` |
 | 16 | 2026-07-20 | Complete mock agent settings and revise mock-first scope | `847de0d`, `f78067f` | `chore/record-a05-session` |
 | 15 | 2026-07-20 | Mock Provider and Model settings | `da11c8e` | `master` |
 | 14 | 2026-07-19 | A03 Mock Pipeline lifecycle controls | `187e5bc` | `master` |

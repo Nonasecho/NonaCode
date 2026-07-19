@@ -542,3 +542,36 @@ Delivered A05 Mock Agent/Subagent templates, shared Model projection, delegation
 ### Next Steps
 
 - None - task complete
+
+
+## Session 17: Deliver mock Stage workflow editor
+
+**Date**: 2026-07-20
+**Task**: Deliver mock Stage workflow editor
+**Branch**: `master`
+
+### Summary
+
+Delivered A06 workspace-scoped Mock Stage workflow CRUD, ordering, required/optional controls, shared Provider/Model fallback binding, Settings integration, concurrency isolation, and accessible bounded UI; passed 120 focused tests, 575 full tests, hardcoding, production/Tauri builds, browser checks, and post-merge regression.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f69fa2b` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
