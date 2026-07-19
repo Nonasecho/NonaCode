@@ -475,3 +475,36 @@ Implemented and verified deterministic workspace-scoped Mock Pipeline review, re
 ### Next Steps
 
 - None - task complete
+
+
+## Session 15: Mock Provider and Model settings
+
+**Date**: 2026-07-20
+**Task**: Mock Provider and Model settings
+**Branch**: `master`
+
+### Summary
+
+Completed A04 Mock Provider/Model settings, status-only credentials, safe import, shared Chat model catalog, AppShell integration, specifications, and full verification.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `da11c8e` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
