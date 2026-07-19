@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 13
+- **Total Sessions**: 14
 - **Last Active**: 2026-07-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~440 | Active |
+| `journal-1.md` | ~477 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 14 | 2026-07-19 | A03 Mock Pipeline lifecycle controls | `187e5bc` | `master` |
 | 13 | 2026-07-19 | W04 Mock Git status and review surfaces | `bae66be` | `master` |
 | 12 | 2026-07-19 | Complete W03 mock workspace editor and previews | `2856593` | `master` |
 | 11 | 2026-07-19 | Mock workspace file browser | `57a067a` | `master` |

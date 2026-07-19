@@ -442,3 +442,36 @@ Completed, verified, and ff-only merged deterministic workspace-scoped Mock Git 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 14: A03 Mock Pipeline lifecycle controls
+
+**Date**: 2026-07-19
+**Task**: A03 Mock Pipeline lifecycle controls
+**Branch**: `master`
+
+### Summary
+
+Implemented and verified deterministic workspace-scoped Mock Pipeline review, rejection, retry, completion, and no-write Apply controls across domain, services, controller, AppShell, sidebar UI, tests, visual checks, specs, and Tauri unavailable behavior.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `187e5bc` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
