@@ -94,6 +94,14 @@ import {
   type ProviderModelSettingsSnapshot,
   type RetriableProviderModelMutationInput,
 } from '../domain/providerModelSettings';
+import {
+  cloneRetriableAgentSettingsMutation,
+  type AgentSettingsMutationInput,
+  type AgentSettingsSnapshot,
+  type DelegationReceipt,
+  type DelegationRequestInput,
+  type RetriableAgentSettingsMutationInput,
+} from '../domain/agentSettings';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -124,6 +132,12 @@ import {
 } from '../features/git/WorkspaceGitView';
 import { ProviderModelSettingsController } from '../features/provider-settings/ProviderModelSettingsController';
 import { ProviderModelSettingsView } from '../features/provider-settings/ProviderModelSettingsView';
+import { AgentSettingsController } from '../features/agent-settings/AgentSettingsController';
+import { AgentSettingsView } from '../features/agent-settings/AgentSettingsView';
+import {
+  SettingsSectionTabs,
+  type SettingsSection,
+} from '../features/settings/SettingsSectionTabs';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -141,6 +155,7 @@ interface WorkspaceDocumentDraft {
 
 export function AppShell({ services }: { services: AppServices }) {
   const [activeView, setActiveView] = useState<AppView>('workbench');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [workspaceCatalog, setWorkspaceCatalog] = useState<WorkspaceCatalog | null>(null);
@@ -198,6 +213,15 @@ export function AppShell({ services }: { services: AppServices }) {
   const [providerSettingsImportPreview, setProviderSettingsImportPreview] = useState<ProviderModelImportPreview | null>(null);
   const [providerSettingsImportPending, setProviderSettingsImportPending] = useState<ProviderModelImportPending | null>(null);
   const [providerSettingsImportError, setProviderSettingsImportError] = useState<string | null>(null);
+  const [agentSettingsSnapshot, setAgentSettingsSnapshot] = useState<AgentSettingsSnapshot | null>(null);
+  const [agentSettingsLoading, setAgentSettingsLoading] = useState(false);
+  const [agentSettingsError, setAgentSettingsError] = useState<string | null>(null);
+  const [agentSettingsMutationPending, setAgentSettingsMutationPending] = useState(false);
+  const [agentSettingsMutationError, setAgentSettingsMutationError] = useState<string | null>(null);
+  const [agentSettingsMutationRetryInput, setAgentSettingsMutationRetryInput] = useState<RetriableAgentSettingsMutationInput | null>(null);
+  const [agentDelegationPending, setAgentDelegationPending] = useState(false);
+  const [agentDelegationError, setAgentDelegationError] = useState<string | null>(null);
+  const [agentDelegationReceipt, setAgentDelegationReceipt] = useState<DelegationReceipt | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [composerConfigurationVersion, setComposerConfigurationVersion] = useState(0);
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
@@ -249,6 +273,9 @@ export function AppShell({ services }: { services: AppServices }) {
   const providerSettingsReadTokenRef = useRef<symbol | null>(null);
   const providerSettingsMutationTokenRef = useRef<symbol | null>(null);
   const providerSettingsImportTokenRef = useRef<symbol | null>(null);
+  const agentSettingsReadTokenRef = useRef<symbol | null>(null);
+  const agentSettingsMutationTokenRef = useRef<symbol | null>(null);
+  const agentDelegationTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
@@ -306,6 +333,10 @@ export function AppShell({ services }: { services: AppServices }) {
   const providerModelSettingsController = useMemo(
     () => new ProviderModelSettingsController(services.providerModelSettings),
     [services.providerModelSettings],
+  );
+  const agentSettingsController = useMemo(
+    () => new AgentSettingsController(services.agentCatalog, services.delegation),
+    [services.agentCatalog, services.delegation],
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -457,9 +488,139 @@ export function AppShell({ services }: { services: AppServices }) {
     setProviderSettingsImportError(null);
   }, [providerModelSettingsController]);
 
+  const applyAgentSettingsSnapshot = useCallback((snapshot: AgentSettingsSnapshot) => {
+    setAgentSettingsSnapshot(snapshot);
+    setAgentSettingsError(null);
+    setAgentSettingsMutationError(null);
+    setAgentSettingsMutationRetryInput(null);
+  }, []);
+
+  const refreshAgentSettings = useCallback(async (): Promise<boolean> => {
+    const token = Symbol('agent-settings-read');
+    agentSettingsReadTokenRef.current = token;
+    setAgentSettingsLoading(true);
+    setAgentSettingsError(null);
+    setAgentDelegationError(null);
+    setAgentDelegationReceipt(null);
+    try {
+      const snapshot = await agentSettingsController.refresh();
+      if (snapshot === null || agentSettingsReadTokenRef.current !== token) return false;
+      applyAgentSettingsSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (agentSettingsReadTokenRef.current === token) {
+        setAgentSettingsError(String(cause));
+      }
+      return false;
+    } finally {
+      if (agentSettingsReadTokenRef.current === token) {
+        agentSettingsReadTokenRef.current = null;
+        setAgentSettingsLoading(false);
+      }
+    }
+  }, [agentSettingsController, applyAgentSettingsSnapshot]);
+
+  const mutateAgentSettings = useCallback(async (
+    input: AgentSettingsMutationInput,
+  ): Promise<boolean> => {
+    if (agentSettingsMutationTokenRef.current || agentDelegationTokenRef.current) return false;
+    const token = Symbol(input.action);
+    agentSettingsMutationTokenRef.current = token;
+    setAgentSettingsMutationPending(true);
+    setAgentSettingsMutationError(null);
+    setAgentSettingsMutationRetryInput(null);
+    setAgentDelegationError(null);
+    setAgentDelegationReceipt(null);
+    try {
+      const snapshot = await agentSettingsController.mutate(input);
+      if (snapshot === null || agentSettingsMutationTokenRef.current !== token) return false;
+      applyAgentSettingsSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (agentSettingsMutationTokenRef.current === token) {
+        setAgentSettingsMutationError(String(cause));
+        setAgentSettingsMutationRetryInput(cloneRetriableAgentSettingsMutation(input));
+      }
+      return false;
+    } finally {
+      if (agentSettingsMutationTokenRef.current === token) {
+        agentSettingsMutationTokenRef.current = null;
+        setAgentSettingsMutationPending(false);
+      }
+    }
+  }, [agentSettingsController, applyAgentSettingsSnapshot]);
+
+  const retryAgentSettingsMutation = useCallback(() => {
+    if (agentSettingsMutationRetryInput) {
+      void mutateAgentSettings(agentSettingsMutationRetryInput);
+    }
+  }, [agentSettingsMutationRetryInput, mutateAgentSettings]);
+
+  const testAgentDelegation = useCallback(async (
+    input: DelegationRequestInput,
+  ): Promise<boolean> => {
+    if (agentSettingsMutationTokenRef.current || agentDelegationTokenRef.current) return false;
+    const token = Symbol('agent-delegation-test');
+    agentDelegationTokenRef.current = token;
+    setAgentDelegationPending(true);
+    setAgentDelegationError(null);
+    setAgentDelegationReceipt(null);
+    try {
+      const receipt = await agentSettingsController.testDelegation(input);
+      if (receipt === null || agentDelegationTokenRef.current !== token) return false;
+      setAgentDelegationReceipt(receipt);
+      return true;
+    } catch (cause) {
+      if (agentDelegationTokenRef.current === token) {
+        setAgentDelegationError(String(cause));
+      }
+      return false;
+    } finally {
+      if (agentDelegationTokenRef.current === token) {
+        agentDelegationTokenRef.current = null;
+        setAgentDelegationPending(false);
+      }
+    }
+  }, [agentSettingsController]);
+
+  const clearAgentDelegation = useCallback(() => {
+    setAgentDelegationError(null);
+    setAgentDelegationReceipt(null);
+  }, []);
+
+  const cancelAgentSettingsWork = useCallback(() => {
+    agentSettingsController.cancelAll();
+    agentSettingsReadTokenRef.current = null;
+    agentSettingsMutationTokenRef.current = null;
+    agentDelegationTokenRef.current = null;
+    setAgentSettingsLoading(false);
+    setAgentSettingsError(null);
+    setAgentSettingsMutationPending(false);
+    setAgentSettingsMutationError(null);
+    setAgentSettingsMutationRetryInput(null);
+    setAgentDelegationPending(false);
+    setAgentDelegationError(null);
+    setAgentDelegationReceipt(null);
+  }, [agentSettingsController]);
+
+  const changeSettingsSection = useCallback((section: SettingsSection) => {
+    if (section === settingsSection) return;
+    if (settingsSection === 'providers') {
+      cancelProviderSettingsWork();
+    } else {
+      cancelAgentSettingsWork();
+    }
+    setSettingsSection(section);
+  }, [cancelAgentSettingsWork, cancelProviderSettingsWork, settingsSection]);
+
   useEffect(() => {
-    if (activeView === 'settings') void refreshProviderSettings();
-  }, [activeView, refreshProviderSettings]);
+    if (activeView !== 'settings') return;
+    if (settingsSection === 'providers') {
+      void refreshProviderSettings();
+    } else {
+      void refreshAgentSettings();
+    }
+  }, [activeView, refreshAgentSettings, refreshProviderSettings, settingsSection]);
 
   const activeWorkspace = useMemo(
     () =>
@@ -2406,6 +2567,7 @@ export function AppShell({ services }: { services: AppServices }) {
   const navigateToView = useCallback((view: AppView) => {
     if (activeView === 'settings' && view !== 'settings') {
       cancelProviderSettingsWork();
+      cancelAgentSettingsWork();
     }
     setActiveView(view);
     if (view !== 'workbench') {
@@ -2413,7 +2575,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setHistorySearchOpen(false);
       setLocatedHistorySegment(null);
     }
-  }, [activeView, cancelProviderSettingsWork, historySearchController]);
+  }, [activeView, cancelAgentSettingsWork, cancelProviderSettingsWork, historySearchController]);
 
   const toggleHeaderSearch = useCallback(() => {
     if (activeView !== 'workbench') navigateToView('workbench');
@@ -2423,6 +2585,9 @@ export function AppShell({ services }: { services: AppServices }) {
   const notification = providerSettingsError
     ?? providerSettingsMutationError
     ?? providerSettingsImportError
+    ?? agentSettingsError
+    ?? agentSettingsMutationError
+    ?? agentDelegationError
     ?? workspaceError
     ?? fileTreeError
     ?? pipelineError
@@ -2433,13 +2598,16 @@ export function AppShell({ services }: { services: AppServices }) {
     if (providerSettingsError) setProviderSettingsError(null);
     if (providerSettingsMutationError) setProviderSettingsMutationError(null);
     if (providerSettingsImportError) setProviderSettingsImportError(null);
+    if (agentSettingsError) setAgentSettingsError(null);
+    if (agentSettingsMutationError) setAgentSettingsMutationError(null);
+    if (agentDelegationError) setAgentDelegationError(null);
     if (workspaceError) setWorkspaceError(null);
     if (fileTreeError) setFileTreeError(null);
     if (pipelineError) setPipelineError(null);
     if (conversationError) setConversationError(null);
     if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [chatStreamingError, conversationError, error, fileTreeError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, workspaceError]);
+  }, [agentDelegationError, agentSettingsError, agentSettingsMutationError, chatStreamingError, conversationError, error, fileTreeError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -2580,23 +2748,59 @@ export function AppShell({ services }: { services: AppServices }) {
               />
             </>
           ) : activeView === 'settings' ? (
-            <ProviderModelSettingsView
-              snapshot={providerSettingsSnapshot}
-              loading={providerSettingsLoading}
-              error={providerSettingsError}
-              mutationPending={providerSettingsMutationPending}
-              mutationError={providerSettingsMutationError}
-              mutationRetryAvailable={providerSettingsMutationRetryInput !== null}
-              importPreview={providerSettingsImportPreview}
-              importPending={providerSettingsImportPending}
-              importError={providerSettingsImportError}
-              onRefresh={() => void refreshProviderSettings()}
-              onMutate={mutateProviderSettings}
-              onRetryMutation={retryProviderSettingsMutation}
-              onPreviewImport={previewProviderSettingsImport}
-              onApplyImport={applyProviderSettingsImport}
-              onClearImport={clearProviderSettingsImport}
-            />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <SettingsSectionTabs activeSection={settingsSection} onChange={changeSettingsSection} />
+              {settingsSection === 'providers' ? (
+                <div
+                  id="settings-panel-providers"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-providers"
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <ProviderModelSettingsView
+                    snapshot={providerSettingsSnapshot}
+                    loading={providerSettingsLoading}
+                    error={providerSettingsError}
+                    mutationPending={providerSettingsMutationPending}
+                    mutationError={providerSettingsMutationError}
+                    mutationRetryAvailable={providerSettingsMutationRetryInput !== null}
+                    importPreview={providerSettingsImportPreview}
+                    importPending={providerSettingsImportPending}
+                    importError={providerSettingsImportError}
+                    onRefresh={() => void refreshProviderSettings()}
+                    onMutate={mutateProviderSettings}
+                    onRetryMutation={retryProviderSettingsMutation}
+                    onPreviewImport={previewProviderSettingsImport}
+                    onApplyImport={applyProviderSettingsImport}
+                    onClearImport={clearProviderSettingsImport}
+                  />
+                </div>
+              ) : (
+                <div
+                  id="settings-panel-agents"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-agents"
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <AgentSettingsView
+                    snapshot={agentSettingsSnapshot}
+                    loading={agentSettingsLoading}
+                    error={agentSettingsError}
+                    mutationPending={agentSettingsMutationPending}
+                    mutationError={agentSettingsMutationError}
+                    mutationRetryAvailable={agentSettingsMutationRetryInput !== null}
+                    delegationPending={agentDelegationPending}
+                    delegationError={agentDelegationError}
+                    delegationReceipt={agentDelegationReceipt}
+                    onRefresh={() => void refreshAgentSettings()}
+                    onMutate={mutateAgentSettings}
+                    onRetryMutation={retryAgentSettingsMutation}
+                    onTestDelegation={testAgentDelegation}
+                    onClearDelegation={clearAgentDelegation}
+                  />
+                </div>
+              )}
+            </div>
           ) : activeView === 'files' ? (
             <WorkspaceFilesView
               workspace={activeWorkspace}

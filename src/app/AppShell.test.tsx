@@ -38,6 +38,9 @@ import {
 } from '../domain/workspaceGit';
 import type { ProviderModelSettingsSnapshot } from '../domain/providerModelSettings';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
+import type { AgentSettingsSnapshot } from '../domain/agentSettings';
+import { projectAgentSettingsSnapshot } from '../domain/agentSettings';
+import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -304,6 +307,205 @@ describe('AppShell', () => {
     });
     expect(screen.queryByText('late Provider settings failure')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('lazy-loads Settings tabs, remembers the active section, and preserves the Chat draft', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadProviders = vi.spyOn(services.providerModelSettings, 'loadSettings');
+    const loadAgents = vi.spyOn(services.agentCatalog, 'loadCatalog');
+    render(<AppShell services={services} />);
+
+    const draft = 'draft survives Agent settings navigation';
+    const composer = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: draft } });
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    expect(await screen.findByRole('region', { name: 'Provider 与 Model 设置' })).toBeInTheDocument();
+    expect(loadProviders).toHaveBeenCalledTimes(1);
+    expect(loadAgents).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: 'Provider 与 Model' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+
+    expect(await screen.findByRole('region', { name: 'Agent 与委派设置' })).toBeInTheDocument();
+    expect(loadAgents).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    expect(await screen.findByRole('textbox', { name: '消息内容' })).toHaveValue(draft);
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(await screen.findByRole('region', { name: 'Agent 与委派设置' })).toBeInTheDocument();
+    expect(loadAgents).toHaveBeenCalledTimes(2);
+    expect(loadProviders).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates an Agent catalog error from the Provider tab and retries only the Agent read', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadCatalog = services.agentCatalog.loadCatalog.bind(services.agentCatalog);
+    services.agentCatalog.loadCatalog = vi.fn()
+      .mockRejectedValueOnce(new Error('agent catalog unavailable'))
+      .mockImplementation(loadCatalog);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    const agentSettings = await screen.findByRole('region', { name: 'Agent 与委派设置' });
+    expect(await within(agentSettings).findByRole('alert')).toHaveTextContent('agent catalog unavailable');
+    expect(screen.getByLabelText('关闭通知')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    expect(await screen.findByRole('region', { name: 'Provider 与 Model 设置' })).toBeInTheDocument();
+    expect(screen.queryByText('agent catalog unavailable')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    expect(await screen.findByRole('form', { name: 'Agent 模板设置表单' })).toBeInTheDocument();
+    expect(services.agentCatalog.loadCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops late Agent success and failure after tab and navigation replacement', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    let resolveFirst!: (snapshot: AgentSettingsSnapshot) => void;
+    let rejectSecond!: (reason: Error) => void;
+    const first = new Promise<AgentSettingsSnapshot>((resolve) => { resolveFirst = resolve; });
+    const second = new Promise<AgentSettingsSnapshot>((_, reject) => { rejectSecond = reject; });
+    services.agentCatalog.loadCatalog = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => second);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    expect(await screen.findByText('正在读取 Agent 设置')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    await act(async () => {
+      resolveFirst(createAgentSettingsSnapshot());
+      await first;
+    });
+    expect(screen.queryByRole('region', { name: 'Agent 与委派设置' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    expect(await screen.findByText('正在读取 Agent 设置')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await act(async () => {
+      rejectSecond(new Error('late Agent settings failure'));
+      await second.catch(() => undefined);
+    });
+    expect(screen.queryByText('late Agent settings failure')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('retains and explicitly retries a failed Agent mutation', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const mutateCatalog = services.agentCatalog.mutateCatalog.bind(services.agentCatalog);
+    services.agentCatalog.mutateCatalog = vi.fn()
+      .mockRejectedValueOnce(new Error('agent update failed'))
+      .mockImplementation(mutateCatalog);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    await screen.findByRole('form', { name: 'Agent 模板设置表单' });
+    const deleteButton = screen.getByRole('button', { name: '删除委派路由 Research handoff' });
+    const routeRow = deleteButton.parentElement?.parentElement;
+    if (!routeRow) throw new Error('Expected route row');
+    fireEvent.click(within(routeRow).getByRole('button', { name: '停用' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '重试变更' }));
+    await waitFor(() => expect(services.agentCatalog.mutateCatalog).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(routeRow).getByRole('button', { name: '启用' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a failed delegation summary component-local and resubmits it explicitly', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const testDelegation = services.delegation.testDelegation.bind(services.delegation);
+    services.delegation.testDelegation = vi.fn()
+      .mockRejectedValueOnce(new Error('delegation test failed'))
+      .mockImplementation(testDelegation);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    const form = await screen.findByRole('form', { name: '测试 Mock 委派表单' });
+    const summary = 'Keep this summary only in the delegation form.';
+    await waitFor(() => expect(within(form).getByLabelText('委派路由')).toHaveValue('route-research'));
+    const input = within(form).getByLabelText('任务摘要');
+    fireEvent.change(input, { target: { value: summary } });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(services.delegation.testDelegation).toHaveBeenCalledTimes(1));
+    expect((await screen.findAllByText(/delegation test failed/)).length).toBeGreaterThan(0);
+    expect(input).toHaveValue(summary);
+    expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+    fireEvent.submit(form);
+
+    const receipt = await screen.findByRole('status', { name: 'Mock 委派回执' });
+    expect(receipt).toHaveTextContent(summary);
+    expect(receipt).toHaveTextContent('未发生');
+    expect(services.delegation.testDelegation).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes Agent Model fallback and restores the retained preference from the shared catalog', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    let providers = await services.providerModelSettings.loadSettings();
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'openai',
+      displayName: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: false,
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    await screen.findByRole('form', { name: 'Agent 模板设置表单' });
+    fireEvent.click(screen.getByRole('button', { name: /Implementation Specialist/ }));
+    expect(await screen.findByText(/首选 Model gpt-5-codex 当前不可用/)).toBeInTheDocument();
+
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'openai',
+      displayName: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: true,
+    });
+    fireEvent.click(screen.getByRole('button', { name: '刷新 Agent 设置' }));
+    await waitFor(() => expect(screen.queryByText(/首选 Model gpt-5-codex 当前不可用/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('首选 Model')).toHaveValue('gpt-5-codex');
   });
 
   it('toggles back to workbench from Skills', async () => {
@@ -1678,6 +1880,13 @@ describe('AppShell', () => {
     expect(container.querySelector('.watermark')).toBeNull();
   });
 });
+
+function createAgentSettingsSnapshot(): AgentSettingsSnapshot {
+  return projectAgentSettingsSnapshot(
+    createAgentSettingsFixture(),
+    createProviderModelSettingsFixture(),
+  );
+}
 
 function createPendingOnPauseContextService(queue: MockChatTurnQueueService): ChatContextService {
   let pending = false;

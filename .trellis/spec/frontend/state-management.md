@@ -20,6 +20,7 @@
 - `workspaceDocument`, load/save/error state, and `workspaceDocumentDrafts` project the selected file. `WorkspaceDocumentController` owns independent load/save epochs; `MockWorkspaceFileStore` is canonical for both trees and documents.
 - `gitRepository`, `gitHistory`, `gitTarget`, `gitSelectedChangeId`, `gitDiff`, and `gitReview` project the active Git inspection scope. `WorkspaceGitController` owns independent repository/history/diff/review epochs; AppShell request tokens keep replaced loading flags isolated.
 - `providerSettingsSnapshot`, read/mutation/import pending/error state, a non-secret mutation retry input, and `composerConfigurationVersion` project the A04 settings scope. `ProviderModelSettingsController` owns independent read/mutation/preview/apply epochs, while one injected `MockProviderModelStore` remains canonical for settings, Composer, Turn Queue, and Streaming.
+- `settingsSection`, `agentSettingsSnapshot`, Agent read/mutation/delegation pending/error state, content-free mutation retry input, and the latest simulated receipt project A05. `AgentSettingsController` owns independent epochs; the injected Agent store consumes the same canonical `MockProviderModelStore`.
 - There is no global store or server-state cache.
 
 ## Rules
@@ -47,9 +48,11 @@
 - Workspace changes immediately clear every visible Git projection and invalidate Git requests. Entering or refreshing Git reloads the shared saved store; branch/target/change selection clears stale detail before starting the next request.
 - Git working-tree targets use repository generation; commit targets use full hash. Viewed progress is target-scoped session memory. Selecting another file reloads target review state because selected-change replacement invalidates the review epoch.
 - Navigating away from Git preserves its detached state, Files selection, and stable-node document drafts. Returning to Git performs a canonical refresh without applying unsaved drafts or mutating the inspected branch.
-- Entering settings performs a canonical read. Leaving settings cancels all four controller epochs and clears pending/error/retry/import projection; component unmount clears credential/import text. Late success or failure must not update the new view or notification boundary.
+- Entering settings performs a canonical read only for the remembered active section. Switching sections cancels the section being left and clears its transient pending/error/retry/receipt state; leaving settings cancels both Provider and Agent controllers. Late success or failure must not update another section/view or notification boundary.
 - Only non-credential Provider mutations may be retained for explicit retry. `set-credential` remains local to the password input and must never enter AppShell retry state.
 - A successful settings mutation/import replaces the complete snapshot and updates `composerConfigurationVersion`. Composer reload reconciles unavailable cached Models to the canonical default without clearing the AppShell-owned scoped draft.
+- Agent mutations replace one complete detached snapshot. A04 catalog changes appear on the next Agent refresh as fallback/restored effective bindings without changing the Agent preference or revision.
+- Generic Agent retry retains only content-free toggle/remove/default inputs. Template/route authored fields and delegation task summaries remain component-local; delegation has no AppShell retry input or run state.
 - The shared Provider/Model store is an injected Mock domain owner, not a generic frontend global-state library. React always consumes detached snapshots/projections.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 

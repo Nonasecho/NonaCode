@@ -16,6 +16,8 @@ import type { WorkspaceDocumentService } from '../contracts/WorkspaceDocumentSer
 import type { ScmService } from '../contracts/ScmService';
 import type { GitReviewService } from '../contracts/GitReviewService';
 import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
+import type { AgentCatalogService } from '../contracts/AgentCatalogService';
+import type { DelegationService } from '../contracts/DelegationService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -38,11 +40,13 @@ import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentS
 import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
+import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
 import { MockGitRepositoryStore } from '../mocks/MockGitRepositoryStore';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
+import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
 
 export interface AppServices {
   health: HealthService;
@@ -62,6 +66,8 @@ export interface AppServices {
   scm: ScmService;
   gitReview: GitReviewService;
   providerModelSettings: ProviderModelSettingsService;
+  agentCatalog: AgentCatalogService;
+  delegation: DelegationService;
   platform: PlatformPort;
 }
 
@@ -115,6 +121,8 @@ export function createAppServices(
     runtime,
     providerModelStore,
   );
+  const agentSettingsStore = new MockAgentSettingsStore(providerModelStore);
+  const agentSettingsService = new MockAgentSettingsService(runtime, agentSettingsStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -138,6 +146,8 @@ export function createAppServices(
     scm: scmService,
     gitReview: gitReviewService,
     providerModelSettings: providerModelSettingsService,
+    agentCatalog: agentSettingsService,
+    delegation: agentSettingsService,
     platform: platformPort,
   };
 }

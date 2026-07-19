@@ -47,6 +47,10 @@ src/
 - `src/mocks/fixtures/providerModelSettingsFixtures.ts`, `src/mocks/MockProviderModelStore.ts`, and `src/services/MockProviderModelSettingsService.ts`: fixture-owned business examples plus the one canonical session-memory catalog shared by settings, Composer, Turn Queue, and Streaming.
 - `src/features/provider-settings/**`: settings request-epoch controller and bounded Provider/Model forms. React owns selection/drafts only and never parses import JSON or infers catalog/credential invariants.
 - `src/app/AppShell.tsx`: settings navigation, detached read/mutation/import projection, safe non-secret retry state, and Composer configuration revision. A04 adds no Tauri Provider adapter or IPC DTO.
+- `src/domain/agentSettings.ts`, `src/domain/agentSettingsForm.ts`, `src/contracts/AgentCatalogService.ts`, and `src/contracts/DelegationService.ts`: A05 Agent/template/route DTOs, validation/projection/form helpers, and replaceable Mock-only ports.
+- `src/mocks/fixtures/agentSettingsFixtures.ts`, `src/mocks/MockAgentSettingsStore.ts`, and `src/services/MockAgentSettingsService.ts`: fixture-owned identities/routes plus revisioned session-memory state over the shared `MockProviderModelStore`; delegation returns a stateless non-executing receipt.
+- `src/features/agent-settings/**` and `src/features/settings/SettingsSectionTabs.tsx`: request-epoch controller, bounded Agent forms, local authored drafts, delegation receipt UI, and accessible Provider/Agent section tabs.
+- `src/app/AppShell.tsx`: A05 adds active-section lazy loading, independent Agent read/mutation/delegation tokens, content-free retry projection, and section/navigation cancellation without adding a top-level route.
 - `src/shared/markdown/**`: the one strict Markdown/Mermaid renderer imported by Chat and Files.
 - `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
 - `src/services/TauriPipelineService.ts`: ledger commands only; lifecycle methods return `UNSUPPORTED_OPERATION` before invoke and must not gain placeholder lifecycle commands.
@@ -67,4 +71,5 @@ src/
 - Do not combine domain types and service contracts in a catch-all shared module.
 - Do not move Mock fixture/scenario data into a Tauri adapter directory.
 - Do not add Provider SDK/network/keychain/config-file/database behavior to A04, retain credential/import source text in generic state, or duplicate the canonical Model catalog in React/services.
+- Do not turn A05 into Agent/Model execution, Stage workflow/model binding, tool approval, worktree/apply policy, Message Bus/Todo, Tauri/IPC/Rust/database/filesystem/config persistence, or a duplicate Model catalog.
 - Do not add global state libraries before there is a real cross-feature state need.

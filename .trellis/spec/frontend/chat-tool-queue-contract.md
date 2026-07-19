@@ -37,6 +37,7 @@ class ChatTurnQueueController {
 ## 3. Contracts
 
 - Tool calls remain structured activity inside the owning assistant message. Do not create synthetic `tool` or `system` transcript rows, and do not index tool input/result in C02 user search.
+- A05 delegation testing is not a C06 tool call or approval. It creates no tool activity/result/decision, queue item, assistant stream, transcript row, or persistent permission state; C06 lifecycle and FIFO behavior remain unchanged.
 - The legal call graph is `awaitingApproval -> approved -> running -> succeeded|failed`, `awaitingApproval -> rejected`, or any active call to `cancelled` on stop. Identity, order, input, reason, and owning run/attempt are immutable. At most one call may be active in a run.
 - Exact prompts `演示 tool approval 与结果` and `演示 tool execution 失败` select the C06 success and typed-failure plans. All other C05 fixtures keep their existing event order.
 - `decideToolCall` accepts only the current scope/message/run/attempt/call and only the first approve/reject decision. Approve continues deterministic Mock execution; reject records a denied result and the assistant explains it before completing.
@@ -92,6 +93,7 @@ class ChatTurnQueueController {
 - C07 queue projection: default/exact/attachment estimates, detached copies, pending sum excluded from used context, compaction-before-claim order, failure retention, and resume-before-FIFO.
 - Controllers: active-scope guards; malformed outputs; replacement epochs; stale canonical completion; owning-scope callback recovery; single claim; queue send failure; follow/decision identity validation.
 - Components/AppShell: pending and disabled decision actions; success/failure/rejected/cancelled cards; long values; queue-mode Enter/IME behavior; immutable tray; remove/resume; auto-drain; explicit stop-pause; blocked recovery; scope switch/rehydration; C02-C05 regressions.
+- Agent settings compatibility: simulated delegation receipts do not alter tool/queue snapshots, decisions, drain guards, or active response state.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and 1440x900/1024x768 browser captures. Assert root overflow is zero, queue/composer do not overlap, and the final message has non-negative clearance above the maximum bottom-surface footprint.
 
 ## 7. Wrong vs Correct

@@ -1,0 +1,52 @@
+{
+  "id": "mock-agent-settings",
+  "name": "mock-agent-settings",
+  "title": "Mock Agent/Subagent 模板、身份与委派",
+  "description": "在 A04 canonical Provider/Model catalog 与 C06 tool approval 基础上，交付确定性 Mock Agent/Subagent 模板、身份、委派规则和仅模拟的委派测试；不运行真实 Agent，也不进入 A06 Stage workflow 或 A07 execution policy。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-agent-settings",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-20",
+  "completedAt": null,
+  "branch": "feat/mock-agent-settings",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/agentSettings.ts",
+    "src/contracts/AgentCatalogService.ts",
+    "src/contracts/DelegationService.ts",
+    "src/mocks/fixtures/agentSettingsFixtures.ts",
+    "src/mocks/MockAgentSettingsStore.ts",
+    "src/services/MockAgentSettingsService.ts",
+    "src/features/agent-settings/AgentSettingsController.ts",
+    "src/features/agent-settings/AgentSettingsView.tsx",
+    "src/features/settings/SettingsSectionTabs.tsx",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx",
+    ".trellis/spec/frontend/agent-settings-contract.md"
+  ],
+  "notes": "A05；模板绑定只复用 A04 的 canonical enabled Model projection。委派测试只生成 Mock 回执，不派生进程、不调用模型、不创建 worktree、不发送消息或写 Todo。A06 Stage workflow 与 A07 execution policy/message bus/Todo 均延期。",
+  "meta": {
+    "roadmap_id": "A05",
+    "depends_on": [
+      "A04",
+      "C06"
+    ],
+    "unlocks": [
+      "A06",
+      "A07"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock agent and delegation settings",
+    "required_trailer": "Task-Id: A05"
+  }
+}

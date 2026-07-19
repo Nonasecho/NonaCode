@@ -20,6 +20,7 @@ import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentS
 import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
+import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -70,6 +71,8 @@ describe('createAppServices', () => {
     expect(services.scm).toBeInstanceOf(MockScmService);
     expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
     expect(services.providerModelSettings).toBeInstanceOf(MockProviderModelSettingsService);
+    expect(services.agentCatalog).toBeInstanceOf(MockAgentSettingsService);
+    expect(services.delegation).toBe(services.agentCatalog);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -102,6 +105,8 @@ describe('createAppServices', () => {
     expect(services.scm).toBeInstanceOf(MockScmService);
     expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
     expect(services.providerModelSettings).toBeInstanceOf(MockProviderModelSettingsService);
+    expect(services.agentCatalog).toBeInstanceOf(MockAgentSettingsService);
+    expect(services.delegation).toBe(services.agentCatalog);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -246,6 +251,66 @@ describe('createAppServices', () => {
       sent.acceptedContext.modeId,
     ), () => {});
     expect(streamed.message.assistant?.modelId).toBe('team-model');
+  });
+
+  it('shares the current Provider model catalog with Agent preferences and delegation', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+
+    let agents = await services.agentCatalog.loadCatalog();
+    expect(agents.templates.find((template) => template.id === 'implementation-specialist')).toMatchObject({
+      preferredModelId: 'gpt-5-codex',
+      effectiveModelId: 'gpt-5-codex',
+      modelBindingStatus: 'available',
+    });
+
+    let providers = await services.providerModelSettings.loadSettings();
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'openai',
+      displayName: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: false,
+    });
+    agents = await services.agentCatalog.loadCatalog();
+    expect(agents).toMatchObject({ revision: 1, modelCatalogRevision: providers.revision });
+    expect(agents.templates.find((template) => template.id === 'implementation-specialist')).toMatchObject({
+      preferredModelId: 'gpt-5-codex',
+      effectiveModelId: providers.defaultModelId,
+      modelBindingStatus: 'fallback',
+    });
+    const receipt = await services.delegation.testDelegation({
+      expectedRevision: agents.revision,
+      expectedModelCatalogRevision: agents.modelCatalogRevision,
+      routeId: 'route-implementation',
+      taskSummary: 'Verify the shared Model fallback.',
+    });
+    expect(receipt).toMatchObject({
+      executionOccurred: false,
+      effectiveTargetModel: { id: providers.defaultModelId },
+    });
+
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'openai',
+      displayName: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: true,
+    });
+    agents = await services.agentCatalog.loadCatalog();
+    expect(agents.templates.find((template) => template.id === 'implementation-specialist')).toMatchObject({
+      effectiveModelId: 'gpt-5-codex',
+      modelBindingStatus: 'available',
+    });
   });
 
   it('shares one canonical workspace file store across tree and document services', async () => {

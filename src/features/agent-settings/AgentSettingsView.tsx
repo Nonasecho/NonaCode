@@ -1,0 +1,484 @@
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Bot,
+  ChevronRight,
+  GitFork,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Route,
+  Save,
+  ShieldCheck,
+  Trash2,
+  UserCog,
+  X,
+} from 'lucide-react';
+import type {
+  AgentSettingsMutationInput,
+  AgentSettingsSnapshot,
+  AgentTemplate,
+  DelegationReceipt,
+  DelegationRequestInput,
+  DelegationRoute,
+} from '../../domain/agentSettings';
+import {
+  agentKindLabel,
+  agentSettingsMutationValidationError,
+  agentTemplateOriginLabel,
+  delegationRequestValidationError,
+  delegationTriggerPolicyLabel,
+} from '../../domain/agentSettings';
+import {
+  agentTemplateDraftFromTemplate,
+  agentTemplateDraftWithDefaultModel,
+  createAgentTemplateMutation,
+  createDelegationRouteMutation,
+  createEmptyAgentTemplateDraft,
+  createEmptyDelegationRouteDraft,
+  delegationRouteDraftFromRoute,
+  removeAgentTemplateMutation,
+  removeDelegationRouteMutation,
+  setAgentTemplateEnabledMutation,
+  setDefaultOrchestratorMutation,
+  setDelegationRouteEnabledMutation,
+  updateAgentTemplateMutation,
+  updateDelegationRouteMutation,
+  type AgentTemplateDraft,
+  type DelegationRouteDraft,
+} from '../../domain/agentSettingsForm';
+
+export interface AgentSettingsViewProps {
+  snapshot: AgentSettingsSnapshot | null;
+  loading: boolean;
+  error: string | null;
+  mutationPending: boolean;
+  mutationError: string | null;
+  mutationRetryAvailable: boolean;
+  delegationPending: boolean;
+  delegationError: string | null;
+  delegationReceipt: DelegationReceipt | null;
+  onRefresh: () => void;
+  onMutate: (input: AgentSettingsMutationInput) => Promise<boolean>;
+  onRetryMutation: () => void;
+  onTestDelegation: (input: DelegationRequestInput) => Promise<boolean>;
+  onClearDelegation: () => void;
+}
+
+export function AgentSettingsView({
+  snapshot,
+  loading,
+  error,
+  mutationPending,
+  mutationError,
+  mutationRetryAvailable,
+  delegationPending,
+  delegationError,
+  delegationReceipt,
+  onRefresh,
+  onMutate,
+  onRetryMutation,
+  onTestDelegation,
+  onClearDelegation,
+}: AgentSettingsViewProps) {
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [templateDraft, setTemplateDraft] = useState<AgentTemplateDraft | null>(null);
+  const [templateFormError, setTemplateFormError] = useState<string | null>(null);
+  const [addingTemplate, setAddingTemplate] = useState(false);
+  const [newTemplate, setNewTemplate] = useState<AgentTemplateDraft>(() => createEmptyAgentTemplateDraft());
+  const [newTemplateError, setNewTemplateError] = useState<string | null>(null);
+  const [confirmTemplateDelete, setConfirmTemplateDelete] = useState(false);
+  const [routeEditor, setRouteEditor] = useState<'create' | 'edit' | null>(null);
+  const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
+  const [routeDraft, setRouteDraft] = useState<DelegationRouteDraft>(() => createEmptyDelegationRouteDraft());
+  const [routeFormError, setRouteFormError] = useState<string | null>(null);
+  const [confirmRouteDeleteId, setConfirmRouteDeleteId] = useState<string | null>(null);
+  const [delegationRouteId, setDelegationRouteId] = useState('');
+  const [taskSummary, setTaskSummary] = useState('');
+  const [delegationFormError, setDelegationFormError] = useState<string | null>(null);
+
+  const selectedTemplate = useMemo(() => (
+    snapshot?.templates.find((template) => template.id === selectedTemplateId)
+      ?? snapshot?.templates[0]
+      ?? null
+  ), [selectedTemplateId, snapshot]);
+  const orchestrators = useMemo(
+    () => snapshot?.templates.filter((template) => template.kind === 'orchestrator') ?? [],
+    [snapshot],
+  );
+  const subagents = useMemo(
+    () => snapshot?.templates.filter((template) => template.kind === 'subagent') ?? [],
+    [snapshot],
+  );
+  const testableRoutes = useMemo(() => {
+    if (!snapshot) return [];
+    const enabledTemplateIds = new Set(
+      snapshot.templates.filter((template) => template.enabled).map((template) => template.id),
+    );
+    return snapshot.routes.filter((route) => (
+      route.enabled
+      && enabledTemplateIds.has(route.sourceAgentId)
+      && enabledTemplateIds.has(route.targetAgentId)
+    ));
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!selectedTemplate) {
+      setSelectedTemplateId(null);
+      setTemplateDraft(null);
+      return;
+    }
+    setSelectedTemplateId(selectedTemplate.id);
+    setTemplateDraft(agentTemplateDraftFromTemplate(selectedTemplate));
+    setTemplateFormError(null);
+    setConfirmTemplateDelete(false);
+  }, [selectedTemplate]);
+
+  useEffect(() => {
+    setNewTemplate((current) => agentTemplateDraftWithDefaultModel(
+      current,
+      snapshot?.defaultModelId ?? '',
+    ));
+  }, [snapshot?.defaultModelId]);
+
+  useEffect(() => {
+    if (testableRoutes.some((route) => route.id === delegationRouteId)) return;
+    const nextRouteId = testableRoutes[0]?.id ?? '';
+    if (nextRouteId === delegationRouteId) return;
+    setDelegationRouteId(nextRouteId);
+    setDelegationFormError(null);
+    onClearDelegation();
+  }, [delegationRouteId, onClearDelegation, testableRoutes]);
+
+  const busy = loading || mutationPending || delegationPending;
+
+  async function submitMutation(input: AgentSettingsMutationInput): Promise<boolean> {
+    const validationError = agentSettingsMutationValidationError(input);
+    if (validationError) return false;
+    return onMutate(input);
+  }
+
+  async function handleTemplateSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot || !selectedTemplate || !templateDraft) return;
+    const input = updateAgentTemplateMutation(snapshot, selectedTemplate.id, templateDraft);
+    const validationError = agentSettingsMutationValidationError(input);
+    setTemplateFormError(validationError);
+    if (!validationError) await onMutate(input);
+  }
+
+  async function handleTemplateCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot) return;
+    const input = createAgentTemplateMutation(snapshot, newTemplate);
+    const validationError = agentSettingsMutationValidationError(input);
+    setNewTemplateError(validationError);
+    if (validationError) return;
+    if (await onMutate(input)) {
+      setAddingTemplate(false);
+      setSelectedTemplateId(input.template.id);
+      setNewTemplate(createEmptyAgentTemplateDraft(snapshot.defaultModelId));
+    }
+  }
+
+  async function toggleTemplate(template: AgentTemplate) {
+    if (!snapshot) return;
+    await submitMutation(setAgentTemplateEnabledMutation(snapshot, template.id, !template.enabled));
+  }
+
+  async function setDefaultOrchestrator(templateId: string) {
+    if (!snapshot) return;
+    await submitMutation(setDefaultOrchestratorMutation(snapshot, templateId));
+  }
+
+  async function removeSelectedTemplate() {
+    if (!snapshot || !selectedTemplate) return;
+    if (!confirmTemplateDelete) {
+      setConfirmTemplateDelete(true);
+      return;
+    }
+    if (await submitMutation(removeAgentTemplateMutation(snapshot, selectedTemplate.id))) {
+      setConfirmTemplateDelete(false);
+    }
+  }
+
+  function beginCreateRoute() {
+    setRouteEditor('create');
+    setEditingRouteId(null);
+    setRouteDraft(createEmptyDelegationRouteDraft(orchestrators[0]?.id, subagents[0]?.id));
+    setRouteFormError(null);
+  }
+
+  function beginEditRoute(route: DelegationRoute) {
+    setRouteEditor('edit');
+    setEditingRouteId(route.id);
+    setRouteDraft(delegationRouteDraftFromRoute(route));
+    setRouteFormError(null);
+  }
+
+  function closeRouteEditor() {
+    setRouteEditor(null);
+    setEditingRouteId(null);
+    setRouteFormError(null);
+  }
+
+  async function handleRouteSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot || !routeEditor) return;
+    const input = routeEditor === 'create'
+      ? createDelegationRouteMutation(snapshot, routeDraft)
+      : updateDelegationRouteMutation(snapshot, editingRouteId ?? '', routeDraft);
+    const validationError = agentSettingsMutationValidationError(input);
+    setRouteFormError(validationError);
+    if (validationError) return;
+    if (await onMutate(input)) closeRouteEditor();
+  }
+
+  async function toggleRoute(route: DelegationRoute) {
+    if (!snapshot) return;
+    await submitMutation(setDelegationRouteEnabledMutation(snapshot, route.id, !route.enabled));
+  }
+
+  async function removeRoute(routeId: string) {
+    if (!snapshot) return;
+    if (confirmRouteDeleteId !== routeId) {
+      setConfirmRouteDeleteId(routeId);
+      return;
+    }
+    if (await submitMutation(removeDelegationRouteMutation(snapshot, routeId))) {
+      setConfirmRouteDeleteId(null);
+    }
+  }
+
+  async function handleDelegationTest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot) return;
+    const input: DelegationRequestInput = {
+      expectedRevision: snapshot.revision,
+      expectedModelCatalogRevision: snapshot.modelCatalogRevision,
+      routeId: delegationRouteId,
+      taskSummary: taskSummary.trim(),
+    };
+    const validationError = delegationRequestValidationError(input);
+    setDelegationFormError(validationError);
+    if (!validationError) await onTestDelegation(input);
+  }
+
+  return (
+    <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50/60" aria-label="Agent 与委派设置">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[16px] font-semibold text-slate-900">Agent 与委派</h1>
+            <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">仅 Mock 模拟</span>
+          </div>
+          <p className="mt-1 text-[12px] text-slate-500">模板仅保存在当前会话；测试委派不会运行 Agent、调用 Model 或写入工作区。</p>
+        </div>
+        <button type="button" className="icon-button" aria-label="刷新 Agent 设置" onClick={onRefresh} disabled={busy}>
+          <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
+      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
+      {mutationError ? (
+        <ErrorBanner
+          message={mutationError}
+          actionLabel={mutationRetryAvailable ? '重试变更' : null}
+          onAction={mutationRetryAvailable ? onRetryMutation : undefined}
+          disabled={busy}
+        />
+      ) : null}
+      {loading && !snapshot ? <LoadingState /> : null}
+      {!loading && !snapshot && !error ? <EmptyState onRefresh={onRefresh} /> : null}
+
+      {snapshot && selectedTemplate ? (
+        <div className="flex min-h-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
+          <aside className="flex w-[220px] shrink-0 flex-col overflow-hidden rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[260px]" aria-label="Agent 模板列表">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500">Agent Templates</div>
+                <div className="mt-0.5 text-[10px] text-slate-400">revision {snapshot.revision}</div>
+              </div>
+              <button
+                type="button"
+                className="icon-button h-8 w-8"
+                aria-label="添加 Agent 模板"
+                onClick={() => setAddingTemplate((current) => !current)}
+                disabled={busy}
+              >
+                {addingTemplate ? <X size={15} /> : <Plus size={15} />}
+              </button>
+            </div>
+            {addingTemplate ? (
+              <form className="space-y-2 border-b border-slate-100 bg-slate-50 p-3" aria-label="添加 Agent 模板表单" onSubmit={handleTemplateCreate}>
+                <Field label="Template ID"><input className="settings-input" value={newTemplate.id} onChange={(event) => setNewTemplate((current) => ({ ...current, id: event.target.value }))} disabled={busy} /></Field>
+                <Field label="类型"><select className="settings-input" value={newTemplate.kind} onChange={(event) => setNewTemplate((current) => ({ ...current, kind: event.target.value as AgentTemplateDraft['kind'] }))} disabled={busy}><option value="orchestrator">Orchestrator</option><option value="subagent">Subagent</option></select></Field>
+                <Field label="显示名称"><input className="settings-input" value={newTemplate.displayName} onChange={(event) => setNewTemplate((current) => ({ ...current, displayName: event.target.value }))} disabled={busy} /></Field>
+                <Field label="角色"><input className="settings-input" value={newTemplate.role} onChange={(event) => setNewTemplate((current) => ({ ...current, role: event.target.value }))} disabled={busy} /></Field>
+                <Field label="指令"><textarea className="settings-input min-h-[72px] resize-y" value={newTemplate.instructions} onChange={(event) => setNewTemplate((current) => ({ ...current, instructions: event.target.value }))} disabled={busy} /></Field>
+                <Field label="首选 Model"><select className="settings-input" value={newTemplate.preferredModelId} onChange={(event) => setNewTemplate((current) => ({ ...current, preferredModelId: event.target.value }))} disabled={busy}>{snapshot.availableModels.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select></Field>
+                {newTemplateError ? <p className="text-[11px] text-rose-600" role="alert">{newTemplateError}</p> : null}
+                <button type="submit" className="settings-primary-button w-full" disabled={busy}>创建模板</button>
+              </form>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {snapshot.templates.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  className={[
+                    'mb-1 flex w-full items-center gap-3 rounded-[8px] px-3 py-3 text-left transition',
+                    template.id === selectedTemplate.id ? 'bg-sky-50 text-sky-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                  ].join(' ')}
+                  aria-pressed={template.id === selectedTemplate.id}
+                  onClick={() => setSelectedTemplateId(template.id)}
+                >
+                  <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]', template.enabled ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-400'].join(' ')}>{template.kind === 'orchestrator' ? <UserCog size={16} /> : <Bot size={16} />}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-semibold">{template.displayName}</span><span className="mt-0.5 block truncate text-[10px] text-slate-400">{agentKindLabel(template.kind)}{snapshot.defaultOrchestratorId === template.id ? ' · default' : ''}</span></span>
+                  <ChevronRight size={14} className="shrink-0 text-slate-300" />
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
+            <section className="border-b border-slate-200 p-5 lg:p-6" aria-label="Agent 身份设置">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2"><h2 className="break-all text-[15px] font-semibold text-slate-900">{selectedTemplate.displayName}</h2><StatusChip>{agentKindLabel(selectedTemplate.kind)}</StatusChip><StatusChip>{agentTemplateOriginLabel(selectedTemplate.origin)}</StatusChip>{!selectedTemplate.enabled ? <StatusChip tone="muted">已停用</StatusChip> : null}{snapshot.defaultOrchestratorId === selectedTemplate.id ? <StatusChip tone="success">默认编排者</StatusChip> : null}</div>
+                  <p className="mt-1 break-all font-mono text-[11px] text-slate-400">{selectedTemplate.id}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedTemplate.kind === 'orchestrator' && selectedTemplate.enabled && snapshot.defaultOrchestratorId !== selectedTemplate.id ? <button type="button" className="settings-secondary-button" onClick={() => setDefaultOrchestrator(selectedTemplate.id)} disabled={busy}>设为默认</button> : null}
+                  <button type="button" className="settings-secondary-button" onClick={() => toggleTemplate(selectedTemplate)} disabled={busy}>{selectedTemplate.enabled ? '停用' : '启用'}</button>
+                  {selectedTemplate.origin === 'custom' ? <button type="button" className={['settings-secondary-button text-rose-600', confirmTemplateDelete ? 'border-rose-500 bg-rose-50' : ''].join(' ')} onClick={removeSelectedTemplate} disabled={busy}><Trash2 size={13} />{confirmTemplateDelete ? '确认删除' : '删除'}</button> : null}
+                </div>
+              </div>
+              {templateDraft ? (
+                <form className="mt-5 grid gap-4 lg:grid-cols-2" aria-label="Agent 模板设置表单" onSubmit={handleTemplateSave}>
+                  <Field label="显示名称"><input className="settings-input" value={templateDraft.displayName} onChange={(event) => setTemplateDraft((current) => current && ({ ...current, displayName: event.target.value }))} disabled={busy} /></Field>
+                  <Field label="角色"><input className="settings-input" value={templateDraft.role} onChange={(event) => setTemplateDraft((current) => current && ({ ...current, role: event.target.value }))} disabled={busy} /></Field>
+                  <Field label="描述" className="lg:col-span-2"><textarea className="settings-input min-h-[64px] resize-y" value={templateDraft.description} onChange={(event) => setTemplateDraft((current) => current && ({ ...current, description: event.target.value }))} disabled={busy} /></Field>
+                  <Field label="指令" className="lg:col-span-2"><textarea className="settings-input min-h-[112px] resize-y" value={templateDraft.instructions} onChange={(event) => setTemplateDraft((current) => current && ({ ...current, instructions: event.target.value }))} disabled={busy} /></Field>
+                  <Field label="首选 Model"><select className="settings-input" value={templateDraft.preferredModelId} onChange={(event) => setTemplateDraft((current) => current && ({ ...current, preferredModelId: event.target.value }))} disabled={busy}>{snapshot.availableModels.map((model) => <option key={model.id} value={model.id}>{model.label} · {model.providerId}</option>)}{selectedTemplate.modelBindingStatus === 'fallback' && !snapshot.availableModels.some((model) => model.id === templateDraft.preferredModelId) ? <option value={templateDraft.preferredModelId}>Unavailable · {templateDraft.preferredModelId}</option> : null}</select></Field>
+                  <div className="flex items-end justify-end"><button type="submit" className="settings-primary-button" disabled={busy}>{mutationPending ? <LoaderCircle size={14} className="animate-spin" /> : <Save size={14} />}保存模板</button></div>
+                  {selectedTemplate.modelBindingStatus === 'fallback' ? <div className="lg:col-span-2 flex gap-2 rounded-[6px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-700" role="status"><AlertTriangle size={14} className="mt-0.5 shrink-0" /><span className="break-words">首选 Model {selectedTemplate.preferredModelId} 当前不可用；模拟委派将使用 {selectedTemplate.effectiveModelId}。</span></div> : null}
+                  {templateFormError ? <p className="lg:col-span-2 text-[11px] text-rose-600" role="alert">{templateFormError}</p> : null}
+                </form>
+              ) : null}
+            </section>
+
+            <section className="border-b border-slate-200 p-5 lg:p-6" aria-label="委派路由">
+              <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">委派路由</h2><p className="mt-1 text-[11px] text-slate-500">路由只描述 Mock 交接关系，不启动后台任务。</p></div><button type="button" className="settings-secondary-button" onClick={beginCreateRoute} disabled={busy || orchestrators.length === 0 || subagents.length === 0}><Plus size={14} />添加路由</button></div>
+              {snapshot.routes.length === 0 ? <div className="mt-4 border-t border-dashed border-slate-200 py-8 text-center text-[12px] text-slate-400">当前没有委派路由。</div> : <div className="mt-4 space-y-2">{snapshot.routes.map((route) => <DelegationRouteRow key={route.id} route={route} snapshot={snapshot} busy={busy} confirmingDelete={confirmRouteDeleteId === route.id} onEdit={() => beginEditRoute(route)} onToggle={() => toggleRoute(route)} onRemove={() => removeRoute(route.id)} />)}</div>}
+              {routeEditor ? (
+                <form className="mt-4 grid gap-3 border-t border-slate-200 pt-4 lg:grid-cols-2" aria-label={routeEditor === 'create' ? '添加委派路由表单' : '编辑委派路由表单'} onSubmit={handleRouteSave}>
+                  <Field label="Route ID"><input className="settings-input" value={routeDraft.id} onChange={(event) => setRouteDraft((current) => ({ ...current, id: event.target.value }))} disabled={busy || routeEditor === 'edit'} /></Field>
+                  <Field label="显示名称"><input className="settings-input" value={routeDraft.label} onChange={(event) => setRouteDraft((current) => ({ ...current, label: event.target.value }))} disabled={busy} /></Field>
+                  <Field label="来源 Orchestrator"><select className="settings-input" value={routeDraft.sourceAgentId} onChange={(event) => setRouteDraft((current) => ({ ...current, sourceAgentId: event.target.value }))} disabled={busy}>{orchestrators.map((template) => <option key={template.id} value={template.id}>{template.displayName}</option>)}</select></Field>
+                  <Field label="目标 Subagent"><select className="settings-input" value={routeDraft.targetAgentId} onChange={(event) => setRouteDraft((current) => ({ ...current, targetAgentId: event.target.value }))} disabled={busy}>{subagents.map((template) => <option key={template.id} value={template.id}>{template.displayName}</option>)}</select></Field>
+                  <Field label="触发策略"><select className="settings-input" value={routeDraft.triggerPolicy} onChange={(event) => setRouteDraft((current) => ({ ...current, triggerPolicy: event.target.value as DelegationRouteDraft['triggerPolicy'] }))} disabled={busy}><option value="explicit">Explicit only</option><option value="confirm">Confirm first</option></select></Field>
+                  {routeEditor === 'create' ? <label className="flex items-center gap-2 self-end pb-2 text-[12px] text-slate-600"><input type="checkbox" checked={routeDraft.enabled} onChange={(event) => setRouteDraft((current) => ({ ...current, enabled: event.target.checked }))} disabled={busy} />创建后启用</label> : <div />}
+                  <div className="flex justify-end gap-2 lg:col-span-2"><button type="button" className="settings-secondary-button" onClick={closeRouteEditor} disabled={busy}>取消</button><button type="submit" className="settings-primary-button" disabled={busy}><Route size={14} />保存路由</button></div>
+                  {routeFormError ? <p className="lg:col-span-2 text-[11px] text-rose-600" role="alert">{routeFormError}</p> : null}
+                </form>
+              ) : null}
+            </section>
+
+            <section className="p-5 lg:p-6" aria-label="测试 Mock 委派">
+              <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitFork size={18} /></span><div><h2 className="text-[14px] font-semibold text-slate-900">测试 Mock 委派</h2><p className="mt-1 text-[11px] text-slate-500">生成一条确定性回执；executionOccurred 始终为 false。</p></div></div>
+              {testableRoutes.length === 0 ? <div className="mt-4 border-t border-dashed border-slate-200 py-7 text-[12px] text-slate-500">没有端点均已启用的可测试路由。</div> : (
+                <form className="mt-4 grid gap-3" aria-label="测试 Mock 委派表单" onSubmit={handleDelegationTest}>
+                  <Field label="委派路由"><select className="settings-input" value={delegationRouteId} onChange={(event) => { setDelegationRouteId(event.target.value); onClearDelegation(); }} disabled={busy}>{testableRoutes.map((route) => <option key={route.id} value={route.id}>{route.label}</option>)}</select></Field>
+                  <Field label="任务摘要"><textarea className="settings-input min-h-[88px] resize-y" value={taskSummary} onChange={(event) => { setTaskSummary(event.target.value); setDelegationFormError(null); onClearDelegation(); }} disabled={busy} /></Field>
+                  <div className="flex justify-end"><button type="submit" className="settings-primary-button" disabled={busy || !delegationRouteId || !taskSummary.trim()}>{delegationPending ? <LoaderCircle size={14} className="animate-spin" /> : <ShieldCheck size={14} />}生成模拟回执</button></div>
+                  {delegationFormError ? <p className="text-[11px] text-rose-600" role="alert">{delegationFormError}</p> : null}
+                </form>
+              )}
+              {delegationError ? <div className="mt-4 rounded-[6px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700" role="alert">{delegationError}</div> : null}
+              {delegationReceipt ? <DelegationReceiptView receipt={delegationReceipt} /> : null}
+            </section>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function DelegationRouteRow({
+  route,
+  snapshot,
+  busy,
+  confirmingDelete,
+  onEdit,
+  onToggle,
+  onRemove,
+}: {
+  route: DelegationRoute;
+  snapshot: AgentSettingsSnapshot;
+  busy: boolean;
+  confirmingDelete: boolean;
+  onEdit: () => void;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  const source = snapshot.templates.find((template) => template.id === route.sourceAgentId);
+  const target = snapshot.templates.find((template) => template.id === route.targetAgentId);
+  const available = Boolean(route.enabled && source?.enabled && target?.enabled);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[7px] border border-slate-200 px-4 py-3">
+      <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]', available ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'].join(' ')}><GitFork size={15} /></span>
+      <div className="min-w-0 flex-1 basis-[220px]"><div className="flex flex-wrap items-center gap-2"><span className="break-all text-[12px] font-semibold text-slate-800">{route.label}</span><StatusChip tone={available ? 'success' : 'muted'}>{available ? '可测试' : '不可用'}</StatusChip></div><p className="mt-1 break-all text-[10px] text-slate-400">{source?.displayName ?? route.sourceAgentId} → {target?.displayName ?? route.targetAgentId} · {delegationTriggerPolicyLabel(route.triggerPolicy)}</p></div>
+      <div className="flex flex-wrap items-center gap-1.5"><button type="button" className="settings-mini-button" onClick={onEdit} disabled={busy}>编辑</button><button type="button" className="settings-mini-button" onClick={onToggle} disabled={busy}>{route.enabled ? '停用' : '启用'}</button><button type="button" className="settings-mini-button text-rose-600" onClick={onRemove} disabled={busy} aria-label={`${confirmingDelete ? '确认删除' : '删除'}委派路由 ${route.label}`}>{confirmingDelete ? '确认删除' : '删除'}</button></div>
+    </div>
+  );
+}
+
+function DelegationReceiptView({ receipt }: { receipt: DelegationReceipt }) {
+  return (
+    <div className="mt-4 rounded-[7px] border border-emerald-200 bg-emerald-50/60 p-4" role="status" aria-label="Mock 委派回执">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-[12px] font-semibold text-emerald-800"><BadgeCheck size={16} />模拟委派已验证</div><span className="font-mono text-[10px] text-emerald-700">{receipt.id}</span></div>
+      <dl className="mt-3 grid gap-x-5 gap-y-2 text-[11px] sm:grid-cols-2"><ReceiptField label="来源" value={`${receipt.source.displayName} · ${receipt.source.role}`} /><ReceiptField label="目标" value={`${receipt.target.displayName} · ${receipt.target.role}`} /><ReceiptField label="有效 Model" value={`${receipt.effectiveTargetModel.label} · ${receipt.effectiveTargetModel.providerId}`} /><ReceiptField label="执行" value="未发生" /><ReceiptField label="任务摘要" value={receipt.taskSummary} wide /></dl>
+    </div>
+  );
+}
+
+function ReceiptField({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+  return <div className={wide ? 'sm:col-span-2' : ''}><dt className="font-semibold text-emerald-700">{label}</dt><dd className="mt-0.5 break-words text-slate-700">{value}</dd></div>;
+}
+
+function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
+  return <label className={['block text-[11px] font-semibold text-slate-600', className].join(' ')}><span className="mb-1.5 block">{label}</span>{children}</label>;
+}
+
+function StatusChip({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'muted' | 'success' }) {
+  const color = tone === 'success'
+    ? 'bg-emerald-50 text-emerald-700'
+    : tone === 'muted'
+      ? 'bg-slate-100 text-slate-500'
+      : 'bg-sky-50 text-sky-700';
+  return <span className={['rounded-[5px] px-2 py-0.5 text-[10px] font-medium', color].join(' ')}>{children}</span>;
+}
+
+function ErrorBanner({
+  message,
+  actionLabel,
+  onAction,
+  disabled,
+}: {
+  message: string;
+  actionLabel: string | null;
+  onAction?: () => void;
+  disabled: boolean;
+}) {
+  return <div className="mx-6 mt-4 flex items-start justify-between gap-3 rounded-[7px] border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700" role="alert"><span className="min-w-0 break-words">{message}</span>{actionLabel && onAction ? <button type="button" className="shrink-0 font-semibold underline" onClick={onAction} disabled={disabled}>{actionLabel}</button> : null}</div>;
+}
+
+function LoadingState() {
+  return <div className="flex min-h-0 flex-1 items-center justify-center text-slate-500" role="status"><LoaderCircle size={18} className="mr-2 animate-spin" />正在读取 Agent 设置</div>;
+}
+
+function EmptyState({ onRefresh }: { onRefresh: () => void }) {
+  return <div className="flex min-h-0 flex-1 items-center justify-center px-8"><div className="text-center"><Bot size={30} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">Agent catalog unavailable</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>重新加载</button></div></div>;
+}
