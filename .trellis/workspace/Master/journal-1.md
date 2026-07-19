@@ -508,3 +508,37 @@ Completed A04 Mock Provider/Model settings, status-only credentials, safe import
 ### Next Steps
 
 - None - task complete
+
+
+## Session 16: Complete mock agent settings and revise mock-first scope
+
+**Date**: 2026-07-20
+**Task**: Complete mock agent settings and revise mock-first scope
+**Branch**: `chore/record-a05-session`
+
+### Summary
+
+Delivered A05 Mock Agent/Subagent templates, shared Model projection, delegation routes and non-executing receipts; passed 530 tests, production and Tauri debug builds, and dual-viewport Chrome checks. Removed T04, R01, and R02 from the approved roadmap, reducing scope from 46 to 43 tasks.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `847de0d` | (see git log) |
+| `f78067f` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
