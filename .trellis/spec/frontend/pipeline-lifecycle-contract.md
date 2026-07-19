@@ -4,7 +4,7 @@
 
 Use this contract whenever frontend code queries or mutates Pipeline lifecycle state, renders review/reject/retry/complete/apply controls, changes Mock lifecycle fixtures, or coordinates a selected Pipeline across `PipelineService`, `PipelineController`, `AppShell`, and the 420 px right sidebar.
 
-A03 is a deterministic Mock workflow only. It records lifecycle and Mock Apply receipts in session memory; it does not run an Agent, create a worktree, write workspace files, change Git state, add a Rust command, or imply durable execution.
+A03 is a deterministic Mock workflow only. It records lifecycle and Mock Apply receipts in session memory; it does not run an Agent, create a worktree, write workspace files, change Git state, add a Rust command, or imply durable execution. Its fixture-owned run Stage sequence is not A06 editable workspace configuration.
 
 ## 2. Signatures
 
@@ -81,6 +81,7 @@ class PipelineController {
 - Apply calls the injected confirmation port before `mutateLifecycle`. Cancellation issues no service call. While confirmation or mutation is pending, repeated lifecycle actions are disabled.
 - `PipelinePanel` owns only rejection-form presentation state. It uses typed phase/action/capability presentation helpers and exposes loading, unavailable, no-action, pending, mutation-error/retry, rejected, apply-ready, and applied states.
 - Mock Apply changes only Pipeline service session memory. File tree/document services, `MockWorkspaceFileStore`, SCM snapshots, Git diffs/review memory, host files, and real worktrees remain unchanged.
+- Lifecycle transitions never read, mutate, reorder, or restore A06 Stage workflow settings; changing A06 configuration cannot rewrite an existing Pipeline run.
 
 ## 4. Validation & Error Matrix
 

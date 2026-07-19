@@ -13,6 +13,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - The selected workspace path is local React state and is the shared source for header context, active Pipeline Ledger filtering, and new pipeline `cwd`.
 - Provider/Model settings are a Mock-only session-memory surface. One canonical store supplies settings, Composer, Turn Queue, and Streaming; there is no A04 Provider IPC or secret persistence.
 - Agent/Subagent settings and delegation tests are Mock-only, session-memory, and non-executing. They consume the same canonical A04 Model store and add no Agent runtime or persistence.
+- Stage workflows are workspace-scoped Mock session configuration. They consume the canonical A04 Model store, remain separate from Pipeline history, and add no execution or persistence.
 
 ## Guidelines Index
 
@@ -35,6 +36,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Chat Transcript Contract](./chat-transcript-contract.md) | Workspace/conversation message pages, canonical fixtures, rich rendering, and race handling | Active |
 | [Provider and Model Settings Contract](./provider-model-settings-contract.md) | Revisioned Mock catalog, status-only credentials, redacted import, shared Composer/Queue/Streaming projection, and settings navigation | Active |
 | [Agent and Delegation Settings Contract](./agent-settings-contract.md) | Revisioned Mock Agent templates/routes, shared Model projection, Settings tabs, and stateless non-executing delegation receipts | Active |
+| [Stage Workflow Contract](./stage-workflow-contract.md) | Workspace-scoped Mock Stage CRUD/order, shared Model fallback, Settings integration, and non-executing concurrency boundaries | Active |
 | [Chat Composer Contract](./chat-composer-contract.md) | Scoped draft/context, shared Mock message source, user send, and Pipeline separation | Active |
 | [Chat Streaming Contract](./chat-streaming-contract.md) | Assistant snapshots, thinking/usage, stop/retry, scope isolation, and live follow | Active |
 | [Chat Tool Approval and Turn Queue Contract](./chat-tool-queue-contract.md) | Structured tool activity, one-shot approval, deterministic results, FIFO queued turns, and scope recovery | Active |
@@ -56,6 +58,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `chat-transcript-contract.md` before changing Chat message identity, transcript pagination, rich message rendering, or C02 locator content rendering.
 - Read `provider-model-settings-contract.md` before changing Provider/Model DTOs, fixtures/store/service/controller, settings navigation/UI, credential status, import, or shared model availability.
 - Read `agent-settings-contract.md` before changing Agent/Subagent DTOs, templates/routes, shared Model projection, delegation tests, or Settings section tabs.
+- Read `stage-workflow-contract.md` before changing Stage workflow DTOs, fixtures/store/service/controller, Model binding, Settings Stage UI, or Stage AppShell state.
 - Read `chat-composer-contract.md` before changing composer configuration/context, draft scope, attachment validation, user-message acceptance, or transcript/search refresh wiring.
 - Read `chat-streaming-contract.md` before changing assistant lifecycle metadata, stream fixtures/service/controller, stop/retry, composer response locks, or live transcript follow behavior.
 - Read `chat-tool-queue-contract.md` before changing assistant tool activity, approval decisions, tool-aware scope following, queued-turn canonicalization, FIFO drain, or queue/composer layout behavior.

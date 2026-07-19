@@ -3,6 +3,9 @@ import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockHealthService } from './MockHealthService';
 import { MockPipelineService } from './MockPipelineService';
 import { MockWorkspaceService } from './MockWorkspaceService';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
+import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
+import { MockStageWorkflowService } from './MockStageWorkflowService';
 
 describe('Mock service domain contracts', () => {
   let runtime: ScenarioRuntime;
@@ -56,6 +59,31 @@ describe('Mock service domain contracts', () => {
       pipeline: { pipelineId: pipeline.pipelineId, taskSummary: 'Verify domain contract' },
       entries: [{ pipelineId: pipeline.pipelineId, stageId: 'intake', outcome: 'running' }],
     });
+  });
+
+  it('exposes a workspace-scoped non-executing Stage workflow contract', async () => {
+    const providerStore = new MockProviderModelStore(runtime);
+    const service = new MockStageWorkflowService(
+      runtime,
+      new MockStageWorkflowStore(providerStore),
+      providerStore,
+    );
+    const pending = service.loadWorkflow({ workspacePath: '/mock/workspace' });
+    await vi.advanceTimersByTimeAsync(45);
+    const snapshot = await pending;
+
+    expect(snapshot).toMatchObject({
+      workspacePath: '/mock/workspace',
+      capabilities: {
+        configuration: 'simulated',
+        execution: 'unavailable',
+        persistence: 'session-only',
+        scope: 'workspace',
+      },
+    });
+    expect(snapshot.stages[0]).toMatchObject({ id: 'design', effectiveModelId: 'claude-sonnet' });
+    expect(snapshot).not.toHaveProperty('workspace_path');
+    expect(snapshot.stages[0]).not.toHaveProperty('effective_model_id');
   });
 
   it('throws injected errors and logs events deterministically', async () => {

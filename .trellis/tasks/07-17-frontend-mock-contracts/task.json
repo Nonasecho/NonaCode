@@ -45,7 +45,8 @@
     "07-19-mock-git-review-ui",
     "07-19-mock-pipeline-lifecycle-ui",
     "07-19-mock-provider-model-settings",
-    "07-20-mock-agent-settings"
+    "07-20-mock-agent-settings",
+    "07-20-mock-stage-workflow-editor"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

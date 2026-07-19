@@ -21,6 +21,7 @@ import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
+import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -73,6 +74,7 @@ describe('createAppServices', () => {
     expect(services.providerModelSettings).toBeInstanceOf(MockProviderModelSettingsService);
     expect(services.agentCatalog).toBeInstanceOf(MockAgentSettingsService);
     expect(services.delegation).toBe(services.agentCatalog);
+    expect(services.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -107,6 +109,7 @@ describe('createAppServices', () => {
     expect(services.providerModelSettings).toBeInstanceOf(MockProviderModelSettingsService);
     expect(services.agentCatalog).toBeInstanceOf(MockAgentSettingsService);
     expect(services.delegation).toBe(services.agentCatalog);
+    expect(services.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -309,6 +312,58 @@ describe('createAppServices', () => {
     agents = await services.agentCatalog.loadCatalog();
     expect(agents.templates.find((template) => template.id === 'implementation-specialist')).toMatchObject({
       effectiveModelId: 'gpt-5-codex',
+      modelBindingStatus: 'available',
+    });
+  });
+
+  it('shares the current Provider model catalog with workspace Stage workflows', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+
+    let workflow = await services.stageWorkflow.loadWorkflow({ workspacePath });
+    expect(workflow.stages.find((stage) => stage.id === 'research')).toMatchObject({
+      preferredModelId: 'gemini-pro',
+      effectiveModelId: 'gemini-pro',
+      modelBindingStatus: 'available',
+    });
+
+    let providers = await services.providerModelSettings.loadSettings();
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'google',
+      displayName: 'Google',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: false,
+    });
+    workflow = await services.stageWorkflow.loadWorkflow({ workspacePath });
+    expect(workflow).toMatchObject({ revision: 1, modelCatalogRevision: providers.revision });
+    expect(workflow.stages.find((stage) => stage.id === 'research')).toMatchObject({
+      preferredModelId: 'gemini-pro',
+      effectiveModelId: providers.defaultModelId,
+      modelBindingStatus: 'fallback',
+    });
+
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'google',
+      displayName: 'Google',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: true,
+    });
+    workflow = await services.stageWorkflow.loadWorkflow({ workspacePath });
+    expect(workflow).toMatchObject({ revision: 1, modelCatalogRevision: providers.revision });
+    expect(workflow.stages.find((stage) => stage.id === 'research')).toMatchObject({
+      effectiveModelId: 'gemini-pro',
       modelBindingStatus: 'available',
     });
   });

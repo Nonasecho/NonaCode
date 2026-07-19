@@ -26,6 +26,16 @@ pnpm build
 - Time-dependent tests must use fake timers with an explicit fixed system time; restore real timers after every test.
 - Fixtures and asynchronous outcomes must be deterministic. Do not use random delays or wall-clock timestamps in assertions.
 
+### Async Interaction Tests
+
+Finding UI produced by an async read or mutation proves only that the element rendered. Before firing the next action, wait for that specific control to leave its pending lock; otherwise a click on a still-disabled element is ignored and the test becomes order-dependent.
+
+```typescript
+const action = await screen.findByRole('button', { name: 'Delete' });
+await waitFor(() => expect(action).toBeEnabled());
+fireEvent.click(action);
+```
+
 ## Package Manager Policy
 
 - `pnpm-workspace.yaml` is part of the project configuration.

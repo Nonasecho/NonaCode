@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code reads Pipeline Ledger state, creates a ledger pipeline, or adds a pipeline-facing controller/UI. The ledger records workflow state; it does not prove that an Agent or model is executing.
+Use this contract whenever frontend code reads Pipeline Ledger state, creates a ledger pipeline, or adds a pipeline-facing controller/UI. The ledger records workflow state; it does not prove that an Agent or model is executing. A06 editable Stage workflow configuration is a separate domain and never reads or rewrites ledger state.
 
 ## 2. Signatures
 

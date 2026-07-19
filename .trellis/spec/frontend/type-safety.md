@@ -41,6 +41,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Git inspection uses separate camelCase `ScmWorkspaceSnapshot`, `GitHistorySnapshot`, `GitFileDiff`, and `GitReviewState` DTOs behind `ScmService`/`GitReviewService`. It remains Mock-only, derives only from saved shared-store state, and never adds Git fields to file/document DTOs.
 - Provider/Model settings use camelCase `ProviderModelSettingsSnapshot`, discriminated mutation inputs, redacted import previews, and `ProviderModelSettingsService`. A04 is Mock-only and has no wire DTO/mapper; credential values and raw import text are intentionally absent from returned domain types.
 - Agent settings use camelCase `AgentSettingsSnapshot`, exhaustive mutation inputs, `DelegationRequestInput`/`DelegationReceipt`, and separate `AgentCatalogService`/`DelegationService` ports. A05 is Mock-only and has no wire DTO/Tauri mapper; `executionOccurred` is the literal `false`.
+- Stage workflows use camelCase `StageWorkflowSnapshot`, an exhaustive mutation union, dual-revision inputs, and `StageWorkflowService`. A06 is Mock-only, has no wire DTO/Tauri mapper, and remains separate from immutable Pipeline Stage history.
 
 ## Rules
 
@@ -56,6 +57,8 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Keep `set-credential` out of `RetriableProviderModelMutationInput`. Never cast a secret-bearing mutation into generic retry/event/error state.
 - Validate Agent/template/route identities, kinds/origins, bounds, default orchestrator, route references/pairs, dual optimistic revisions, capability literals, Model fallback consistency, and complete receipts before React receives current output. Return detached values from fixtures, stores, services, controllers, and projections.
 - Keep authored Agent/template/route content and delegation summaries out of generic retry/runtime event/error state. `RetriableAgentSettingsMutationInput` contains only content-free toggle/remove/default operations.
+- Validate Stage workspace identity, Stage identity and projected Model-option uniqueness/bounds, capability literals, dual revisions, complete preferred/effective/fallback consistency, and mutation result revision after stale checks. Return detached values from fixtures, stores, services, controllers, and projections.
+- Keep authored Stage labels/descriptions out of generic retry/runtime event/error state. `RetriableStageWorkflowMutationInput` contains only content-free remove/toggle/required/reorder operations; restore-defaults has a separate retry variant.
 - Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
 - Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.
 

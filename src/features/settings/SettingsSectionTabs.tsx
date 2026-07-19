@@ -1,7 +1,9 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Bot, ServerCog } from 'lucide-react';
-
-export type SettingsSection = 'providers' | 'agents';
+import { Bot, ServerCog, Workflow } from 'lucide-react';
+import {
+  SETTINGS_SECTION_ORDER,
+  type SettingsSection,
+} from '../../domain/settingsNavigation';
 
 export function SettingsSectionTabs({
   activeSection,
@@ -12,20 +14,30 @@ export function SettingsSectionTabs({
 }) {
   const providerTabRef = useRef<HTMLButtonElement>(null);
   const agentTabRef = useRef<HTMLButtonElement>(null);
+  const stageTabRef = useRef<HTMLButtonElement>(null);
 
   function selectFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, section: SettingsSection) {
     let nextSection: SettingsSection | null = null;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      nextSection = section === 'providers' ? 'agents' : 'providers';
+      const currentIndex = SETTINGS_SECTION_ORDER.indexOf(section);
+      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      nextSection = SETTINGS_SECTION_ORDER[
+        (currentIndex + offset + SETTINGS_SECTION_ORDER.length) % SETTINGS_SECTION_ORDER.length
+      ];
     } else if (event.key === 'Home') {
       nextSection = 'providers';
     } else if (event.key === 'End') {
-      nextSection = 'agents';
+      nextSection = 'stages';
     }
     if (!nextSection) return;
     event.preventDefault();
     onChange(nextSection);
-    (nextSection === 'providers' ? providerTabRef : agentTabRef).current?.focus();
+    const nextRef = nextSection === 'providers'
+      ? providerTabRef
+      : nextSection === 'agents'
+        ? agentTabRef
+        : stageTabRef;
+    nextRef.current?.focus();
   }
 
   return (
@@ -60,6 +72,21 @@ export function SettingsSectionTabs({
         >
           <Bot size={14} />
           Agent 与委派
+        </button>
+        <button
+          type="button"
+          role="tab"
+          ref={stageTabRef}
+          id="settings-tab-stages"
+          aria-selected={activeSection === 'stages'}
+          aria-controls="settings-panel-stages"
+          tabIndex={activeSection === 'stages' ? 0 : -1}
+          className={tabClass(activeSection === 'stages')}
+          onClick={() => onChange('stages')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'stages')}
+        >
+          <Workflow size={14} />
+          Stage 与工作流
         </button>
       </div>
     </div>

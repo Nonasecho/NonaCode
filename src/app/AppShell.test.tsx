@@ -41,6 +41,9 @@ import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerMo
 import type { AgentSettingsSnapshot } from '../domain/agentSettings';
 import { projectAgentSettingsSnapshot } from '../domain/agentSettings';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
+import type { StageWorkflowSnapshot } from '../domain/stageWorkflow';
+import { projectStageWorkflowSnapshot } from '../domain/stageWorkflow';
+import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -317,6 +320,7 @@ describe('AppShell', () => {
     });
     const loadProviders = vi.spyOn(services.providerModelSettings, 'loadSettings');
     const loadAgents = vi.spyOn(services.agentCatalog, 'loadCatalog');
+    const loadStages = vi.spyOn(services.stageWorkflow, 'loadWorkflow');
     render(<AppShell services={services} />);
 
     const draft = 'draft survives Agent settings navigation';
@@ -328,20 +332,29 @@ describe('AppShell', () => {
     expect(await screen.findByRole('region', { name: 'Provider 与 Model 设置' })).toBeInTheDocument();
     expect(loadProviders).toHaveBeenCalledTimes(1);
     expect(loadAgents).not.toHaveBeenCalled();
+    expect(loadStages).not.toHaveBeenCalled();
     expect(screen.getByRole('tab', { name: 'Provider 与 Model' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
 
     expect(await screen.findByRole('region', { name: 'Agent 与委派设置' })).toBeInTheDocument();
     expect(loadAgents).toHaveBeenCalledTimes(1);
+    expect(loadStages).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'true');
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    expect(await screen.findByRole('region', { name: 'Stage 与工作流设置' })).toBeInTheDocument();
+    expect(loadStages).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     expect(await screen.findByRole('textbox', { name: '消息内容' })).toHaveValue(draft);
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('region', { name: 'Agent 与委派设置' })).toBeInTheDocument();
-    expect(loadAgents).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('region', { name: 'Stage 与工作流设置' })).toBeInTheDocument();
+    expect(loadStages).toHaveBeenCalledTimes(2);
+    expect(loadAgents).toHaveBeenCalledTimes(1);
     expect(loadProviders).toHaveBeenCalledTimes(1);
   });
 
@@ -506,6 +519,316 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '刷新 Agent 设置' }));
     await waitFor(() => expect(screen.queryByText(/首选 Model gpt-5-codex 当前不可用/)).not.toBeInTheDocument());
     expect(screen.getByLabelText('首选 Model')).toHaveValue('gpt-5-codex');
+  });
+
+  it('isolates a Stage workflow load failure and retries only the Stage read', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadWorkflow = services.stageWorkflow.loadWorkflow.bind(services.stageWorkflow);
+    const loadProviders = vi.spyOn(services.providerModelSettings, 'loadSettings');
+    services.stageWorkflow.loadWorkflow = vi.fn()
+      .mockRejectedValueOnce(new Error('stage workflow unavailable'))
+      .mockImplementation(loadWorkflow);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    expect(await within(stageSettings).findByRole('alert')).toHaveTextContent('stage workflow unavailable');
+    expect(screen.getByLabelText('关闭通知')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
+    expect(await screen.findByRole('region', { name: 'Agent 与委派设置' })).toBeInTheDocument();
+    expect(screen.queryByText('stage workflow unavailable')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const restoredStageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    expect(await within(restoredStageSettings).findByRole('form', {
+      name: 'Stage 设置表单',
+    })).toBeInTheDocument();
+    expect(services.stageWorkflow.loadWorkflow).toHaveBeenCalledTimes(2);
+    expect(loadProviders).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('stage workflow unavailable')).not.toBeInTheDocument();
+  });
+
+  it('retries content-free Stage mutations but keeps authored updates component-local', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const mutateWorkflow = services.stageWorkflow.mutateWorkflow.bind(services.stageWorkflow);
+    let failToggle = true;
+    let failUpdate = true;
+    services.stageWorkflow.mutateWorkflow = vi.fn(async (input) => {
+      if (input.action === 'toggle-stage' && failToggle) {
+        failToggle = false;
+        throw new Error('stage toggle failed');
+      }
+      if (input.action === 'update-stage' && failUpdate) {
+        failUpdate = false;
+        throw new Error('stage authored update failed');
+      }
+      return mutateWorkflow(input);
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    await within(stageSettings).findByRole('form', { name: 'Stage 设置表单' });
+
+    fireEvent.click(within(stageSettings).getByLabelText('启用'));
+    expect(await within(stageSettings).findByRole('button', { name: '重试变更' })).toBeInTheDocument();
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '重试变更' }));
+    await waitFor(() => expect(within(stageSettings).getByLabelText('启用')).not.toBeChecked());
+    expect(within(stageSettings).queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+
+    const form = within(stageSettings).getByRole('form', { name: 'Stage 设置表单' });
+    const label = within(form).getByLabelText('显示名称');
+    fireEvent.change(label, { target: { value: 'Architecture design' } });
+    fireEvent.submit(form);
+    expect((await within(stageSettings).findAllByText(/stage authored update failed/)).length).toBeGreaterThan(0);
+    expect(label).toHaveValue('Architecture design');
+    expect(within(stageSettings).queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+
+    fireEvent.submit(form);
+    expect(await within(stageSettings).findByRole('button', {
+      name: '选择 Stage Architecture design',
+    })).toBeInTheDocument();
+    expect(services.stageWorkflow.mutateWorkflow).toHaveBeenCalledTimes(4);
+  });
+
+  it('retains and explicitly retries a failed Stage restore-defaults operation', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const restoreDefaults = services.stageWorkflow.restoreDefaults.bind(services.stageWorkflow);
+    services.stageWorkflow.restoreDefaults = vi.fn()
+      .mockRejectedValueOnce(new Error('stage restore failed'))
+      .mockImplementation(restoreDefaults);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    await within(stageSettings).findByRole('form', { name: 'Stage 设置表单' });
+
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '恢复默认' }));
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '确认恢复默认' }));
+    expect(await within(stageSettings).findByRole('button', { name: '重试变更' })).toBeInTheDocument();
+    expect(within(stageSettings).getByRole('alert')).toHaveTextContent('stage restore failed');
+
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '重试变更' }));
+    await waitFor(() => expect(services.stageWorkflow.restoreDefaults).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(
+      within(stageSettings).queryByRole('button', { name: '重试变更' }),
+    ).not.toBeInTheDocument());
+    expect(within(stageSettings).queryByText('stage restore failed')).not.toBeInTheDocument();
+  });
+
+  it('completes Stage create, edit, reorder, remove, and restore through AppShell', async () => {
+    const { services } = renderAppShellWithServices();
+    const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
+    const restoreDefaults = vi.spyOn(services.stageWorkflow, 'restoreDefaults');
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    await within(stageSettings).findByRole('form', { name: 'Stage 设置表单' });
+
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '下移 Stage Design' }));
+    await waitFor(() => expect(
+      within(stageSettings).getAllByRole('button', { name: /^选择 Stage / })[0],
+    ).toHaveAccessibleName('选择 Stage Research'));
+
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '添加 Stage' }));
+    const createForm = within(stageSettings).getByRole('form', { name: '添加 Stage 表单' });
+    fireEvent.change(within(createForm).getByLabelText('Stage ID'), { target: { value: 'release' } });
+    fireEvent.change(within(createForm).getByLabelText('显示名称'), { target: { value: 'Release' } });
+    fireEvent.change(within(createForm).getByLabelText('描述'), {
+      target: { value: 'Prepare deterministic release evidence.' },
+    });
+    fireEvent.submit(createForm);
+    expect(await within(stageSettings).findByRole('button', { name: '选择 Stage Release' })).toBeInTheDocument();
+
+    const editForm = within(stageSettings).getByRole('form', { name: 'Stage 设置表单' });
+    fireEvent.change(within(editForm).getByLabelText('显示名称'), {
+      target: { value: 'Release verification' },
+    });
+    fireEvent.submit(editForm);
+    expect(await within(stageSettings).findByRole('button', {
+      name: '选择 Stage Release verification',
+    })).toBeInTheDocument();
+
+    const deleteStage = within(editForm).getByRole('button', { name: '删除 Stage' });
+    await waitFor(() => expect(deleteStage).toBeEnabled());
+    fireEvent.click(deleteStage);
+    fireEvent.click(await within(editForm).findByRole('button', { name: '确认删除' }));
+    await waitFor(() => expect(within(stageSettings).queryByRole('button', {
+      name: '选择 Stage Release verification',
+    })).not.toBeInTheDocument());
+
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '恢复默认' }));
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '确认恢复默认' }));
+    await waitFor(() => expect(
+      within(stageSettings).getAllByRole('button', { name: /^选择 Stage / })[0],
+    ).toHaveAccessibleName('选择 Stage Design'));
+
+    expect(mutateWorkflow.mock.calls.map(([input]) => input.action)).toEqual([
+      'reorder-stage',
+      'create-stage',
+      'update-stage',
+      'remove-stage',
+    ]);
+    expect(restoreDefaults).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes Stage Model fallback and restores the retained preference without a workflow revision', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    let providers = await services.providerModelSettings.loadSettings();
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'google',
+      displayName: 'Google',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: false,
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    const selectResearch = await within(stageSettings).findByRole('button', {
+      name: '选择 Stage Research',
+    });
+    await waitFor(() => expect(selectResearch).toBeEnabled());
+    fireEvent.click(selectResearch);
+    expect(await within(stageSettings).findByText(/首选 Model gemini-pro 当前不可用/)).toBeInTheDocument();
+    expect(within(stageSettings).getByText(/revision 1/)).toBeInTheDocument();
+
+    providers = await services.providerModelSettings.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: providers.revision,
+      providerId: 'google',
+      displayName: 'Google',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: true,
+    });
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '刷新 Stage 工作流' }));
+    await waitFor(() => expect(
+      within(stageSettings).queryByText(/首选 Model gemini-pro 当前不可用/),
+    ).not.toBeInTheDocument());
+    expect(within(stageSettings).getByLabelText('首选 Model')).toHaveValue('gemini-pro');
+    expect(within(stageSettings).getByText(/revision 1/)).toBeInTheDocument();
+  });
+
+  it('drops late Stage success and failure after tab and navigation replacement', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    let resolveFirst!: (snapshot: StageWorkflowSnapshot) => void;
+    let rejectSecond!: (reason: Error) => void;
+    const first = new Promise<StageWorkflowSnapshot>((resolve) => { resolveFirst = resolve; });
+    const second = new Promise<StageWorkflowSnapshot>((_, reject) => { rejectSecond = reject; });
+    services.stageWorkflow.loadWorkflow = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => second);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    expect(await screen.findByText('正在读取 Stage 工作流')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    await act(async () => {
+      resolveFirst(createStageWorkflowSnapshot('/mock/workspace'));
+      await first;
+    });
+    expect(screen.queryByRole('region', { name: 'Stage 与工作流设置' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    expect(await screen.findByText('正在读取 Stage 工作流')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await act(async () => {
+      rejectSecond(new Error('late Stage workflow failure'));
+      await second.catch(() => undefined);
+    });
+    expect(screen.queryByText('late Stage workflow failure')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('clears the old Stage projection and ignores a late read after a workspace switch', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadWorkflow = services.stageWorkflow.loadWorkflow.bind(services.stageWorkflow);
+    let defaultReads = 0;
+    let resolveDefaultRefresh!: (snapshot: StageWorkflowSnapshot) => void;
+    let resolvePosix!: (snapshot: StageWorkflowSnapshot) => void;
+    services.stageWorkflow.loadWorkflow = vi.fn((input) => {
+      if (input.workspacePath === '/mock/workspace' && defaultReads++ === 0) {
+        return loadWorkflow(input);
+      }
+      if (input.workspacePath === '/mock/workspace') {
+        return new Promise<StageWorkflowSnapshot>((resolve) => { resolveDefaultRefresh = resolve; });
+      }
+      if (input.workspacePath === '/home/user/projects/posix-project') {
+        return new Promise<StageWorkflowSnapshot>((resolve) => { resolvePosix = resolve; });
+      }
+      return loadWorkflow(input);
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    await within(stageSettings).findByRole('form', { name: 'Stage 设置表单' });
+    fireEvent.click(within(stageSettings).getByRole('button', { name: '刷新 Stage 工作流' }));
+    await waitFor(() => expect(services.stageWorkflow.loadWorkflow).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+    await waitFor(() => expect(services.stageWorkflow.loadWorkflow).toHaveBeenCalledWith({
+      workspacePath: '/home/user/projects/posix-project',
+    }));
+    expect(within(stageSettings).getByText('正在读取 Stage 工作流')).toBeInTheDocument();
+    expect(within(stageSettings).queryByRole('button', { name: '选择 Stage Design' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveDefaultRefresh(createStageWorkflowSnapshot('/mock/workspace'));
+      await Promise.resolve();
+    });
+    expect(within(stageSettings).getByText('正在读取 Stage 工作流')).toBeInTheDocument();
+    expect(within(stageSettings).getByText('工作空间：/home/user/projects/posix-project')).toBeInTheDocument();
+
+    await act(async () => {
+      resolvePosix(createStageWorkflowSnapshot('/home/user/projects/posix-project'));
+      await Promise.resolve();
+    });
+    expect(await within(stageSettings).findByRole('button', { name: '选择 Stage Design' })).toBeInTheDocument();
+    expect(within(stageSettings).getByText('工作空间：/home/user/projects/posix-project')).toBeInTheDocument();
   });
 
   it('toggles back to workbench from Skills', async () => {
@@ -1456,15 +1779,19 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });
 
-    fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
-    const createForm = screen.getByRole('form', { name: '新建文件' });
+    const createFile = screen.getByRole('button', { name: '新建文件' });
+    await waitFor(() => expect(createFile).toBeEnabled());
+    fireEvent.click(createFile);
+    const createForm = await screen.findByRole('form', { name: '新建文件' });
     fireEvent.change(within(createForm).getByLabelText('名称'), { target: { value: 'notes.md' } });
     fireEvent.submit(createForm);
 
     expect(await screen.findByRole('button', { name: '选择 notes.md' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'notes.md' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '重命名' }));
-    const renameForm = screen.getByRole('form', { name: '重命名节点' });
+    const rename = screen.getByRole('button', { name: '重命名' });
+    await waitFor(() => expect(rename).toBeEnabled());
+    fireEvent.click(rename);
+    const renameForm = await screen.findByRole('form', { name: '重命名节点' });
     fireEvent.change(within(renameForm).getByLabelText('新名称'), { target: { value: 'renamed-notes.md' } });
     fireEvent.submit(renameForm);
 
@@ -1481,13 +1808,15 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });
     fireEvent.click(await screen.findByRole('button', { name: '选择 README.md' }));
-    fireEvent.click(screen.getByRole('button', { name: '删除' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除' })).toBeEnabled());
+    const deleteNode = screen.getByRole('button', { name: '删除' });
+    await waitFor(() => expect(deleteNode).toBeEnabled());
+    fireEvent.click(deleteNode);
+    await waitFor(() => expect(deleteNode).toBeEnabled());
     expect(deleteSpy).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '选择 README.md' })).toBeInTheDocument();
 
     platform.configure({ confirmResult: true });
-    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    fireEvent.click(deleteNode);
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByRole('button', { name: '选择 README.md' })).not.toBeInTheDocument());
     expect(await screen.findByRole('button', { name: '选择 workspace' })).toHaveAttribute('aria-pressed', 'true');
@@ -1552,8 +1881,10 @@ describe('AppShell', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '刷新文件树' })).toBeEnabled());
     expect(screen.getByRole('heading', { name: 'Unsaved stable draft' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '重命名' }));
-    const renameForm = screen.getByRole('form', { name: '重命名节点' });
+    const rename = screen.getByRole('button', { name: '重命名' });
+    await waitFor(() => expect(rename).toBeEnabled());
+    fireEvent.click(rename);
+    const renameForm = await screen.findByRole('form', { name: '重命名节点' });
     fireEvent.change(within(renameForm).getByLabelText('新名称'), { target: { value: 'GUIDE.md' } });
     fireEvent.submit(renameForm);
     expect(await screen.findByRole('button', { name: '选择 GUIDE.md' })).toBeInTheDocument();
@@ -1570,8 +1901,10 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });
 
-    fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
-    let createForm = screen.getByRole('form', { name: '新建文件' });
+    const createFile = screen.getByRole('button', { name: '新建文件' });
+    await waitFor(() => expect(createFile).toBeEnabled());
+    fireEvent.click(createFile);
+    let createForm = await screen.findByRole('form', { name: '新建文件' });
     fireEvent.change(within(createForm).getByLabelText('名称'), { target: { value: 'scratch.md' } });
     fireEvent.submit(createForm);
     expect(await screen.findByRole('button', { name: '选择 scratch.md' })).toBeInTheDocument();
@@ -1582,10 +1915,14 @@ describe('AppShell', () => {
       target: { value: '# Draft that must be deleted' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    const deleteNode = screen.getByRole('button', { name: '删除' });
+    await waitFor(() => expect(deleteNode).toBeEnabled());
+    fireEvent.click(deleteNode);
     await waitFor(() => expect(screen.queryByRole('button', { name: '选择 scratch.md' })).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
-    createForm = screen.getByRole('form', { name: '新建文件' });
+    const recreateFile = screen.getByRole('button', { name: '新建文件' });
+    await waitFor(() => expect(recreateFile).toBeEnabled());
+    fireEvent.click(recreateFile);
+    createForm = await screen.findByRole('form', { name: '新建文件' });
     fireEvent.change(within(createForm).getByLabelText('名称'), { target: { value: 'scratch.md' } });
     fireEvent.submit(createForm);
     expect(await screen.findByRole('button', { name: '选择 scratch.md' })).toBeInTheDocument();
@@ -1731,8 +2068,10 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });
 
-    fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
-    const createForm = screen.getByRole('form', { name: '新建文件' });
+    const createFile = screen.getByRole('button', { name: '新建文件' });
+    await waitFor(() => expect(createFile).toBeEnabled());
+    fireEvent.click(createFile);
+    const createForm = await screen.findByRole('form', { name: '新建文件' });
     fireEvent.change(within(createForm).getByLabelText('名称'), { target: { value: 'review-visible.md' } });
     fireEvent.submit(createForm);
     expect(await screen.findByRole('button', { name: '选择 review-visible.md' })).toBeInTheDocument();
@@ -1884,6 +2223,14 @@ describe('AppShell', () => {
 function createAgentSettingsSnapshot(): AgentSettingsSnapshot {
   return projectAgentSettingsSnapshot(
     createAgentSettingsFixture(),
+    createProviderModelSettingsFixture(),
+  );
+}
+
+function createStageWorkflowSnapshot(workspacePath: string): StageWorkflowSnapshot {
+  return projectStageWorkflowSnapshot(
+    workspacePath,
+    createStageWorkflowFixture(),
     createProviderModelSettingsFixture(),
   );
 }

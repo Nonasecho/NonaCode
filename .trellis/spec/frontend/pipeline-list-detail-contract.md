@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code renders Pipeline summaries, selects a Pipeline, loads ledger detail, projects a Stage timeline, or changes Mock Pipeline fixtures. A02 owns the inspection surface on top of A01; A03 adds a separate lifecycle control projection without changing list/detail ownership. See `pipeline-lifecycle-contract.md` for review, reject, retry, completion, and Mock Apply.
+Use this contract whenever frontend code renders Pipeline summaries, selects a Pipeline, loads ledger detail, projects a recorded Stage timeline, or changes Mock Pipeline fixtures. A02 owns the inspection surface on top of A01; A03 adds a separate lifecycle control projection without changing list/detail ownership. A06 editable Stage workflow order and Model preferences are separate configuration and must not be inferred from or written into this recorded timeline. See `pipeline-lifecycle-contract.md` for review, reject, retry, completion, and Mock Apply.
 
 ## 2. Signatures
 
@@ -49,6 +49,7 @@ clearDetailSelection(): void;
 - Closing the detail panel hides it without discarding the selected ID or cached detail. Sidebar collapse/expand and a list refresh preserve selection while the selected summary remains present. A refresh that removes it clears selection and detail.
 - The cached lifecycle follows the same close/collapse behavior. Selection/workspace replacement clears lifecycle loading/error/pending/retry state; a current mutation atomically replaces the selected summary, detail, and lifecycle.
 - Components consume typed presentation helpers for Pipeline status, Stage, outcome, source copy, timestamp, and duration. Workflow mappings must not return to component-local maps or comparisons.
+- Pipeline timeline order is immutable recorded run history. It never imports A06 Stage workflow configuration, reorders because Settings changed, or projects A06 preferred Models into existing entries.
 - The Stage timeline renders recorded provider/model/subagent/retry/timing/summary fields. Null ledger fields use explicit unavailable copy; the UI never invents provider/model or claims real Agent execution.
 - The expanded right sidebar remains 420 px and locally scrollable. Long cwd, model, and summary values wrap inside the sidebar and must not create root horizontal overflow.
 

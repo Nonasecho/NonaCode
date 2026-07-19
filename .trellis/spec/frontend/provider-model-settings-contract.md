@@ -47,6 +47,7 @@ Every mutation variant carries `expectedRevision`. `set-credential` is the only 
 - `src/mocks/fixtures/providerModelSettingsFixtures.ts` owns built-in/custom Provider and Model examples. React, controllers, and services must not recreate a production catalog inline.
 - One `MockProviderModelStore` owns canonical revision, Provider/Model state, default Model, import previews, and reset generation. `createAppServices` injects the same instance into settings, Composer, Turn Queue, and Streaming.
 - A05 injects that same instance into `MockAgentSettingsStore`. Agent templates retain preferred Model IDs and project current effective/fallback Models; A05 never mutates credentials/import state or owns another production Model array.
+- A06 injects that same instance into `MockStageWorkflowStore`. Workspace Stages retain preferred Model IDs and project current effective/fallback Models; A06 never mutates Provider state or owns another production Model array.
 - A current snapshot must have at least one enabled Model, and `defaultModelId` must identify an enabled Model owned by an enabled Provider. Disabling/removing the current default chooses the first remaining enabled Model in canonical Provider/Model order; leaving no enabled Model fails atomically.
 - Provider IDs and Model IDs are stable. Built-in Providers cannot be removed. A Model cannot change owner or collide with a Model in another Provider.
 - Store mutations clone the complete snapshot, validate `expectedRevision`, apply one exhaustive action, normalize the default, validate the result, and commit once. Failures leave the canonical snapshot unchanged. No-op import preserves revision.
@@ -57,7 +58,7 @@ Every mutation variant carries `expectedRevision`. `set-credential` is the only 
 - `ProviderModelSettingsController` owns independent read, mutation, preview, and apply epochs. Replaced or cancelled success/failure resolves `null`; only a current result is runtime-validated and cloned for React.
 - AppShell owns detached settings projections, pending/error state, safe mutation retry input, import state, and the Composer configuration version. Leaving settings cancels every controller epoch and clears transient errors/retry/import state. The component owns selection and form text only.
 - `AppView='settings'` is opened by the App Header settings button with `aria-pressed`. Settings replaces transcript/composer content and hides the Pipeline sidebar while retaining the workspace sidebar/header.
-- Settings contains `Provider 与 Model` and `Agent 与委派` tabs. Only the active section loads; switching/closing cancels the correct controller epochs and keeps Provider and Agent errors/retries isolated.
+- Settings contains `Provider 与 Model`, `Agent 与委派`, and `Stage 与工作流` tabs. Only the active section loads; switching/closing cancels the correct controller epochs and keeps Provider, Agent, and Stage errors/retries isolated.
 - Composer configuration projects enabled Models from enabled Providers. A catalog version refresh reloads configuration without clearing the AppShell-owned unsent draft; cached unavailable Models reconcile to the canonical default. Queue and Streaming validate against the same current projection.
 
 ## 4. Validation & Error Matrix
@@ -96,6 +97,7 @@ Every mutation variant carries `expectedRevision`. `set-credential` is the only 
 - Store/service: every mutation action, optimistic revision rejection, atomic rollback, deterministic default fallback, credential set/clear redaction, import preview/apply/conflict/no-op/stale/reset, event operation keys, delayed reset isolation, detachment, and instance isolation.
 - Composer/Queue/Streaming/composition: one injected store, current enabled catalog, disabled/removed rejection, default fallback, unchanged modes/cwd/attachments/FIFO, and no independent production Model array.
 - Agent composition: the same injected store, dual revision rejection, retained preference with canonical fallback/restore, and a stateless receipt that invokes no Provider or runtime execution.
+- Stage composition: the same injected store, dual revision rejection, retained preference with canonical fallback/restore, and no Pipeline/Agent/Model execution.
 - Controller: malformed current output, four independent epochs, rapid replacement, cancellation/navigation, stale success/failure suppression, and secret-free retry behavior.
 - Settings component: load/error/retry/empty, Provider and Model workflows, credential states/local secret clearing, safe mutation retry visibility, import preview/conflict/apply/no-op, pending locks, accessible names, and bounded overflow.
 - AppShell: header navigation and pressed state, no Composer/RightSidebar in settings, load retry, safe mutation retry, credential/import secret exclusion from notifications and post-success DOM, catalog refresh with draft preservation, and late navigation isolation.

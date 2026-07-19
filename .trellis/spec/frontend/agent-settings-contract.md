@@ -4,7 +4,7 @@
 
 Use this contract whenever frontend code reads or mutates the Mock Agent/Subagent template catalog, projects Agent Model preferences, edits delegation routes, tests a delegation route, or changes the Settings section tabs. A05 is deterministic, session-memory, and non-executing. It does not invoke a Model, start an Agent, create a worktree, send a Chat message, create a tool approval, write Message Bus/Todo state, persist configuration, or add a backend capability.
 
-A06 owns Stage workflow/model binding. A07 owns execution policy, orchestration, worktrees, Message Bus, and Todo. C06 owns Chat tool approval and turn queue behavior. None of those behaviors belong to this contract.
+A06 owns Stage workflow/model binding but does not add Stage-to-Agent binding. A07 owns execution policy, orchestration, worktrees, Message Bus, and Todo. C06 owns Chat tool approval and turn queue behavior. None of those behaviors belong to this contract.
 
 ## 2. Signatures
 
@@ -62,7 +62,7 @@ Every catalog mutation and delegation request carries both `expectedRevision` an
 - `MockAgentSettingsService` logs operation keys only, uses deterministic runtime IDs/time/delay/error/reset behavior, and returns detached values. Runtime events and errors never add template instructions or delegation task summaries.
 - Delegation testing is stateless. It validates one enabled route and enabled endpoints, then returns one deterministic receipt with `executionOccurred=false`. It creates no run/history, process, Model call, transcript row, queue item, tool call, Pipeline, worktree, Message Bus/Todo item, file write, or persisted setting.
 - `AgentSettingsController` owns independent read, mutation, and delegation epochs. Replacement/cancellation makes late success and failure resolve `null`; only current output is runtime-validated and cloned. Mutation invalidates pending delegation output.
-- AppShell keeps one `AppView='settings'` and a `providers | agents` section. It lazy-loads only the active section, cancels the section being left, cancels both controllers on Settings exit, isolates section errors/tokens, and preserves detached snapshots plus Chat/workspace/conversation state.
+- AppShell keeps one `AppView='settings'` and a `providers | agents | stages` section. It lazy-loads only the active section, cancels the section being left, cancels all three controllers on Settings exit, isolates section errors/tokens, and preserves detached snapshots plus Chat/workspace/conversation state.
 - Generic Agent mutation retry stores only `RetriableAgentSettingsMutationInput`: toggle, remove, and default-selection operations containing IDs/booleans. Template/route authored content and delegation task summaries stay component-local and require explicit form resubmission.
 - The Agent view uses bounded template/detail panes plus unframed route and delegation sections. It exposes loading/error/retry, valid no-Subagent/no-route states, pending locks, local validation, destructive confirmation, fallback copy, and an explicitly simulated receipt without nested cards or root overflow.
 
@@ -88,7 +88,7 @@ Every catalog mutation and delegation request carries both `expectedRevision` an
 - Good: the user edits a template against the current Agent and Model revisions, receives one detached catalog revision, tests an enabled route, and sees a deterministic receipt that explicitly reports `executionOccurred=false` without changing Chat, Pipeline, queue, tool, worktree, or persisted state.
 - Good: A04 disables a preferred Model, the next Agent refresh preserves `preferredModelId`, projects the canonical default with `bindingStatus='fallback'`, and restores the preferred effective Model when A04 re-enables it without changing the Agent revision.
 - Base: a valid catalog has no enabled Subagent or no delegation route. The settings surface renders an explicit unavailable/empty state while template editing and the enabled default orchestrator remain usable.
-- Base: switching between Provider and Agent settings cancels only the section being left, preserves each detached canonical snapshot, and reloads the destination from its owning service without clearing Chat drafts or workspace/conversation selection.
+- Base: switching among Provider, Agent, and Stage settings cancels only the section being left, preserves each detached canonical snapshot, and reloads the destination from its owning service without clearing Chat drafts or workspace/conversation selection.
 - Bad: a component duplicates Model options, silently submits stale revisions, or treats a delegation receipt as an Agent run. These paths split canonical state or claim execution that never occurred.
 - Bad: runtime events, generic retry state, notifications, or errors retain authored instructions, route text, credential data, or delegation task summaries. Authored content stays in the initiating local form and requires explicit resubmission.
 

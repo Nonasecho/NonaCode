@@ -102,6 +102,13 @@ import {
   type DelegationRequestInput,
   type RetriableAgentSettingsMutationInput,
 } from '../domain/agentSettings';
+import type {
+  RestoreStageWorkflowDefaultsInput,
+  RetriableStageWorkflowOperation,
+  StageWorkflowMutationInput,
+  StageWorkflowSnapshot,
+} from '../domain/stageWorkflow';
+import type { SettingsSection } from '../domain/settingsNavigation';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -134,10 +141,9 @@ import { ProviderModelSettingsController } from '../features/provider-settings/P
 import { ProviderModelSettingsView } from '../features/provider-settings/ProviderModelSettingsView';
 import { AgentSettingsController } from '../features/agent-settings/AgentSettingsController';
 import { AgentSettingsView } from '../features/agent-settings/AgentSettingsView';
-import {
-  SettingsSectionTabs,
-  type SettingsSection,
-} from '../features/settings/SettingsSectionTabs';
+import { StageWorkflowController } from '../features/stage-workflow/StageWorkflowController';
+import { StageWorkflowView } from '../features/stage-workflow/StageWorkflowView';
+import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -222,6 +228,12 @@ export function AppShell({ services }: { services: AppServices }) {
   const [agentDelegationPending, setAgentDelegationPending] = useState(false);
   const [agentDelegationError, setAgentDelegationError] = useState<string | null>(null);
   const [agentDelegationReceipt, setAgentDelegationReceipt] = useState<DelegationReceipt | null>(null);
+  const [stageWorkflowSnapshot, setStageWorkflowSnapshot] = useState<StageWorkflowSnapshot | null>(null);
+  const [stageWorkflowLoading, setStageWorkflowLoading] = useState(false);
+  const [stageWorkflowError, setStageWorkflowError] = useState<string | null>(null);
+  const [stageWorkflowMutationPending, setStageWorkflowMutationPending] = useState(false);
+  const [stageWorkflowMutationError, setStageWorkflowMutationError] = useState<string | null>(null);
+  const [stageWorkflowRetryOperation, setStageWorkflowRetryOperation] = useState<RetriableStageWorkflowOperation | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [composerConfigurationVersion, setComposerConfigurationVersion] = useState(0);
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
@@ -276,6 +288,9 @@ export function AppShell({ services }: { services: AppServices }) {
   const agentSettingsReadTokenRef = useRef<symbol | null>(null);
   const agentSettingsMutationTokenRef = useRef<symbol | null>(null);
   const agentDelegationTokenRef = useRef<symbol | null>(null);
+  const stageWorkflowWorkspacePathRef = useRef<string | null>(null);
+  const stageWorkflowReadTokenRef = useRef<symbol | null>(null);
+  const stageWorkflowMutationTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
@@ -337,6 +352,16 @@ export function AppShell({ services }: { services: AppServices }) {
   const agentSettingsController = useMemo(
     () => new AgentSettingsController(services.agentCatalog, services.delegation),
     [services.agentCatalog, services.delegation],
+  );
+  const stageWorkflowController = useMemo(
+    () => new StageWorkflowController(services.stageWorkflow),
+    [services.stageWorkflow],
+  );
+  const activeWorkspace = useMemo(
+    () => workspaceCatalog?.projects.find(
+      (workspace) => workspace.path === workspaceCatalog.activePath,
+    ) ?? null,
+    [workspaceCatalog],
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -603,30 +628,182 @@ export function AppShell({ services }: { services: AppServices }) {
     setAgentDelegationReceipt(null);
   }, [agentSettingsController]);
 
+  const applyStageWorkflowSnapshot = useCallback((snapshot: StageWorkflowSnapshot) => {
+    setStageWorkflowSnapshot(snapshot);
+    setStageWorkflowError(null);
+    setStageWorkflowMutationError(null);
+    setStageWorkflowRetryOperation(null);
+  }, []);
+
+  const refreshStageWorkflow = useCallback(async (): Promise<boolean> => {
+    const workspacePath = stageWorkflowWorkspacePathRef.current;
+    if (!workspacePath) return false;
+    const token = Symbol('stage-workflow-read');
+    stageWorkflowReadTokenRef.current = token;
+    setStageWorkflowLoading(true);
+    setStageWorkflowError(null);
+    try {
+      const snapshot = await stageWorkflowController.refresh();
+      if (
+        snapshot === null
+        || stageWorkflowReadTokenRef.current !== token
+        || stageWorkflowWorkspacePathRef.current !== workspacePath
+      ) return false;
+      applyStageWorkflowSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        stageWorkflowReadTokenRef.current === token
+        && stageWorkflowWorkspacePathRef.current === workspacePath
+      ) {
+        setStageWorkflowError(String(cause));
+      }
+      return false;
+    } finally {
+      if (stageWorkflowReadTokenRef.current === token) {
+        stageWorkflowReadTokenRef.current = null;
+        setStageWorkflowLoading(false);
+      }
+    }
+  }, [applyStageWorkflowSnapshot, stageWorkflowController]);
+
+  const mutateStageWorkflow = useCallback(async (
+    input: StageWorkflowMutationInput,
+  ): Promise<boolean> => {
+    if (
+      stageWorkflowMutationTokenRef.current
+      || input.workspacePath !== stageWorkflowWorkspacePathRef.current
+    ) return false;
+    const token = Symbol(input.action);
+    stageWorkflowMutationTokenRef.current = token;
+    setStageWorkflowMutationPending(true);
+    setStageWorkflowMutationError(null);
+    setStageWorkflowRetryOperation(null);
+    try {
+      const snapshot = await stageWorkflowController.mutate(input);
+      if (
+        snapshot === null
+        || stageWorkflowMutationTokenRef.current !== token
+        || stageWorkflowWorkspacePathRef.current !== input.workspacePath
+      ) return false;
+      applyStageWorkflowSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        stageWorkflowMutationTokenRef.current === token
+        && stageWorkflowWorkspacePathRef.current === input.workspacePath
+      ) {
+        setStageWorkflowMutationError(String(cause));
+        setStageWorkflowRetryOperation(stageWorkflowController.retriableMutation(input));
+      }
+      return false;
+    } finally {
+      if (stageWorkflowMutationTokenRef.current === token) {
+        stageWorkflowMutationTokenRef.current = null;
+        setStageWorkflowMutationPending(false);
+      }
+    }
+  }, [applyStageWorkflowSnapshot, stageWorkflowController]);
+
+  const restoreStageWorkflowDefaults = useCallback(async (
+    input: RestoreStageWorkflowDefaultsInput,
+  ): Promise<boolean> => {
+    if (
+      stageWorkflowMutationTokenRef.current
+      || input.workspacePath !== stageWorkflowWorkspacePathRef.current
+    ) return false;
+    const token = Symbol('stage-workflow-restore-defaults');
+    stageWorkflowMutationTokenRef.current = token;
+    setStageWorkflowMutationPending(true);
+    setStageWorkflowMutationError(null);
+    setStageWorkflowRetryOperation(null);
+    try {
+      const snapshot = await stageWorkflowController.restoreDefaults(input);
+      if (
+        snapshot === null
+        || stageWorkflowMutationTokenRef.current !== token
+        || stageWorkflowWorkspacePathRef.current !== input.workspacePath
+      ) return false;
+      applyStageWorkflowSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        stageWorkflowMutationTokenRef.current === token
+        && stageWorkflowWorkspacePathRef.current === input.workspacePath
+      ) {
+        setStageWorkflowMutationError(String(cause));
+        setStageWorkflowRetryOperation(stageWorkflowController.retriableRestore(input));
+      }
+      return false;
+    } finally {
+      if (stageWorkflowMutationTokenRef.current === token) {
+        stageWorkflowMutationTokenRef.current = null;
+        setStageWorkflowMutationPending(false);
+      }
+    }
+  }, [applyStageWorkflowSnapshot, stageWorkflowController]);
+
+  const retryStageWorkflowMutation = useCallback(() => {
+    if (stageWorkflowRetryOperation?.operation === 'mutation') {
+      void mutateStageWorkflow(stageWorkflowRetryOperation.input);
+    } else if (stageWorkflowRetryOperation?.operation === 'restore-defaults') {
+      void restoreStageWorkflowDefaults(stageWorkflowRetryOperation.input);
+    }
+  }, [mutateStageWorkflow, restoreStageWorkflowDefaults, stageWorkflowRetryOperation]);
+
+  const cancelStageWorkflowWork = useCallback((clearSnapshot = false) => {
+    stageWorkflowController.cancelAll();
+    stageWorkflowReadTokenRef.current = null;
+    stageWorkflowMutationTokenRef.current = null;
+    setStageWorkflowLoading(false);
+    setStageWorkflowError(null);
+    setStageWorkflowMutationPending(false);
+    setStageWorkflowMutationError(null);
+    setStageWorkflowRetryOperation(null);
+    if (clearSnapshot) setStageWorkflowSnapshot(null);
+  }, [stageWorkflowController]);
+
   const changeSettingsSection = useCallback((section: SettingsSection) => {
     if (section === settingsSection) return;
     if (settingsSection === 'providers') {
       cancelProviderSettingsWork();
-    } else {
+    } else if (settingsSection === 'agents') {
       cancelAgentSettingsWork();
+    } else {
+      cancelStageWorkflowWork();
     }
     setSettingsSection(section);
-  }, [cancelAgentSettingsWork, cancelProviderSettingsWork, settingsSection]);
+  }, [cancelAgentSettingsWork, cancelProviderSettingsWork, cancelStageWorkflowWork, settingsSection]);
 
   useEffect(() => {
     if (activeView !== 'settings') return;
     if (settingsSection === 'providers') {
       void refreshProviderSettings();
-    } else {
+    } else if (settingsSection === 'agents') {
       void refreshAgentSettings();
     }
   }, [activeView, refreshAgentSettings, refreshProviderSettings, settingsSection]);
 
-  const activeWorkspace = useMemo(
-    () =>
-      workspaceCatalog?.projects.find((workspace) => workspace.path === workspaceCatalog.activePath) ?? null,
-    [workspaceCatalog],
-  );
+  useEffect(() => {
+    if (activeView !== 'settings' || settingsSection !== 'stages') return;
+    if (activeWorkspace?.status === 'available') {
+      stageWorkflowWorkspacePathRef.current = activeWorkspace.path;
+      stageWorkflowController.setActiveWorkspace(activeWorkspace.path);
+      void refreshStageWorkflow();
+    } else {
+      stageWorkflowWorkspacePathRef.current = null;
+      stageWorkflowController.setActiveWorkspace(null);
+      cancelStageWorkflowWork(true);
+    }
+  }, [
+    activeView,
+    activeWorkspace?.path,
+    activeWorkspace?.status,
+    cancelStageWorkflowWork,
+    refreshStageWorkflow,
+    settingsSection,
+    stageWorkflowController,
+  ]);
   const selectedFileNode = useMemo(
     () => fileTreeSnapshot && selectedFilePath
       ? findFileTreeNode(fileTreeSnapshot.root, selectedFilePath)
@@ -1120,6 +1297,12 @@ export function AppShell({ services }: { services: AppServices }) {
     }
 
     const nextActive = catalog.projects.find((workspace) => workspace.path === catalog.activePath) ?? null;
+    const nextStageWorkspacePath = nextActive?.status === 'available' ? nextActive.path : null;
+    if (nextStageWorkspacePath !== stageWorkflowWorkspacePathRef.current) {
+      cancelStageWorkflowWork(true);
+      stageWorkflowWorkspacePathRef.current = nextStageWorkspacePath;
+      stageWorkflowController.setActiveWorkspace(nextStageWorkspacePath);
+    }
     pipelineController.setActiveWorkspacePath(nextActive?.path ?? null);
     conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
     historySearchController.setActiveWorkspacePath(nextActive?.path ?? null);
@@ -1181,7 +1364,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, fileTreeController, historySearchController, pipelineController, workspaceDocumentController]);
+  }, [cancelStageWorkflowWork, chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, fileTreeController, historySearchController, pipelineController, stageWorkflowController, workspaceDocumentController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -2568,6 +2751,7 @@ export function AppShell({ services }: { services: AppServices }) {
     if (activeView === 'settings' && view !== 'settings') {
       cancelProviderSettingsWork();
       cancelAgentSettingsWork();
+      cancelStageWorkflowWork();
     }
     setActiveView(view);
     if (view !== 'workbench') {
@@ -2575,7 +2759,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setHistorySearchOpen(false);
       setLocatedHistorySegment(null);
     }
-  }, [activeView, cancelAgentSettingsWork, cancelProviderSettingsWork, historySearchController]);
+  }, [activeView, cancelAgentSettingsWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
 
   const toggleHeaderSearch = useCallback(() => {
     if (activeView !== 'workbench') navigateToView('workbench');
@@ -2588,6 +2772,8 @@ export function AppShell({ services }: { services: AppServices }) {
     ?? agentSettingsError
     ?? agentSettingsMutationError
     ?? agentDelegationError
+    ?? stageWorkflowError
+    ?? stageWorkflowMutationError
     ?? workspaceError
     ?? fileTreeError
     ?? pipelineError
@@ -2601,13 +2787,15 @@ export function AppShell({ services }: { services: AppServices }) {
     if (agentSettingsError) setAgentSettingsError(null);
     if (agentSettingsMutationError) setAgentSettingsMutationError(null);
     if (agentDelegationError) setAgentDelegationError(null);
+    if (stageWorkflowError) setStageWorkflowError(null);
+    if (stageWorkflowMutationError) setStageWorkflowMutationError(null);
     if (workspaceError) setWorkspaceError(null);
     if (fileTreeError) setFileTreeError(null);
     if (pipelineError) setPipelineError(null);
     if (conversationError) setConversationError(null);
     if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [agentDelegationError, agentSettingsError, agentSettingsMutationError, chatStreamingError, conversationError, error, fileTreeError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, workspaceError]);
+  }, [agentDelegationError, agentSettingsError, agentSettingsMutationError, chatStreamingError, conversationError, error, fileTreeError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, stageWorkflowError, stageWorkflowMutationError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -2775,7 +2963,7 @@ export function AppShell({ services }: { services: AppServices }) {
                     onClearImport={clearProviderSettingsImport}
                   />
                 </div>
-              ) : (
+              ) : settingsSection === 'agents' ? (
                 <div
                   id="settings-panel-agents"
                   role="tabpanel"
@@ -2797,6 +2985,27 @@ export function AppShell({ services }: { services: AppServices }) {
                     onRetryMutation={retryAgentSettingsMutation}
                     onTestDelegation={testAgentDelegation}
                     onClearDelegation={clearAgentDelegation}
+                  />
+                </div>
+              ) : (
+                <div
+                  id="settings-panel-stages"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-stages"
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <StageWorkflowView
+                    workspacePath={activeWorkspace?.path ?? '未选择工作空间'}
+                    snapshot={stageWorkflowSnapshot}
+                    loading={stageWorkflowLoading}
+                    error={stageWorkflowError}
+                    mutationPending={stageWorkflowMutationPending}
+                    mutationError={stageWorkflowMutationError}
+                    mutationRetryAvailable={stageWorkflowRetryOperation !== null}
+                    onRefresh={() => void refreshStageWorkflow()}
+                    onMutate={mutateStageWorkflow}
+                    onRestoreDefaults={restoreStageWorkflowDefaults}
+                    onRetryMutation={retryStageWorkflowMutation}
                   />
                 </div>
               )}

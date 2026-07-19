@@ -54,6 +54,12 @@ export interface ProviderModelCatalogSource {
   getComposerCatalog(): ChatComposerModelCatalog;
 }
 
+export interface ProviderModelStoreCapture {
+  snapshot: ProviderModelSettingsSnapshot;
+  revision: number;
+  generation: number;
+}
+
 export class MockProviderModelStore implements ProviderModelCatalogSource {
   private snapshot: ProviderModelSettingsSnapshot;
   private previews = new Map<string, StoredImportPreview>();
@@ -80,6 +86,24 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
 
   read(): ProviderModelSettingsSnapshot {
     return cloneProviderModelSettingsSnapshot(this.snapshot);
+  }
+
+  captureVersionedSnapshot(): ProviderModelStoreCapture {
+    return {
+      snapshot: this.read(),
+      revision: this.snapshot.revision,
+      generation: this.generation,
+    };
+  }
+
+  assertVersionedSnapshotCurrent(capture: ProviderModelStoreCapture): void {
+    if (
+      capture.generation !== this.generation
+      || capture.revision !== this.snapshot.revision
+      || capture.snapshot.revision !== capture.revision
+    ) {
+      throw new AppError('VALIDATION_ERROR', 'Provider Model catalog changed during the operation');
+    }
   }
 
   getComposerCatalog(): ChatComposerModelCatalog {

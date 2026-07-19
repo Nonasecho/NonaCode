@@ -22,6 +22,29 @@ describe('MockProviderModelStore', () => {
     expect(store.getComposerCatalog().models[0].label).toBe('Claude Sonnet');
   });
 
+  it('captures a detached revision and reset generation token', () => {
+    const { store } = createStore();
+    const captured = store.captureVersionedSnapshot();
+    captured.snapshot.providers[0].displayName = 'Changed outside the store';
+    expect(store.read().providers[0].displayName).toBe('Anthropic');
+    expect(() => store.assertVersionedSnapshotCurrent(captured)).not.toThrow();
+
+    store.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'google',
+      displayName: 'Google AI',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: true,
+    });
+    expect(() => store.assertVersionedSnapshotCurrent(captured)).toThrow('changed during the operation');
+
+    const beforeReset = store.captureVersionedSnapshot();
+    store.reset();
+    expect(store.read().revision).toBe(beforeReset.revision - 1);
+    expect(() => store.assertVersionedSnapshotCurrent(beforeReset)).toThrow('changed during the operation');
+  });
+
   it('mutates providers and models atomically with deterministic default fallback', () => {
     const { store } = createStore();
     const disabled = store.mutate({

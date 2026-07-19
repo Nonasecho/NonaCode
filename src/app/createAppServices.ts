@@ -18,6 +18,7 @@ import type { GitReviewService } from '../contracts/GitReviewService';
 import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
 import type { AgentCatalogService } from '../contracts/AgentCatalogService';
 import type { DelegationService } from '../contracts/DelegationService';
+import type { StageWorkflowService } from '../contracts/StageWorkflowService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -41,12 +42,14 @@ import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
+import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
 import { MockGitRepositoryStore } from '../mocks/MockGitRepositoryStore';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
+import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
 
 export interface AppServices {
   health: HealthService;
@@ -68,6 +71,7 @@ export interface AppServices {
   providerModelSettings: ProviderModelSettingsService;
   agentCatalog: AgentCatalogService;
   delegation: DelegationService;
+  stageWorkflow: StageWorkflowService;
   platform: PlatformPort;
 }
 
@@ -123,6 +127,12 @@ export function createAppServices(
   );
   const agentSettingsStore = new MockAgentSettingsStore(providerModelStore);
   const agentSettingsService = new MockAgentSettingsService(runtime, agentSettingsStore);
+  const stageWorkflowStore = new MockStageWorkflowStore(providerModelStore);
+  const stageWorkflowService = new MockStageWorkflowService(
+    runtime,
+    stageWorkflowStore,
+    providerModelStore,
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -148,6 +158,7 @@ export function createAppServices(
     providerModelSettings: providerModelSettingsService,
     agentCatalog: agentSettingsService,
     delegation: agentSettingsService,
+    stageWorkflow: stageWorkflowService,
     platform: platformPort,
   };
 }

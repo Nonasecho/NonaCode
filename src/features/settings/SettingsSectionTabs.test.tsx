@@ -1,26 +1,45 @@
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { SettingsSectionTabs, type SettingsSection } from './SettingsSectionTabs';
+import type { SettingsSection } from '../../domain/settingsNavigation';
+import { SettingsSectionTabs } from './SettingsSectionTabs';
 
 describe('SettingsSectionTabs', () => {
   it('exposes selected tab semantics and keyboard navigation', () => {
     render(<TabsHarness />);
     const providerTab = screen.getByRole('tab', { name: 'Provider 与 Model' });
     const agentTab = screen.getByRole('tab', { name: 'Agent 与委派' });
+    const stageTab = screen.getByRole('tab', { name: 'Stage 与工作流' });
 
     expect(providerTab).toHaveAttribute('aria-selected', 'true');
     expect(providerTab).toHaveAttribute('aria-controls', 'settings-panel-providers');
     expect(providerTab).toHaveAttribute('tabindex', '0');
     expect(agentTab).toHaveAttribute('tabindex', '-1');
+    expect(stageTab).toHaveAttribute('tabindex', '-1');
 
     fireEvent.keyDown(providerTab, { key: 'ArrowRight' });
     expect(agentTab).toHaveAttribute('aria-selected', 'true');
     expect(agentTab).toHaveFocus();
 
-    fireEvent.keyDown(agentTab, { key: 'Home' });
+    fireEvent.keyDown(agentTab, { key: 'ArrowRight' });
+    expect(stageTab).toHaveAttribute('aria-selected', 'true');
+    expect(stageTab).toHaveFocus();
+
+    fireEvent.keyDown(stageTab, { key: 'ArrowRight' });
     expect(providerTab).toHaveAttribute('aria-selected', 'true');
     expect(providerTab).toHaveFocus();
+
+    fireEvent.keyDown(providerTab, { key: 'ArrowLeft' });
+    expect(stageTab).toHaveAttribute('aria-selected', 'true');
+    expect(stageTab).toHaveFocus();
+
+    fireEvent.keyDown(stageTab, { key: 'Home' });
+    expect(providerTab).toHaveAttribute('aria-selected', 'true');
+    expect(providerTab).toHaveFocus();
+
+    fireEvent.keyDown(providerTab, { key: 'End' });
+    expect(stageTab).toHaveAttribute('aria-selected', 'true');
+    expect(stageTab).toHaveFocus();
 
     fireEvent.click(agentTab);
     expect(agentTab).toHaveAttribute('aria-selected', 'true');
