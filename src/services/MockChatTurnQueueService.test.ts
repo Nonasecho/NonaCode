@@ -33,9 +33,9 @@ describe('MockChatTurnQueueService', () => {
   it('canonicalizes detached FIFO snapshots and removes only idle items', async () => {
     const first = await enqueue('  first  ');
     const second = await enqueue('second');
-    expect(second.snapshot.items.map((item) => [item.content, item.position])).toEqual([
-      ['first', 1],
-      ['second', 2],
+    expect(second.snapshot.items.map((item) => [item.content, item.position, item.estimatedTokens])).toEqual([
+      ['first', 1, 260],
+      ['second', 2, 260],
     ]);
     first.item.context.modelId = 'changed';
     const listed = service.list(scope);

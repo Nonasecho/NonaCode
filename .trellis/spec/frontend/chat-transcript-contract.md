@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code lists conversation messages, prepends older transcript pages, renders Markdown-rich Chat content, projects a C05/C06 live assistant snapshot, or reuses message content inside a C02 locator. The transcript remains a Mock-first read projection; C04 appends user messages and C05/C06 replace assistant snapshots through separate write contracts. Follow `chat-tool-queue-contract.md` for structured tool activity and queue clearance. Compaction (C07), Rust storage, and a real Tauri Chat adapter are separate work.
+Use this contract whenever frontend code lists conversation messages, prepends older transcript pages, renders Markdown-rich Chat content, projects a C05/C06 live assistant snapshot, inserts a C07 checkpoint marker, or reuses message content inside a C02 locator. The transcript remains a Mock-first read projection; C04 appends user messages and C05/C06 replace assistant snapshots through separate write contracts. Follow the tool/queue and context-compaction contracts. Rust storage and a real Tauri Chat adapter are separate work.
 
 ## 2. Signatures
 
@@ -38,6 +38,8 @@ interface ChatTranscriptPage {
 - Transcript reads the message source on every request. After a current-scope C04 send, AppShell increments `refreshVersion`; the panel reloads latest messages and scrolls the accepted user message above the fixed composer.
 - A C05 `liveMessage` upserts by message ID over the paged row and sorts by sequence. The panel never replays stream deltas or retains duplicate retry attempts.
 - C06 tool calls render inside `ChatAssistantResponsePanel`, after thinking and before assistant content. They never create independent transcript rows or alter message sequence/search eligibility.
+- C07 completed checkpoints arrive separately from `ChatMessage[]`. Project a marker immediately after the loaded message whose sequence equals `compactedThroughSequence`; failed/compacting attempts do not create transcript markers.
+- A checkpoint marker has checkpoint identity only: no message ID, role, sequence, transcript total, search eligibility, or locator identity. Multiple completed generations at one boundary remain ordered by generation.
 - `ChatTranscriptController` owns active scope plus a replacement-request epoch. A newer request or scope change makes both late fulfillment and late rejection resolve `null`. A current response must have matching scope, unique message IDs, strictly ascending sequence, and `total >= items.length`.
 - Older-page failure preserves visible messages and the retry cursor. Successful prepend deduplicates by ID, sorts by sequence, and restores the scroll offset relative to the old `scrollHeight`.
 - `ChatMessageContent` is the shared renderer for the transcript and C02 locator. Use `react-markdown`/GFM, `remark-math`/KaTeX, and Mermaid; do not handwrite Markdown, math, or diagram parsers.
@@ -62,6 +64,7 @@ interface ChatTranscriptPage {
 | Markdown contains raw HTML or an unsafe URL scheme | Do not mount executable HTML or an active URL |
 | Mermaid parsing fails | Show an accessible diagram fallback and source; keep the transcript mounted |
 | Image loading fails | Show an accessible alt/failure placeholder without changing transcript width |
+| Checkpoint is failed/compacting or its boundary is not in the loaded page | Do not render a marker in that page |
 
 ## 5. Good / Base / Bad Cases
 
@@ -78,6 +81,7 @@ interface ChatTranscriptPage {
 - Renderer: GFM table/task list, fenced code, KaTeX, Mermaid success/failure, bitmap image, external-link attributes, unsafe link/image schemes, and raw HTML non-execution.
 - Panel: stable loading, empty, initial error/retry, older prepend, older error/retry preserving messages, scope change, and accessible controls/status.
 - C05/C06 panel integration: live upsert, same-slot retry, structured pending/success/failure/rejected/cancelled tool cards, response/tool action locks, resize-driven follow, user scroll-away, and terminal message clearance above composer/queue surfaces.
+- C07 panel integration: marker boundary ordering, failed-attempt exclusion, bounded summary/facts, non-message identity, resize/scroll clearance, and unchanged transcript totals.
 - C02/C04/AppShell: canonical seed preserves published locator IDs/sequences and six `/mock/workspace` user results for `adapter` before send; accepted C04 message appears in transcript/search/locator; closing locator returns to active transcript; created conversation is empty.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, plus 1440x900 and 1024x768 browser screenshots. Assert root horizontal overflow is zero, final message clears the composer, Mermaid SVG has non-zero pixels/markup, KaTeX exists, and the bitmap has non-zero natural dimensions.
 

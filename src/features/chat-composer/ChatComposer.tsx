@@ -31,6 +31,8 @@ import type { ChatComposerController } from './ChatComposerController';
 import type { ChatTurnQueueController } from '../chat-queue/ChatTurnQueueController';
 import type { ChatTurnQueueEnqueueResult, ChatTurnQueueSnapshot } from '../../domain/chatTurnQueue';
 import { ChatTurnQueuePanel } from '../chat-queue/ChatTurnQueuePanel';
+import { chatContextStateIsCompacting, type ChatContextScopeState } from '../../domain/chatContext';
+import { ChatContextBudget } from '../chat-context/ChatContextBudget';
 
 export interface ChatComposerProps {
   controller: ChatComposerController;
@@ -46,12 +48,16 @@ export interface ChatComposerProps {
   queueSnapshot?: ChatTurnQueueSnapshot | null;
   queueActionItemId?: string | null;
   queueResumePending?: boolean;
+  contextState?: ChatContextScopeState | null;
+  contextActionPending?: boolean;
+  contextActionDisabled?: boolean;
   onDraftChange: (value: string) => void;
   onSent: (result: SendChatMessageResult) => void;
   onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
   onStopResponse?: () => void;
   onRemoveQueued?: (queueItemId: string) => void;
   onResumeQueue?: () => void;
+  onCompactContext?: () => void;
 }
 
 type ComposerMenu = 'workingDirectory' | 'model' | 'attachment' | null;
@@ -70,12 +76,16 @@ export function ChatComposer({
   queueSnapshot = null,
   queueActionItemId = null,
   queueResumePending = false,
+  contextState = null,
+  contextActionPending = false,
+  contextActionDisabled = false,
   onDraftChange,
   onSent,
   onQueued,
   onStopResponse,
   onRemoveQueued,
   onResumeQueue,
+  onCompactContext,
 }: ChatComposerProps) {
   const [configuration, setConfiguration] = useState<ChatComposerConfiguration | null>(null);
   const [context, setContext] = useState<ChatComposerContext | null>(null);
@@ -369,7 +379,8 @@ export function ChatComposer({
           </ComposerMenuPanel>
         ) : null}
 
-        <div className="flex h-11 min-w-0 items-center gap-2 overflow-x-auto border-b border-slate-100 px-3 [scrollbar-width:thin]">
+        <div className="flex h-11 min-w-0 items-center gap-2 border-b border-slate-100 px-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:thin]">
           <button
             className="flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={() => setOpenMenu((current) => current === 'workingDirectory' ? null : 'workingDirectory')}
@@ -431,6 +442,14 @@ export function ChatComposer({
               </button>
             </span>
           ))}
+          </div>
+
+          <ChatContextBudget
+            state={contextState}
+            actionPending={contextActionPending}
+            actionDisabled={contextActionDisabled}
+            onCompact={onCompactContext}
+          />
         </div>
 
         <textarea
@@ -475,6 +494,11 @@ export function ChatComposer({
               </button>
             ) : feedback ? (
               <span className="truncate text-[10px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
+            ) : contextActionPending || (contextState && chatContextStateIsCompacting(contextState)) ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-violet-600">
+                <Loader2 size={12} className="shrink-0 animate-spin" />
+                <span className="truncate">正在压缩 context，完成后继续</span>
+              </span>
             ) : responseActive ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-emerald-600">
                 <Loader2 size={12} className="shrink-0 animate-spin" />

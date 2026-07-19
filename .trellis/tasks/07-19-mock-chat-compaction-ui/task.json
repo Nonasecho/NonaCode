@@ -1,0 +1,44 @@
+{
+  "id": "mock-chat-compaction-ui",
+  "name": "mock-chat-compaction-ui",
+  "title": "Mock chat context compaction flows",
+  "description": "实现确定性 Mock context budget、自动/手动 compaction、summary/checkpoint 与 C05/C06 lifecycle/queue 的一致性。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "chat-context-compaction-ui",
+  "package": "frontend",
+  "priority": "P1",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-19",
+  "completedAt": null,
+  "branch": "feat/mock-chat-compaction-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/chatTranscript.ts",
+    "src/domain/chatStreaming.ts",
+    "src/domain/chatTurnQueue.ts",
+    "src/mocks/chatMessageStore.ts",
+    "src/features/chat-streaming",
+    "src/features/chat-queue",
+    "src/features/chat-composer",
+    "src/features/chat",
+    "src/app/AppShell.tsx"
+  ],
+  "notes": "C07；只实现 Mock context budget、compaction summary/checkpoint 与 memory/skills 注入状态投影。完整消息历史保持 canonical；真实 tokenizer/provider context、Memory/Skills CRUD 与持久存储延期。",
+  "meta": {
+    "roadmap_id": "C07",
+    "depends_on": [
+      "C05"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock chat context compaction flows",
+    "required_trailer": "Task-Id: C07"
+  }
+}

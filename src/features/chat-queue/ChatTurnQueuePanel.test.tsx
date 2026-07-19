@@ -14,6 +14,7 @@ const snapshot: ChatTurnQueueSnapshot = {
       conversationId: 'conversation-1',
       content: 'first queued turn',
       context: { workingDirectory: '/mock/workspace', modelId: 'gpt-5-codex', modeId: 'agent', attachments: [] },
+      estimatedTokens: 260,
       position: 1,
       status: 'blocked',
       createdAt: '2026-07-18T00:00:00.000Z',

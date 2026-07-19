@@ -11,6 +11,8 @@
 - `transcriptRefreshVersion` invalidates the active C03 read after C04 accepts a user message.
 - `liveAssistantMessage`, `responseActive`, `responseStopping`, `assistantActionMessageId`, `toolActionCallId`, and `chatStreamingError` coordinate only the current C05/C06 scope. Streaming/tool controllers own independent epochs; the shared Mock message store remains canonical.
 - `queueSnapshot`, `queueActionItemId`, and `queueResumePending` project only the active scope. `MockChatTurnQueueService` owns canonical FIFO/paused state, while `queueDrainScopesRef` prevents more than one drain flight per scope.
+- `chatContextState` and `chatContextActionPending` project only the active scope. `MockChatContextService` owns generation/checkpoints/pending state, `ChatContextController` owns list/action/follow epochs, and `contextCompactionScopesRef` keeps one compaction flight per scope.
+- `responseActive` may remain true internally through the terminal-to-context transition so queue drain cannot race. `assistantResponseActive` is derived from the live message and is the value passed to the composer for queue/stop rendering.
 - `creatingPipeline` belongs only to the Right Sidebar Pipeline workflow; Chat composer send state is feature-local and must not create a Pipeline.
 - There is no global store or server-state cache.
 
@@ -24,6 +26,8 @@
 - Workspace/conversation changes must also update tool/queue controller scope, reload canonical queue and active tool state, and follow an active run. If the run becomes terminal between lookup and follow subscription, use the canonical terminal fallback rather than retaining an active UI projection.
 - Mark a response active before awaiting its first update. Derive stop availability from an active assistant snapshot and keep stop/retry pending state separate so repeated actions cannot race.
 - A queued drain marks the scope active before claim/send, survives stale UI epochs canonically, and releases its per-scope guard only after terminal/block/no-head completion. Explicit stop pauses the queue before requesting response stop.
+- A non-stop terminal calls context refresh/automatic compaction before releasing the transition lock or claiming another queue item. A stopped terminal refreshes context only. Resume with pending context compacts before publishing the unpaused queue snapshot.
+- Context loading, automatic pending, compacting, or failed state blocks direct composer/queue drain while keeping context details/retry accessible. Scope return reloads canonical context and follows an existing compaction flight, but it must not implicitly retry a failed checkpoint; only explicit queue resume or the visible retry action may do so.
 - Derive display-only values in render unless the computation becomes expensive or repeated.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 

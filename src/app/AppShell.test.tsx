@@ -6,6 +6,18 @@ import {
   CHAT_STREAM_FAILURE_PROMPT_FIXTURE,
   CHAT_TOOL_APPROVAL_PROMPT_FIXTURE,
 } from '../mocks/fixtures/chatStreamingFixtures';
+import { CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } from '../mocks/fixtures/chatContextFixtures';
+import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { historySearchInput } from '../domain/historySearch';
+import { chatTranscriptInput } from '../domain/chatTranscript';
+import type { ChatContextService } from '../contracts/ChatContextService';
+import {
+  CHAT_CONTEXT_SOURCE_ORDER,
+  createChatContextBudget,
+  type ChatContextCheckpoint,
+  type ChatContextScopeState,
+} from '../domain/chatContext';
+import type { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 
 function renderAppShell() {
   const services = createAppServices({
@@ -194,9 +206,163 @@ describe('AppShell', () => {
       expect(sendMessage).toHaveBeenCalledTimes(2);
       expect(startResponse).toHaveBeenCalledTimes(2);
     }, { timeout: 3_000 });
-    expect(await screen.findByText('Queued follow-up turn')).toBeInTheDocument();
+    expect(await screen.findByText('Queued follow-up turn', {}, { timeout: 3_000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
   });
+
+  it('automatically compacts the exact fixture before claiming a queued follow-up and preserves canonical history/search', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, new ScaledScenarioRuntime());
+    render(<AppShell services={services} />);
+    const compact = vi.spyOn(services.chatContext, 'compact');
+    const claimNext = vi.spyOn(services.chatTurnQueue, 'claimNext');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+
+    fireEvent.change(textarea, { target: { value: CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await screen.findByRole('button', { name: '停止响应' }, { timeout: 3_000 });
+    fireEvent.change(textarea, { target: { value: 'Queued after context checkpoint' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+
+    await waitFor(() => expect(compact).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    await waitFor(() => expect(claimNext).toHaveBeenCalled(), { timeout: 3_000 });
+    expect(compact.mock.invocationCallOrder[0]).toBeLessThan(claimNext.mock.invocationCallOrder[0]);
+    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+
+    const transcript = await services.chatTranscript.listMessages(chatTranscriptInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    ));
+    expect(transcript.items.some((message) => message.content === CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE)).toBe(true);
+    expect(transcript.items.some((message) => message.content === 'Queued after context checkpoint')).toBe(true);
+    const search = await services.historySearch.search(historySearchInput(
+      '/mock/workspace',
+      'context 自动压缩',
+    ));
+    expect(search.items).toHaveLength(1);
+    expect(search.items[0].role).toBe('user');
+    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+    await startResponse.mock.results[1].value;
+    await waitFor(() => expect(textarea).toBeEnabled(), { timeout: 5_000 });
+  }, 15_000);
+
+  it('runs manual compaction from the budget surface and projects a transcript checkpoint without adding a message', async () => {
+    const { services } = renderAppShellWithServices();
+    const compact = vi.spyOn(services.chatContext, 'compact');
+    const before = await services.chatTranscript.listMessages(chatTranscriptInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    ));
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    const budget = await screen.findByRole(
+      'button',
+      { name: /查看 context budget/ },
+      { timeout: 5_000 },
+    );
+    fireEvent.click(budget);
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Context budget 详情' },
+      { timeout: 3_000 },
+    );
+    fireEvent.click(within(dialog).getByRole(
+      'button',
+      { name: '立即压缩 context' },
+    ));
+
+    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(compact).toHaveBeenCalledWith(
+      expect.objectContaining({ trigger: 'manual' }),
+      expect.any(Function),
+    );
+    const after = await services.chatTranscript.listMessages(chatTranscriptInput(
+      '/mock/workspace',
+      'conversation-architecture',
+    ));
+    expect(after.items).toEqual(before.items);
+    expect(after.total).toBe(before.total);
+  });
+
+  it('stores a canonical compaction after scope switch and rehydrates its checkpoint on return', async () => {
+    const { services } = renderAppShellWithServices();
+    const compact = vi.spyOn(services.chatContext, 'compact');
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await waitFor(() => expect(compact).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    await compact.mock.results[0].value;
+    expect(screen.queryByLabelText('Context checkpoint generation 2')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
+    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+  });
+
+  it('blocks queue drain on compaction failure and resumes exactly once after retry', async () => {
+    const runtime = new ScaledScenarioRuntime();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    const compact = vi.spyOn(services.chatContext, 'compact');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    runtime.injectError('chatContext.compact', new Error('Injected context compaction failure'));
+    render(<AppShell services={services} />);
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await screen.findByRole('button', { name: '停止响应' }, { timeout: 3_000 });
+    fireEvent.change(textarea, { target: { value: 'Queue survives failed compaction' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+
+    let budgetButton = await screen.findByRole('button', { name: /查看 context budget.*压缩失败/ }, { timeout: 6_000 });
+    expect(compact).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(textarea).toBeDisabled();
+
+    const alternateConversation = screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' });
+    fireEvent.click(alternateConversation);
+    await waitFor(() => expect(alternateConversation).toHaveAttribute('aria-pressed', 'true'));
+    const architectureConversation = screen.getByRole('button', { name: 'Project Architecture Overview' });
+    fireEvent.click(architectureConversation);
+    await waitFor(() => expect(architectureConversation).toHaveAttribute('aria-pressed', 'true'));
+    budgetButton = await screen.findByRole(
+      'button',
+      { name: /查看 context budget.*压缩失败/ },
+      { timeout: 5_000 },
+    );
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
+    expect(compact).toHaveBeenCalledTimes(1);
+
+    budgetButton = screen.getByRole('button', { name: /查看 context budget.*压缩失败/ });
+    fireEvent.click(budgetButton);
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Context budget 详情' },
+      { timeout: 3_000 },
+    );
+    expect(within(dialog).getByText('Injected context compaction failure')).toHaveAttribute('role', 'alert');
+    runtime.clearError('chatContext.compact');
+    fireEvent.click(within(dialog).getByRole('button', { name: '重试 context 压缩' }));
+    await waitFor(() => expect(compact).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+    await startResponse.mock.results[1].value;
+  }, 15_000);
 
   it('stops an active response while preserving partial thinking and exposing retry', async () => {
     const { services } = renderAppShellWithServices();
@@ -259,25 +425,77 @@ describe('AppShell', () => {
   });
 
   it('pauses queued turns on explicit stop and drains them only after resume', async () => {
-    const { services } = renderAppShellWithServices();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, new ScaledScenarioRuntime());
+    render(<AppShell services={services} />);
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    const compact = vi.spyOn(services.chatContext, 'compact');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const pause = vi.spyOn(services.chatTurnQueue, 'pause');
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
-    fireEvent.change(textarea, { target: { value: 'Stop current turn before queued follow-up' } });
+    fireEvent.change(textarea, { target: { value: CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
-    await screen.findByRole('button', { name: '停止响应' });
+    await screen.findByRole('button', { name: '停止响应' }, { timeout: 3_000 });
 
     fireEvent.change(textarea, { target: { value: 'Queued until explicit resume' } });
     fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
     expect(await screen.findByText('Queued until explicit resume')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '停止响应' }));
-    const resume = await screen.findByRole('button', { name: '恢复发送队列' });
+    const stop = screen.getByRole('button', { name: '停止响应' });
+    await waitFor(() => expect(stop).toBeEnabled());
+    fireEvent.click(stop);
+    await waitFor(() => expect(pause).toHaveBeenCalledTimes(1));
+    const resume = await screen.findByRole('button', { name: '恢复发送队列' }, { timeout: 5_000 });
     await new Promise((resolve) => window.setTimeout(resolve, 300));
     expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(compact).not.toHaveBeenCalled();
 
     fireEvent.click(resume);
     await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+    expect(compact).not.toHaveBeenCalled();
     expect(await screen.findByText('Queued until explicit resume')).toBeInTheDocument();
+    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+    await startResponse.mock.results[1].value;
+  }, 15_000);
+
+  it('compacts an existing pending context before resume releases the FIFO head', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const contextService = createPendingOnPauseContextService(
+      services.chatTurnQueue as MockChatTurnQueueService,
+    );
+    services.chatContext = contextService;
+    const compact = vi.spyOn(contextService, 'compact');
+    const claimNext = vi.spyOn(services.chatTurnQueue, 'claimNext');
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    render(<AppShell services={services} />);
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: CHAT_TOOL_APPROVAL_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await screen.findByRole('button', { name: '停止响应' }, { timeout: 3_000 });
+    fireEvent.change(textarea, { target: { value: 'Resume only after compaction' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+    expect(await screen.findByText('Resume only after compaction')).toBeInTheDocument();
+    const stop = screen.getByRole('button', { name: '停止响应' });
+    await waitFor(() => expect(stop).toBeEnabled());
+    fireEvent.click(stop);
+
+    const resume = await screen.findByRole('button', { name: '恢复发送队列' }, { timeout: 5_000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: /查看 context budget.*需要压缩/ })).toBeInTheDocument());
+    expect(compact).not.toHaveBeenCalled();
+    fireEvent.click(resume);
+
+    await waitFor(() => expect(compact).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+    expect(compact.mock.invocationCallOrder[0]).toBeLessThan(claimNext.mock.invocationCallOrder[0]);
   });
 
   it('retries a failed response in the same transcript slot with a new attempt', async () => {
@@ -364,7 +582,7 @@ describe('AppShell', () => {
       expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
       expect(screen.getByText('响应完成')).toBeInTheDocument();
     }, { timeout: 3_000 });
-  });
+  }, 8_000);
 
   it('keeps generated assistant content out of user-only history search', async () => {
     const { services } = renderAppShellWithServices();
@@ -442,3 +660,89 @@ describe('AppShell', () => {
     expect(container.querySelector('.watermark')).toBeNull();
   });
 });
+
+function createPendingOnPauseContextService(queue: MockChatTurnQueueService): ChatContextService {
+  let pending = false;
+  let completed: ChatContextCheckpoint | null = null;
+
+  const state = (input: { workspacePath: string; conversationId: string }): ChatContextScopeState => {
+    const snapshot = queue.getSnapshot(input);
+    if (snapshot.paused && snapshot.items.length > 0 && !completed) pending = true;
+    const compacted = completed !== null;
+    const sources = contextSources(compacted ? 0 : pending ? 5_780 : 280, compacted);
+    const usedTokens = sources.reduce((total, source) => total + source.tokens, 0);
+    return {
+      ...input,
+      generation: compacted ? 2 : 1,
+      status: compacted ? 'healthy' : pending ? 'critical' : 'healthy',
+      automaticCompactionPending: pending,
+      budget: createChatContextBudget({
+        maxTokens: 8_192,
+        usedTokens,
+        reservedTokens: 1_024,
+        warningAtTokens: 5_200,
+        criticalAtTokens: 6_400,
+        projectedQueuedTokens: snapshot.items.reduce((total, item) => total + item.estimatedTokens, 0),
+      }),
+      sources,
+      activeCheckpoint: completed,
+      checkpoints: completed ? [completed] : [],
+    };
+  };
+
+  return {
+    getScopeState: vi.fn(async (input) => state(input)),
+    followScope: vi.fn(async () => null),
+    compact: vi.fn(async (input, onUpdate) => {
+      const before = state(input);
+      const compacting: ChatContextCheckpoint = {
+        id: 'resume-checkpoint-2',
+        generation: 2,
+        trigger: input.trigger,
+        status: 'compacting',
+        compactedThroughSequence: 14,
+        beforeTokens: before.budget.usedTokens,
+        afterTokens: null,
+        summary: '',
+        retainedFacts: [],
+        sources: before.sources,
+        startedAt: '2026-07-19T00:00:00.000Z',
+        endedAt: null,
+        error: null,
+      };
+      onUpdate({ kind: 'started', state: { ...before, status: 'compacting', activeCheckpoint: compacting }, checkpoint: compacting });
+      const completedSources = contextSources(0, true);
+      completed = {
+        ...compacting,
+        status: 'completed',
+        afterTokens: completedSources.reduce((total, source) => total + source.tokens, 0),
+        summary: 'Resume compacted the pending context before FIFO claim.',
+        retainedFacts: ['Queue order remains unchanged.'],
+        sources: completedSources,
+        endedAt: '2026-07-19T00:00:01.000Z',
+      };
+      pending = false;
+      const next = state(input);
+      onUpdate({ kind: 'completed', state: next, checkpoint: completed });
+      return { ...input, state: next, checkpoint: completed };
+    }),
+  };
+}
+
+class ScaledScenarioRuntime extends ScenarioRuntime {
+  override delay(ms = 50): Promise<void> {
+    return super.delay(ms * 4);
+  }
+}
+
+function contextSources(historyTokens: number, checkpointActive: boolean) {
+  return CHAT_CONTEXT_SOURCE_ORDER.map((kind) => ({
+    kind,
+    label: kind,
+    description: `${kind} source`,
+    tokens: kind === 'system' ? 720 : kind === 'history' ? historyTokens : kind === 'checkpoint' && checkpointActive ? 760 : 0,
+    injectionStatus: kind === 'system' || kind === 'history' || (kind === 'checkpoint' && checkpointActive)
+      ? 'included' as const
+      : 'excluded' as const,
+  }));
+}

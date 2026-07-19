@@ -7,6 +7,11 @@ import type { ChatTranscriptController } from './ChatTranscriptController';
 import { ChatMessageContent } from './ChatMessageContent';
 import { formatChatMessageTime } from './messageFormatting';
 import { ChatAssistantResponsePanel } from '../chat-streaming/ChatAssistantResponsePanel';
+import {
+  projectChatContextTranscriptEntries,
+  type ChatContextCheckpoint,
+} from '../../domain/chatContext';
+import { ChatContextCheckpointMarker } from '../chat-context/ChatContextCheckpointMarker';
 
 export interface ChatTranscriptPanelProps {
   controller: ChatTranscriptController;
@@ -18,6 +23,7 @@ export interface ChatTranscriptPanelProps {
   assistantActionMessageId?: string | null;
   toolActionCallId?: string | null;
   queueVisible?: boolean;
+  checkpoints?: ChatContextCheckpoint[];
   onRetryAssistant?: (message: ChatMessage) => void;
   onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
 }
@@ -32,6 +38,7 @@ export function ChatTranscriptPanel({
   assistantActionMessageId = null,
   toolActionCallId = null,
   queueVisible = false,
+  checkpoints = [],
   onRetryAssistant,
   onToolDecision,
 }: ChatTranscriptPanelProps) {
@@ -251,7 +258,11 @@ export function ChatTranscriptPanel({
             </div>
 
             <div className="divide-y divide-slate-100 border-y border-slate-100">
-              {displayMessages.map((message) => {
+              {projectChatContextTranscriptEntries(displayMessages, checkpoints).map((entry) => {
+                if (entry.kind === 'checkpoint') {
+                  return <ChatContextCheckpointMarker key={`checkpoint:${entry.checkpoint.id}`} checkpoint={entry.checkpoint} />;
+                }
+                const message = entry.message;
                 const user = message.role === 'user';
                 const Icon = user ? UserRound : Bot;
                 return (

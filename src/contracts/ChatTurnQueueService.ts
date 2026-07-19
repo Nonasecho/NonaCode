@@ -17,3 +17,7 @@ export interface ChatTurnQueueService {
   complete(input: ChatTurnQueueActionInput): Promise<ChatTurnQueueSnapshot>;
   block(input: ChatTurnQueueBlockInput): Promise<ChatTurnQueueSnapshot>;
 }
+
+export interface ChatTurnQueueSnapshotSource {
+  getSnapshot(input: ChatComposerScopeInput): ChatTurnQueueSnapshot;
+}

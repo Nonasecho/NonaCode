@@ -17,6 +17,7 @@ const item: ChatQueuedTurn = {
     modeId: 'agent',
     attachments: [{ id: 'a', name: 'a.md', path: '/a.md', mimeType: 'text/markdown', sizeBytes: 1 }],
   },
+  estimatedTokens: 260,
   position: 1,
   status: 'queued',
   createdAt: '2026-07-18T00:00:00.000Z',

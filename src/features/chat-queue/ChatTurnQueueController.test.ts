@@ -27,6 +27,7 @@ function item(status: ChatQueuedTurn['status'] = 'queued'): ChatQueuedTurn {
     ...scope,
     content: 'next turn',
     context,
+    estimatedTokens: 260,
     position: 1,
     status,
     createdAt: '2026-07-18T00:00:00.000Z',

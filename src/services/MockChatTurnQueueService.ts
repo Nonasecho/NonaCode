@@ -1,4 +1,4 @@
-import type { ChatTurnQueueService } from '../contracts/ChatTurnQueueService';
+import type { ChatTurnQueueService, ChatTurnQueueSnapshotSource } from '../contracts/ChatTurnQueueService';
 import { chatComposerScopeInput, type ChatComposerScopeInput, type SendChatMessageInput } from '../domain/chatComposer';
 import {
   type ChatQueuedTurn,
@@ -22,13 +22,18 @@ interface MutableChatTurnQueue {
   items: ChatQueuedTurn[];
 }
 
-export class MockChatTurnQueueService implements ChatTurnQueueService {
+export class MockChatTurnQueueService implements ChatTurnQueueService, ChatTurnQueueSnapshotSource {
   private readonly queues = new Map<string, MutableChatTurnQueue>();
 
   constructor(private readonly runtime: ScenarioRuntimeLike) {}
 
   async list(input: ChatComposerScopeInput): Promise<ChatTurnQueueSnapshot> {
     await this.prepare('chatTurnQueue.list', 15);
+    const scope = validateScope(input);
+    return this.snapshot(scope.workspacePath, scope.conversationId);
+  }
+
+  getSnapshot(input: ChatComposerScopeInput): ChatTurnQueueSnapshot {
     const scope = validateScope(input);
     return this.snapshot(scope.workspacePath, scope.conversationId);
   }

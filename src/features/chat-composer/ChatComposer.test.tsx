@@ -303,6 +303,7 @@ describe('ChatComposer', () => {
         conversationId: 'conversation-1',
         content: 'Queued turn',
         context: configuration('conversation-1').defaultContext,
+        estimatedTokens: 260,
         position: 1,
         status: 'queued',
         createdAt: '2026-07-18T00:00:00.000Z',

@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a user message, connects it to transcript/search projections, or applies the C05/C06 response/queue/stop behavior. C04-C06 are Mock-first; follow `chat-tool-queue-contract.md` for queued-turn service and drain contracts. Compaction, real file selection, provider credentials, Rust storage, and remote send remain separate tasks.
+Use this contract whenever frontend code loads Chat composer configuration, stores a conversation-scoped draft/context, accepts a user message, connects it to transcript/search projections, or applies the C05-C07 response/queue/stop/context behavior. C04-C07 are Mock-first; follow `chat-tool-queue-contract.md` for queued-turn service and `chat-context-compaction-contract.md` for budget/compaction contracts. Real file selection, provider credentials, Rust storage, and remote send remain separate tasks.
 
 ## 2. Signatures
 
@@ -48,6 +48,9 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 - Enter sends, Shift+Enter keeps a newline, and IME composition blocks accidental send. Loading/configuration error/missing conversation disables editing; configuration error exposes retry; in-flight send blocks duplicates.
 - C05 marks `responseActive` before its first assistant update. With a C06 queue controller, textarea/context controls remain editable and submit becomes `加入发送队列`; `停止响应` remains a separate accessible action. Without a queue controller, the C05 editing lock remains the compatibility fallback.
 - Queue enqueue uses the same canonical C04 validation, then clears only that scope's draft/attachments while retaining cwd/model/mode. Queue failure preserves draft/context. Pending items are immutable after acceptance and are rendered by the bounded tray, not the transcript.
+- C07 adds a typed budget control to the context strip. The detail surface consumes `ChatContextScopeState`, not composer content, and shows queued-token projection separately from used context.
+- Assistant terminal orchestration may keep the composer transition-locked while context refresh/compaction finishes. `responseActive` passed to the composer must still mean an actually active assistant so a terminal compaction does not render queue mode or a disabled stop control.
+- `compacting`, failed automatic state, or automatic pending disables direct editing/send while keeping the budget/retry surface accessible. Manual/retry compaction is also disabled during active response/tool work or a `sending` queue head.
 - Cwd/model/attachment options use accessible menus; modes use a segmented group; attachments use removable chips. The fixed-height bottom composer reserves transcript/locator padding. At narrow center widths the context strip scrolls horizontally without increasing root width.
 - Main composer send never creates a Pipeline. Right Sidebar owns the independent Pipeline quick-create action.
 
@@ -69,6 +72,8 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 | Stop is already pending | Stop control remains disabled until the terminal/stale result settles |
 | Service returns mismatched scope/non-user/untrimmed message | `AppError` with `IPC_ERROR` |
 | No active conversation | Explicit disabled composer; no send |
+| Context is loading, compacting, failed, or automatic pending | Editing/direct send stays disabled; budget details remain available |
+| Assistant is terminal but context transition is active | No queue-mode label or stop control; show context-compaction feedback |
 
 ## 5. Good / Base / Bad Cases
 
@@ -86,6 +91,7 @@ Limits are domain constants: `MAX_CHAT_MESSAGE_LENGTH = 12_000`, `MAX_COMPOSER_A
 - Controller: active-scope guards, independent replacement epochs, workspace/conversation stale success/failure, cancellation, and invalid configuration/send output.
 - Component: loading/error/retry/no-scope, cwd/model/mode menus, add/dedupe/remove/count/size attachments, scope context restore, Enter/Shift+Enter/IME, duplicate-send lock, failure preservation, and success clearing/retention.
 - C05/C06 component/AppShell: queue-mode editing, distinct queue/stop actions, stop pending lock, automatic assistant start/drain, enqueue clearing/retention, paused/blocked tray, terminal unlock, and scope stale isolation.
+- C07 component/AppShell: budget control/details, actual-assistant vs transition-lock separation, compaction feedback, failed retry access, and composer unlock only after ready context.
 - Composition/AppShell: one shared message source, published six-result `adapter` baseline before send, transcript refresh, search/locator visibility, draft/context isolation, no main-composer Pipeline create, and retained Right Sidebar create.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and 1440x900/1024x768 browser checks. Assert root overflow zero, bounded menus/composer, locally scrollable context strip, final message above the composer, cleared draft/attachments, and retained mode.
 

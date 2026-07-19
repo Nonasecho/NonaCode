@@ -252,6 +252,8 @@ export function validateQueueSnapshot(
       item.position !== index + 1 ||
       !item.createdAt.trim() ||
       !item.updatedAt.trim() ||
+      !Number.isInteger(item.estimatedTokens) ||
+      item.estimatedTokens < 0 ||
       !contextIsValid(item.context) ||
       (item.status === 'blocked' ? !item.error : item.error !== null)
     ) {

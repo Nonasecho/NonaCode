@@ -13,6 +13,7 @@ export interface ChatQueuedTurn extends ChatComposerScopeInput {
   id: string;
   content: string;
   context: ChatComposerContext;
+  estimatedTokens: number;
   position: number;
   status: ChatQueuedTurnStatus;
   createdAt: string;

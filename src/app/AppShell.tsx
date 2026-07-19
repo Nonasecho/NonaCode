@@ -40,6 +40,16 @@ import {
   type ChatTurnQueueEnqueueResult,
   type ChatTurnQueueSnapshot,
 } from '../domain/chatTurnQueue';
+import {
+  chatContextCompactionInput,
+  chatContextStateBlocksInteraction,
+  chatContextStateHasFailed,
+  chatContextStateIsCompacting,
+  chatContextStateIsReady,
+  cloneChatContextScopeState,
+  type ChatContextCompactionTrigger,
+  type ChatContextScopeState,
+} from '../domain/chatContext';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
@@ -57,6 +67,7 @@ import { ChatComposer } from '../features/chat-composer/ChatComposer';
 import { ChatStreamingController } from '../features/chat-streaming/ChatStreamingController';
 import { ChatToolApprovalController } from '../features/chat-tools/ChatToolApprovalController';
 import { ChatTurnQueueController } from '../features/chat-queue/ChatTurnQueueController';
+import { ChatContextController } from '../features/chat-context/ChatContextController';
 
 export type AppView = 'workbench' | 'skills' | 'mcp';
 
@@ -88,6 +99,8 @@ export function AppShell({ services }: { services: AppServices }) {
   const [queueSnapshot, setQueueSnapshot] = useState<ChatTurnQueueSnapshot | null>(null);
   const [queueActionItemId, setQueueActionItemId] = useState<string | null>(null);
   const [queueResumePending, setQueueResumePending] = useState(false);
+  const [chatContextState, setChatContextState] = useState<ChatContextScopeState | null>(null);
+  const [chatContextActionPending, setChatContextActionPending] = useState(false);
   const [chatStreamingError, setChatStreamingError] = useState<string | null>(null);
   const [creatingPipeline, setCreatingPipeline] = useState(false);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
@@ -111,6 +124,7 @@ export function AppShell({ services }: { services: AppServices }) {
   const workspaceOperationRef = useRef(false);
   const pipelineCreationRef = useRef(false);
   const queueDrainScopesRef = useRef(new Set<string>());
+  const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
@@ -144,6 +158,10 @@ export function AppShell({ services }: { services: AppServices }) {
     ),
     [services.chatComposer, services.chatStreaming, services.chatTurnQueue],
   );
+  const chatContextController = useMemo(
+    () => new ChatContextController(services.chatContext),
+    [services.chatContext],
+  );
 
   const activeWorkspace = useMemo(
     () =>
@@ -161,6 +179,14 @@ export function AppShell({ services }: { services: AppServices }) {
   const workspaceReady = activeWorkspace?.status === 'available';
   const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null;
   const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null || conversationMutation !== null;
+  const assistantResponseActive = Boolean(
+    liveAssistantMessage?.assistant && isActiveChatAssistantStatus(liveAssistantMessage.assistant.status)
+  );
+  const contextBlocksChat = Boolean(activeWorkspace && activeConversation) && (
+    chatContextState === null ||
+    chatContextActionPending ||
+    chatContextStateBlocksInteraction(chatContextState)
+  );
 
   const updateComposerDraft = useCallback((value: string) => {
     if (!activeComposerScopeKey) {
@@ -176,6 +202,98 @@ export function AppShell({ services }: { services: AppServices }) {
       return next;
     });
   }, [activeComposerScopeKey]);
+
+  const isCurrentChatScope = useCallback((workspacePath: string, conversationId: string) => (
+    workspacePath === activeWorkspacePathRef.current &&
+    conversationId === activeConversationIdRef.current
+  ), []);
+
+  const loadChatContextScope = useCallback(async (
+    workspacePath: string,
+    conversationId: string,
+  ): Promise<ChatContextScopeState | null> => {
+    const state = await chatContextController.getScopeState(chatComposerScopeInput(workspacePath, conversationId));
+    if (state && isCurrentChatScope(workspacePath, conversationId)) {
+      setChatContextState(cloneChatContextScopeState(state));
+    }
+    return state;
+  }, [chatContextController, isCurrentChatScope]);
+
+  const followChatContextScope = useCallback(async (
+    workspacePath: string,
+    conversationId: string,
+  ): Promise<ChatContextScopeState | null> => {
+    const result = await chatContextController.followScope(chatComposerScopeInput(workspacePath, conversationId));
+    if (result && isCurrentChatScope(workspacePath, conversationId)) {
+      setChatContextState(cloneChatContextScopeState(result.state));
+    }
+    return result?.state ?? null;
+  }, [chatContextController, isCurrentChatScope]);
+
+  const runChatContextCompaction = useCallback((
+    workspacePath: string,
+    conversationId: string,
+    trigger: ChatContextCompactionTrigger,
+  ): Promise<ChatContextScopeState | null> => {
+    const scopeKey = chatComposerScopeKey(workspacePath, conversationId);
+    const existing = contextCompactionScopesRef.current.get(scopeKey);
+    if (existing) return existing;
+    const flight = (async () => {
+      if (isCurrentChatScope(workspacePath, conversationId)) {
+        setChatContextActionPending(true);
+        setChatStreamingError(null);
+      }
+      try {
+        const result = await chatContextController.compact(
+          chatContextCompactionInput(workspacePath, conversationId, trigger),
+          (update) => {
+            if (isCurrentChatScope(workspacePath, conversationId)) {
+              setChatContextState(cloneChatContextScopeState(update.state));
+            }
+          },
+        );
+        if (result && isCurrentChatScope(workspacePath, conversationId)) {
+          setChatContextState(cloneChatContextScopeState(result.state));
+        }
+        return result?.state ?? null;
+      } catch (cause) {
+        if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+        return null;
+      } finally {
+        if (isCurrentChatScope(workspacePath, conversationId)) setChatContextActionPending(false);
+      }
+    })();
+    contextCompactionScopesRef.current.set(scopeKey, flight);
+    void flight.finally(() => {
+      if (contextCompactionScopesRef.current.get(scopeKey) === flight) {
+        contextCompactionScopesRef.current.delete(scopeKey);
+      }
+    });
+    return flight;
+  }, [chatContextController, isCurrentChatScope]);
+
+  const ensureChatContextReady = useCallback(async (
+    workspacePath: string,
+    conversationId: string,
+    retryFailed = false,
+  ): Promise<boolean> => {
+    try {
+      let state = await loadChatContextScope(workspacePath, conversationId);
+      if (!state) return false;
+      if (chatContextStateIsCompacting(state)) {
+        state = await followChatContextScope(workspacePath, conversationId) ??
+          await loadChatContextScope(workspacePath, conversationId);
+      }
+      if (state?.automaticCompactionPending) {
+        if (chatContextStateHasFailed(state) && !retryFailed) return false;
+        state = await runChatContextCompaction(workspacePath, conversationId, 'automatic');
+      }
+      return Boolean(state && chatContextStateIsReady(state));
+    } catch (cause) {
+      if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+      return false;
+    }
+  }, [followChatContextScope, isCurrentChatScope, loadChatContextScope, runChatContextCompaction]);
 
   useEffect(() => {
     services.health
@@ -206,6 +324,7 @@ export function AppShell({ services }: { services: AppServices }) {
     chatStreamingController.setActiveScope(nextActive?.path ?? null, null);
     chatToolApprovalController.setActiveScope(nextActive?.path ?? null, null);
     chatTurnQueueController.setActiveScope(nextActive?.path ?? null, null);
+    chatContextController.setActiveScope(nextActive?.path ?? null, null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     activeConversationIdRef.current = null;
     setPipelines([]);
@@ -227,11 +346,13 @@ export function AppShell({ services }: { services: AppServices }) {
     setQueueSnapshot(null);
     setQueueActionItemId(null);
     setQueueResumePending(false);
+    setChatContextState(null);
+    setChatContextActionPending(false);
     setChatStreamingError(null);
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, historySearchController, pipelineController]);
+  }, [chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, conversationController, historySearchController, pipelineController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -263,6 +384,7 @@ export function AppShell({ services }: { services: AppServices }) {
     chatStreamingController.setActiveScope(workspacePath, conversationId);
     chatToolApprovalController.setActiveScope(workspacePath, conversationId);
     chatTurnQueueController.setActiveScope(workspacePath, conversationId);
+    chatContextController.setActiveScope(workspacePath, conversationId);
     setLiveAssistantMessage(null);
     setResponseActive(Boolean(
       workspacePath &&
@@ -275,10 +397,21 @@ export function AppShell({ services }: { services: AppServices }) {
     setQueueSnapshot(null);
     setQueueActionItemId(null);
     setQueueResumePending(false);
+    setChatContextState(null);
+    setChatContextActionPending(false);
     setChatStreamingError(null);
 
     if (!workspacePath || !conversationId) return;
     const scope = chatComposerScopeInput(workspacePath, conversationId);
+    void loadChatContextScope(workspacePath, conversationId).then((state) => {
+      if (state?.status === 'compacting' && isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
+        void followChatContextScope(workspacePath, conversationId);
+      }
+    }).catch((cause) => {
+      if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
+        setChatStreamingError(String(cause));
+      }
+    });
     void chatTurnQueueController.list(scope).then((snapshot) => {
       if (snapshot && isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
         setQueueSnapshot(snapshot);
@@ -300,26 +433,36 @@ export function AppShell({ services }: { services: AppServices }) {
         ), (update) => {
           if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
             setLiveAssistantMessage(cloneChatMessage(update.message));
-            setResponseActive(Boolean(update.message.assistant && isActiveChatAssistantStatus(update.message.assistant.status)));
+            setResponseActive(true);
           }
-        }).then((terminal) => {
+        }).then(async (terminal) => {
           if (terminal && isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
             setLiveAssistantMessage(cloneChatMessage(terminal.message));
-            setResponseActive(false);
             setTranscriptRefreshVersion((current) => current + 1);
+            if (terminal.message.assistant?.status === 'stopped') {
+              await loadChatContextScope(workspacePath, conversationId);
+            } else {
+              await ensureChatContextReady(workspacePath, conversationId);
+            }
+            if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
+              setResponseActive(false);
+            }
           }
         }).catch((cause) => {
           if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
             setChatStreamingError(String(cause));
+            setResponseActive(false);
           }
         });
+      } else {
+        void ensureChatContextReady(workspacePath, conversationId);
       }
     }).catch((cause) => {
       if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
         setChatStreamingError(String(cause));
       }
     });
-  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatStreamingController, chatToolApprovalController, chatTurnQueueController]);
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatContextController, chatStreamingController, chatToolApprovalController, chatTurnQueueController, ensureChatContextReady, followChatContextScope, loadChatContextScope]);
 
   const refreshConversations = useCallback(async (workspacePath: string, cursor?: string | null) => {
     const loadingMore = cursor !== undefined && cursor !== null;
@@ -716,11 +859,6 @@ export function AppShell({ services }: { services: AppServices }) {
     ],
   );
 
-  const isCurrentChatScope = useCallback((workspacePath: string, conversationId: string) => (
-    workspacePath === activeWorkspacePathRef.current &&
-    conversationId === activeConversationIdRef.current
-  ), []);
-
   const applyStreamingUpdate = useCallback((
     workspacePath: string,
     conversationId: string,
@@ -730,7 +868,7 @@ export function AppShell({ services }: { services: AppServices }) {
       return;
     }
     setLiveAssistantMessage(cloneChatMessage(update.message));
-    setResponseActive(Boolean(update.message.assistant && isActiveChatAssistantStatus(update.message.assistant.status)));
+    setResponseActive(true);
     setChatStreamingError(null);
   }, [isCurrentChatScope]);
 
@@ -750,24 +888,34 @@ export function AppShell({ services }: { services: AppServices }) {
             setAssistantActionMessageId(null);
             setChatStreamingError(null);
           }
+          const contextReady = await ensureChatContextReady(workspacePath, conversationId);
+          if (!contextReady || !isCurrentChatScope(workspacePath, conversationId)) return;
           const result = await chatTurnQueueController.consumeNext(
             chatComposerScopeInput(workspacePath, conversationId),
             (update) => {
               if (!isCurrentChatScope(workspacePath, conversationId)) return;
               setQueueSnapshot(update.queue);
+              void loadChatContextScope(workspacePath, conversationId);
               if (update.streaming) applyStreamingUpdate(workspacePath, conversationId, update.streaming);
             },
           );
           if (!result || !isCurrentChatScope(workspacePath, conversationId)) return;
           setQueueSnapshot(result.queue);
+          void loadChatContextScope(workspacePath, conversationId);
           setLiveAssistantMessage(cloneChatMessage(result.terminal.message));
           setTranscriptRefreshVersion((current) => current + 1);
+          const stopped = result.terminal.message.assistant?.status === 'stopped';
+          if (stopped) {
+            await loadChatContextScope(workspacePath, conversationId);
+          } else {
+            const terminalContextReady = await ensureChatContextReady(workspacePath, conversationId);
+            if (!terminalContextReady || !isCurrentChatScope(workspacePath, conversationId)) return;
+          }
           setResponseActive(false);
 
           const latest = await chatTurnQueueController.list(chatComposerScopeInput(workspacePath, conversationId));
           if (!latest || !isCurrentChatScope(workspacePath, conversationId)) return;
           setQueueSnapshot(latest);
-          const stopped = result.terminal.message.assistant?.status === 'stopped';
           shouldContinue = !stopped && !latest.paused && latest.items[0]?.status === 'queued';
         }
       } catch (cause) {
@@ -784,7 +932,7 @@ export function AppShell({ services }: { services: AppServices }) {
         }
       }
     })();
-  }, [applyStreamingUpdate, chatTurnQueueController, isCurrentChatScope]);
+  }, [applyStreamingUpdate, chatTurnQueueController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope]);
 
   const startAssistantResponse = useCallback((result: SendChatMessageResult) => {
     if (!isCurrentChatScope(result.workspacePath, result.conversationId)) {
@@ -813,6 +961,11 @@ export function AppShell({ services }: { services: AppServices }) {
         }
         setLiveAssistantMessage(cloneChatMessage(terminal.message));
         setTranscriptRefreshVersion((current) => current + 1);
+        if (terminal.message.assistant?.status === 'stopped') {
+          await loadChatContextScope(result.workspacePath, result.conversationId);
+        } else {
+          await ensureChatContextReady(result.workspacePath, result.conversationId);
+        }
       } catch (cause) {
         if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
           setChatStreamingError(String(cause));
@@ -825,7 +978,7 @@ export function AppShell({ services }: { services: AppServices }) {
         }
       }
     })();
-  }, [applyStreamingUpdate, chatStreamingController, isCurrentChatScope]);
+  }, [applyStreamingUpdate, chatStreamingController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope]);
 
   const stopAssistantResponse = useCallback(() => {
     const message = liveAssistantMessage;
@@ -858,8 +1011,9 @@ export function AppShell({ services }: { services: AppServices }) {
           return;
         }
         setLiveAssistantMessage(cloneChatMessage(terminal.message));
-        setResponseActive(false);
         setTranscriptRefreshVersion((current) => current + 1);
+        await loadChatContextScope(input.workspacePath, input.conversationId);
+        if (isCurrentChatScope(input.workspacePath, input.conversationId)) setResponseActive(false);
       } catch (cause) {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
           setChatStreamingError(String(cause));
@@ -871,7 +1025,7 @@ export function AppShell({ services }: { services: AppServices }) {
         }
       }
     })();
-  }, [chatStreamingController, chatTurnQueueController, isCurrentChatScope, liveAssistantMessage, responseStopping]);
+  }, [chatStreamingController, chatTurnQueueController, isCurrentChatScope, liveAssistantMessage, loadChatContextScope, responseStopping]);
 
   const retryAssistantResponse = useCallback((message: ChatMessage) => {
     const assistant = message.assistant;
@@ -902,6 +1056,11 @@ export function AppShell({ services }: { services: AppServices }) {
         }
         setLiveAssistantMessage(cloneChatMessage(terminal.message));
         setTranscriptRefreshVersion((current) => current + 1);
+        if (terminal.message.assistant?.status === 'stopped') {
+          await loadChatContextScope(input.workspacePath, input.conversationId);
+        } else {
+          await ensureChatContextReady(input.workspacePath, input.conversationId);
+        }
       } catch (cause) {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
           setChatStreamingError(String(cause));
@@ -914,7 +1073,7 @@ export function AppShell({ services }: { services: AppServices }) {
         }
       }
     })();
-  }, [applyStreamingUpdate, assistantActionMessageId, chatStreamingController, isCurrentChatScope, responseActive]);
+  }, [applyStreamingUpdate, assistantActionMessageId, chatStreamingController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope, responseActive]);
 
   const decideToolCall = useCallback((
     message: ChatMessage,
@@ -957,7 +1116,8 @@ export function AppShell({ services }: { services: AppServices }) {
     if (!isCurrentChatScope(result.workspacePath, result.conversationId)) return;
     setQueueSnapshot(result.snapshot);
     setChatStreamingError(null);
-  }, [isCurrentChatScope]);
+    void loadChatContextScope(result.workspacePath, result.conversationId);
+  }, [isCurrentChatScope, loadChatContextScope]);
 
   const removeQueuedTurn = useCallback((queueItemId: string) => {
     const workspacePath = activeWorkspacePathRef.current;
@@ -970,13 +1130,16 @@ export function AppShell({ services }: { services: AppServices }) {
       conversationId,
       queueItemId,
     )).then((snapshot) => {
-      if (snapshot && isCurrentChatScope(workspacePath, conversationId)) setQueueSnapshot(snapshot);
+      if (snapshot && isCurrentChatScope(workspacePath, conversationId)) {
+        setQueueSnapshot(snapshot);
+        void loadChatContextScope(workspacePath, conversationId);
+      }
     }).catch((cause) => {
       if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
     }).finally(() => {
       if (isCurrentChatScope(workspacePath, conversationId)) setQueueActionItemId(null);
     });
-  }, [chatTurnQueueController, isCurrentChatScope, queueActionItemId]);
+  }, [chatTurnQueueController, isCurrentChatScope, loadChatContextScope, queueActionItemId]);
 
   const resumeQueue = useCallback(() => {
     const workspacePath = activeWorkspacePathRef.current;
@@ -984,14 +1147,38 @@ export function AppShell({ services }: { services: AppServices }) {
     if (!workspacePath || !conversationId || queueResumePending) return;
     setQueueResumePending(true);
     setChatStreamingError(null);
-    void chatTurnQueueController.resume(chatComposerScopeInput(workspacePath, conversationId)).then((snapshot) => {
-      if (snapshot && isCurrentChatScope(workspacePath, conversationId)) setQueueSnapshot(snapshot);
-    }).catch((cause) => {
-      if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
-    }).finally(() => {
-      if (isCurrentChatScope(workspacePath, conversationId)) setQueueResumePending(false);
-    });
-  }, [chatTurnQueueController, isCurrentChatScope, queueResumePending]);
+    void (async () => {
+      try {
+        const snapshot = await chatTurnQueueController.resume(chatComposerScopeInput(workspacePath, conversationId));
+        if (!snapshot) return;
+        await ensureChatContextReady(workspacePath, conversationId, true);
+        if (isCurrentChatScope(workspacePath, conversationId)) setQueueSnapshot(snapshot);
+      } catch (cause) {
+        if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+      } finally {
+        if (isCurrentChatScope(workspacePath, conversationId)) setQueueResumePending(false);
+      }
+    })();
+  }, [chatTurnQueueController, ensureChatContextReady, isCurrentChatScope, queueResumePending]);
+
+  const compactChatContext = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const conversationId = activeConversationIdRef.current;
+    if (
+      !workspacePath ||
+      !conversationId ||
+      !chatContextState ||
+      chatContextActionPending ||
+      responseActive ||
+      queueSnapshot?.items.some((item) => item.status === 'sending')
+    ) {
+      return;
+    }
+    const trigger: ChatContextCompactionTrigger = chatContextState.automaticCompactionPending
+      ? 'automatic'
+      : 'manual';
+    void runChatContextCompaction(workspacePath, conversationId, trigger);
+  }, [chatContextActionPending, chatContextState, queueSnapshot?.items, responseActive, runChatContextCompaction]);
 
   useEffect(() => {
     const workspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
@@ -1000,13 +1187,14 @@ export function AppShell({ services }: { services: AppServices }) {
       workspacePath &&
       conversationId &&
       !responseActive &&
+      !contextBlocksChat &&
       queueSnapshot &&
       !queueSnapshot.paused &&
       queueSnapshot.items[0]?.status === 'queued'
     ) {
       drainQueuedTurns(workspacePath, conversationId);
     }
-  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, drainQueuedTurns, queueSnapshot, responseActive]);
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, contextBlocksChat, drainQueuedTurns, queueSnapshot, responseActive]);
 
   const statusText = useMemo(() => {
     if (error) {
@@ -1116,6 +1304,7 @@ export function AppShell({ services }: { services: AppServices }) {
                   assistantActionMessageId={assistantActionMessageId}
                   toolActionCallId={toolActionCallId}
                   queueVisible={Boolean(queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused))}
+                  checkpoints={chatContextState?.checkpoints ?? []}
                   onRetryAssistant={retryAssistantResponse}
                   onToolDecision={decideToolCall}
                 />
@@ -1129,8 +1318,14 @@ export function AppShell({ services }: { services: AppServices }) {
                 workspacePath={activeWorkspace?.status === 'available' ? activeWorkspace.path : null}
                 conversationId={activeConversation?.id ?? null}
                 draft={composerDraft}
-                disabled={workspaceLoading || workspaceMutation !== null || conversationMutation !== null}
-                responseActive={responseActive}
+                disabled={
+                  workspaceLoading ||
+                  workspaceMutation !== null ||
+                  conversationMutation !== null ||
+                  contextBlocksChat ||
+                  (responseActive && !assistantResponseActive)
+                }
+                responseActive={assistantResponseActive}
                 responseStopping={responseStopping}
                 canStopResponse={Boolean(
                   liveAssistantMessage?.assistant &&
@@ -1139,12 +1334,20 @@ export function AppShell({ services }: { services: AppServices }) {
                 queueSnapshot={queueSnapshot}
                 queueActionItemId={queueActionItemId}
                 queueResumePending={queueResumePending}
+                contextState={chatContextState}
+                contextActionPending={chatContextActionPending}
+                contextActionDisabled={Boolean(
+                  responseActive ||
+                  queueResumePending ||
+                  queueSnapshot?.items.some((item) => item.status === 'sending')
+                )}
                 onDraftChange={updateComposerDraft}
                 onSent={startAssistantResponse}
                 onQueued={handleQueued}
                 onStopResponse={stopAssistantResponse}
                 onRemoveQueued={removeQueuedTurn}
                 onResumeQueue={resumeQueue}
+                onCompactContext={compactChatContext}
               />
             </>
           ) : (

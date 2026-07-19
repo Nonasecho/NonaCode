@@ -6,6 +6,7 @@ import {
   type ChatTurnQueueEnqueueResult,
   type ChatTurnQueueSnapshot,
 } from '../../domain/chatTurnQueue';
+import { CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } from './chatContextFixtures';
 
 export function createChatQueuedTurnFixture(
   id: string,
@@ -18,12 +19,18 @@ export function createChatQueuedTurnFixture(
     conversationId: submission.conversationId,
     content: submission.content,
     context: { ...submission.acceptedContext, attachments: submission.acceptedContext.attachments.map((item) => ({ ...item })) },
+    estimatedTokens: estimateQueuedTurnTokensFixture(submission),
     position: 1,
     status: 'queued',
     createdAt,
     updatedAt: createdAt,
     error: null,
   };
+}
+
+export function estimateQueuedTurnTokensFixture(submission: CanonicalChatSubmission): number {
+  const promptTokens = submission.content === CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE ? 960 : 260;
+  return promptTokens + submission.acceptedContext.attachments.length * 90;
 }
 
 export function createChatTurnQueueSnapshotFixture(

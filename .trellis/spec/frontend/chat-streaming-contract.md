@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever a successful Chat composer send starts an assistant response, a Mock fixture publishes thinking/content/usage snapshots, the user stops or retries a response, or AppShell projects an active assistant message into the transcript. C05 is Mock-first and C06 extends the same snapshot lifecycle with structured tool activity; follow `chat-tool-queue-contract.md` for approval/result/queue behavior. Provider SDKs, transport streaming, and context compaction/checkpoints (C07) remain separate.
+Use this contract whenever a successful Chat composer send starts an assistant response, a Mock fixture publishes thinking/content/usage snapshots, the user stops or retries a response, or AppShell projects an active assistant message into the transcript. C05 is Mock-first, C06 extends the snapshot lifecycle with structured tool activity, and C07 interposes typed context refresh/compaction after terminal results; follow the tool/queue and context-compaction contracts. Provider SDKs and transport streaming remain separate.
 
 ## 2. Signatures
 
@@ -41,6 +41,8 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 - C06 tool updates are full assistant snapshots and follow the immutable owner/order and legal-transition rules in `chat-tool-queue-contract.md`. Stop cancels active tool calls; retry clears old attempt tool calls before publishing the new run.
 - `ChatStreamingController` owns the active scope and response epoch. It validates update kind/status, immutable identity, prefix growth, monotonic usage, terminal results, and stale success/failure. React consumes validated full snapshots rather than replaying deltas.
 - AppShell marks the response active before the first update, so the composer cannot send a second turn. The composer action becomes `停止响应`; stopping/retrying has a distinct pending lock. Terminal snapshots refresh the canonical transcript while the live row remains an upsert projection.
+- A terminal streaming update ends actual assistant activity, but AppShell may retain an internal idle-transition lock until C07 context refresh/compaction finishes. The composer receives actual assistant activity separately so terminal compaction cannot expose a stop button or queue mode.
+- Non-stop terminal results call `ensureChatContextReady` before queue drain or composer unlock. `stopped` results refresh context only; stop never starts automatic compaction.
 - Scope changes clear the current live/action projection and invalidate callbacks. The service may finish the old run in the background; reopening that scope reads its canonical partial/terminal message. Late events/errors never enter the new scope.
 - Tool-aware rehydration uses `getScopeState` plus `followScope`. A run that becomes terminal between those calls must return its canonical terminal snapshot so `responseActive` cannot remain stuck.
 - Transcript follow state starts for a new live message and remains active across rich-content/bitmap/Mermaid size changes through a content `ResizeObserver`. Only explicit user wheel/scrollbar intent may disable follow; layout-driven or programmatic scroll events must not do so. The last live/terminal row must remain above the absolute composer.
@@ -62,6 +64,8 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 | Update/result has wrong scope, identity, status, prefix, usage, or terminal shape | Controller `IPC_ERROR` |
 | Scope/epoch changes during start/stop/retry | Resolve `null`; current scope UI/error/loading remains untouched |
 | User scrolls away while streaming | Stop auto-follow until the viewport returns near the bottom or a new response starts |
+| Non-stop terminal has automatic context pending | Keep next-turn transition locked until compaction completes or fails visibly |
+| Stopped terminal is critical | Refresh projection only; do not compact or resume a paused queue |
 
 ## 5. Good / Base / Bad Cases
 
@@ -80,6 +84,7 @@ Every listener update is `{ kind, message }`, where `message` is a detached full
 - C06 approval follow: pending scope lookup, follower updates, switch-away stale suppression, and terminal fallback when completion wins the subscription race.
 - Transcript/response panel: pending/thinking/streaming/completed/stopped/failed, disclosure behavior, cursor, usage/error, retry lock, live upsert, ResizeObserver follow, and explicit user scroll-away.
 - Composer/AppShell: automatic start, duplicate-send lock, stop action, failed same-slot retry, scope stale isolation/canonical reload, user-only search, and Pipeline separation.
+- C07 integration: terminal-before-context ordering, no stop UI during terminal compaction, stopped no-auto behavior, compaction failure lock, and scope-return checkpoint rehydration.
 - Full/visual gates: hardcoding, all Vitest tests, build, diff, task validation, plus 1440x900 and 1024x768 thinking/streaming/stopped/completed captures. Assert root horizontal overflow is zero, response/retry controls do not overlap, and last-message clearance above the composer is non-negative.
 
 ## 7. Wrong vs Correct

@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code adds structured tool activity to a Chat assistant response, asks for a one-shot tool decision, follows an active tool-aware run after a scope change, or queues a later user turn while the current response is active. C06 is deterministic and Mock-first. Persistent permission policy belongs to S02; real terminal, filesystem, network, MCP, provider protocol, Rust IPC, and database execution are separate work.
+Use this contract whenever frontend code adds structured tool activity to a Chat assistant response, asks for a one-shot tool decision, follows an active tool-aware run after a scope change, or queues a later user turn while the current response is active. C06 is deterministic and Mock-first; C07 adds queue-token projection and compaction-before-claim ordering. Persistent permission policy belongs to S02; real terminal, filesystem, network, MCP, provider protocol, Rust IPC, and database execution are separate work.
 
 ## 2. Signatures
 
@@ -32,7 +32,7 @@ class ChatTurnQueueController {
 }
 ```
 
-`ChatAssistantResponseSnapshot.toolCalls` is an ordered collection of `ChatToolCallSnapshot`. A call owns stable `id`, assistant message/run/attempt identity, typed tool metadata, typed display fields, approval reason, lifecycle timestamps, and an optional typed result. A queue snapshot owns `workspacePath`, `conversationId`, `paused`, and FIFO `items`; each item owns stable content/context, position, `queued | sending | blocked`, timestamps, and an optional error.
+`ChatAssistantResponseSnapshot.toolCalls` is an ordered collection of `ChatToolCallSnapshot`. A call owns stable `id`, assistant message/run/attempt identity, typed tool metadata, typed display fields, approval reason, lifecycle timestamps, and an optional typed result. A queue snapshot owns `workspacePath`, `conversationId`, `paused`, and FIFO `items`; each item owns stable content/context, fixture-owned `estimatedTokens`, position, `queued | sending | blocked`, timestamps, and an optional error.
 
 ## 3. Contracts
 
@@ -44,9 +44,12 @@ class ChatTurnQueueController {
 - Stop resolves a pending approval, cancels an approved/running call, preserves partial thinking/content/usage, and makes later decisions/results stale. Retry reuses the assistant message ID/sequence, increments attempt, assigns a new run ID, clears old tool activity, and creates new call IDs.
 - `getScopeState` rehydrates the canonical active assistant snapshot. `followScope` attaches to the active completion; if the run finishes between state lookup and subscription, it must return the canonical terminal message instead of leaving React on an active snapshot.
 - Queue enqueue uses the same `canonicalizeChatSubmission` rules as direct C04 send. Stored content/context are immutable, positions are projected from array order, and queued items do not consume transcript sequence or become searchable until C04 accepts them.
+- `estimatedTokens` is a non-negative fixture-owned projection. C07 sums all canonical pending items into `projectedQueuedTokens`; that sum never enters current `usedTokens`.
 - Consumption order is `claim FIFO head -> C04 send -> complete/remove head -> C05/C06 start`. A send failure blocks the same head and pauses the scope. Never remove before send acceptance and never retry an already accepted user message as a queue item.
 - Only queued/blocked items may be removed. Resume clears the blocked head back to queued, clears its error, and unpauses. One scope may have at most one sending head and one drain flight.
 - Non-stop terminal outcomes auto-drain the next queued item while unpaused. Explicit stop pauses before stopping and preserves remaining items; only explicit resume restarts them. Removing the final item does not implicitly clear paused state.
+- C07 changes the idle boundary: non-stop terminal refreshes/compacts context before the next `claimNext`. Resume first canonicalizes the queue, then completes pending compaction, then publishes the unpaused snapshot that permits exactly one drain flight.
+- Compaction failure leaves queue items/order/status intact and blocks claim through the context interaction gate. Retry completion releases the existing head; never re-enqueue it.
 - Canonical send/stream work may finish after a workspace/conversation switch. Callbacks are suppressed while another scope is active and the stale consume result remains `null`; if the owning scope becomes active again before completion, already validated canonical snapshots may project into that scope so an approval cannot become hidden. Returning also reloads queue/tool state and must not duplicate send or response creation.
 - `ChatToolCallPanel` renders between thinking and assistant content. `ChatTurnQueuePanel` is a bounded tray above the composer. When the tray is visible, transcript/locator bottom padding must cover its maximum footprint; long values scroll or wrap locally and root horizontal overflow stays zero.
 
@@ -60,6 +63,7 @@ class ChatTurnQueueController {
 | More than one active tool call exists in one run | Store/controller rejects the snapshot |
 | Runtime fails during tool execution plumbing | Active tool becomes a failed result as part of the failed assistant snapshot; no fake success |
 | Queue item content/context is invalid | Same C04 `VALIDATION_ERROR`; no enqueue |
+| Queue item estimate is negative/non-integer | Controller `IPC_ERROR`; snapshot is rejected |
 | Remove targets a sending item | `VALIDATION_ERROR`; item remains |
 | Claim occurs while paused | Return `item: null` with the canonical snapshot |
 | Another queue item is already sending | `VALIDATION_ERROR`; do not claim a second head |
@@ -67,6 +71,7 @@ class ChatTurnQueueController {
 | Scope/epoch changes during list/action/consume/follow | Canonical work may finish; stale result resolves `null`; callbacks render only while their owning scope is active |
 | Service returns mismatched scope, invalid FIFO position/status, or malformed assistant identity | Controller `IPC_ERROR` |
 | Run finishes between rehydration lookup and follow subscription | Return the canonical terminal result and unlock the current scope |
+| Pending/failed automatic compaction exists before claim/resume | Compact/retry first; `claimNext` remains blocked on failure |
 
 ## 5. Good / Base / Bad Cases
 
@@ -83,6 +88,7 @@ class ChatTurnQueueController {
 - Domain/store: deep clones; owner identity; one-active-call rule; legal/illegal transitions; stop cancellation; retry call reset/new identity; queue position projection and detached context.
 - Mock streaming/approval: exact success/failure fixtures; approve/reject; sensitive input; success/error/denied/cancelled result; stop while waiting/running; duplicate/stale decision; runtime failure; scope lookup; follower updates; terminal fallback race.
 - Queue service: canonical enqueue; FIFO list/claim/complete; remove restrictions; pause/resume; blocked head retention; scope isolation; reset; deterministic runtime events/errors.
+- C07 queue projection: default/exact/attachment estimates, detached copies, pending sum excluded from used context, compaction-before-claim order, failure retention, and resume-before-FIFO.
 - Controllers: active-scope guards; malformed outputs; replacement epochs; stale canonical completion; owning-scope callback recovery; single claim; queue send failure; follow/decision identity validation.
 - Components/AppShell: pending and disabled decision actions; success/failure/rejected/cancelled cards; long values; queue-mode Enter/IME behavior; immutable tray; remove/resume; auto-drain; explicit stop-pause; blocked recovery; scope switch/rehydration; C02-C05 regressions.
 - Full gates: `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and 1440x900/1024x768 browser captures. Assert root overflow is zero, queue/composer do not overlap, and the final message has non-negative clearance above the maximum bottom-surface footprint.
