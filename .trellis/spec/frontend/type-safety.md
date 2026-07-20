@@ -44,6 +44,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Stage workflows use camelCase `StageWorkflowSnapshot`, an exhaustive mutation union, dual-revision inputs, and `StageWorkflowService`. A06 is Mock-only, has no wire DTO/Tauri mapper, and remains separate from immutable Pipeline Stage history.
 - Execution coordination uses separate camelCase `ExecutionPolicySnapshot`, `MessageBusSnapshot`, and `TodoSnapshot` contracts. A07 is Mock-only, has no wire DTO/Tauri mapper, and validates A05/A06 dependency revisions without owning their catalogs.
 - Tool Dock uses camelCase `ToolDockSurfaceCatalog` and `ToolDockSnapshot` contracts, stable `pipelines | tools` identities, exhaustive actions, validated defaults/order/bounds, conservative reconciliation, and detached catalog/snapshot clones. It is Mock-first presentation state with no wire DTO or Tauri mapper.
+- Terminal and Background Jobs use camelCase `TerminalWorkspaceSnapshot` / `BackgroundJobWorkspaceSnapshot`, separate service ports, independent optimistic revisions, exhaustive mutation inputs, explicit capability literals, bounded output/log lines, and consistent status/exit metadata. T02 is Mock-only and has no wire DTO, Tauri mapper, or host-process handle.
 
 ## Rules
 
@@ -63,6 +64,9 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Keep authored Stage labels/descriptions out of generic retry/runtime event/error state. `RetriableStageWorkflowMutationInput` contains only content-free remove/toggle/required/reorder operations; restore-defaults has a separate retry variant.
 - Validate complete A07 capability literals, scope, identities, order, bounds, optimistic/dependency revisions, legal Policy combinations, immutable Message identities, Todo transitions, and mutation correspondence after stale checks. Return detached values from fixtures, stores, services, controllers, and projections.
 - Validate the complete Tool Dock catalog before React receives it. Keep stable surface/action IDs and targets in domain/fixture data, return detached entries from the Mock adapter, and never key Dock behavior by translated titles or cast unsupported future surfaces into the T01 union.
+- Tool Dock revision 2 extends the stable union with `terminal | jobs` and `terminal | background-jobs` kinds. Both T02 surfaces default closed; do not cast a future Tunnel or excluded remote surface into the union.
+- Validate complete Terminal/Job scope, capability literals, identities, capacity/bounds, ordered line sequence/timestamps, status/exit consistency, optimistic revision, and mutation correspondence after stale checks. Return detached values from fixtures, stores, services, and controllers.
+- Keep authored Terminal input and Job commands out of runtime events, generic errors, notifications, and generic retry state. Runtime events contain operation names only; component-local drafts provide explicit resubmission.
 - Keep output paths, Message bodies, and Todo title/description out of runtime events, errors, notifications, and generic retry. Only Policy restore-defaults and Todo status/remove inputs are retriable; authored mutations require explicit component resubmission.
 - Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
 - Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.

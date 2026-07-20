@@ -10,6 +10,9 @@ import {
   toolDockSurfaceCatalogFixture,
 } from '../mocks/fixtures/capabilityFixtures';
 import { RightSidebar } from './RightSidebar';
+import type { TerminalJobsState } from '../shared/terminalJobsState';
+import { createTerminalJobsFixture } from '../mocks/fixtures/terminalJobsFixtures';
+import { backgroundJobCapabilities, terminalCapabilities } from '../domain/terminalJobs';
 
 describe('RightSidebar Tool Dock adapter', () => {
   it('keeps the Pipeline surface visible while the async catalog is loading', () => {
@@ -44,6 +47,50 @@ describe('RightSidebar Tool Dock adapter', () => {
     expect(onNavigateToFiles).toHaveBeenCalledOnce();
     expect(onNavigateToGit).toHaveBeenCalledOnce();
     expect(panel).not.toHaveTextContent(/Terminal|Tunnel|SSH|Gateway|Remote|Background/i);
+  });
+
+  it('adapts Terminal and Background Jobs surfaces and projects the running badge', () => {
+    const fixture = createTerminalJobsFixture('/mock/workspace');
+    const terminalJobsState = terminalJobsStateFixture({
+      terminalSnapshot: {
+        workspacePath: '/mock/workspace',
+        revision: fixture.terminal.revision,
+        capabilities: { ...terminalCapabilities },
+        sessions: fixture.terminal.sessions,
+      },
+      selectedTerminalSessionId: fixture.terminal.sessions[0].id,
+      jobsSnapshot: {
+        workspacePath: '/mock/workspace',
+        revision: fixture.jobs.revision,
+        capabilities: { ...backgroundJobCapabilities },
+        jobs: fixture.jobs.jobs,
+      },
+      selectedBackgroundJobId: fixture.jobs.jobs[0].id,
+      runningJobCount: 1,
+    });
+    const view = renderRightSidebar({
+      dockCatalog: toolDockSurfaceCatalogFixture,
+      dockSnapshot: {
+        ...createToolDockSnapshot(toolDockSurfaceCatalogFixture),
+        openSurfaceIds: ['terminal', 'jobs'],
+        activeSurfaceId: 'terminal',
+      },
+      terminalJobsState,
+    });
+    expect(screen.getByRole('heading', { name: 'Terminal' })).toBeInTheDocument();
+    view.unmount();
+    const jobsView = renderRightSidebar({
+      dockCatalog: toolDockSurfaceCatalogFixture,
+      dockSnapshot: {
+        ...createToolDockSnapshot(toolDockSurfaceCatalogFixture),
+        openSurfaceIds: ['terminal', 'jobs'],
+        activeSurfaceId: 'jobs',
+      },
+      terminalJobsState,
+    });
+    expect(screen.getByRole('heading', { name: 'Background Jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /后台任务/ })).toHaveTextContent('1');
+    expect(jobsView.container).not.toHaveTextContent(/Tunnel|SSH|Gateway|Remote WebUI/i);
   });
 });
 
@@ -83,6 +130,7 @@ function renderRightSidebar(
       status: 'available',
       lastOpenedAt: null,
     },
+    terminalJobsState: terminalJobsStateFixture(),
     toolActions: toolActionFixture,
     onRefresh: vi.fn(),
     onCreatePipeline: vi.fn(),
@@ -97,4 +145,35 @@ function renderRightSidebar(
     ...overrides,
   };
   return render(<RightSidebar {...props} />);
+}
+
+function terminalJobsStateFixture(overrides: Partial<TerminalJobsState> = {}): TerminalJobsState {
+  return {
+    workspacePath: '/mock/workspace',
+    terminalSnapshot: null,
+    terminalLoading: false,
+    terminalError: null,
+    terminalMutationPending: null,
+    terminalMutationError: null,
+    selectedTerminalSessionId: null,
+    jobsSnapshot: null,
+    jobsLoading: false,
+    jobsError: null,
+    jobsMutationPending: null,
+    jobsMutationError: null,
+    selectedBackgroundJobId: null,
+    runningJobCount: 0,
+    selectTerminalSession: vi.fn(),
+    selectBackgroundJob: vi.fn(),
+    refreshTerminal: vi.fn().mockResolvedValue(false),
+    createTerminalSession: vi.fn().mockResolvedValue(false),
+    submitTerminalInput: vi.fn().mockResolvedValue(false),
+    resizeTerminalSession: vi.fn().mockResolvedValue(false),
+    stopTerminalSession: vi.fn().mockResolvedValue(false),
+    closeTerminalSession: vi.fn().mockResolvedValue(false),
+    refreshJobs: vi.fn().mockResolvedValue(false),
+    startBackgroundJob: vi.fn().mockResolvedValue(false),
+    stopBackgroundJob: vi.fn().mockResolvedValue(false),
+    ...overrides,
+  };
 }

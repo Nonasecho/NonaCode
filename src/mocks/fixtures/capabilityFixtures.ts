@@ -55,7 +55,7 @@ export const toolActionFixture: ToolAction[] = [
 ];
 
 export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
-  revision: 1,
+  revision: 2,
   surfaces: [
     {
       id: 'pipelines',
@@ -75,6 +75,26 @@ export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
       kind: 'launcher',
       defaultOrder: 1,
       defaultOpen: true,
+      defaultActive: false,
+    },
+    {
+      id: 'terminal',
+      label: 'Terminal',
+      description: '管理当前工作空间的模拟 Terminal 会话',
+      icon: 'terminal',
+      kind: 'terminal',
+      defaultOrder: 2,
+      defaultOpen: false,
+      defaultActive: false,
+    },
+    {
+      id: 'jobs',
+      label: '后台任务',
+      description: '查看当前工作空间的模拟 Background Jobs',
+      icon: 'jobs',
+      kind: 'background-jobs',
+      defaultOrder: 3,
+      defaultOpen: false,
       defaultActive: false,
     },
   ],

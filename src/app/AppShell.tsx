@@ -160,6 +160,7 @@ import { ExecutionCoordinationController } from '../features/execution-coordinat
 import { ExecutionCoordinationView } from '../features/execution-coordination/ExecutionCoordinationView';
 import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
+import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -411,6 +412,11 @@ export function AppShell({ services }: { services: AppServices }) {
       (workspace) => workspace.path === workspaceCatalog.activePath,
     ) ?? null,
     [workspaceCatalog],
+  );
+  const terminalJobsState = useTerminalJobsState(
+    services.terminal,
+    services.backgroundJobs,
+    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -3550,6 +3556,7 @@ export function AppShell({ services }: { services: AppServices }) {
             creatingPipeline={creatingPipeline}
             creationDisabled={pipelineCreationDisabled}
             activeWorkspace={activeWorkspace}
+            terminalJobsState={terminalJobsState}
             toolActions={toolActions}
             onRefresh={() => activeWorkspace && void refreshPipelines(activeWorkspace.path)}
             onCreatePipeline={() => void createPipelineFromPrompt(pipelineQuickPrompt)}

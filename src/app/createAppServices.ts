@@ -22,6 +22,8 @@ import type { StageWorkflowService } from '../contracts/StageWorkflowService';
 import type { ExecutionPolicyService } from '../contracts/ExecutionPolicyService';
 import type { MessageBusService } from '../contracts/MessageBusService';
 import type { TodoService } from '../contracts/TodoService';
+import type { TerminalService } from '../contracts/TerminalService';
+import type { BackgroundJobService } from '../contracts/BackgroundJobService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -47,6 +49,7 @@ import { MockProviderModelSettingsService } from '../services/MockProviderModelS
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
+import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -55,6 +58,7 @@ import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
 import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
 import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinationStore';
+import { MockTerminalJobsStore } from '../mocks/MockTerminalJobsStore';
 
 export interface AppServices {
   health: HealthService;
@@ -80,6 +84,8 @@ export interface AppServices {
   executionPolicy: ExecutionPolicyService;
   messageBus: MessageBusService;
   todo: TodoService;
+  terminal: TerminalService;
+  backgroundJobs: BackgroundJobService;
   platform: PlatformPort;
 }
 
@@ -147,6 +153,10 @@ export function createAppServices(
     agentSettingsStore,
     stageWorkflowStore,
   );
+  const terminalJobsService = new MockTerminalJobsService(
+    runtime,
+    new MockTerminalJobsStore(),
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -176,6 +186,8 @@ export function createAppServices(
     executionPolicy: executionCoordinationService,
     messageBus: executionCoordinationService,
     todo: executionCoordinationService,
+    terminal: terminalJobsService,
+    backgroundJobs: terminalJobsService,
     platform: platformPort,
   };
 }

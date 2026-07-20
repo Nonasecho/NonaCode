@@ -223,6 +223,53 @@ describe('AppShell', () => {
     expect(await screen.findByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('opens default-closed Terminal and Background Jobs without crossing unrelated mutation boundaries', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const createSession = vi.spyOn(services.terminal, 'createSession');
+    const startJob = vi.spyOn(services.backgroundJobs, 'startJob');
+    const unrelatedMutations = [
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.pipeline, 'mutateLifecycle'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.fileTree, 'create'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.gitReview, 'setViewed'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.agentCatalog, 'mutateCatalog'),
+      vi.spyOn(services.stageWorkflow, 'mutateWorkflow'),
+      vi.spyOn(services.executionPolicy, 'updateStagePolicy'),
+      vi.spyOn(services.messageBus, 'sendMessage'),
+      vi.spyOn(services.todo, 'mutateTodo'),
+    ];
+    render(<AppShell services={services} />);
+    await screen.findByRole('tab', { name: /流水线/ });
+
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    expect(await screen.findByRole('heading', { name: 'Terminal' })).toBeInTheDocument();
+    const create = screen.getByRole('button', { name: '新建 Terminal 会话' });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    expect(await screen.findByRole('option', { name: /Terminal 3/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '后台任务' }));
+    expect(await screen.findByRole('heading', { name: 'Background Jobs' })).toBeInTheDocument();
+    const command = screen.getByRole('textbox', { name: '模拟命令' });
+    fireEvent.change(command, { target: { value: 'status' } });
+    fireEvent.click(screen.getByRole('button', { name: '启动 Background Job' }));
+    expect(await screen.findByRole('option', { name: /^status/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /后台任务/ })).toHaveTextContent('2');
+
+    expect(createSession).toHaveBeenCalledOnce();
+    expect(startJob).toHaveBeenCalledOnce();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
   it('keeps local Tool Dock interactions isolated from every business mutation boundary', async () => {
     const services = createAppServices({
       dataSource: 'mock',

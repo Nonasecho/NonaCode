@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createAppServices } from '../app/createAppServices';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -24,6 +24,7 @@ import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { MockCapabilityService } from '../services/MockCapabilityService';
+import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -31,6 +32,7 @@ import { startChatResponseInput } from '../domain/chatStreaming';
 import { gitDiffInput, gitReviewScopeInput, scmScopeInput } from '../domain/workspaceGit';
 import { findFileTreeNode } from '../domain/fileTree';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
+import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -80,6 +82,8 @@ describe('createAppServices', () => {
     expect(services.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
     expect(services.messageBus).toBe(services.executionPolicy);
     expect(services.todo).toBe(services.executionPolicy);
+    expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
+    expect(services.backgroundJobs).toBe(services.terminal);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -119,6 +123,8 @@ describe('createAppServices', () => {
     expect(services.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
     expect(services.messageBus).toBe(services.executionPolicy);
     expect(services.todo).toBe(services.executionPolicy);
+    expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
+    expect(services.backgroundJobs).toBe(services.terminal);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -140,6 +146,32 @@ describe('createAppServices', () => {
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('shares one canonical Terminal/Jobs store while keeping their revisions independent', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const terminalBefore = await services.terminal.loadSessions({ workspacePath: '/workspace' });
+    const jobsBefore = await services.backgroundJobs.loadJobs({ workspacePath: '/workspace' });
+    const terminalAfter = await services.terminal.createSession({
+      action: 'create-session',
+      workspacePath: '/workspace',
+      expectedRevision: terminalBefore.revision,
+    });
+    expect(await services.backgroundJobs.loadJobs({ workspacePath: '/workspace' })).toEqual(jobsBefore);
+    const jobsAfter = await services.backgroundJobs.startJob({
+      action: 'start-job',
+      workspacePath: '/workspace',
+      expectedRevision: jobsBefore.revision,
+      command: 'status',
+    });
+    expect(await services.terminal.loadSessions({ workspacePath: '/workspace' })).toEqual(terminalAfter);
+    expect(jobsAfter.revision).toBe(jobsBefore.revision + 1);
   });
 
   it('shares one canonical message source across composer, transcript, search, and locator', async () => {

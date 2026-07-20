@@ -61,7 +61,7 @@ describe('ToolDockView', () => {
     await waitFor(() => expect(openers[0]).toHaveFocus());
     fireEvent.click(openers[0]);
     const menu = screen.getByRole('menu', { name: '可打开的工具标签' });
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(2);
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(4);
     fireEvent.click(within(menu).getByRole('menuitem', { name: '流水线' }));
     expect(await screen.findByRole('tab', { name: /流水线/ })).toHaveAttribute('aria-selected', 'true');
     expect(pipelines).not.toBeInTheDocument();

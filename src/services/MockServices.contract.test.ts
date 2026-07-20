@@ -9,6 +9,8 @@ import { MockStageWorkflowService } from './MockStageWorkflowService';
 import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
 import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinationStore';
 import { MockExecutionCoordinationService } from './MockExecutionCoordinationService';
+import { MockTerminalJobsStore } from '../mocks/MockTerminalJobsStore';
+import { MockTerminalJobsService } from './MockTerminalJobsService';
 
 describe('Mock service domain contracts', () => {
   let runtime: ScenarioRuntime;
@@ -127,6 +129,28 @@ describe('Mock service domain contracts', () => {
     expect(policy).not.toHaveProperty('workspace_path');
     expect(messages).not.toHaveProperty('agent_catalog_revision');
     expect(todos.items[0]).not.toHaveProperty('created_at');
+  });
+
+  it('exposes separate Terminal and Background Job contracts with simulated host-disabled capabilities', async () => {
+    const service = new MockTerminalJobsService(runtime, new MockTerminalJobsStore());
+    const pending = Promise.all([
+      service.loadSessions({ workspacePath: '/mock/workspace' }),
+      service.loadJobs({ workspacePath: '/mock/workspace' }),
+    ]);
+    await vi.advanceTimersByTimeAsync(45);
+    const [terminal, jobs] = await pending;
+    for (const snapshot of [terminal, jobs]) {
+      expect(snapshot.capabilities).toEqual({
+        adapter: 'mock-scenario',
+        execution: 'simulated',
+        persistence: 'session-only',
+        hostExecution: 'disabled',
+        scope: 'workspace',
+      });
+      expect(snapshot).not.toHaveProperty('workspace_path');
+    }
+    expect(terminal.sessions[0]).not.toHaveProperty('exit_code');
+    expect(jobs.jobs[0]).not.toHaveProperty('finished_at');
   });
 
   it('throws injected errors and logs events deterministically', async () => {

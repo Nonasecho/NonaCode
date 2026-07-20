@@ -61,11 +61,11 @@ describe('Tool Dock domain', () => {
     })).toBe('Tool Dock surface label is invalid');
     expect(toolDockSurfaceCatalogValidationError({
       ...catalog,
-      surfaces: [{ ...catalog.surfaces[0], icon: 'terminal' }, catalog.surfaces[1]],
+      surfaces: [{ ...catalog.surfaces[0], icon: 'not-an-icon' }, catalog.surfaces[1]],
     })).toBe('Tool Dock surface icon is invalid');
     expect(toolDockSurfaceCatalogValidationError({
       ...catalog,
-      surfaces: [{ ...catalog.surfaces[0], kind: 'terminal' }, catalog.surfaces[1]],
+      surfaces: [{ ...catalog.surfaces[0], kind: 'not-a-kind' }, catalog.surfaces[1]],
     })).toBe('Tool Dock surface kind is invalid');
     expect(toolDockSurfaceCatalogValidationError({
       ...catalog,
@@ -205,6 +205,45 @@ describe('Tool Dock domain', () => {
     expect(reconciled.catalogRevision).toBe(2);
     expect(reconciled.openSurfaceIds).toEqual(['pipelines']);
     expect(reconciled.activeSurfaceId).toBe('pipelines');
+  });
+
+  it('keeps revision-2 Terminal and Jobs surfaces default closed during migration', () => {
+    const revisionTwo: ToolDockSurfaceCatalog = {
+      revision: 2,
+      surfaces: [
+        ...catalog.surfaces,
+        {
+          id: 'terminal',
+          label: 'Terminal',
+          description: '模拟 Terminal 会话',
+          icon: 'terminal',
+          kind: 'terminal',
+          defaultOrder: 2,
+          defaultOpen: false,
+          defaultActive: false,
+        },
+        {
+          id: 'jobs',
+          label: '后台任务',
+          description: '模拟后台任务',
+          icon: 'jobs',
+          kind: 'background-jobs',
+          defaultOrder: 3,
+          defaultOpen: false,
+          defaultActive: false,
+        },
+      ],
+    };
+    const migrated = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), revisionTwo);
+    expect(migrated).toMatchObject({
+      catalogRevision: 2,
+      openSurfaceIds: ['pipelines', 'tools'],
+      activeSurfaceId: 'pipelines',
+    });
+    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'terminal' }, revisionTwo)).toMatchObject({
+      openSurfaceIds: ['pipelines', 'tools', 'terminal'],
+      activeSurfaceId: 'terminal',
+    });
   });
 
   it('removes unavailable surfaces and selects the first remaining open surface', () => {

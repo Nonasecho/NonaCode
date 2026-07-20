@@ -27,6 +27,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Quality Guidelines](./quality-guidelines.md) | Build/type-check commands | Active |
 | [Type Safety](./type-safety.md) | Strict TypeScript and IPC payload typing | Active |
 | [Tool Dock Contract](./tool-dock-contract.md) | Typed surface catalog, session-local tabs, accessibility, and bounded sizing | Active |
+| [Terminal Sessions and Background Jobs Contract](./terminal-jobs-contract.md) | Workspace-scoped deterministic sessions/jobs, independent revisions, races, and no-host-execution boundary | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |
@@ -50,6 +51,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read the active task artifact first.
 - Keep frontend source under `src/`.
 - Read `tool-dock-contract.md` before changing Dock surface catalogs, the Dock reducer/hook/view, `RightSidebar`, or AppShell Dock integration.
+- Read `terminal-jobs-contract.md` before changing Terminal/Job DTOs, fixtures/store/services/controller/hook, Dock surfaces, running badges, or no-host-execution behavior.
 - Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.

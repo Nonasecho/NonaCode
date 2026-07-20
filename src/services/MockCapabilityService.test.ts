@@ -16,7 +16,7 @@ describe('MockCapabilityService Tool Dock catalog', () => {
     vi.useRealTimers();
   });
 
-  it('returns the approved detached T01 surfaces and launcher actions', async () => {
+  it('returns the approved detached Tool Dock surfaces and launcher actions', async () => {
     const pending = Promise.all([
       service.getToolDockSurfaceCatalog(),
       service.getToolActions(),
@@ -24,13 +24,14 @@ describe('MockCapabilityService Tool Dock catalog', () => {
     await vi.advanceTimersByTimeAsync(30);
     const [catalog, actions] = await pending;
 
-    expect(catalog.surfaces.map((surface) => surface.id)).toEqual(['pipelines', 'tools']);
-    expect(catalog.surfaces.map((surface) => surface.kind)).toEqual(['pipeline', 'launcher']);
+    expect(catalog.surfaces.map((surface) => surface.id)).toEqual(['pipelines', 'tools', 'terminal', 'jobs']);
+    expect(catalog.surfaces.map((surface) => surface.kind)).toEqual(['pipeline', 'launcher', 'terminal', 'background-jobs']);
+    expect(catalog.surfaces.slice(2).every((surface) => !surface.defaultOpen)).toBe(true);
     expect(actions.map((action) => [action.id, action.target])).toEqual([
       ['files', 'files'],
       ['git-review', 'git'],
     ]);
-    expect(JSON.stringify({ catalog, actions })).not.toMatch(/terminal|tunnel|ssh|gateway|remote|background/i);
+    expect(JSON.stringify({ catalog, actions })).toMatch(/terminal|background/i);
     expect(runtime.getEvents()).toEqual([
       'capability.getToolDockSurfaceCatalog',
       'capability.getToolActions',

@@ -15,6 +15,9 @@ import type {
 import type { Workspace } from '../domain/workspace';
 import { FolderOpen, Loader2, Plus, RefreshCw, Wrench } from 'lucide-react';
 import { PipelinePanel } from '../features/pipeline/PipelinePanel';
+import { BackgroundJobsDockSurface } from '../features/terminal-jobs/BackgroundJobsDockSurface';
+import { TerminalDockSurface } from '../features/terminal-jobs/TerminalDockSurface';
+import type { TerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { ToolDockView } from '../features/tool-dock/ToolDockView';
 import { ToolActionButton } from './common';
 
@@ -39,6 +42,7 @@ export function RightSidebar({
   creatingPipeline,
   creationDisabled,
   activeWorkspace,
+  terminalJobsState,
   toolActions,
   onRefresh,
   onCreatePipeline,
@@ -71,6 +75,7 @@ export function RightSidebar({
   creatingPipeline: boolean;
   creationDisabled: boolean;
   activeWorkspace: Workspace | null;
+  terminalJobsState: TerminalJobsState;
   toolActions: ToolAction[];
   onRefresh: () => void;
   onCreatePipeline: () => void;
@@ -124,6 +129,10 @@ export function RightSidebar({
             onNavigateToGit={onNavigateToGit}
           />
         );
+      case 'terminal':
+        return <TerminalDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
+      case 'jobs':
+        return <BackgroundJobsDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
       default:
         return assertNever(surfaceId);
     }
@@ -133,7 +142,7 @@ export function RightSidebar({
     return (
       <aside
         aria-label="工具 Dock"
-        data-tool-dock-version="t01"
+        data-tool-dock-version="t02"
         className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-200 bg-white"
       >
         {renderSurface('pipelines')}
@@ -145,7 +154,7 @@ export function RightSidebar({
     <ToolDockView
       catalog={dockCatalog}
       snapshot={dockSnapshot}
-      badges={{ pipelines: pipelines.length }}
+      badges={{ pipelines: pipelines.length, jobs: terminalJobsState.runningJobCount }}
       onAction={onDockAction}
       renderSurface={renderSurface}
     />
@@ -183,6 +192,7 @@ function PipelineDockSurface({
   | 'dockSnapshot'
   | 'onDockAction'
   | 'toolActions'
+  | 'terminalJobsState'
   | 'onNavigateToFiles'
   | 'onNavigateToGit'
 >) {
