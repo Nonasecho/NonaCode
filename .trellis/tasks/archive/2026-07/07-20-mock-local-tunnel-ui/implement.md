@@ -27,7 +27,7 @@
 - [x] Add `local-tunnel-contract.md`; update frontend index, directory/component/hook/state/type-safety, and Tool Dock contracts only where T03 changes executable behavior.
 - [x] Run focused tests and hardcoding/type/build gates, resolve findings, then run `trellis-check` and complete full-scope review.
 - [x] Run current-worktree browser checks at 1440x900 and 1024x768 plus Mock-backed Tauri debug build; verify task-specific DOM marker and root overflow metrics.
-- [ ] Produce exactly one T03 feature commit, ff-only merge to master, rerun post-merge regression, archive with the feature hash, update the parent continuation handoff, record the journal separately, and delete the local feature branch.
+- [x] Produce exactly one T03 feature commit, ff-only merge to master, rerun post-merge regression, archive with the feature hash, update the parent continuation handoff, record the journal separately, and delete the local feature branch.
 
 ## Focused Test Gate
 
@@ -63,6 +63,9 @@ python ./.trellis/scripts/task.py validate .trellis/tasks/07-20-mock-local-tunne
 - At both viewport sizes, document, body, root, main, and Tunnel horizontal
   overflow were 0; Header/left-sidebar, Header/Dock, and content/Dock overlap
   areas were 0. Screenshots were visually inspected for text fit and layout.
+- Final feature commit `238fbb48c5c9c9612f033a421c447363b13b480a` was
+  ff-only merged to `master`. The post-merge stable full run passed 113 files /
+  740 tests, and `pnpm build` passed with 0 new and 0 stale hardcoding findings.
 
 ## Risk and Rollback Points
 
