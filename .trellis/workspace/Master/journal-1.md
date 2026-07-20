@@ -712,3 +712,42 @@ Implemented and verified the workspace-scoped Mock Local Tunnel flow, ff-only me
 ### Next Steps
 
 - None - task complete
+
+
+## Session 22: M01 Mock MCP Hub browsing
+
+**Date**: 2026-07-20
+**Task**: M01 Mock MCP Hub browsing
+**Branch**: `master`
+
+### Summary
+
+Completed and archived M01 as one ff-only feature commit, with stable post-merge regression, desktop/browser evidence, and an updated continuation handoff.
+
+### Main Changes
+
+- Delivered the deterministic Mock MCP Hub catalog with search, category filtering, accessible browse states, and the complete available -> installing -> installed transition.
+- Added typed domain/service/store/controller/hook/view contracts, AppShell composition, focused coverage, and the executable MCP Hub frontend spec.
+- Archived M01 with its feature hash and advanced the canonical roadmap handoff to 31/43 complete with M02 next.
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c59edb49734509bd3a3f87b44b49a538ef8fff3a` | (see git log) |
+
+### Testing
+
+- Focused MCP suite: 9 files / 129 tests passed.
+- Stable post-merge regression: 120 files / 777 tests passed with `--maxWorkers=4 --maxConcurrency=3`.
+- Hardcoding gate: 1 retained baseline / 0 new / 0 stale; production build, task validation, `git diff --check`, and Mock-backed Tauri debug no-bundle passed.
+- Chrome checks at 1440x900 and 1024x768 covered browse/search/category, errors/retry, install pending/completion/restoration, expanded/collapsed navigation, and zero root overflow or Header/Sidebar overlap.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Continue with M02 Mock MCP Server management as the next roadmap child.
