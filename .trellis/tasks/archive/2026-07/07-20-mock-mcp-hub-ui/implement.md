@@ -29,7 +29,7 @@
 - [x] Add `.trellis/spec/frontend/mcp-hub-contract.md`; update the frontend index and only directly affected general frontend specs.
 - [x] Run focused tests and hardcoding/type/build gates, then load `trellis-check`, resolve every finding, and complete the full-scope review.
 - [x] Run current-worktree browser checks at 1440x900 and 1024x768 plus the Mock-backed Tauri debug build; capture task-specific DOM/state and overflow/overlap evidence.
-- [ ] Produce exactly one M01 feature commit, ff-only merge it to `master`, rerun post-merge regression, archive with the feature hash, update the continuation handoff, record the journal separately, push, and remove the local feature branch.
+- [x] Produce exactly one M01 feature commit, ff-only merge it to `master`, rerun post-merge regression, archive with the feature hash, update the continuation handoff, record the journal separately, push, and remove the local feature branch.
 
 ## Expected Files
 
