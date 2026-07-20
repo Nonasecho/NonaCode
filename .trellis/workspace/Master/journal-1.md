@@ -93,7 +93,9 @@ Added a workspace-scoped typed conversation catalog with deterministic Mock pagi
 
 ### Main Changes
 
-- Detailed change bullets were not supplied; see the summary above.
+- Delivered capability-driven Tool Dock tabs, lifecycle, reorder, collapse, resize, accessibility, and Files/Git launch integration.
+- Added the executable Tool Dock frontend contract and catalog-revision race regression.
+- Archived T01 in `2505c6f` and added the cross-machine roadmap handoff in `7b12ff0`.
 
 ### Git Commits
 
@@ -103,7 +105,9 @@ Added a workspace-scoped typed conversation catalog with deterministic Mock pagi
 
 ### Testing
 
-- Validation was not recorded for this session.
+- Focused: 7 files / 120 tests passed.
+- Full and post-merge: 100 files / 667 tests passed.
+- Hardcoding, TypeScript, production build, Tauri debug no-bundle, task validation, and both Chromium viewports passed.
 
 ### Status
 
@@ -111,7 +115,7 @@ Added a workspace-scoped typed conversation catalog with deterministic Mock pagi
 
 ### Next Steps
 
-- None - task complete
+- On the next computer, pull `master` and resume with T02 on `feat/mock-terminal-jobs-ui` using `continuation-handoff.md`.
 
 
 ## Session 4: Complete Mock history search
@@ -597,6 +601,39 @@ Merged and archived A07 after focused/full tests, production and Tauri builds, b
 |------|---------|
 | `9572ca87bccaf036f2d1c0f5ccc6892d9ad84420` | (see git log) |
 | `0a76523` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 19: Complete T01 Mock Tool Dock and prepare continuation
+
+**Date**: 2026-07-20
+**Task**: Complete T01 Mock Tool Dock and prepare continuation
+**Branch**: `master`
+
+### Summary
+
+Completed, verified, ff-only merged, and archived T01; recorded 28/43 roadmap progress with 15 remaining tasks and prepared the cross-machine T02 continuation handoff.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9eb50fa9513af6faab774d592209dc1298bc8fe9` | (see git log) |
 
 ### Testing
 
