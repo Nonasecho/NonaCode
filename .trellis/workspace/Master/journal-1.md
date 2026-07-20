@@ -679,3 +679,36 @@ Implemented and verified workspace-scoped deterministic Mock Terminal sessions a
 ### Next Steps
 
 - None - task complete
+
+
+## Session 21: Complete T03 Mock Local Tunnel and pause roadmap
+
+**Date**: 2026-07-20
+**Task**: Complete T03 Mock Local Tunnel and pause roadmap
+**Branch**: `master`
+
+### Summary
+
+Implemented and verified the workspace-scoped Mock Local Tunnel flow, ff-only merged and archived T03, updated the continuation handoff to 30/43 complete with 13 remaining, and paused before selecting the next task.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `238fbb48c5c9c9612f033a421c447363b13b480a` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
