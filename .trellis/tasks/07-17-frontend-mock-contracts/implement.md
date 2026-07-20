@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **Approved Execution Override（2026-07-18）**
 >
-> 下方旧线性清单不再作为执行队列。只允许执行 `mock-first-task-roadmap.md` 中依赖已满足、且已经创建正式 Trellis 目录的单个原子任务。父任务 children 采用增量登记，禁止预先登记尚不存在的 46 个目录，也禁止继续执行标记为 `superseded` 的旧任务。
+> 下方旧线性清单不再作为执行队列。只允许执行 `mock-first-task-roadmap.md` 中依赖已满足、且已经创建正式 Trellis 目录的单个原子任务。父任务 children 采用增量登记，禁止预先登记尚不存在的未来任务目录，也禁止继续执行标记为 `superseded` 或已从批准范围排除的任务。T04、R01、R02 已退役，不得创建任务目录。
 
 Task: `07-17-frontend-mock-contracts`
 

@@ -6,7 +6,7 @@
 - Base: latest clean `master` containing W01 and A02
 - Roadmap ID: W02
 - Dependency: W01 is ff-only merged.
-- Unlocks: W03, W04, and T04.
+- Unlocks: W03 and W04. T04 was retired by the 2026-07-20 user scope revision and is not executable.
 - Codex dispatch mode: inline; load `trellis-before-dev` before product edits and `trellis-check` after implementation.
 
 ## Steps

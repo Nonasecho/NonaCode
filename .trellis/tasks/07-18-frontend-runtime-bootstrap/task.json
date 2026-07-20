@@ -27,7 +27,7 @@
     "src/main.tsx",
     "scripts/frontend-hardcoding-baseline.json"
   ],
-  "notes": "F05 将 dev server host/port 和 dataSource 集中到 runtimeConfig.ts 的 named constants，vite.config.ts 从中导入。package.json dev 脚本不再嵌入 0.0.0.0。tauri.conf.json 的 devUrl baseline entry ownerTask 改为 R01。F05-owned vite.config.ts 和 package.json baseline 已删除（10→8 findings）。tsconfig: 移除 composite/references 以解决 vite.config.ts 导入 runtimeConfig.ts 的 TS6305/TS6307 冲突。质量门全部通过：8/0/0 hardcoding, 81 tests, build pass.",
+  "notes": "F05 将 dev server host/port 和 dataSource 集中到 runtimeConfig.ts 的 named constants，vite.config.ts 从中导入。package.json dev 脚本不再嵌入 0.0.0.0。tauri.conf.json 的 devUrl baseline entry 保留；R01 于 2026-07-20 取消后，当前 ownerTask 为 F05，移除条件不依赖远程功能。F05-owned vite.config.ts 和 package.json baseline 已删除（10→8 findings）。tsconfig: 移除 composite/references 以解决 vite.config.ts 导入 runtimeConfig.ts 的 TS6305/TS6307 冲突。质量门全部通过：8/0/0 hardcoding, 81 tests, build pass.",
   "meta": {
     "roadmap_id": "F05",
     "depends_on": [

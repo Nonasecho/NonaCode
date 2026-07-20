@@ -4,6 +4,10 @@
 
 `refactor/frontend-runtime-bootstrap`
 
+## Scope Revision
+
+2026-07-20，R01 被用户取消；`tauri.conf.json` baseline 的当前 `ownerTask` 为 F05，移除条件不依赖远程功能。
+
 ## Steps
 
 - [x] 从最新干净 `master` 创建功能分支，运行基线质量门。
@@ -11,7 +15,7 @@
 - [x] 修改 `vite.config.ts` 从 `runtimeConfig.ts` 导入 host/port 常量。
 - [x] 修改 `package.json` dev 脚本移除 `0.0.0.0`。
 - [x] 修改 `main.tsx` 使用 `createDefaultRuntimeConfig()` 无参调用。
-- [x] 更新 `tauri.conf.json` baseline entry 的 ownerTask → R01。
+- [x] 保留 `tauri.conf.json` baseline entry；范围修订后 `ownerTask` 为 F05。
 - [x] 删除 F05-owned `vite.config.ts` 和 `package.json` baseline。
 - [x] 添加 runtime bootstrap 测试（`describe('dev server constants')` 3 条）。
 - [x] 运行 hardcoding、完整测试、构建和 diff 检查。
@@ -26,7 +30,7 @@
 
 ## Verification
 
-- **Hardcoding guard**: `pnpm check:hardcoding` → 8 baselined findings, 0 new, 0 stale (F05-owned `vite.config.ts` 和 `package.json` 2 条已删除；`tauri.conf.json` ownerTask 改为 R01)。
+- **Hardcoding guard**: `pnpm check:hardcoding` → 8 baselined findings, 0 new, 0 stale (F05-owned `vite.config.ts` 和 `package.json` 2 条已删除；范围修订后 `tauri.conf.json` 的 `ownerTask` 为 F05)。
 - **Tests**: `pnpm test --run` → 13 files, 81 tests passed (新增 3 条 dev server constants 测试)。
 - **Build**: `pnpm build` → check:hardcoding + `tsc --noEmit` + `tsc --noEmit -p tsconfig.node.json` + `vite build` 全部通过。
 - **Diff check**: `git diff --check` → exit 0（仅 CRLF 警告，无 whitespace error）。

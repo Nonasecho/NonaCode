@@ -36,9 +36,12 @@
     ],
     "unlocks": [
       "W03",
-      "W04",
+      "W04"
+    ],
+    "retired_unlocks": [
       "T04"
     ],
+    "scope_revision_date": "2026-07-20",
     "merge_mode": "squash-to-one-then-ff",
     "final_commit_message": "feat(frontend): add mock workspace file browser",
     "required_trailer": "Task-Id: W02"
