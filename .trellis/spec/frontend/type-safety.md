@@ -42,6 +42,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Provider/Model settings use camelCase `ProviderModelSettingsSnapshot`, discriminated mutation inputs, redacted import previews, and `ProviderModelSettingsService`. A04 is Mock-only and has no wire DTO/mapper; credential values and raw import text are intentionally absent from returned domain types.
 - Agent settings use camelCase `AgentSettingsSnapshot`, exhaustive mutation inputs, `DelegationRequestInput`/`DelegationReceipt`, and separate `AgentCatalogService`/`DelegationService` ports. A05 is Mock-only and has no wire DTO/Tauri mapper; `executionOccurred` is the literal `false`.
 - Stage workflows use camelCase `StageWorkflowSnapshot`, an exhaustive mutation union, dual-revision inputs, and `StageWorkflowService`. A06 is Mock-only, has no wire DTO/Tauri mapper, and remains separate from immutable Pipeline Stage history.
+- Execution coordination uses separate camelCase `ExecutionPolicySnapshot`, `MessageBusSnapshot`, and `TodoSnapshot` contracts. A07 is Mock-only, has no wire DTO/Tauri mapper, and validates A05/A06 dependency revisions without owning their catalogs.
 
 ## Rules
 
@@ -59,6 +60,8 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Keep authored Agent/template/route content and delegation summaries out of generic retry/runtime event/error state. `RetriableAgentSettingsMutationInput` contains only content-free toggle/remove/default operations.
 - Validate Stage workspace identity, Stage identity and projected Model-option uniqueness/bounds, capability literals, dual revisions, complete preferred/effective/fallback consistency, and mutation result revision after stale checks. Return detached values from fixtures, stores, services, controllers, and projections.
 - Keep authored Stage labels/descriptions out of generic retry/runtime event/error state. `RetriableStageWorkflowMutationInput` contains only content-free remove/toggle/required/reorder operations; restore-defaults has a separate retry variant.
+- Validate complete A07 capability literals, scope, identities, order, bounds, optimistic/dependency revisions, legal Policy combinations, immutable Message identities, Todo transitions, and mutation correspondence after stale checks. Return detached values from fixtures, stores, services, controllers, and projections.
+- Keep output paths, Message bodies, and Todo title/description out of runtime events, errors, notifications, and generic retry. Only Policy restore-defaults and Todo status/remove inputs are retriable; authored mutations require explicit component resubmission.
 - Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
 - Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.
 

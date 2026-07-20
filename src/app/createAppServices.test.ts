@@ -22,6 +22,7 @@ import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
+import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -75,6 +76,9 @@ describe('createAppServices', () => {
     expect(services.agentCatalog).toBeInstanceOf(MockAgentSettingsService);
     expect(services.delegation).toBe(services.agentCatalog);
     expect(services.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
+    expect(services.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
+    expect(services.messageBus).toBe(services.executionPolicy);
+    expect(services.todo).toBe(services.executionPolicy);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -110,6 +114,9 @@ describe('createAppServices', () => {
     expect(services.agentCatalog).toBeInstanceOf(MockAgentSettingsService);
     expect(services.delegation).toBe(services.agentCatalog);
     expect(services.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
+    expect(services.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
+    expect(services.messageBus).toBe(services.executionPolicy);
+    expect(services.todo).toBe(services.executionPolicy);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
 
@@ -366,6 +373,91 @@ describe('createAppServices', () => {
       effectiveModelId: 'gemini-pro',
       modelBindingStatus: 'available',
     });
+  });
+
+  it('shares canonical Agent and Stage identities with A07 without mutating A05 or A06', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: {
+        health: 'mock',
+        workspace: 'mock',
+        pipeline: 'mock',
+      },
+      platform: 'mock',
+    });
+    const workspacePath = '/mock/workspace';
+    expect(services.messageBus).toBe(services.executionPolicy);
+    expect(services.todo).toBe(services.executionPolicy);
+
+    const initialPolicy = await services.executionPolicy.loadPolicy({ workspacePath });
+    let stages = await services.stageWorkflow.loadWorkflow({ workspacePath });
+    stages = await services.stageWorkflow.mutateWorkflow({
+      action: 'update-stage',
+      workspacePath,
+      expectedRevision: stages.revision,
+      expectedModelCatalogRevision: stages.modelCatalogRevision,
+      stageId: 'coding',
+      label: 'Implementation',
+      description: 'Implement the approved scope and its focused tests.',
+      preferredModelId: 'gpt-5-codex',
+    });
+    const projectedPolicy = await services.executionPolicy.loadPolicy({ workspacePath });
+    expect(projectedPolicy.revision).toBe(initialPolicy.revision);
+    expect(projectedPolicy.stageWorkflowRevision).toBe(stages.revision);
+    expect(projectedPolicy.stages.find((stage) => stage.stageId === 'coding')?.stageLabel).toBe(
+      'Implementation',
+    );
+
+    const initialMessages = await services.messageBus.loadMessages({ workspacePath });
+    let agents = await services.agentCatalog.loadCatalog();
+    agents = await services.agentCatalog.mutateCatalog({
+      action: 'update-template',
+      expectedRevision: agents.revision,
+      expectedModelCatalogRevision: agents.modelCatalogRevision,
+      templateId: 'research-specialist',
+      displayName: 'Research Lead',
+      role: 'Collects source-backed technical evidence',
+      description: 'A read-only Mock specialist for focused investigation.',
+      instructions: 'Return concise findings with precise source locations and separate facts from inferences.',
+      preferredModelId: 'gemini-pro',
+    });
+    const projectedMessages = await services.messageBus.loadMessages({ workspacePath });
+    expect(projectedMessages.revision).toBe(initialMessages.revision);
+    expect(projectedMessages.agentCatalogRevision).toBe(agents.revision);
+    expect(projectedMessages.participants.find(
+      (participant) => participant.id === 'research-specialist',
+    )?.displayName).toBe('Research Lead');
+    expect(projectedMessages.messages[0].target.displayName).toBe('Research Specialist');
+
+    const stableStages = await services.stageWorkflow.loadWorkflow({ workspacePath });
+    const stableAgents = await services.agentCatalog.loadCatalog();
+    await services.executionPolicy.updateStagePolicy({
+      workspacePath,
+      expectedRevision: projectedPolicy.revision,
+      expectedStageWorkflowRevision: projectedPolicy.stageWorkflowRevision,
+      stageId: 'coding',
+      mode: 'worktree',
+      applyPolicy: 'auto',
+      allowedOutputPaths: ['src/**'],
+    });
+    await services.messageBus.sendMessage({
+      workspacePath,
+      expectedRevision: projectedMessages.revision,
+      expectedAgentCatalogRevision: projectedMessages.agentCatalogRevision,
+      sourceAgentId: 'orchestrator-main',
+      targetAgentId: 'research-specialist',
+      body: 'Record one simulated handoff.',
+    });
+    const todos = await services.todo.loadTodos({ workspacePath });
+    await services.todo.mutateTodo({
+      action: 'create-todo',
+      workspacePath,
+      expectedRevision: todos.revision,
+      title: 'Verify A07 isolation',
+      description: '',
+    });
+    expect(await services.stageWorkflow.loadWorkflow({ workspacePath })).toEqual(stableStages);
+    expect(await services.agentCatalog.loadCatalog()).toEqual(stableAgents);
   });
 
   it('shares one canonical workspace file store across tree and document services', async () => {

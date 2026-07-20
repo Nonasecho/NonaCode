@@ -19,6 +19,9 @@ import type { ProviderModelSettingsService } from '../contracts/ProviderModelSet
 import type { AgentCatalogService } from '../contracts/AgentCatalogService';
 import type { DelegationService } from '../contracts/DelegationService';
 import type { StageWorkflowService } from '../contracts/StageWorkflowService';
+import type { ExecutionPolicyService } from '../contracts/ExecutionPolicyService';
+import type { MessageBusService } from '../contracts/MessageBusService';
+import type { TodoService } from '../contracts/TodoService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -43,6 +46,7 @@ import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
+import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -50,6 +54,7 @@ import { MockGitRepositoryStore } from '../mocks/MockGitRepositoryStore';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
 import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
+import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinationStore';
 
 export interface AppServices {
   health: HealthService;
@@ -72,6 +77,9 @@ export interface AppServices {
   agentCatalog: AgentCatalogService;
   delegation: DelegationService;
   stageWorkflow: StageWorkflowService;
+  executionPolicy: ExecutionPolicyService;
+  messageBus: MessageBusService;
+  todo: TodoService;
   platform: PlatformPort;
 }
 
@@ -133,6 +141,12 @@ export function createAppServices(
     stageWorkflowStore,
     providerModelStore,
   );
+  const executionCoordinationService = new MockExecutionCoordinationService(
+    runtime,
+    new MockExecutionCoordinationStore(),
+    agentSettingsStore,
+    stageWorkflowStore,
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -159,6 +173,9 @@ export function createAppServices(
     agentCatalog: agentSettingsService,
     delegation: agentSettingsService,
     stageWorkflow: stageWorkflowService,
+    executionPolicy: executionCoordinationService,
+    messageBus: executionCoordinationService,
+    todo: executionCoordinationService,
     platform: platformPort,
   };
 }

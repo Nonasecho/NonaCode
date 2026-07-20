@@ -6,6 +6,9 @@ import { MockWorkspaceService } from './MockWorkspaceService';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
 import { MockStageWorkflowService } from './MockStageWorkflowService';
+import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
+import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinationStore';
+import { MockExecutionCoordinationService } from './MockExecutionCoordinationService';
 
 describe('Mock service domain contracts', () => {
   let runtime: ScenarioRuntime;
@@ -84,6 +87,46 @@ describe('Mock service domain contracts', () => {
     expect(snapshot.stages[0]).toMatchObject({ id: 'design', effectiveModelId: 'claude-sonnet' });
     expect(snapshot).not.toHaveProperty('workspace_path');
     expect(snapshot.stages[0]).not.toHaveProperty('effective_model_id');
+  });
+
+  it('exposes separate camelCase A07 ports with simulated non-executing capabilities', async () => {
+    const providerStore = new MockProviderModelStore(runtime);
+    const agentStore = new MockAgentSettingsStore(providerStore);
+    const stageStore = new MockStageWorkflowStore(providerStore);
+    const service = new MockExecutionCoordinationService(
+      runtime,
+      new MockExecutionCoordinationStore(),
+      agentStore,
+      stageStore,
+    );
+    const pending = Promise.all([
+      service.loadPolicy({ workspacePath: '/mock/workspace' }),
+      service.loadMessages({ workspacePath: '/mock/workspace' }),
+      service.loadTodos({ workspacePath: '/mock/workspace' }),
+    ]);
+    await vi.advanceTimersByTimeAsync(45);
+    const [policy, messages, todos] = await pending;
+
+    expect(policy.capabilities).toMatchObject({
+      configuration: 'simulated',
+      execution: 'unavailable',
+      worktrees: 'unavailable',
+      apply: 'unavailable',
+      persistence: 'session-only',
+    });
+    expect(messages.capabilities).toMatchObject({
+      delivery: 'simulated',
+      execution: 'unavailable',
+      persistence: 'session-only',
+    });
+    expect(todos.capabilities).toMatchObject({
+      mutations: 'simulated',
+      execution: 'unavailable',
+      persistence: 'session-only',
+    });
+    expect(policy).not.toHaveProperty('workspace_path');
+    expect(messages).not.toHaveProperty('agent_catalog_revision');
+    expect(todos.items[0]).not.toHaveProperty('created_at');
   });
 
   it('throws injected errors and logs events deterministically', async () => {

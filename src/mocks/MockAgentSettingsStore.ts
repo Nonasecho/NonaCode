@@ -22,6 +22,20 @@ import { createAgentSettingsFixture } from './fixtures/agentSettingsFixtures';
 import { MockProviderModelStore } from './MockProviderModelStore';
 import { AppError } from '../shared/types';
 
+export interface AgentIdentityCatalogEntry {
+  id: string;
+  kind: StoredAgentTemplate['kind'];
+  enabled: boolean;
+  displayName: string;
+  role: string;
+}
+
+export interface AgentIdentityCatalogCapture {
+  generation: number;
+  revision: number;
+  agents: AgentIdentityCatalogEntry[];
+}
+
 export class MockAgentSettingsStore {
   private state: AgentSettingsState;
   private generation = 0;
@@ -41,6 +55,26 @@ export class MockAgentSettingsStore {
 
   assertGeneration(expected: number): void {
     if (expected !== this.generation) {
+      throw new AppError('VALIDATION_ERROR', 'Agent settings changed during the operation');
+    }
+  }
+
+  captureIdentityCatalog(): AgentIdentityCatalogCapture {
+    return {
+      generation: this.generation,
+      revision: this.state.revision,
+      agents: this.state.templates.map((template) => ({
+        id: template.id,
+        kind: template.kind,
+        enabled: template.enabled,
+        displayName: template.displayName,
+        role: template.role,
+      })),
+    };
+  }
+
+  assertIdentityCatalogCurrent(capture: AgentIdentityCatalogCapture): void {
+    if (capture.generation !== this.generation || capture.revision !== this.state.revision) {
       throw new AppError('VALIDATION_ERROR', 'Agent settings changed during the operation');
     }
   }

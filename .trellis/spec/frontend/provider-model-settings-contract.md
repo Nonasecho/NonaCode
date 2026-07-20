@@ -58,7 +58,7 @@ Every mutation variant carries `expectedRevision`. `set-credential` is the only 
 - `ProviderModelSettingsController` owns independent read, mutation, preview, and apply epochs. Replaced or cancelled success/failure resolves `null`; only a current result is runtime-validated and cloned for React.
 - AppShell owns detached settings projections, pending/error state, safe mutation retry input, import state, and the Composer configuration version. Leaving settings cancels every controller epoch and clears transient errors/retry/import state. The component owns selection and form text only.
 - `AppView='settings'` is opened by the App Header settings button with `aria-pressed`. Settings replaces transcript/composer content and hides the Pipeline sidebar while retaining the workspace sidebar/header.
-- Settings contains `Provider 与 Model`, `Agent 与委派`, and `Stage 与工作流` tabs. Only the active section loads; switching/closing cancels the correct controller epochs and keeps Provider, Agent, and Stage errors/retries isolated.
+- Settings contains `Provider 与 Model`, `Agent 与委派`, `Stage 与工作流`, and `执行与协作` tabs. Only the active section loads; switching/closing cancels the correct controller epochs and keeps all four section errors/retries isolated.
 - Composer configuration projects enabled Models from enabled Providers. A catalog version refresh reloads configuration without clearing the AppShell-owned unsent draft; cached unavailable Models reconcile to the canonical default. Queue and Streaming validate against the same current projection.
 
 ## 4. Validation & Error Matrix

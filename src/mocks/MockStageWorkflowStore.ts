@@ -23,6 +23,20 @@ import { MockProviderModelStore } from './MockProviderModelStore';
 
 type StageWorkflowFixtureFactory = () => StageWorkflowState;
 
+export interface StageIdentityCatalogEntry {
+  id: string;
+  enabled: boolean;
+  required: boolean;
+  label: string;
+}
+
+export interface StageIdentityCatalogCapture {
+  generation: number;
+  workspacePath: string;
+  revision: number;
+  stages: StageIdentityCatalogEntry[];
+}
+
 export class MockStageWorkflowStore {
   private readonly states = new Map<string, StageWorkflowState>();
   private generation = 0;
@@ -38,6 +52,38 @@ export class MockStageWorkflowStore {
 
   assertGeneration(expected: number): void {
     if (expected !== this.generation) {
+      throw new AppError('VALIDATION_ERROR', 'Stage workflow changed during the operation');
+    }
+  }
+
+  captureIdentityCatalog(workspacePath: string): StageIdentityCatalogCapture {
+    const inputError = stageWorkflowLoadInputValidationError({ workspacePath });
+    if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
+    const state = this.stateFor(workspacePath);
+    return {
+      generation: this.generation,
+      workspacePath,
+      revision: state.revision,
+      stages: state.stages.map((stage) => ({
+        id: stage.id,
+        enabled: stage.enabled,
+        required: stage.required,
+        label: stage.label,
+      })),
+    };
+  }
+
+  assertIdentityCatalogCurrent(
+    capture: StageIdentityCatalogCapture,
+    expectedWorkspacePath: string = capture.workspacePath,
+  ): void {
+    const current = this.states.get(expectedWorkspacePath);
+    if (
+      capture.generation !== this.generation
+      || capture.workspacePath !== expectedWorkspacePath
+      || !current
+      || capture.revision !== current.revision
+    ) {
       throw new AppError('VALIDATION_ERROR', 'Stage workflow changed during the operation');
     }
   }

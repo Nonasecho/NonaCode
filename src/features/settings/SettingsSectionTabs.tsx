@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Bot, ServerCog, Workflow } from 'lucide-react';
+import { Bot, ListChecks, ServerCog, Workflow } from 'lucide-react';
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
@@ -15,6 +15,7 @@ export function SettingsSectionTabs({
   const providerTabRef = useRef<HTMLButtonElement>(null);
   const agentTabRef = useRef<HTMLButtonElement>(null);
   const stageTabRef = useRef<HTMLButtonElement>(null);
+  const executionTabRef = useRef<HTMLButtonElement>(null);
 
   function selectFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, section: SettingsSection) {
     let nextSection: SettingsSection | null = null;
@@ -27,7 +28,7 @@ export function SettingsSectionTabs({
     } else if (event.key === 'Home') {
       nextSection = 'providers';
     } else if (event.key === 'End') {
-      nextSection = 'stages';
+      nextSection = 'execution';
     }
     if (!nextSection) return;
     event.preventDefault();
@@ -36,7 +37,9 @@ export function SettingsSectionTabs({
       ? providerTabRef
       : nextSection === 'agents'
         ? agentTabRef
-        : stageTabRef;
+        : nextSection === 'stages'
+          ? stageTabRef
+          : executionTabRef;
     nextRef.current?.focus();
   }
 
@@ -87,6 +90,21 @@ export function SettingsSectionTabs({
         >
           <Workflow size={14} />
           Stage 与工作流
+        </button>
+        <button
+          type="button"
+          role="tab"
+          ref={executionTabRef}
+          id="settings-tab-execution"
+          aria-selected={activeSection === 'execution'}
+          aria-controls="settings-panel-execution"
+          tabIndex={activeSection === 'execution' ? 0 : -1}
+          className={tabClass(activeSection === 'execution')}
+          onClick={() => onChange('execution')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'execution')}
+        >
+          <ListChecks size={14} />
+          执行与协作
         </button>
       </div>
     </div>

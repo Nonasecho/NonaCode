@@ -226,6 +226,44 @@ describe('MockAgentSettingsStore', () => {
     )).toThrow('disabled');
   });
 
+  it('captures detached versioned Agent identities without coupling to Provider changes', () => {
+    const { agentStore, providerStore } = createStores();
+    const capture = agentStore.captureIdentityCatalog();
+    capture.agents[0].displayName = 'Changed outside the store';
+    expect(agentStore.captureIdentityCatalog().agents[0].displayName).toBe('Nona Orchestrator');
+
+    providerStore.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'google',
+      displayName: 'Google AI',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: true,
+    });
+    expect(() => agentStore.assertIdentityCatalogCurrent(capture)).not.toThrow();
+
+    agentStore.mutate({
+      action: 'update-template',
+      expectedRevision: 1,
+      expectedModelCatalogRevision: 2,
+      templateId: 'research-specialist',
+      displayName: 'Research Lead',
+      role: 'Collects source-backed technical evidence',
+      description: 'A read-only Mock specialist for focused investigation.',
+      instructions: 'Return concise findings with precise source locations and separate facts from inferences.',
+      preferredModelId: 'gemini-pro',
+    });
+    expect(() => agentStore.assertIdentityCatalogCurrent(capture)).toThrow('changed during the operation');
+  });
+
+  it('invalidates Agent identity captures across reset even when the revision repeats', () => {
+    const { agentStore } = createStores();
+    const capture = agentStore.captureIdentityCatalog();
+    agentStore.reset();
+    expect(agentStore.captureIdentityCatalog().revision).toBe(capture.revision);
+    expect(() => agentStore.assertIdentityCatalogCurrent(capture)).toThrow('changed during the operation');
+  });
+
   it('resets fixtures and keeps separate stores isolated', () => {
     const runtime = new ScenarioRuntime();
     const providerStore = new MockProviderModelStore(runtime);

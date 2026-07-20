@@ -44,6 +44,9 @@ import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtu
 import type { StageWorkflowSnapshot } from '../domain/stageWorkflow';
 import { projectStageWorkflowSnapshot } from '../domain/stageWorkflow';
 import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtures';
+import type { ExecutionPolicySnapshot } from '../domain/executionPolicy';
+import type { MessageBusSnapshot } from '../domain/messageBus';
+import type { TodoSnapshot } from '../domain/todo';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -321,6 +324,9 @@ describe('AppShell', () => {
     const loadProviders = vi.spyOn(services.providerModelSettings, 'loadSettings');
     const loadAgents = vi.spyOn(services.agentCatalog, 'loadCatalog');
     const loadStages = vi.spyOn(services.stageWorkflow, 'loadWorkflow');
+    const loadPolicy = vi.spyOn(services.executionPolicy, 'loadPolicy');
+    const loadMessages = vi.spyOn(services.messageBus, 'loadMessages');
+    const loadTodos = vi.spyOn(services.todo, 'loadTodos');
     render(<AppShell services={services} />);
 
     const draft = 'draft survives Agent settings navigation';
@@ -333,12 +339,16 @@ describe('AppShell', () => {
     expect(loadProviders).toHaveBeenCalledTimes(1);
     expect(loadAgents).not.toHaveBeenCalled();
     expect(loadStages).not.toHaveBeenCalled();
+    expect(loadPolicy).not.toHaveBeenCalled();
+    expect(loadMessages).not.toHaveBeenCalled();
+    expect(loadTodos).not.toHaveBeenCalled();
     expect(screen.getByRole('tab', { name: 'Provider 与 Model' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
 
     expect(await screen.findByRole('region', { name: 'Agent 与委派设置' })).toBeInTheDocument();
     expect(loadAgents).toHaveBeenCalledTimes(1);
     expect(loadStages).not.toHaveBeenCalled();
+    expect(loadPolicy).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'true');
@@ -349,13 +359,27 @@ describe('AppShell', () => {
     expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    const executionSettings = await screen.findByRole('region', { name: '执行与协作设置' });
+    expect(await within(executionSettings).findByRole('form', {
+      name: 'Stage 执行策略表单',
+    })).toBeInTheDocument();
+    expect(loadPolicy).toHaveBeenCalledTimes(1);
+    expect(loadMessages).toHaveBeenCalledTimes(1);
+    expect(loadTodos).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     expect(await screen.findByRole('textbox', { name: '消息内容' })).toHaveValue(draft);
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('region', { name: 'Stage 与工作流设置' })).toBeInTheDocument();
-    expect(loadStages).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('region', { name: '执行与协作设置' })).toBeInTheDocument();
+    expect(loadStages).toHaveBeenCalledTimes(1);
     expect(loadAgents).toHaveBeenCalledTimes(1);
     expect(loadProviders).toHaveBeenCalledTimes(1);
+    expect(loadPolicy).toHaveBeenCalledTimes(2);
+    expect(loadMessages).toHaveBeenCalledTimes(2);
+    expect(loadTodos).toHaveBeenCalledTimes(2);
   });
 
   it('isolates an Agent catalog error from the Provider tab and retries only the Agent read', async () => {
@@ -829,6 +853,348 @@ describe('AppShell', () => {
     });
     expect(await within(stageSettings).findByRole('button', { name: '选择 Stage Design' })).toBeInTheDocument();
     expect(within(stageSettings).getByText('工作空间：/home/user/projects/posix-project')).toBeInTheDocument();
+  });
+
+  it('loads A07 domains independently and retries only a failed Policy read', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadPolicy = services.executionPolicy.loadPolicy.bind(services.executionPolicy);
+    services.executionPolicy.loadPolicy = vi.fn()
+      .mockRejectedValueOnce(new Error('execution policy unavailable'))
+      .mockImplementation(loadPolicy);
+    const loadMessages = vi.spyOn(services.messageBus, 'loadMessages');
+    const loadTodos = vi.spyOn(services.todo, 'loadTodos');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    const executionSettings = await screen.findByRole('region', { name: '执行与协作设置' });
+    expect(await within(executionSettings).findByRole('alert')).toHaveTextContent(
+      'execution policy unavailable',
+    );
+    expect(loadMessages).toHaveBeenCalledTimes(1);
+    expect(loadTodos).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: '消息' }));
+    expect(await within(executionSettings).findByText(
+      'Collect source-backed evidence for the current policy boundary.',
+    )).toBeInTheDocument();
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: '策略' }));
+    fireEvent.click(within(executionSettings).getByRole('button', { name: '重试' }));
+    expect(await within(executionSettings).findByRole('form', {
+      name: 'Stage 执行策略表单',
+    })).toBeInTheDocument();
+    expect(services.executionPolicy.loadPolicy).toHaveBeenCalledTimes(2);
+    expect(loadMessages).toHaveBeenCalledTimes(1);
+    expect(loadTodos).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('execution policy unavailable')).not.toBeInTheDocument();
+  });
+
+  it('routes A07 authored resubmission and content-free retries through AppShell', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const updateStagePolicy = services.executionPolicy.updateStagePolicy.bind(services.executionPolicy);
+    const restorePolicyDefaults = services.executionPolicy.restorePolicyDefaults.bind(
+      services.executionPolicy,
+    );
+    const sendMessage = services.messageBus.sendMessage.bind(services.messageBus);
+    const mutateTodo = services.todo.mutateTodo.bind(services.todo);
+    services.executionPolicy.updateStagePolicy = vi.fn()
+      .mockRejectedValueOnce(new Error('authored policy update failed'))
+      .mockImplementation(updateStagePolicy);
+    services.executionPolicy.restorePolicyDefaults = vi.fn()
+      .mockRejectedValueOnce(new Error('policy restore failed'))
+      .mockImplementation(restorePolicyDefaults);
+    services.messageBus.sendMessage = vi.fn()
+      .mockRejectedValueOnce(new Error('message send failed'))
+      .mockImplementation(sendMessage);
+    let failTodoCreate = true;
+    let failTodoStatus = true;
+    services.todo.mutateTodo = vi.fn(async (input) => {
+      if (input.action === 'create-todo' && failTodoCreate) {
+        failTodoCreate = false;
+        throw new Error('authored Todo create failed');
+      }
+      if (input.action === 'set-status' && failTodoStatus) {
+        failTodoStatus = false;
+        throw new Error('Todo status failed');
+      }
+      return mutateTodo(input);
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    const executionSettings = await screen.findByRole('region', { name: '执行与协作设置' });
+    const policyForm = await within(executionSettings).findByRole('form', {
+      name: 'Stage 执行策略表单',
+    });
+    fireEvent.click(within(policyForm).getByRole('button', { name: '工作树' }));
+    fireEvent.change(within(policyForm).getByLabelText('应用策略'), {
+      target: { value: 'explicit' },
+    });
+    const paths = within(policyForm).getByLabelText('允许输出路径（每行一个）');
+    fireEvent.change(paths, { target: { value: 'src/**' } });
+    fireEvent.submit(policyForm);
+    expect((await within(executionSettings).findAllByText(/authored policy update failed/)).length)
+      .toBeGreaterThan(0);
+    expect(paths).toHaveValue('src/**');
+    expect(within(executionSettings).queryByRole('button', { name: '重试恢复' }))
+      .not.toBeInTheDocument();
+    fireEvent.submit(policyForm);
+    await waitFor(() => expect(services.executionPolicy.updateStagePolicy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(executionSettings).getByText(/policy revision 2/))
+      .toBeInTheDocument());
+
+    fireEvent.click(within(executionSettings).getByRole('button', { name: '恢复默认' }));
+    fireEvent.click(within(executionSettings).getByRole('button', { name: '确认恢复默认' }));
+    expect(await within(executionSettings).findByRole('button', { name: '重试恢复' }))
+      .toBeInTheDocument();
+    fireEvent.click(within(executionSettings).getByRole('button', { name: '重试恢复' }));
+    await waitFor(() => expect(services.executionPolicy.restorePolicyDefaults).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(executionSettings).queryByText('policy restore failed'))
+      .not.toBeInTheDocument());
+
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: '消息' }));
+    const messageForm = within(executionSettings).getByRole('form', {
+      name: '发送模拟 Agent 消息',
+    });
+    const messageBody = within(messageForm).getByLabelText('消息内容');
+    fireEvent.change(messageBody, { target: { value: 'AppShell simulated handoff.' } });
+    fireEvent.submit(messageForm);
+    expect((await within(executionSettings).findAllByText(/message send failed/)).length)
+      .toBeGreaterThan(0);
+    expect(messageBody).toHaveValue('AppShell simulated handoff.');
+    expect(within(executionSettings).queryByRole('button', { name: /重试/ })).not.toBeInTheDocument();
+    fireEvent.submit(messageForm);
+    expect(await within(executionSettings).findByText('AppShell simulated handoff.'))
+      .toBeInTheDocument();
+    await waitFor(() => expect(messageBody).toHaveValue(''));
+
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: 'Todo' }));
+    const todoForm = within(executionSettings).getByRole('form', { name: '新建 Todo 表单' });
+    const todoTitle = within(todoForm).getByLabelText('标题');
+    const todoDescription = within(todoForm).getByLabelText('描述');
+    fireEvent.change(todoTitle, { target: { value: 'AppShell coordination Todo' } });
+    fireEvent.change(todoDescription, { target: { value: 'Verify retry ownership.' } });
+    fireEvent.submit(todoForm);
+    expect((await within(executionSettings).findAllByText(/authored Todo create failed/)).length)
+      .toBeGreaterThan(0);
+    expect(todoTitle).toHaveValue('AppShell coordination Todo');
+    expect(within(executionSettings).queryByRole('button', { name: '重试变更' }))
+      .not.toBeInTheDocument();
+    fireEvent.submit(todoForm);
+    expect(await within(executionSettings).findByText('AppShell coordination Todo'))
+      .toBeInTheDocument();
+
+    const status = within(executionSettings).getByLabelText(
+      'Todo AppShell coordination Todo 状态',
+    );
+    fireEvent.change(status, { target: { value: 'in-progress' } });
+    expect(await within(executionSettings).findByRole('button', { name: '重试变更' }))
+      .toBeInTheDocument();
+    expect(status).toHaveValue('pending');
+    fireEvent.click(within(executionSettings).getByRole('button', { name: '重试变更' }));
+    await waitFor(() => expect(status).toHaveValue('in-progress'));
+    expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+  });
+
+  it('drops late A07 Policy success and failure after tab and navigation replacement', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const currentPolicy = await services.executionPolicy.loadPolicy({
+      workspacePath: '/mock/workspace',
+    });
+    let resolveFirst!: (snapshot: ExecutionPolicySnapshot) => void;
+    let rejectSecond!: (reason: Error) => void;
+    const first = new Promise<ExecutionPolicySnapshot>((resolve) => { resolveFirst = resolve; });
+    const second = new Promise<ExecutionPolicySnapshot>((_, reject) => { rejectSecond = reject; });
+    services.executionPolicy.loadPolicy = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => second);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    expect(await screen.findByText('正在读取执行策略')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    await act(async () => {
+      resolveFirst(currentPolicy);
+      await first;
+    });
+    expect(screen.queryByRole('region', { name: '执行与协作设置' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    expect(await screen.findByText('正在读取执行策略')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await act(async () => {
+      rejectSecond(new Error('late execution policy failure'));
+      await second.catch(() => undefined);
+    });
+    expect(screen.queryByText('late execution policy failure')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('keeps replacement Message and Todo reads isolated after leaving A07', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadMessages = services.messageBus.loadMessages.bind(services.messageBus);
+    const loadTodos = services.todo.loadTodos.bind(services.todo);
+    const currentMessages = await loadMessages({ workspacePath: '/mock/workspace' });
+    const currentTodos = await loadTodos({ workspacePath: '/mock/workspace' });
+    let resolveOldMessages!: (snapshot: MessageBusSnapshot) => void;
+    let rejectOldTodos!: (reason: Error) => void;
+    let resolveCurrentMessages!: (snapshot: MessageBusSnapshot) => void;
+    let resolveCurrentTodos!: (snapshot: TodoSnapshot) => void;
+    const oldMessagesRead = new Promise<MessageBusSnapshot>((resolve) => {
+      resolveOldMessages = resolve;
+    });
+    const oldTodosRead = new Promise<TodoSnapshot>((_, reject) => {
+      rejectOldTodos = reject;
+    });
+    const currentMessagesRead = new Promise<MessageBusSnapshot>((resolve) => {
+      resolveCurrentMessages = resolve;
+    });
+    const currentTodosRead = new Promise<TodoSnapshot>((resolve) => {
+      resolveCurrentTodos = resolve;
+    });
+    services.messageBus.loadMessages = vi.fn()
+      .mockImplementationOnce(() => oldMessagesRead)
+      .mockImplementationOnce(() => currentMessagesRead)
+      .mockImplementation(loadMessages);
+    services.todo.loadTodos = vi.fn()
+      .mockImplementationOnce(() => oldTodosRead)
+      .mockImplementationOnce(() => currentTodosRead)
+      .mockImplementation(loadTodos);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    await waitFor(() => {
+      expect(services.messageBus.loadMessages).toHaveBeenCalledTimes(1);
+      expect(services.todo.loadTodos).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    await act(async () => {
+      resolveOldMessages(currentMessages);
+      rejectOldTodos(new Error('late Todo read failure'));
+      await Promise.all([oldMessagesRead, oldTodosRead.catch(() => undefined)]);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('late Todo read failure')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    const executionSettings = await screen.findByRole('region', { name: '执行与协作设置' });
+    await waitFor(() => {
+      expect(services.messageBus.loadMessages).toHaveBeenCalledTimes(2);
+      expect(services.todo.loadTodos).toHaveBeenCalledTimes(2);
+    });
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: '消息' }));
+    expect(within(executionSettings).getByText('正在读取模拟消息')).toBeInTheDocument();
+    expect(within(executionSettings).queryByText(currentMessages.messages[0].body))
+      .not.toBeInTheDocument();
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: 'Todo' }));
+    expect(within(executionSettings).getByText('正在读取模拟 Todo')).toBeInTheDocument();
+    expect(within(executionSettings).queryByText('late Todo read failure')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveCurrentMessages(currentMessages);
+      resolveCurrentTodos(currentTodos);
+      await Promise.all([currentMessagesRead, currentTodosRead]);
+    });
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: '消息' }));
+    expect(await within(executionSettings).findByText(currentMessages.messages[0].body))
+      .toBeInTheDocument();
+    fireEvent.click(within(executionSettings).getByRole('tab', { name: 'Todo' }));
+    expect(await within(executionSettings).findByText(currentTodos.items[0].title))
+      .toBeInTheDocument();
+  });
+
+  it('clears the old A07 projection and ignores a late Policy read after a workspace switch', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const loadPolicy = services.executionPolicy.loadPolicy.bind(services.executionPolicy);
+    const defaultSnapshot = await loadPolicy({ workspacePath: '/mock/workspace' });
+    const posixSnapshot = await loadPolicy({ workspacePath: '/home/user/projects/posix-project' });
+    let defaultReads = 0;
+    let resolveDefaultRefresh!: (snapshot: ExecutionPolicySnapshot) => void;
+    let resolvePosix!: (snapshot: ExecutionPolicySnapshot) => void;
+    services.executionPolicy.loadPolicy = vi.fn((input) => {
+      if (input.workspacePath === '/mock/workspace' && defaultReads++ === 0) {
+        return Promise.resolve(defaultSnapshot);
+      }
+      if (input.workspacePath === '/mock/workspace') {
+        return new Promise<ExecutionPolicySnapshot>((resolve) => { resolveDefaultRefresh = resolve; });
+      }
+      if (input.workspacePath === '/home/user/projects/posix-project') {
+        return new Promise<ExecutionPolicySnapshot>((resolve) => { resolvePosix = resolve; });
+      }
+      return loadPolicy(input);
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
+    const executionSettings = await screen.findByRole('region', { name: '执行与协作设置' });
+    await within(executionSettings).findByRole('form', { name: 'Stage 执行策略表单' });
+    fireEvent.click(within(executionSettings).getByRole('button', {
+      name: '刷新 Stage 执行策略',
+    }));
+    await waitFor(() => expect(services.executionPolicy.loadPolicy).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+    await waitFor(() => expect(services.executionPolicy.loadPolicy).toHaveBeenCalledWith({
+      workspacePath: '/home/user/projects/posix-project',
+    }));
+    expect(within(executionSettings).getByText('正在读取执行策略')).toBeInTheDocument();
+    expect(within(executionSettings).queryByRole('form', {
+      name: 'Stage 执行策略表单',
+    })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveDefaultRefresh(defaultSnapshot);
+      await Promise.resolve();
+    });
+    expect(within(executionSettings).getByText('正在读取执行策略')).toBeInTheDocument();
+    expect(within(executionSettings).getByText(
+      '工作空间：/home/user/projects/posix-project',
+    )).toBeInTheDocument();
+
+    await act(async () => {
+      resolvePosix(posixSnapshot);
+      await Promise.resolve();
+    });
+    expect(await within(executionSettings).findByRole('form', {
+      name: 'Stage 执行策略表单',
+    })).toBeInTheDocument();
+    expect(within(executionSettings).getByText(
+      '工作空间：/home/user/projects/posix-project',
+    )).toBeInTheDocument();
   });
 
   it('toggles back to workbench from Skills', async () => {

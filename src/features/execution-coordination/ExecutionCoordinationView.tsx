@@ -1,0 +1,861 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import {
+  AlertTriangle,
+  CircleOff,
+  GitBranch,
+  ListTodo,
+  LoaderCircle,
+  MessagesSquare,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Send,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  ExecutionApplyPolicy,
+  ExecutionIsolationMode,
+  ExecutionPolicySnapshot,
+  RestoreExecutionPolicyDefaultsInput,
+  UpdateStageExecutionPolicyInput,
+} from '../../domain/executionPolicy';
+import type { ExecutionCoordinationTab } from '../../domain/executionCoordinationPresentation';
+import {
+  EXECUTION_COORDINATION_TAB_OPTIONS,
+  EXECUTION_COORDINATION_TAB_ORDER,
+} from '../../domain/executionCoordinationPresentation';
+import {
+  EXECUTION_APPLY_POLICY_OPTIONS,
+  EXECUTION_ISOLATION_MODE_OPTIONS,
+  MAX_ALLOWED_OUTPUT_PATH_LENGTH,
+  MAX_ALLOWED_OUTPUT_PATHS,
+  executionApplyPolicyLabel,
+  executionIsolationModeLabel,
+  restoreExecutionPolicyDefaultsInput,
+  updateStageExecutionPolicyInput,
+  updateStageExecutionPolicyInputValidationError,
+} from '../../domain/executionPolicy';
+import type { MessageBusSnapshot, SendMessageInput } from '../../domain/messageBus';
+import {
+  MAX_MESSAGE_BUS_BODY_LENGTH,
+  sendMessageInput,
+  sendMessageInputValidationError,
+} from '../../domain/messageBus';
+import type { TodoMutationInput, TodoSnapshot, TodoStatus } from '../../domain/todo';
+import {
+  TODO_STATUS_OPTIONS,
+  MAX_TODO_DESCRIPTION_LENGTH,
+  MAX_TODO_TITLE_LENGTH,
+  availableTodoStatusTransitions,
+  createTodoMutationInput,
+  removeTodoMutationInput,
+  setTodoStatusMutationInput,
+  todoMutationInputValidationError,
+  todoStatusLabel,
+  todoStatusTone,
+  updateTodoMutationInput,
+} from '../../domain/todo';
+
+const MAX_ALLOWED_OUTPUT_PATH_TEXT_LENGTH = (
+  MAX_ALLOWED_OUTPUT_PATHS * MAX_ALLOWED_OUTPUT_PATH_LENGTH
+) + (MAX_ALLOWED_OUTPUT_PATHS - 1);
+
+export interface ExecutionCoordinationViewProps {
+  workspacePath: string;
+  policySnapshot: ExecutionPolicySnapshot | null;
+  policyLoading: boolean;
+  policyError: string | null;
+  policyMutationPending: boolean;
+  policyMutationError: string | null;
+  policyRetryAvailable: boolean;
+  messageSnapshot: MessageBusSnapshot | null;
+  messageLoading: boolean;
+  messageError: string | null;
+  messageSendPending: boolean;
+  messageSendError: string | null;
+  todoSnapshot: TodoSnapshot | null;
+  todoLoading: boolean;
+  todoError: string | null;
+  todoMutationPending: boolean;
+  todoMutationError: string | null;
+  todoRetryAvailable: boolean;
+  onRefreshAll: () => void;
+  onRefreshPolicy: () => void;
+  onUpdatePolicy: (input: UpdateStageExecutionPolicyInput) => Promise<boolean>;
+  onRestorePolicyDefaults: (input: RestoreExecutionPolicyDefaultsInput) => Promise<boolean>;
+  onRetryPolicy: () => void;
+  onRefreshMessages: () => void;
+  onSendMessage: (input: SendMessageInput) => Promise<boolean>;
+  onRefreshTodos: () => void;
+  onMutateTodo: (input: TodoMutationInput) => Promise<boolean>;
+  onRetryTodo: () => void;
+}
+
+export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps) {
+  const [activeTab, setActiveTab] = useState<ExecutionCoordinationTab>('policy');
+  const busy = props.policyLoading
+    || props.policyMutationPending
+    || props.messageLoading
+    || props.messageSendPending
+    || props.todoLoading
+    || props.todoMutationPending;
+
+  useEffect(() => setActiveTab('policy'), [props.workspacePath]);
+
+  return (
+    <section
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/60"
+      aria-label="执行与协作设置"
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[16px] font-semibold text-slate-900">执行与协作</h1>
+            <StatusChip tone="warning">Mock 协作</StatusChip>
+            <StatusChip>仅当前会话</StatusChip>
+            <StatusChip tone="muted">不执行</StatusChip>
+          </div>
+          <p className="mt-1 break-all text-[12px] text-slate-500">工作空间：{props.workspacePath}</p>
+          <p className="mt-1 text-[11px] text-slate-400">策略、消息和 Todo 仅记录模拟状态，不创建工作树、不应用文件，也不运行 Agent。</p>
+        </div>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="刷新执行与协作"
+          aria-busy={busy}
+          title="刷新执行与协作"
+          onClick={props.onRefreshAll}
+          disabled={busy}
+        >
+          <RefreshCw size={17} className={busy ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
+      <ExecutionLocalTabs activeTab={activeTab} onChange={setActiveTab} />
+
+      <div className="min-h-0 min-w-0 flex-1 overflow-hidden" hidden={activeTab !== 'policy'}>
+        <PolicyPanel
+          workspacePath={props.workspacePath}
+          snapshot={props.policySnapshot}
+          loading={props.policyLoading}
+          error={props.policyError}
+          mutationPending={props.policyMutationPending}
+          mutationError={props.policyMutationError}
+          retryAvailable={props.policyRetryAvailable}
+          onRefresh={props.onRefreshPolicy}
+          onUpdate={props.onUpdatePolicy}
+          onRestore={props.onRestorePolicyDefaults}
+          onRetry={props.onRetryPolicy}
+        />
+      </div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-hidden" hidden={activeTab !== 'messages'}>
+        <MessagesPanel
+          workspacePath={props.workspacePath}
+          snapshot={props.messageSnapshot}
+          loading={props.messageLoading}
+          error={props.messageError}
+          sendPending={props.messageSendPending}
+          sendError={props.messageSendError}
+          onRefresh={props.onRefreshMessages}
+          onSend={props.onSendMessage}
+        />
+      </div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-hidden" hidden={activeTab !== 'todos'}>
+        <TodoPanel
+          workspacePath={props.workspacePath}
+          snapshot={props.todoSnapshot}
+          loading={props.todoLoading}
+          error={props.todoError}
+          mutationPending={props.todoMutationPending}
+          mutationError={props.todoMutationError}
+          retryAvailable={props.todoRetryAvailable}
+          onRefresh={props.onRefreshTodos}
+          onMutate={props.onMutateTodo}
+          onRetry={props.onRetryTodo}
+        />
+      </div>
+    </section>
+  );
+}
+
+function ExecutionLocalTabs({
+  activeTab,
+  onChange,
+}: {
+  activeTab: ExecutionCoordinationTab;
+  onChange: (tab: ExecutionCoordinationTab) => void;
+}) {
+  const tabListRef = useRef<HTMLDivElement>(null);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, tab: ExecutionCoordinationTab) {
+    let next: ExecutionCoordinationTab | null = null;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const index = EXECUTION_COORDINATION_TAB_ORDER.indexOf(tab);
+      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      next = EXECUTION_COORDINATION_TAB_ORDER[
+        (index + offset + EXECUTION_COORDINATION_TAB_ORDER.length)
+        % EXECUTION_COORDINATION_TAB_ORDER.length
+      ];
+    } else if (event.key === 'Home') next = 'policy';
+    else if (event.key === 'End') next = 'todos';
+    if (!next) return;
+    event.preventDefault();
+    onChange(next);
+    tabListRef.current
+      ?.querySelector<HTMLButtonElement>(`#execution-tab-${next}`)
+      ?.focus();
+  }
+
+  return (
+    <div className="flex h-11 shrink-0 items-center border-b border-slate-200 bg-white px-6">
+      <div ref={tabListRef} className="flex items-center gap-1" role="tablist" aria-label="执行与协作视图">
+        {EXECUTION_COORDINATION_TAB_OPTIONS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`execution-tab-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            aria-controls={`execution-panel-${tab.id}`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            className={[
+              'inline-flex h-8 items-center gap-1.5 rounded-[6px] px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300',
+              activeTab === tab.id ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800',
+            ].join(' ')}
+            onClick={() => onChange(tab.id)}
+            onKeyDown={(event) => handleKeyDown(event, tab.id)}
+          >
+            {tab.id === 'policy' ? <ShieldCheck size={14} /> : null}
+            {tab.id === 'messages' ? <MessagesSquare size={14} /> : null}
+            {tab.id === 'todos' ? <ListTodo size={14} /> : null}
+            {tab.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PolicyPanel({
+  workspacePath,
+  snapshot,
+  loading,
+  error,
+  mutationPending,
+  mutationError,
+  retryAvailable,
+  onRefresh,
+  onUpdate,
+  onRestore,
+  onRetry,
+}: {
+  workspacePath: string;
+  snapshot: ExecutionPolicySnapshot | null;
+  loading: boolean;
+  error: string | null;
+  mutationPending: boolean;
+  mutationError: string | null;
+  retryAvailable: boolean;
+  onRefresh: () => void;
+  onUpdate: (input: UpdateStageExecutionPolicyInput) => Promise<boolean>;
+  onRestore: (input: RestoreExecutionPolicyDefaultsInput) => Promise<boolean>;
+  onRetry: () => void;
+}) {
+  const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
+  const [mode, setMode] = useState<ExecutionIsolationMode>('readonly');
+  const [applyPolicy, setApplyPolicy] = useState<ExecutionApplyPolicy>('none');
+  const [pathText, setPathText] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const selectedStage = useMemo(() => (
+    snapshot?.stages.find((stage) => stage.stageId === selectedStageId)
+      ?? snapshot?.stages[0]
+      ?? null
+  ), [selectedStageId, snapshot]);
+
+  useEffect(() => {
+    setSelectedStageId(null);
+    setFormError(null);
+    setConfirmRestore(false);
+  }, [workspacePath]);
+  useEffect(() => {
+    if (!selectedStage) {
+      setSelectedStageId(null);
+      return;
+    }
+    setSelectedStageId(selectedStage.stageId);
+    setMode(selectedStage.mode);
+    setApplyPolicy(selectedStage.applyPolicy);
+    setPathText(selectedStage.allowedOutputPaths.join('\n'));
+    setFormError(null);
+  }, [selectedStage]);
+
+  const busy = loading || mutationPending;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot || !selectedStage) return;
+    const input = updateStageExecutionPolicyInput(
+      snapshot,
+      selectedStage.stageId,
+      mode,
+      applyPolicy,
+      pathText,
+    );
+    const validationError = updateStageExecutionPolicyInputValidationError(input);
+    setFormError(validationError);
+    if (!validationError) await onUpdate(input);
+  }
+
+  async function handleRestore() {
+    if (!snapshot) return;
+    if (!confirmRestore) {
+      setConfirmRestore(true);
+      return;
+    }
+    if (await onRestore(restoreExecutionPolicyDefaultsInput(snapshot))) setConfirmRestore(false);
+  }
+
+  function selectMode(nextMode: ExecutionIsolationMode) {
+    setMode(nextMode);
+    setFormError(null);
+    if (nextMode === 'readonly') {
+      setApplyPolicy('none');
+      setPathText('');
+    }
+  }
+
+  function selectApplyPolicy(nextPolicy: ExecutionApplyPolicy) {
+    setApplyPolicy(nextPolicy);
+    setFormError(null);
+    if (nextPolicy === 'none') setPathText('');
+  }
+
+  return (
+    <div
+      id="execution-panel-policy"
+      role="tabpanel"
+      aria-labelledby="execution-tab-policy"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && confirmRestore && !busy) {
+          setConfirmRestore(false);
+          event.preventDefault();
+        }
+      }}
+    >
+      <PanelToolbar
+        title="Stage 执行策略"
+        detail={snapshot ? `policy revision ${snapshot.revision} · Stage revision ${snapshot.stageWorkflowRevision}` : null}
+      >
+        <button
+          type="button"
+          className={[
+            'settings-secondary-button',
+            confirmRestore ? 'border-rose-300 bg-rose-50 text-rose-700' : '',
+          ].join(' ')}
+          onClick={handleRestore}
+          disabled={busy || !snapshot}
+        >
+          <RotateCcw size={14} />{confirmRestore ? '确认恢复默认' : '恢复默认'}
+        </button>
+        {confirmRestore ? (
+          <button type="button" className="icon-button" aria-label="取消恢复默认" title="取消" onClick={() => setConfirmRestore(false)} disabled={busy}><X size={15} /></button>
+        ) : null}
+        <RefreshButton label="刷新 Stage 执行策略" loading={loading} disabled={busy} onClick={onRefresh} />
+      </PanelToolbar>
+      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
+      {mutationError ? <ErrorBanner message={mutationError} actionLabel={retryAvailable ? '重试恢复' : null} onAction={retryAvailable ? onRetry : undefined} disabled={busy} /> : null}
+      {loading && !snapshot ? <LoadingState label="正在读取执行策略" /> : null}
+      {!loading && !snapshot && !error ? <UnavailableState label="执行策略暂不可用" onRefresh={onRefresh} /> : null}
+      {snapshot ? (
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
+          <aside className="w-[220px] shrink-0 overflow-y-auto rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[260px]" aria-label="Stage 策略列表">
+            {snapshot.stages.length === 0 ? (
+              <EmptyInline icon={<CircleOff size={22} />} label="当前工作流没有 Stage。" />
+            ) : snapshot.stages.map((stage) => (
+              <button
+                key={stage.stageId}
+                type="button"
+                className={[
+                  'block w-full min-w-0 border-b border-slate-100 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300',
+                  stage.stageId === selectedStage?.stageId ? 'bg-sky-50' : 'hover:bg-slate-50',
+                ].join(' ')}
+                aria-pressed={stage.stageId === selectedStage?.stageId}
+                onClick={() => setSelectedStageId(stage.stageId)}
+                disabled={busy}
+              >
+                <span className="block break-all text-[12px] font-semibold text-slate-800">{stage.stageLabel}</span>
+                <span className="mt-1 block break-all font-mono text-[9px] text-slate-400">{stage.stageId}</span>
+                <span className="mt-2 flex flex-wrap gap-1">
+                  <StatusChip tone={stage.mode === 'worktree' ? 'warning' : 'muted'}>{executionIsolationModeLabel(stage.mode)}</StatusChip>
+                  <StatusChip>{executionApplyPolicyLabel(stage.applyPolicy)}</StatusChip>
+                  {!stage.stageEnabled ? <StatusChip tone="muted">已停用</StatusChip> : null}
+                </span>
+              </button>
+            ))}
+          </aside>
+          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
+            {selectedStage ? (
+              <form className="mx-auto max-w-[760px] space-y-5 p-6" aria-label="Stage 执行策略表单" onSubmit={handleSubmit}>
+                <div className="flex min-w-0 items-start gap-3 border-b border-slate-100 pb-5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitBranch size={17} /></span>
+                  <div className="min-w-0"><h2 className="break-all text-[14px] font-semibold text-slate-900">{selectedStage.stageLabel}</h2><p className="mt-1 break-all font-mono text-[10px] text-slate-400">{selectedStage.stageId}</p></div>
+                </div>
+                <Field label="隔离模式" labelId="execution-policy-mode-label">
+                  <div
+                    className="grid grid-cols-2 gap-2"
+                    role="group"
+                    aria-labelledby="execution-policy-mode-label"
+                    aria-invalid={formError !== null}
+                    aria-describedby={formError ? 'execution-policy-form-error' : undefined}
+                  >
+                    {EXECUTION_ISOLATION_MODE_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={mode === option.value}
+                        className={segmentClass(mode === option.value)}
+                        onClick={() => selectMode(option.value)}
+                        disabled={busy}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="应用策略" htmlFor="execution-policy-apply-policy">
+                  <select
+                    id="execution-policy-apply-policy"
+                    className="settings-input"
+                    value={applyPolicy}
+                    onChange={(event) => selectApplyPolicy(event.target.value as ExecutionApplyPolicy)}
+                    disabled={busy || mode === 'readonly'}
+                    aria-invalid={formError !== null}
+                    aria-describedby={formError ? 'execution-policy-form-error' : undefined}
+                  >
+                    {EXECUTION_APPLY_POLICY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </Field>
+                <Field label="允许输出路径（每行一个）" htmlFor="execution-policy-output-paths">
+                  <textarea
+                    id="execution-policy-output-paths"
+                    className="settings-input min-h-[132px] resize-y font-mono"
+                    value={pathText}
+                    maxLength={MAX_ALLOWED_OUTPUT_PATH_TEXT_LENGTH}
+                    onChange={(event) => { setPathText(event.target.value); setFormError(null); }}
+                    disabled={busy || mode === 'readonly' || applyPolicy === 'none'}
+                    aria-invalid={formError !== null}
+                    aria-describedby={formError ? 'execution-policy-form-error' : undefined}
+                  />
+                </Field>
+                <div className="rounded-[7px] border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800" role="status">
+                  `auto` 仅保存未来策略；本次不会匹配路径、应用文件或创建工作树。
+                </div>
+                {formError ? <p id="execution-policy-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
+                <div className="flex justify-end border-t border-slate-100 pt-5">
+                  <button type="submit" className="settings-primary-button" disabled={busy}><Save size={14} />保存策略</button>
+                </div>
+              </form>
+            ) : <EmptyInline icon={<ShieldCheck size={28} />} label="选择一个 Stage 配置策略。" />}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MessagesPanel({
+  workspacePath,
+  snapshot,
+  loading,
+  error,
+  sendPending,
+  sendError,
+  onRefresh,
+  onSend,
+}: {
+  workspacePath: string;
+  snapshot: MessageBusSnapshot | null;
+  loading: boolean;
+  error: string | null;
+  sendPending: boolean;
+  sendError: string | null;
+  onRefresh: () => void;
+  onSend: (input: SendMessageInput) => Promise<boolean>;
+}) {
+  const [sourceAgentId, setSourceAgentId] = useState('');
+  const [targetAgentId, setTargetAgentId] = useState('');
+  const [body, setBody] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  useEffect(() => {
+    setSourceAgentId('');
+    setTargetAgentId('');
+    setBody('');
+    setFormError(null);
+  }, [workspacePath]);
+  useEffect(() => {
+    const ids = snapshot?.participants.map((participant) => participant.id) ?? [];
+    setSourceAgentId((current) => ids.includes(current) ? current : ids[0] ?? '');
+    setTargetAgentId((current) => {
+      const source = ids.includes(sourceAgentId) ? sourceAgentId : ids[0] ?? '';
+      return ids.includes(current) && current !== source
+        ? current
+        : ids.find((id) => id !== source) ?? '';
+    });
+  }, [snapshot, sourceAgentId]);
+
+  const busy = loading || sendPending;
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot) return;
+    const input = sendMessageInput(snapshot, sourceAgentId, targetAgentId, body);
+    const validationError = sendMessageInputValidationError(input);
+    setFormError(validationError);
+    if (!validationError && await onSend(input)) setBody('');
+  }
+  function changeSource(next: string) {
+    setSourceAgentId(next);
+    if (targetAgentId === next) {
+      setTargetAgentId(snapshot?.participants.find((participant) => participant.id !== next)?.id ?? '');
+    }
+    setFormError(null);
+  }
+
+  return (
+    <div id="execution-panel-messages" role="tabpanel" aria-labelledby="execution-tab-messages" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+      <PanelToolbar title="模拟 Message Bus" detail={snapshot ? `bus revision ${snapshot.revision} · Agent revision ${snapshot.agentCatalogRevision}` : null}>
+        <RefreshButton label="刷新模拟消息" loading={loading} disabled={busy} onClick={onRefresh} />
+      </PanelToolbar>
+      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
+      {sendError ? <ErrorBanner message={sendError} actionLabel={null} disabled={busy} /> : null}
+      {loading && !snapshot ? <LoadingState label="正在读取模拟消息" /> : null}
+      {!loading && !snapshot && !error ? <UnavailableState label="模拟消息暂不可用" onRefresh={onRefresh} /> : null}
+      {snapshot ? (
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-h-0 min-w-0 overflow-y-auto border-r border-slate-200 bg-white" aria-label="模拟消息历史">
+            {snapshot.messages.length === 0 ? <EmptyInline icon={<MessagesSquare size={28} />} label="当前工作空间还没有模拟消息。" /> : snapshot.messages.map((message) => (
+              <article key={message.id} className="min-w-0 border-b border-slate-100 px-6 py-4">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px]">
+                  <strong className="break-all text-slate-800">{message.source.displayName}</strong>
+                  <span className="text-slate-300">→</span>
+                  <strong className="break-all text-slate-800">{message.target.displayName}</strong>
+                  <StatusChip>模拟发送</StatusChip>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-5 text-slate-700">{message.body}</p>
+                <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400">
+                  <span className="break-all">{message.id}</span><span className="break-all">{message.sentAt}</span>
+                </div>
+                <p className="mt-2 break-words text-[10px] text-slate-400">{message.source.role} · {message.target.role}</p>
+              </article>
+            ))}
+          </div>
+          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label="发送模拟 Agent 消息" onSubmit={handleSubmit}>
+            <div className="flex items-center gap-2"><Send size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">发送模拟消息</h2></div>
+            <div className="mt-5 space-y-4">
+              <Field label="发送 Agent" htmlFor="execution-message-source">
+                <select
+                  id="execution-message-source"
+                  className="settings-input"
+                  value={sourceAgentId}
+                  onChange={(event) => changeSource(event.target.value)}
+                  disabled={busy || snapshot.participants.length < 2}
+                  aria-invalid={formError !== null}
+                  aria-describedby={formError ? 'execution-message-form-error' : undefined}
+                >
+                  {snapshot.participants.map((participant) => <option key={participant.id} value={participant.id}>{participant.displayName}</option>)}
+                </select>
+              </Field>
+              <Field label="接收 Agent" htmlFor="execution-message-target">
+                <select
+                  id="execution-message-target"
+                  className="settings-input"
+                  value={targetAgentId}
+                  onChange={(event) => { setTargetAgentId(event.target.value); setFormError(null); }}
+                  disabled={busy || snapshot.participants.length < 2}
+                  aria-invalid={formError !== null}
+                  aria-describedby={formError ? 'execution-message-form-error' : undefined}
+                >
+                  {snapshot.participants.filter((participant) => participant.id !== sourceAgentId).map((participant) => <option key={participant.id} value={participant.id}>{participant.displayName}</option>)}
+                </select>
+              </Field>
+              <Field label="消息内容" htmlFor="execution-message-body">
+                <textarea
+                  id="execution-message-body"
+                  className="settings-input min-h-[180px] resize-y"
+                  value={body}
+                  maxLength={MAX_MESSAGE_BUS_BODY_LENGTH}
+                  onChange={(event) => { setBody(event.target.value); setFormError(null); }}
+                  disabled={busy || snapshot.participants.length < 2}
+                  aria-invalid={formError !== null}
+                  aria-describedby={`execution-message-body-count${formError ? ' execution-message-form-error' : ''}`}
+                />
+              </Field>
+              <div id="execution-message-body-count" className="text-right text-[10px] text-slate-400" aria-live="polite" aria-atomic="true">{body.length} / {MAX_MESSAGE_BUS_BODY_LENGTH}</div>
+              {snapshot.participants.length < 2 ? <p className="text-[11px] leading-5 text-amber-700" role="status">至少需要两个当前启用的 Agent 才能模拟发送。</p> : null}
+              {formError ? <p id="execution-message-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
+              <button type="submit" className="settings-primary-button w-full" disabled={busy || snapshot.participants.length < 2}><Send size={14} />{sendPending ? '发送中' : '发送模拟消息'}</button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TodoPanel({
+  workspacePath,
+  snapshot,
+  loading,
+  error,
+  mutationPending,
+  mutationError,
+  retryAvailable,
+  onRefresh,
+  onMutate,
+  onRetry,
+}: {
+  workspacePath: string;
+  snapshot: TodoSnapshot | null;
+  loading: boolean;
+  error: string | null;
+  mutationPending: boolean;
+  mutationError: string | null;
+  retryAvailable: boolean;
+  onRefresh: () => void;
+  onMutate: (input: TodoMutationInput) => Promise<boolean>;
+  onRetry: () => void;
+}) {
+  const [filter, setFilter] = useState<'all' | TodoStatus>('all');
+  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  useEffect(() => {
+    setFilter('all');
+    setEditingTodoId(null);
+    setTitle('');
+    setDescription('');
+    setFormError(null);
+    setConfirmRemoveId(null);
+  }, [workspacePath]);
+  useEffect(() => {
+    if (!editingTodoId || snapshot?.items.some((item) => item.id === editingTodoId)) return;
+    setEditingTodoId(null);
+    setTitle('');
+    setDescription('');
+  }, [editingTodoId, snapshot]);
+  const visibleItems = useMemo(() => (
+    snapshot?.items.filter((item) => filter === 'all' || item.status === filter) ?? []
+  ), [filter, snapshot]);
+  const busy = loading || mutationPending;
+
+  function beginCreate() {
+    setEditingTodoId(null);
+    setTitle('');
+    setDescription('');
+    setFormError(null);
+  }
+  function beginEdit(todoId: string) {
+    const item = snapshot?.items.find((candidate) => candidate.id === todoId);
+    if (!item) return;
+    setEditingTodoId(todoId);
+    setTitle(item.title);
+    setDescription(item.description);
+    setFormError(null);
+    setConfirmRemoveId(null);
+  }
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!snapshot) return;
+    const input = editingTodoId
+      ? updateTodoMutationInput(snapshot, editingTodoId, title, description)
+      : createTodoMutationInput(snapshot, title, description);
+    const validationError = todoMutationInputValidationError(input);
+    setFormError(validationError);
+    if (!validationError && await onMutate(input)) beginCreate();
+  }
+  async function changeStatus(todoId: string, status: TodoStatus) {
+    if (!snapshot) return;
+    await onMutate(setTodoStatusMutationInput(snapshot, todoId, status));
+  }
+  async function removeTodo(todoId: string) {
+    if (!snapshot) return;
+    if (confirmRemoveId !== todoId) {
+      setConfirmRemoveId(todoId);
+      return;
+    }
+    if (await onMutate(removeTodoMutationInput(snapshot, todoId))) setConfirmRemoveId(null);
+  }
+
+  return (
+    <div
+      id="execution-panel-todos"
+      role="tabpanel"
+      aria-labelledby="execution-tab-todos"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || busy) return;
+        if (confirmRemoveId) setConfirmRemoveId(null);
+        else if (editingTodoId) beginCreate();
+        else return;
+        event.preventDefault();
+      }}
+    >
+      <PanelToolbar title="模拟执行 Todo" detail={snapshot ? `todo revision ${snapshot.revision} · ${snapshot.items.length} 项` : null}>
+        <button type="button" className="settings-secondary-button" onClick={beginCreate} disabled={busy || !snapshot}><Plus size={14} />新建 Todo</button>
+        <RefreshButton label="刷新模拟 Todo" loading={loading} disabled={busy} onClick={onRefresh} />
+      </PanelToolbar>
+      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
+      {mutationError ? <ErrorBanner message={mutationError} actionLabel={retryAvailable ? '重试变更' : null} onAction={retryAvailable ? onRetry : undefined} disabled={busy} /> : null}
+      {loading && !snapshot ? <LoadingState label="正在读取模拟 Todo" /> : null}
+      {!loading && !snapshot && !error ? <UnavailableState label="模拟 Todo 暂不可用" onRefresh={onRefresh} /> : null}
+      {snapshot ? (
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
+            <div className="flex shrink-0 flex-wrap gap-1 border-b border-slate-100 px-5 py-3" aria-label="Todo 状态筛选">
+              {(['all', ...TODO_STATUS_OPTIONS.map((option) => option.value)] as const).map((status) => (
+                <button key={status} type="button" className={filterClass(filter === status)} aria-pressed={filter === status} onClick={() => setFilter(status)} disabled={busy}>{status === 'all' ? '全部' : todoStatusLabel(status)}</button>
+              ))}
+            </div>
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+              {visibleItems.length === 0 ? <EmptyInline icon={<ListTodo size={28} />} label={snapshot.items.length === 0 ? '当前工作空间还没有 Todo。' : '当前筛选没有 Todo。'} /> : visibleItems.map((item) => (
+                <article key={item.id} className="min-w-0 border-b border-slate-100 px-5 py-4">
+                  <div className="flex min-w-0 items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2"><h3 className="break-words text-[12px] font-semibold text-slate-800">{item.title}</h3><StatusChip tone={todoStatusTone(item.status)}>{todoStatusLabel(item.status)}</StatusChip></div>
+                      {item.description ? <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-slate-600">{item.description}</p> : null}
+                      <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400"><span className="break-all">{item.id}</span><span className="break-all">创建 {item.createdAt}</span><span className="break-all">更新 {item.updatedAt}</span></div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button type="button" className="icon-button h-8 w-8" aria-label={`编辑 Todo ${item.title}`} title="编辑" onClick={() => beginEdit(item.id)} disabled={busy}><Pencil size={14} /></button>
+                      <button type="button" className={['icon-button h-8 w-8', confirmRemoveId === item.id ? 'bg-rose-50 text-rose-600' : ''].join(' ')} aria-label={`${confirmRemoveId === item.id ? '确认删除' : '删除'} Todo ${item.title}`} title={confirmRemoveId === item.id ? '确认删除' : '删除'} onClick={() => removeTodo(item.id)} disabled={busy}><Trash2 size={14} /></button>
+                      {confirmRemoveId === item.id ? <button type="button" className="icon-button h-8 w-8" aria-label={`取消删除 Todo ${item.title}`} title="取消" onClick={() => setConfirmRemoveId(null)} disabled={busy}><X size={14} /></button> : null}
+                    </div>
+                  </div>
+                  <div className="mt-3 max-w-[220px]">
+                    <label className="text-[10px] font-semibold text-slate-500">状态
+                      <select className="settings-input mt-1 py-1.5" value={item.status} onChange={(event) => changeStatus(item.id, event.target.value as TodoStatus)} disabled={busy} aria-label={`Todo ${item.title} 状态`}>
+                        <option value={item.status}>{todoStatusLabel(item.status)}</option>
+                        {availableTodoStatusTransitions(item.status).map((status) => <option key={status} value={status}>{todoStatusLabel(status)}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label={editingTodoId ? '编辑 Todo 表单' : '新建 Todo 表单'} onSubmit={handleSubmit}>
+            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><ListTodo size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">{editingTodoId ? '编辑 Todo' : '新建 Todo'}</h2></div>{editingTodoId ? <button type="button" className="icon-button h-8 w-8" aria-label="取消编辑 Todo" title="取消" onClick={beginCreate} disabled={busy}><X size={14} /></button> : null}</div>
+            <div className="mt-5 space-y-4">
+              <Field label="标题" htmlFor="execution-todo-title">
+                <input
+                  id="execution-todo-title"
+                  className="settings-input"
+                  value={title}
+                  maxLength={MAX_TODO_TITLE_LENGTH}
+                  onChange={(event) => { setTitle(event.target.value); setFormError(null); }}
+                  disabled={busy}
+                  aria-invalid={formError !== null}
+                  aria-describedby={`execution-todo-title-count${formError ? ' execution-todo-form-error' : ''}`}
+                />
+              </Field>
+              <Field label="描述" htmlFor="execution-todo-description">
+                <textarea
+                  id="execution-todo-description"
+                  className="settings-input min-h-[180px] resize-y"
+                  value={description}
+                  maxLength={MAX_TODO_DESCRIPTION_LENGTH}
+                  onChange={(event) => { setDescription(event.target.value); setFormError(null); }}
+                  disabled={busy}
+                  aria-invalid={formError !== null}
+                  aria-describedby={`execution-todo-description-count${formError ? ' execution-todo-form-error' : ''}`}
+                />
+              </Field>
+              <div className="text-right text-[10px] text-slate-400" aria-live="polite" aria-atomic="true">
+                <span id="execution-todo-title-count">{title.length} / {MAX_TODO_TITLE_LENGTH}</span>
+                {' · '}
+                <span id="execution-todo-description-count">{description.length} / {MAX_TODO_DESCRIPTION_LENGTH}</span>
+              </div>
+              {formError ? <p id="execution-todo-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
+              <button type="submit" className="settings-primary-button w-full" disabled={busy}><Save size={14} />{editingTodoId ? '保存 Todo' : '创建 Todo'}</button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PanelToolbar({ title, detail, children }: { title: string; detail: string | null; children: ReactNode }) {
+  return <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3"><div className="min-w-0"><h2 className="text-[13px] font-semibold text-slate-800">{title}</h2>{detail ? <p className="mt-0.5 break-all font-mono text-[9px] text-slate-400">{detail}</p> : null}</div><div className="flex flex-wrap items-center gap-2">{children}</div></div>;
+}
+
+function RefreshButton({ label, loading, disabled, onClick }: { label: string; loading: boolean; disabled: boolean; onClick: () => void }) {
+  return <button type="button" className="icon-button" aria-label={label} aria-busy={loading} title={label} onClick={onClick} disabled={disabled}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>;
+}
+
+function Field({
+  label,
+  htmlFor,
+  labelId,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  labelId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="block text-[11px] font-semibold text-slate-600">
+      {htmlFor ? (
+        <label id={labelId} className="mb-1.5 block" htmlFor={htmlFor}>{label}</label>
+      ) : (
+        <span id={labelId} className="mb-1.5 block">{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function StatusChip({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'muted' | 'success' | 'warning' }) {
+  const color = tone === 'success' ? 'bg-emerald-50 text-emerald-700' : tone === 'warning' ? 'bg-amber-50 text-amber-700' : tone === 'muted' ? 'bg-slate-100 text-slate-500' : 'bg-sky-50 text-sky-700';
+  return <span className={['rounded-[5px] px-2 py-0.5 text-[10px] font-medium', color].join(' ')}>{children}</span>;
+}
+
+function ErrorBanner({ message, actionLabel, onAction, disabled }: { message: string; actionLabel: string | null; onAction?: () => void; disabled: boolean }) {
+  return <div className="mx-6 mt-3 flex shrink-0 items-start justify-between gap-3 rounded-[7px] border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700" role="alert"><span className="min-w-0 break-words">{message}</span>{actionLabel && onAction ? <button type="button" className="shrink-0 font-semibold underline" onClick={onAction} disabled={disabled}>{actionLabel}</button> : null}</div>;
+}
+
+function LoadingState({ label }: { label: string }) {
+  return <div className="flex min-h-0 flex-1 items-center justify-center text-[12px] text-slate-500" role="status" aria-live="polite"><LoaderCircle size={18} className="mr-2 animate-spin" />{label}</div>;
+}
+
+function UnavailableState({ label, onRefresh }: { label: string; onRefresh: () => void }) {
+  return <div className="flex min-h-0 flex-1 items-center justify-center px-8" role="status"><div className="text-center"><AlertTriangle size={28} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">{label}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>重新加载</button></div></div>;
+}
+
+function EmptyInline({ icon, label }: { icon: ReactNode; label: string }) {
+  return <div className="flex min-h-[180px] items-center justify-center px-6 py-10 text-center text-[11px] text-slate-500"><div><span className="mx-auto block w-fit text-slate-300">{icon}</span><p className="mt-3 break-words">{label}</p></div></div>;
+}
+
+function segmentClass(active: boolean): string {
+  return ['h-9 rounded-[7px] border px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'].join(' ');
+}
+
+function filterClass(active: boolean): string {
+  return ['h-7 rounded-[6px] px-2.5 text-[10px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-500 hover:text-slate-800'].join(' ');
+}

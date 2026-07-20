@@ -234,6 +234,45 @@ describe('MockStageWorkflowStore', () => {
     expect(stageStore.read('/workspace').revision).toBe(1);
   });
 
+  it('captures detached workspace Stage identities and validates authored revisions', () => {
+    const { stageStore, providerStore } = createStores();
+    const capture = stageStore.captureIdentityCatalog('/workspace');
+    capture.stages[0].label = 'Changed outside the store';
+    expect(stageStore.captureIdentityCatalog('/workspace').stages[0].label).toBe('Design');
+
+    providerStore.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'google',
+      displayName: 'Google AI',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      enabled: true,
+    });
+    expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/workspace')).not.toThrow();
+    expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/other')).toThrow(
+      'changed during the operation',
+    );
+
+    mutate(stageStore, stageStore.read('/workspace'), {
+      action: 'toggle-stage',
+      stageId: 'audit',
+      enabled: true,
+    });
+    expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/workspace')).toThrow(
+      'changed during the operation',
+    );
+  });
+
+  it('invalidates Stage identity captures across reset even when the revision repeats', () => {
+    const { stageStore } = createStores();
+    const capture = stageStore.captureIdentityCatalog('/workspace');
+    stageStore.reset();
+    expect(stageStore.captureIdentityCatalog('/workspace').revision).toBe(capture.revision);
+    expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/workspace')).toThrow(
+      'changed during the operation',
+    );
+  });
+
   it('restores only one workspace, preserves a default no-op, and isolates reset and instances', () => {
     const runtime = new ScenarioRuntime();
     const providerStore = new MockProviderModelStore(runtime);

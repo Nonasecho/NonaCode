@@ -82,6 +82,7 @@ class PipelineController {
 - `PipelinePanel` owns only rejection-form presentation state. It uses typed phase/action/capability presentation helpers and exposes loading, unavailable, no-action, pending, mutation-error/retry, rejected, apply-ready, and applied states.
 - Mock Apply changes only Pipeline service session memory. File tree/document services, `MockWorkspaceFileStore`, SCM snapshots, Git diffs/review memory, host files, and real worktrees remain unchanged.
 - Lifecycle transitions never read, mutate, reorder, or restore A06 Stage workflow settings; changing A06 configuration cannot rewrite an existing Pipeline run.
+- A07 execution policy never queries or mutates Pipeline lifecycle/history and never calls Mock Apply. `applyPolicy='auto'` is configuration only and cannot change a Pipeline summary, detail, lifecycle, ledger entry, Files, Git, or a worktree.
 
 ## 4. Validation & Error Matrix
 
@@ -119,7 +120,7 @@ class PipelineController {
 - Controller: wrong active scope, invalid returned snapshots/results, independent read/mutation epochs, rapid selection, workspace replacement, and late success/failure suppression.
 - Component: simulated/unavailable copy, loading/error retry, complete/reject/cancel/retry/apply controls, rejection validation, pending locks, mutation retry, applied receipt, accessible status names, and bounded long text.
 - AppShell: visible full chain, atomic card/detail/lifecycle projection, confirmation cancel/accept, failed mutation retry, sidebar persistence, selection/workspace races, and parallel Pipeline isolation.
-- Composition regression: capture file tree, a document, SCM snapshot, review state, and diff before Apply; assert deep equality afterward while the Pipeline reaches `applied`.
+- Composition regression: capture file tree, a document, SCM snapshot, review state, diff, and A07 Policy/Message/Todo state before Apply; assert deep equality afterward while the Pipeline reaches `applied`. A07 mutations must likewise leave Pipeline lifecycle/history unchanged.
 - Gates: focused lifecycle/AppShell tests, `pnpm check:hardcoding`, full Vitest, production build, `git diff --check`, task validation, both target viewport checks, and Mock-backed Tauri debug build.
 
 ## 7. Wrong vs Correct

@@ -108,6 +108,18 @@ import type {
   StageWorkflowMutationInput,
   StageWorkflowSnapshot,
 } from '../domain/stageWorkflow';
+import type {
+  ExecutionPolicySnapshot,
+  RestoreExecutionPolicyDefaultsInput,
+  RetriableExecutionPolicyOperation,
+  UpdateStageExecutionPolicyInput,
+} from '../domain/executionPolicy';
+import type { MessageBusSnapshot, SendMessageInput } from '../domain/messageBus';
+import type {
+  RetriableTodoMutationInput,
+  TodoMutationInput,
+  TodoSnapshot,
+} from '../domain/todo';
 import type { SettingsSection } from '../domain/settingsNavigation';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
@@ -143,6 +155,8 @@ import { AgentSettingsController } from '../features/agent-settings/AgentSetting
 import { AgentSettingsView } from '../features/agent-settings/AgentSettingsView';
 import { StageWorkflowController } from '../features/stage-workflow/StageWorkflowController';
 import { StageWorkflowView } from '../features/stage-workflow/StageWorkflowView';
+import { ExecutionCoordinationController } from '../features/execution-coordination/ExecutionCoordinationController';
+import { ExecutionCoordinationView } from '../features/execution-coordination/ExecutionCoordinationView';
 import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
@@ -234,6 +248,23 @@ export function AppShell({ services }: { services: AppServices }) {
   const [stageWorkflowMutationPending, setStageWorkflowMutationPending] = useState(false);
   const [stageWorkflowMutationError, setStageWorkflowMutationError] = useState<string | null>(null);
   const [stageWorkflowRetryOperation, setStageWorkflowRetryOperation] = useState<RetriableStageWorkflowOperation | null>(null);
+  const [executionPolicySnapshot, setExecutionPolicySnapshot] = useState<ExecutionPolicySnapshot | null>(null);
+  const [executionPolicyLoading, setExecutionPolicyLoading] = useState(false);
+  const [executionPolicyError, setExecutionPolicyError] = useState<string | null>(null);
+  const [executionPolicyMutationPending, setExecutionPolicyMutationPending] = useState(false);
+  const [executionPolicyMutationError, setExecutionPolicyMutationError] = useState<string | null>(null);
+  const [executionPolicyRetryOperation, setExecutionPolicyRetryOperation] = useState<RetriableExecutionPolicyOperation | null>(null);
+  const [messageBusSnapshot, setMessageBusSnapshot] = useState<MessageBusSnapshot | null>(null);
+  const [messageBusLoading, setMessageBusLoading] = useState(false);
+  const [messageBusError, setMessageBusError] = useState<string | null>(null);
+  const [messageBusSendPending, setMessageBusSendPending] = useState(false);
+  const [messageBusSendError, setMessageBusSendError] = useState<string | null>(null);
+  const [todoSnapshot, setTodoSnapshot] = useState<TodoSnapshot | null>(null);
+  const [todoLoading, setTodoLoading] = useState(false);
+  const [todoError, setTodoError] = useState<string | null>(null);
+  const [todoMutationPending, setTodoMutationPending] = useState(false);
+  const [todoMutationError, setTodoMutationError] = useState<string | null>(null);
+  const [todoRetryInput, setTodoRetryInput] = useState<RetriableTodoMutationInput | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
   const [composerConfigurationVersion, setComposerConfigurationVersion] = useState(0);
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
@@ -291,6 +322,13 @@ export function AppShell({ services }: { services: AppServices }) {
   const stageWorkflowWorkspacePathRef = useRef<string | null>(null);
   const stageWorkflowReadTokenRef = useRef<symbol | null>(null);
   const stageWorkflowMutationTokenRef = useRef<symbol | null>(null);
+  const executionCoordinationWorkspacePathRef = useRef<string | null>(null);
+  const executionPolicyReadTokenRef = useRef<symbol | null>(null);
+  const executionPolicyMutationTokenRef = useRef<symbol | null>(null);
+  const messageBusReadTokenRef = useRef<symbol | null>(null);
+  const messageBusSendTokenRef = useRef<symbol | null>(null);
+  const todoReadTokenRef = useRef<symbol | null>(null);
+  const todoMutationTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
@@ -356,6 +394,14 @@ export function AppShell({ services }: { services: AppServices }) {
   const stageWorkflowController = useMemo(
     () => new StageWorkflowController(services.stageWorkflow),
     [services.stageWorkflow],
+  );
+  const executionCoordinationController = useMemo(
+    () => new ExecutionCoordinationController(
+      services.executionPolicy,
+      services.messageBus,
+      services.todo,
+    ),
+    [services.executionPolicy, services.messageBus, services.todo],
   );
   const activeWorkspace = useMemo(
     () => workspaceCatalog?.projects.find(
@@ -763,17 +809,333 @@ export function AppShell({ services }: { services: AppServices }) {
     if (clearSnapshot) setStageWorkflowSnapshot(null);
   }, [stageWorkflowController]);
 
+  const applyExecutionPolicySnapshot = useCallback((snapshot: ExecutionPolicySnapshot) => {
+    setExecutionPolicySnapshot(snapshot);
+    setExecutionPolicyError(null);
+    setExecutionPolicyMutationError(null);
+    setExecutionPolicyRetryOperation(null);
+  }, []);
+
+  const refreshExecutionPolicy = useCallback(async (): Promise<boolean> => {
+    const workspacePath = executionCoordinationWorkspacePathRef.current;
+    if (!workspacePath) return false;
+    const token = Symbol('execution-policy-read');
+    executionPolicyReadTokenRef.current = token;
+    setExecutionPolicyLoading(true);
+    setExecutionPolicyError(null);
+    try {
+      const snapshot = await executionCoordinationController.refreshPolicy();
+      if (
+        snapshot === null
+        || executionPolicyReadTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== workspacePath
+      ) return false;
+      applyExecutionPolicySnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        executionPolicyReadTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === workspacePath
+      ) {
+        setExecutionPolicyError(String(cause));
+      }
+      return false;
+    } finally {
+      if (executionPolicyReadTokenRef.current === token) {
+        executionPolicyReadTokenRef.current = null;
+        setExecutionPolicyLoading(false);
+      }
+    }
+  }, [applyExecutionPolicySnapshot, executionCoordinationController]);
+
+  const updateExecutionPolicy = useCallback(async (
+    input: UpdateStageExecutionPolicyInput,
+  ): Promise<boolean> => {
+    if (
+      executionPolicyMutationTokenRef.current
+      || input.workspacePath !== executionCoordinationWorkspacePathRef.current
+    ) return false;
+    const token = Symbol('execution-policy-update');
+    executionPolicyMutationTokenRef.current = token;
+    setExecutionPolicyMutationPending(true);
+    setExecutionPolicyMutationError(null);
+    setExecutionPolicyRetryOperation(null);
+    try {
+      const snapshot = await executionCoordinationController.updatePolicy(input);
+      if (
+        snapshot === null
+        || executionPolicyMutationTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== input.workspacePath
+      ) return false;
+      applyExecutionPolicySnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        executionPolicyMutationTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === input.workspacePath
+      ) {
+        setExecutionPolicyMutationError(String(cause));
+      }
+      return false;
+    } finally {
+      if (executionPolicyMutationTokenRef.current === token) {
+        executionPolicyMutationTokenRef.current = null;
+        setExecutionPolicyMutationPending(false);
+      }
+    }
+  }, [applyExecutionPolicySnapshot, executionCoordinationController]);
+
+  const restoreExecutionPolicyDefaults = useCallback(async (
+    input: RestoreExecutionPolicyDefaultsInput,
+  ): Promise<boolean> => {
+    if (
+      executionPolicyMutationTokenRef.current
+      || input.workspacePath !== executionCoordinationWorkspacePathRef.current
+    ) return false;
+    const token = Symbol('execution-policy-restore-defaults');
+    executionPolicyMutationTokenRef.current = token;
+    setExecutionPolicyMutationPending(true);
+    setExecutionPolicyMutationError(null);
+    setExecutionPolicyRetryOperation(null);
+    try {
+      const snapshot = await executionCoordinationController.restorePolicyDefaults(input);
+      if (
+        snapshot === null
+        || executionPolicyMutationTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== input.workspacePath
+      ) return false;
+      applyExecutionPolicySnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        executionPolicyMutationTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === input.workspacePath
+      ) {
+        setExecutionPolicyMutationError(String(cause));
+        setExecutionPolicyRetryOperation(
+          executionCoordinationController.retriablePolicyRestore(input),
+        );
+      }
+      return false;
+    } finally {
+      if (executionPolicyMutationTokenRef.current === token) {
+        executionPolicyMutationTokenRef.current = null;
+        setExecutionPolicyMutationPending(false);
+      }
+    }
+  }, [applyExecutionPolicySnapshot, executionCoordinationController]);
+
+  const retryExecutionPolicy = useCallback(() => {
+    if (executionPolicyRetryOperation?.action === 'restore-defaults') {
+      void restoreExecutionPolicyDefaults(executionPolicyRetryOperation.input);
+    }
+  }, [executionPolicyRetryOperation, restoreExecutionPolicyDefaults]);
+
+  const applyMessageBusSnapshot = useCallback((snapshot: MessageBusSnapshot) => {
+    setMessageBusSnapshot(snapshot);
+    setMessageBusError(null);
+    setMessageBusSendError(null);
+  }, []);
+
+  const refreshMessageBus = useCallback(async (): Promise<boolean> => {
+    const workspacePath = executionCoordinationWorkspacePathRef.current;
+    if (!workspacePath) return false;
+    const token = Symbol('message-bus-read');
+    messageBusReadTokenRef.current = token;
+    setMessageBusLoading(true);
+    setMessageBusError(null);
+    try {
+      const snapshot = await executionCoordinationController.refreshMessages();
+      if (
+        snapshot === null
+        || messageBusReadTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== workspacePath
+      ) return false;
+      applyMessageBusSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        messageBusReadTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === workspacePath
+      ) {
+        setMessageBusError(String(cause));
+      }
+      return false;
+    } finally {
+      if (messageBusReadTokenRef.current === token) {
+        messageBusReadTokenRef.current = null;
+        setMessageBusLoading(false);
+      }
+    }
+  }, [applyMessageBusSnapshot, executionCoordinationController]);
+
+  const sendMessageBusMessage = useCallback(async (input: SendMessageInput): Promise<boolean> => {
+    if (
+      messageBusSendTokenRef.current
+      || input.workspacePath !== executionCoordinationWorkspacePathRef.current
+    ) return false;
+    const token = Symbol('message-bus-send');
+    messageBusSendTokenRef.current = token;
+    setMessageBusSendPending(true);
+    setMessageBusSendError(null);
+    try {
+      const snapshot = await executionCoordinationController.sendMessage(input);
+      if (
+        snapshot === null
+        || messageBusSendTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== input.workspacePath
+      ) return false;
+      applyMessageBusSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        messageBusSendTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === input.workspacePath
+      ) {
+        setMessageBusSendError(String(cause));
+      }
+      return false;
+    } finally {
+      if (messageBusSendTokenRef.current === token) {
+        messageBusSendTokenRef.current = null;
+        setMessageBusSendPending(false);
+      }
+    }
+  }, [applyMessageBusSnapshot, executionCoordinationController]);
+
+  const applyTodoSnapshot = useCallback((snapshot: TodoSnapshot) => {
+    setTodoSnapshot(snapshot);
+    setTodoError(null);
+    setTodoMutationError(null);
+    setTodoRetryInput(null);
+  }, []);
+
+  const refreshTodos = useCallback(async (): Promise<boolean> => {
+    const workspacePath = executionCoordinationWorkspacePathRef.current;
+    if (!workspacePath) return false;
+    const token = Symbol('todo-read');
+    todoReadTokenRef.current = token;
+    setTodoLoading(true);
+    setTodoError(null);
+    try {
+      const snapshot = await executionCoordinationController.refreshTodos();
+      if (
+        snapshot === null
+        || todoReadTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== workspacePath
+      ) return false;
+      applyTodoSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        todoReadTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === workspacePath
+      ) {
+        setTodoError(String(cause));
+      }
+      return false;
+    } finally {
+      if (todoReadTokenRef.current === token) {
+        todoReadTokenRef.current = null;
+        setTodoLoading(false);
+      }
+    }
+  }, [applyTodoSnapshot, executionCoordinationController]);
+
+  const mutateTodo = useCallback(async (input: TodoMutationInput): Promise<boolean> => {
+    if (
+      todoMutationTokenRef.current
+      || input.workspacePath !== executionCoordinationWorkspacePathRef.current
+    ) return false;
+    const token = Symbol(input.action);
+    todoMutationTokenRef.current = token;
+    setTodoMutationPending(true);
+    setTodoMutationError(null);
+    setTodoRetryInput(null);
+    try {
+      const snapshot = await executionCoordinationController.mutateTodo(input);
+      if (
+        snapshot === null
+        || todoMutationTokenRef.current !== token
+        || executionCoordinationWorkspacePathRef.current !== input.workspacePath
+      ) return false;
+      applyTodoSnapshot(snapshot);
+      return true;
+    } catch (cause) {
+      if (
+        todoMutationTokenRef.current === token
+        && executionCoordinationWorkspacePathRef.current === input.workspacePath
+      ) {
+        setTodoMutationError(String(cause));
+        setTodoRetryInput(executionCoordinationController.retriableTodoMutation(input));
+      }
+      return false;
+    } finally {
+      if (todoMutationTokenRef.current === token) {
+        todoMutationTokenRef.current = null;
+        setTodoMutationPending(false);
+      }
+    }
+  }, [applyTodoSnapshot, executionCoordinationController]);
+
+  const retryTodoMutation = useCallback(() => {
+    if (todoRetryInput) void mutateTodo(todoRetryInput);
+  }, [mutateTodo, todoRetryInput]);
+
+  const refreshExecutionCoordination = useCallback(() => {
+    void refreshExecutionPolicy();
+    void refreshMessageBus();
+    void refreshTodos();
+  }, [refreshExecutionPolicy, refreshMessageBus, refreshTodos]);
+
+  const cancelExecutionCoordinationWork = useCallback((clearSnapshots = false) => {
+    executionCoordinationController.cancelAll();
+    executionPolicyReadTokenRef.current = null;
+    executionPolicyMutationTokenRef.current = null;
+    messageBusReadTokenRef.current = null;
+    messageBusSendTokenRef.current = null;
+    todoReadTokenRef.current = null;
+    todoMutationTokenRef.current = null;
+    setExecutionPolicyLoading(false);
+    setExecutionPolicyError(null);
+    setExecutionPolicyMutationPending(false);
+    setExecutionPolicyMutationError(null);
+    setExecutionPolicyRetryOperation(null);
+    setMessageBusLoading(false);
+    setMessageBusError(null);
+    setMessageBusSendPending(false);
+    setMessageBusSendError(null);
+    setTodoLoading(false);
+    setTodoError(null);
+    setTodoMutationPending(false);
+    setTodoMutationError(null);
+    setTodoRetryInput(null);
+    if (clearSnapshots) {
+      setExecutionPolicySnapshot(null);
+      setMessageBusSnapshot(null);
+      setTodoSnapshot(null);
+    }
+  }, [executionCoordinationController]);
+
   const changeSettingsSection = useCallback((section: SettingsSection) => {
     if (section === settingsSection) return;
     if (settingsSection === 'providers') {
       cancelProviderSettingsWork();
     } else if (settingsSection === 'agents') {
       cancelAgentSettingsWork();
-    } else {
+    } else if (settingsSection === 'stages') {
       cancelStageWorkflowWork();
+    } else {
+      cancelExecutionCoordinationWork();
     }
     setSettingsSection(section);
-  }, [cancelAgentSettingsWork, cancelProviderSettingsWork, cancelStageWorkflowWork, settingsSection]);
+  }, [
+    cancelAgentSettingsWork,
+    cancelExecutionCoordinationWork,
+    cancelProviderSettingsWork,
+    cancelStageWorkflowWork,
+    settingsSection,
+  ]);
 
   useEffect(() => {
     if (activeView !== 'settings') return;
@@ -803,6 +1165,27 @@ export function AppShell({ services }: { services: AppServices }) {
     refreshStageWorkflow,
     settingsSection,
     stageWorkflowController,
+  ]);
+
+  useEffect(() => {
+    if (activeView !== 'settings' || settingsSection !== 'execution') return;
+    if (activeWorkspace?.status === 'available') {
+      executionCoordinationWorkspacePathRef.current = activeWorkspace.path;
+      executionCoordinationController.setActiveWorkspace(activeWorkspace.path);
+      refreshExecutionCoordination();
+    } else {
+      executionCoordinationWorkspacePathRef.current = null;
+      executionCoordinationController.setActiveWorkspace(null);
+      cancelExecutionCoordinationWork(true);
+    }
+  }, [
+    activeView,
+    activeWorkspace?.path,
+    activeWorkspace?.status,
+    cancelExecutionCoordinationWork,
+    executionCoordinationController,
+    refreshExecutionCoordination,
+    settingsSection,
   ]);
   const selectedFileNode = useMemo(
     () => fileTreeSnapshot && selectedFilePath
@@ -1303,6 +1686,11 @@ export function AppShell({ services }: { services: AppServices }) {
       stageWorkflowWorkspacePathRef.current = nextStageWorkspacePath;
       stageWorkflowController.setActiveWorkspace(nextStageWorkspacePath);
     }
+    if (nextStageWorkspacePath !== executionCoordinationWorkspacePathRef.current) {
+      cancelExecutionCoordinationWork(true);
+      executionCoordinationWorkspacePathRef.current = nextStageWorkspacePath;
+      executionCoordinationController.setActiveWorkspace(nextStageWorkspacePath);
+    }
     pipelineController.setActiveWorkspacePath(nextActive?.path ?? null);
     conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
     historySearchController.setActiveWorkspacePath(nextActive?.path ?? null);
@@ -1364,7 +1752,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [cancelStageWorkflowWork, chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, fileTreeController, historySearchController, pipelineController, stageWorkflowController, workspaceDocumentController]);
+  }, [cancelExecutionCoordinationWork, cancelStageWorkflowWork, chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, executionCoordinationController, fileTreeController, historySearchController, pipelineController, stageWorkflowController, workspaceDocumentController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -2752,6 +3140,7 @@ export function AppShell({ services }: { services: AppServices }) {
       cancelProviderSettingsWork();
       cancelAgentSettingsWork();
       cancelStageWorkflowWork();
+      cancelExecutionCoordinationWork();
     }
     setActiveView(view);
     if (view !== 'workbench') {
@@ -2759,7 +3148,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setHistorySearchOpen(false);
       setLocatedHistorySegment(null);
     }
-  }, [activeView, cancelAgentSettingsWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
+  }, [activeView, cancelAgentSettingsWork, cancelExecutionCoordinationWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
 
   const toggleHeaderSearch = useCallback(() => {
     if (activeView !== 'workbench') navigateToView('workbench');
@@ -2774,6 +3163,12 @@ export function AppShell({ services }: { services: AppServices }) {
     ?? agentDelegationError
     ?? stageWorkflowError
     ?? stageWorkflowMutationError
+    ?? executionPolicyError
+    ?? executionPolicyMutationError
+    ?? messageBusError
+    ?? messageBusSendError
+    ?? todoError
+    ?? todoMutationError
     ?? workspaceError
     ?? fileTreeError
     ?? pipelineError
@@ -2789,13 +3184,19 @@ export function AppShell({ services }: { services: AppServices }) {
     if (agentDelegationError) setAgentDelegationError(null);
     if (stageWorkflowError) setStageWorkflowError(null);
     if (stageWorkflowMutationError) setStageWorkflowMutationError(null);
+    if (executionPolicyError) setExecutionPolicyError(null);
+    if (executionPolicyMutationError) setExecutionPolicyMutationError(null);
+    if (messageBusError) setMessageBusError(null);
+    if (messageBusSendError) setMessageBusSendError(null);
+    if (todoError) setTodoError(null);
+    if (todoMutationError) setTodoMutationError(null);
     if (workspaceError) setWorkspaceError(null);
     if (fileTreeError) setFileTreeError(null);
     if (pipelineError) setPipelineError(null);
     if (conversationError) setConversationError(null);
     if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [agentDelegationError, agentSettingsError, agentSettingsMutationError, chatStreamingError, conversationError, error, fileTreeError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, stageWorkflowError, stageWorkflowMutationError, workspaceError]);
+  }, [agentDelegationError, agentSettingsError, agentSettingsMutationError, chatStreamingError, conversationError, error, executionPolicyError, executionPolicyMutationError, fileTreeError, messageBusError, messageBusSendError, pipelineError, providerSettingsError, providerSettingsImportError, providerSettingsMutationError, stageWorkflowError, stageWorkflowMutationError, todoError, todoMutationError, workspaceError]);
 
   return (
     <main className="h-screen overflow-hidden bg-[#f7f8fb] text-slate-900">
@@ -2987,7 +3388,7 @@ export function AppShell({ services }: { services: AppServices }) {
                     onClearDelegation={clearAgentDelegation}
                   />
                 </div>
-              ) : (
+              ) : settingsSection === 'stages' ? (
                 <div
                   id="settings-panel-stages"
                   role="tabpanel"
@@ -3006,6 +3407,44 @@ export function AppShell({ services }: { services: AppServices }) {
                     onMutate={mutateStageWorkflow}
                     onRestoreDefaults={restoreStageWorkflowDefaults}
                     onRetryMutation={retryStageWorkflowMutation}
+                  />
+                </div>
+              ) : (
+                <div
+                  id="settings-panel-execution"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-execution"
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <ExecutionCoordinationView
+                    workspacePath={activeWorkspace?.path ?? '未选择工作空间'}
+                    policySnapshot={executionPolicySnapshot}
+                    policyLoading={executionPolicyLoading}
+                    policyError={executionPolicyError}
+                    policyMutationPending={executionPolicyMutationPending}
+                    policyMutationError={executionPolicyMutationError}
+                    policyRetryAvailable={executionPolicyRetryOperation !== null}
+                    messageSnapshot={messageBusSnapshot}
+                    messageLoading={messageBusLoading}
+                    messageError={messageBusError}
+                    messageSendPending={messageBusSendPending}
+                    messageSendError={messageBusSendError}
+                    todoSnapshot={todoSnapshot}
+                    todoLoading={todoLoading}
+                    todoError={todoError}
+                    todoMutationPending={todoMutationPending}
+                    todoMutationError={todoMutationError}
+                    todoRetryAvailable={todoRetryInput !== null}
+                    onRefreshAll={refreshExecutionCoordination}
+                    onRefreshPolicy={() => void refreshExecutionPolicy()}
+                    onUpdatePolicy={updateExecutionPolicy}
+                    onRestorePolicyDefaults={restoreExecutionPolicyDefaults}
+                    onRetryPolicy={retryExecutionPolicy}
+                    onRefreshMessages={() => void refreshMessageBus()}
+                    onSendMessage={sendMessageBusMessage}
+                    onRefreshTodos={() => void refreshTodos()}
+                    onMutateTodo={mutateTodo}
+                    onRetryTodo={retryTodoMutation}
                   />
                 </div>
               )}

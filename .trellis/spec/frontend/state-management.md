@@ -22,6 +22,7 @@
 - `providerSettingsSnapshot`, read/mutation/import pending/error state, a non-secret mutation retry input, and `composerConfigurationVersion` project the A04 settings scope. `ProviderModelSettingsController` owns independent read/mutation/preview/apply epochs, while one injected `MockProviderModelStore` remains canonical for settings, Composer, Turn Queue, and Streaming.
 - `settingsSection`, `agentSettingsSnapshot`, Agent read/mutation/delegation pending/error state, content-free mutation retry input, and the latest simulated receipt project A05. `AgentSettingsController` owns independent epochs; the injected Agent store consumes the same canonical `MockProviderModelStore`.
 - `stageWorkflowSnapshot`, Stage read/mutation pending/error state, and a content-free retry operation project only the active workspace in A06. `StageWorkflowController` owns independent epochs; the injected Stage store consumes the same canonical `MockProviderModelStore`.
+- `executionPolicySnapshot`, `messageBusSnapshot`, and `todoSnapshot` have separate read/mutation pending/error/retry state for A07. `ExecutionCoordinationController` owns six independent epochs while one Mock store consumes the canonical A05 Agent and A06 Stage identity captures.
 - There is no global store or server-state cache.
 
 ## Rules
@@ -49,7 +50,7 @@
 - Workspace changes immediately clear every visible Git projection and invalidate Git requests. Entering or refreshing Git reloads the shared saved store; branch/target/change selection clears stale detail before starting the next request.
 - Git working-tree targets use repository generation; commit targets use full hash. Viewed progress is target-scoped session memory. Selecting another file reloads target review state because selected-change replacement invalidates the review epoch.
 - Navigating away from Git preserves its detached state, Files selection, and stable-node document drafts. Returning to Git performs a canonical refresh without applying unsaved drafts or mutating the inspected branch.
-- Entering settings performs a canonical read only for the remembered active section. Switching sections cancels the section being left and clears its transient pending/error/retry/receipt state; leaving settings cancels Provider, Agent, and Stage controllers. Late success or failure must not update another section/view or notification boundary.
+- Entering settings performs a canonical read only for the remembered active section. Switching sections cancels the section being left and clears its transient pending/error/retry/receipt state; leaving settings cancels Provider, Agent, Stage, and execution-coordination controllers. Late success or failure must not update another section/view or notification boundary.
 - Only non-credential Provider mutations may be retained for explicit retry. `set-credential` remains local to the password input and must never enter AppShell retry state.
 - A successful settings mutation/import replaces the complete snapshot and updates `composerConfigurationVersion`. Composer reload reconciles unavailable cached Models to the canonical default without clearing the AppShell-owned scoped draft.
 - Agent mutations replace one complete detached snapshot. A04 catalog changes appear on the next Agent refresh as fallback/restored effective bindings without changing the Agent preference or revision.
@@ -57,6 +58,8 @@
 - Workspace changes immediately cancel Stage work, clear the old Stage projection, set the controller scope, and load the new workspace only while the Stage section is visible. A late old-workspace result cannot alter loading, data, error, retry, or notifications for the new workspace.
 - Stage mutations replace one complete detached snapshot. A04 catalog changes appear on the next Stage refresh as fallback/restored effective bindings without changing the retained preference or Stage workflow revision.
 - Generic Stage retry retains only content-free toggle/required/reorder/remove operations or restore-defaults. Create/update labels and descriptions remain component-local and require explicit resubmission.
+- Entering `settings/execution` loads Policy, Message Bus, and Todo concurrently with independent tokens. Workspace replacement cancels and clears all three old projections, changes controller scope, and reloads them only while this section remains active.
+- Generic A07 retry retains only Policy restore-defaults and Todo status/remove inputs. Policy path drafts, Message bodies, and Todo create/edit text remain mounted in `ExecutionCoordinationView` and require explicit resubmission.
 - The shared Provider/Model store is an injected Mock domain owner, not a generic frontend global-state library. React always consumes detached snapshots/projections.
 - Add a shared state library only with a source-backed need and update this spec in the same task.
 

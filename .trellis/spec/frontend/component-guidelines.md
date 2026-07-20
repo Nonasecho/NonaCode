@@ -21,7 +21,7 @@
 - Keep composer cwd/mode/attachment options in fixture/service configuration. Model options/default come from the shared Provider/Model store projection. Render them generically; do not put business option arrays in JSX.
 - Provider settings replaces Chat/composer and hides the Pipeline right sidebar. Keep Provider navigation, selected detail, credential status, Models, and import preview in bounded local panes while retaining the workspace sidebar/header.
 - Settings components own selection and form/dialog drafts only. They must not parse import JSON, infer credential status/default fallback, retain a credential for generic retry, or construct Provider/Model business arrays.
-- Settings uses one Header route with `Provider 与 Model`, `Agent 与委派`, and `Stage 与工作流` tabs; it adds no Sidebar destination. Switching tabs keeps the header/sidebar shell and cancels only the section being left.
+- Settings uses one Header route with `Provider 与 Model`, `Agent 与委派`, `Stage 与工作流`, and `执行与协作` tabs; it adds no Sidebar destination. Switching tabs keeps the header/sidebar shell and cancels only the section being left.
 - Agent settings keeps template navigation/detail in bounded local panes and routes/delegation in unframed sections. It renders typed templates/routes/Model options, owns only selection and authored drafts, uses explicit destructive confirmation, and keeps long values locally wrapped or scrollable.
 - Agent capability and receipt copy must say Mock/simulated, session-only, and non-executing. A delegation test must not imply a Model call, Agent run, transcript/queue/tool item, Pipeline, worktree/apply, Message Bus/Todo, or persisted setting.
 - `agent | plan | ask` remain Composer modes, not Agent identities. A05 template controls must not change Composer mode semantics.
@@ -29,6 +29,8 @@
 - Use up/down lucide icon controls with boundary-disabled states for Stage reorder. Remove and restore defaults require explicit in-view confirmation; Escape cancels create/edit/confirmation state while idle.
 - Stage capability copy must say Mock, session-only, and non-executing. Empty, all-disabled, and all-optional workflows remain editable configuration and must not be presented as execution-ready.
 - Long Stage workspace paths, IDs, labels, descriptions, Models, and errors wrap or scroll locally. The Settings root must not gain horizontal overflow at 1024x768 or 1440x900.
+- Execution coordination uses local ARIA `策略 | 消息 | Todo` tabs. React owns only Stage selection, filters, confirmations, and authored drafts; policy legality, current Agent/Stage projection, Todo transitions, and retry eligibility come from typed domain/controller output.
+- A07 copy must say Mock, session-only, and non-executing. Lock only the active domain's repeated operations, require confirmation for restore/remove, retain failed authored Message/Todo/Policy drafts locally, and wrap long paths, identities, messages, Todos, revisions, and errors inside bounded panes.
 - Credential copy must state that A04 records Mock status only. Raw credential/import values must not appear in snapshot text, errors, notifications, or post-success DOM.
 - Keep fixed bottom-surface menus and the composer inside the center viewport. Narrow layouts may scroll the context strip horizontally, but must not increase root width.
 - Both sidebars must have clear panel-toggle controls using `PanelLeft*` / `PanelRight*` style icons, not bare arrows.

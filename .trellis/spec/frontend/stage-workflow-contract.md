@@ -64,7 +64,7 @@ Every mutation and restore input carries `workspacePath`, `expectedRevision`, an
 - A Stage retains `preferredModelId`. If that Model becomes unavailable, reads project the canonical default as `effectiveModelId` with `fallback` without changing Stage revision. Re-enabling the Model restores `available` on the next read.
 - `StageWorkflowController` owns one active workspace plus independent read and mutation epochs. A mutation invalidates older reads. Replaced, cancelled, or cross-workspace success/failure resolves `null`; only current output is validated and cloned.
 - AppShell keeps Stage snapshot/read/mutation/error/retry state separate from Provider and Agent state. Workspace changes clear the old Stage projection immediately. Tab/view changes cancel the section being left and suppress its late notifications.
-- Settings uses one Header route with order and union owned by `src/domain/settingsNavigation.ts`: `providers | agents | stages`. Stage settings replaces Chat/Composer and the Pipeline sidebar while preserving detached workbench and Chat draft state.
+- Settings uses one Header route with order and union owned by `src/domain/settingsNavigation.ts`: `providers | agents | stages | execution`. Stage settings replaces Chat/Composer and the Pipeline sidebar while preserving detached workbench and Chat draft state; A07 projects only its stable Stage identities.
 - Generic retry stores only detached content-free Stage actions or restore-defaults. Authored create/update drafts remain mounted in `StageWorkflowView` and require explicit resubmission.
 - The Stage editor owns only selection, drafts, and confirmations. It uses bounded rail/detail scrolling, icon reorder controls, explicit remove/restore confirmation, Escape cancellation, and Mock/session-only/non-executing copy.
 
@@ -101,7 +101,7 @@ Every mutation and restore input carries `workspacePath`, `expectedRevision`, an
 - Composition: one shared Provider store across A04/A05/Composer/Queue/Streaming/A06, current fallback/restore, and no independent Model catalog.
 - Controller: active-scope guards, malformed output, independent epochs, mutation-driven read invalidation, rapid replacement, cancellation, workspace switch, stale success/failure, and safe retry projection.
 - Component: loading/error/retry/unavailable/empty, CRUD/toggle/required/reorder, fallback, confirmations, Escape cancellation, local draft preservation, pending locks, accessible names/announcements, and bounded long content.
-- AppShell: third-tab lazy reads, section isolation, Header pressed state, Composer/Pipeline exclusion, draft preservation, CRUD/restore, safe retry versus authored resubmit, Model fallback/restore, workspace clearing, and stale tab/view/workspace suppression.
+- AppShell: Stage-tab lazy reads, section isolation from the fourth Execution tab, Header pressed state, Composer/Pipeline exclusion, draft preservation, CRUD/restore, safe retry versus authored resubmit, Model fallback/restore, workspace clearing, and stale tab/view/workspace suppression.
 - Gates: focused A04-A06/AppShell tests, `pnpm check:hardcoding`, full Vitest, production build, `git diff --check`, Trellis task validation, Mock-backed Tauri debug build, and 1440x900/1024x768 real-Chrome checks.
 
 ## 7. Wrong vs Correct
