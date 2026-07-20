@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Use this contract whenever frontend code queries or mutates Pipeline lifecycle state, renders review/reject/retry/complete/apply controls, changes Mock lifecycle fixtures, or coordinates a selected Pipeline across `PipelineService`, `PipelineController`, `AppShell`, and the 420 px right sidebar.
+Use this contract whenever frontend code queries or mutates Pipeline lifecycle state, renders review/reject/retry/complete/apply controls, changes Mock lifecycle fixtures, or coordinates a selected Pipeline across `PipelineService`, `PipelineController`, `AppShell`, and the Pipeline Tool Dock surface.
 
 A03 is a deterministic Mock workflow only. It records lifecycle and Mock Apply receipts in session memory; it does not run an Agent, create a worktree, write workspace files, change Git state, add a Rust command, or imply durable execution. Its fixture-owned run Stage sequence is not A06 editable workspace configuration.
 

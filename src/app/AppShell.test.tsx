@@ -47,6 +47,7 @@ import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtu
 import type { ExecutionPolicySnapshot } from '../domain/executionPolicy';
 import type { MessageBusSnapshot } from '../domain/messageBus';
 import type { TodoSnapshot } from '../domain/todo';
+import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -131,6 +132,150 @@ describe('AppShell', () => {
     await waitFor(() => {
       expect(screen.getByText('即将上线')).toBeInTheDocument();
     });
+  });
+
+  it('preserves Tool Dock order, active surface, width, and collapse across view and workspace changes', async () => {
+    renderAppShell();
+
+    const tools = await screen.findByRole('tab', { name: /工具/ });
+    fireEvent.click(tools);
+    fireEvent.click(screen.getByRole('button', { name: '左移工具标签' }));
+    const separator = screen.getByRole('separator', { name: '调整工具 Dock 宽度' });
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(separator).toHaveAttribute('aria-valuenow', '444');
+    fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '文件' }));
+    await screen.findByRole('tree', { name: 'Mock Project 文件树' });
+    fireEvent.click(screen.getByRole('button', {
+      name: /posix-project.*\/home\/user\/projects\/posix-project/,
+    }));
+    expect(await screen.findByRole('tree', { name: 'posix-project 文件树' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    const dock = await screen.findByLabelText('工具 Dock');
+    const toolsRail = within(dock).getByRole('button', { name: '工具' });
+    expect(toolsRail).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toolsRail);
+
+    expect(within(dock).getAllByRole('tab').map((tab) => tab.id)).toEqual([
+      'tool-dock-tab-tools',
+      'tool-dock-tab-pipelines',
+    ]);
+    expect(within(dock).getByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dock).getByRole('separator', { name: '调整工具 Dock 宽度' })).toHaveAttribute(
+      'aria-valuenow',
+      '444',
+    );
+  });
+
+  it('keeps the newest Tool Dock catalog when the capability adapter is replaced', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    services.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
+      revision: 2,
+      surfaces: toolDockSurfaceCatalogFixture.surfaces.map((surface) => ({
+        ...surface,
+        label: surface.id === 'pipelines' ? '流水线 v2' : surface.label,
+      })),
+    });
+    const staleServices = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    staleServices.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
+      revision: 1,
+      surfaces: toolDockSurfaceCatalogFixture.surfaces.map((surface) => ({
+        ...surface,
+        label: surface.id === 'pipelines' ? '过期流水线' : surface.label,
+      })),
+    });
+
+    const { rerender } = render(<AppShell services={services} />);
+    expect(await screen.findByRole('tab', { name: /流水线 v2/ })).toBeInTheDocument();
+
+    rerender(<AppShell services={{ ...services, capability: staleServices.capability }} />);
+    await waitFor(() => {
+      expect(staleServices.capability.getToolDockSurfaceCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByRole('tab', { name: /流水线 v2/ })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /过期流水线/ })).not.toBeInTheDocument();
+  });
+
+  it('launches existing Files and Git views from the Tools surface without losing Dock selection', async () => {
+    renderAppShell();
+
+    fireEvent.click(await screen.findByRole('tab', { name: /工具/ }));
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /打开文件/ }));
+    expect(await screen.findByRole('tree', { name: 'Mock Project 文件树' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    expect(await screen.findByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /打开 Git 审查/ }));
+    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    expect(await screen.findByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps local Tool Dock interactions isolated from every business mutation boundary', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const mutationSpies = [
+      vi.spyOn(services.workspace, 'add'),
+      vi.spyOn(services.workspace, 'remove'),
+      vi.spyOn(services.workspace, 'setActive'),
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.pipeline, 'mutateLifecycle'),
+      vi.spyOn(services.conversationCatalog, 'select'),
+      vi.spyOn(services.conversationCatalog, 'create'),
+      vi.spyOn(services.conversationCatalog, 'rename'),
+      vi.spyOn(services.conversationCatalog, 'delete'),
+      vi.spyOn(services.conversationCatalog, 'setPinned'),
+      vi.spyOn(services.conversationCatalog, 'setShared'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.fileTree, 'create'),
+      vi.spyOn(services.fileTree, 'rename'),
+      vi.spyOn(services.fileTree, 'delete'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.gitReview, 'setViewed'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.providerModelSettings, 'applyImport'),
+      vi.spyOn(services.agentCatalog, 'mutateCatalog'),
+      vi.spyOn(services.stageWorkflow, 'mutateWorkflow'),
+      vi.spyOn(services.stageWorkflow, 'restoreDefaults'),
+      vi.spyOn(services.executionPolicy, 'updateStagePolicy'),
+      vi.spyOn(services.executionPolicy, 'restorePolicyDefaults'),
+      vi.spyOn(services.messageBus, 'sendMessage'),
+      vi.spyOn(services.todo, 'mutateTodo'),
+    ];
+    render(<AppShell services={services} />);
+    await screen.findByRole('tab', { name: /流水线/ });
+    mutationSpies.forEach((spy) => spy.mockClear());
+
+    fireEvent.click(screen.getByRole('tab', { name: /工具/ }));
+    fireEvent.click(screen.getByRole('button', { name: '左移工具标签' }));
+    fireEvent.keyDown(screen.getByRole('separator', { name: '调整工具 Dock 宽度' }), {
+      key: 'ArrowLeft',
+    });
+    fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
+    fireEvent.click(within(screen.getByLabelText('工具 Dock')).getByRole('button', {
+      name: '工具',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭流水线标签' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭工具标签' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '打开工具标签' })[0]);
+    fireEvent.click(screen.getByRole('menuitem', { name: '流水线' }));
+
+    mutationSpies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
   });
 
   it('opens Provider settings from the header and excludes the Composer and Pipeline sidebar', async () => {

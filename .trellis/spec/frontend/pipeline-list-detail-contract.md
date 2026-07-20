@@ -51,7 +51,7 @@ clearDetailSelection(): void;
 - Components consume typed presentation helpers for Pipeline status, Stage, outcome, source copy, timestamp, and duration. Workflow mappings must not return to component-local maps or comparisons.
 - Pipeline timeline order is immutable recorded run history. It never imports A06 Stage workflow configuration, reorders because Settings changed, or projects A06 preferred Models into existing entries.
 - The Stage timeline renders recorded provider/model/subagent/retry/timing/summary fields. Null ledger fields use explicit unavailable copy; the UI never invents provider/model or claims real Agent execution.
-- The expanded right sidebar remains 420 px and locally scrollable. Long cwd, model, and summary values wrap inside the sidebar and must not create root horizontal overflow.
+- The Pipeline surface fills the expanded Tool Dock, whose session width defaults to 420 px and is bounded to 320-560 px plus the current viewport maximum. Long cwd, model, and summary values wrap or scroll locally and must not create root horizontal overflow.
 
 ## 4. Validation & Error Matrix
 

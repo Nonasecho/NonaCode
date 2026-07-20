@@ -6,12 +6,19 @@ import type {
   RecentThread,
   ToolAction,
 } from '../domain/capability';
+import { assertToolActionCatalog, cloneToolAction } from '../domain/capability';
+import {
+  assertToolDockSurfaceCatalog,
+  cloneToolDockSurfaceCatalog,
+  type ToolDockSurfaceCatalog,
+} from '../domain/toolDock';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import {
   pipelineQuickPromptFixture,
   quickActionFixture,
   recentThreadFixture,
   toolActionFixture,
+  toolDockSurfaceCatalogFixture,
 } from '../mocks/fixtures/capabilityFixtures';
 
 export class MockCapabilityService implements CapabilityService {
@@ -28,7 +35,16 @@ export class MockCapabilityService implements CapabilityService {
     this.runtime.logEvent('capability.getToolActions');
     this.runtime.maybeThrow('capability.getToolActions');
     await this.runtime.delay(30);
-    return toolActionFixture.map((action) => ({ ...action }));
+    assertToolActionCatalog(toolActionFixture);
+    return toolActionFixture.map(cloneToolAction);
+  }
+
+  async getToolDockSurfaceCatalog(): Promise<ToolDockSurfaceCatalog> {
+    this.runtime.logEvent('capability.getToolDockSurfaceCatalog');
+    this.runtime.maybeThrow('capability.getToolDockSurfaceCatalog');
+    await this.runtime.delay(30);
+    assertToolDockSurfaceCatalog(toolDockSurfaceCatalogFixture);
+    return cloneToolDockSurfaceCatalog(toolDockSurfaceCatalogFixture);
   }
 
   async getRecentThreads(): Promise<RecentThread[]> {

@@ -14,6 +14,7 @@ import {
   type PipelineSummary,
 } from '../domain/pipeline';
 import type { QuickAction, ToolAction } from '../domain/capability';
+import type { ToolDockSurfaceCatalog } from '../domain/toolDock';
 import {
   conversationListInput,
   conversationScopedInput,
@@ -158,6 +159,7 @@ import { StageWorkflowView } from '../features/stage-workflow/StageWorkflowView'
 import { ExecutionCoordinationController } from '../features/execution-coordination/ExecutionCoordinationController';
 import { ExecutionCoordinationView } from '../features/execution-coordination/ExecutionCoordinationView';
 import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
+import { useToolDockState } from '../features/tool-dock/useToolDockState';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -282,6 +284,8 @@ export function AppShell({ services }: { services: AppServices }) {
   const [creatingPipeline, setCreatingPipeline] = useState(false);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
   const [toolActions, setToolActions] = useState<ToolAction[]>([]);
+  const [toolDockCatalog, setToolDockCatalog] = useState<ToolDockSurfaceCatalog | null>(null);
+  const toolDock = useToolDockState(toolDockCatalog);
   const [pipelineQuickPrompt, setPipelineQuickPrompt] = useState('');
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversationTotal, setConversationTotal] = useState(0);
@@ -294,7 +298,6 @@ export function AppShell({ services }: { services: AppServices }) {
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
   const [locatedHistorySegment, setLocatedHistorySegment] = useState<HistoryMessageSegment | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
-  const [rightCollapsed, setRightCollapsed] = useState(false);
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -1669,9 +1672,24 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [services.health]);
 
   useEffect(() => {
-    services.capability.getQuickActions().then(setQuickActions).catch(() => {});
-    services.capability.getToolActions().then(setToolActions).catch(() => {});
-    services.capability.getPipelineQuickPrompt().then((p) => setPipelineQuickPrompt(p.prompt)).catch(() => {});
+    let current = true;
+    services.capability.getQuickActions().then((actions) => {
+      if (current) setQuickActions(actions);
+    }).catch(() => {});
+    services.capability.getToolActions().then((actions) => {
+      if (current) setToolActions(actions);
+    }).catch(() => {});
+    services.capability.getToolDockSurfaceCatalog().then((catalog) => {
+      if (current) {
+        setToolDockCatalog((previous) => (
+          previous && catalog.revision < previous.revision ? previous : catalog
+        ));
+      }
+    }).catch(() => {});
+    services.capability.getPipelineQuickPrompt().then((prompt) => {
+      if (current) setPipelineQuickPrompt(prompt.prompt);
+    }).catch(() => {});
+    return () => { current = false; };
   }, [services.capability]);
 
   const applyWorkspaceCatalog = useCallback((catalog: WorkspaceCatalog, epoch: number) => {
@@ -2752,7 +2770,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setPipelineError(null);
       try {
         await pipelineController.create({ cwd: workspacePath, taskSummary });
-        setRightCollapsed(false);
+        toolDock.dispatch({ type: 'set-collapsed', collapsed: false });
         if (activeWorkspacePathRef.current === workspacePath) {
           await refreshPipelines(workspacePath);
         }
@@ -2785,6 +2803,7 @@ export function AppShell({ services }: { services: AppServices }) {
       pipelineController,
       refreshPipelines,
       services.workspace,
+      toolDock.dispatch,
     ],
   );
 
@@ -3294,12 +3313,12 @@ export function AppShell({ services }: { services: AppServices }) {
                   onToolDecision={decideToolCall}
                 />
               ) : (
-                <WorkspaceWelcome rightCollapsed={rightCollapsed} quickActions={quickActions} onQuickAction={updateComposerDraft} />
+                <WorkspaceWelcome rightCollapsed={toolDock.snapshot.collapsed} quickActions={quickActions} onQuickAction={updateComposerDraft} />
               )}
               <ChatComposer
                 controller={chatComposerController}
                 queueController={chatTurnQueueController}
-                rightCollapsed={rightCollapsed}
+                rightCollapsed={toolDock.snapshot.collapsed}
                 workspacePath={activeWorkspace?.status === 'available' ? activeWorkspace.path : null}
                 conversationId={activeConversation?.id ?? null}
                 draft={composerDraft}
@@ -3511,8 +3530,9 @@ export function AppShell({ services }: { services: AppServices }) {
 
         {activeView === 'workbench' ? (
           <RightSidebar
-            collapsed={rightCollapsed}
-            onToggle={() => setRightCollapsed((value) => !value)}
+            dockCatalog={toolDockCatalog}
+            dockSnapshot={toolDock.snapshot}
+            onDockAction={toolDock.dispatch}
             pipelines={pipelines}
             capabilities={pipelineCapabilities}
             loading={pipelinesLoading}
@@ -3539,6 +3559,8 @@ export function AppShell({ services }: { services: AppServices }) {
             onRetryLifecycle={retryPipelineLifecycle}
             onLifecycleAction={mutatePipelineLifecycle}
             onRetryLifecycleMutation={retryPipelineLifecycleMutation}
+            onNavigateToFiles={() => navigateToView('files')}
+            onNavigateToGit={() => navigateToView('git')}
           />
         ) : null}
       </div>

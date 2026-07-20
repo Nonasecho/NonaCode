@@ -47,7 +47,8 @@
     "07-19-mock-provider-model-settings",
     "07-20-mock-agent-settings",
     "07-20-mock-stage-workflow-editor",
-    "07-20-mock-execution-policy-controls"
+    "07-20-mock-execution-policy-controls",
+    "07-20-mock-tool-dock-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

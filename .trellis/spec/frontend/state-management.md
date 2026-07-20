@@ -6,7 +6,7 @@
 - `health` stores the latest `health_check` response.
 - `error` stores a displayable command error string.
 - `activeWorkspacePath` stores the selected workspace; `activeWorkspace` is derived from the static workspace catalog.
-- `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the right sidebar.
+- `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the Pipeline Dock surface.
 - `selectedPipelineId`, `pipelineDetailOpen`, `pipelineDetail`, `pipelineDetailLoading`, and `pipelineDetailError` project the selected read-only Pipeline detail. `PipelineController` owns independent list/detail epochs and adapter capability metadata.
 - `pipelineLifecycle`, lifecycle loading/error, mutation pending/error, and the retained retry input project only the selected Pipeline. `PipelineController` owns independent lifecycle read/mutation epochs; `MockPipelineService` remains canonical.
 - `composerDrafts` stores unsent text by `(workspacePath, conversationId)` scope; `ChatComposer` separately caches validated cwd/model/mode/attachments by the same domain scope key.
@@ -15,7 +15,8 @@
 - `queueSnapshot`, `queueActionItemId`, and `queueResumePending` project only the active scope. `MockChatTurnQueueService` owns canonical FIFO/paused state, while `queueDrainScopesRef` prevents more than one drain flight per scope.
 - `chatContextState` and `chatContextActionPending` project only the active scope. `MockChatContextService` owns generation/checkpoints/pending state, `ChatContextController` owns list/action/follow epochs, and `contextCompactionScopesRef` keeps one compaction flight per scope.
 - `responseActive` may remain true internally through the terminal-to-context transition so queue drain cannot race. `assistantResponseActive` is derived from the live message and is the value passed to the composer for queue/stop rendering.
-- `creatingPipeline` belongs only to the Right Sidebar Pipeline workflow; Chat composer send state is feature-local and must not create a Pipeline.
+- `toolDockSnapshot` is session-local AppShell presentation state. It preserves open order, active surface, collapse, and width across workbench/view and workspace changes, but is never persisted or copied into domain stores.
+- `creatingPipeline` belongs only to the Pipeline Dock surface workflow; Chat composer send state is feature-local and must not create a Pipeline.
 - `fileTreeSnapshot`, `selectedFilePath`, `fileTreeLoading`, `fileTreeMutation`, and `fileTreeError` project only the active Files workspace. `FileTreeController` owns independent read/mutation epochs.
 - `workspaceDocument`, load/save/error state, and `workspaceDocumentDrafts` project the selected file. `WorkspaceDocumentController` owns independent load/save epochs; `MockWorkspaceFileStore` is canonical for both trees and documents.
 - `gitRepository`, `gitHistory`, `gitTarget`, `gitSelectedChangeId`, `gitDiff`, and `gitReview` project the active Git inspection scope. `WorkspaceGitController` owns independent repository/history/diff/review epochs; AppShell request tokens keep replaced loading flags isolated.
@@ -28,6 +29,7 @@
 ## Rules
 
 - Prefer local state until state is shared across multiple screens or workflows.
+- Route Tool Dock initialize/reconcile, activate, open, close, move, collapse, and resize through the pure domain reducer. Workspace and view changes must not reset it, and catalog reconciliation must not reopen a user-closed surface.
 - Keep IPC response data typed and immutable from the rendering perspective.
 - Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
 - Workspace changes clear Pipeline selection/detail and invalidate both list and detail requests. Rapid detail selection uses a detail-only epoch, so it cannot invalidate or be validated by an unrelated list refresh.

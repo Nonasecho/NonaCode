@@ -6,21 +6,22 @@ import type {
   PipelineSummary,
 } from '../domain/pipeline';
 import type { ToolAction } from '../domain/capability';
+import type {
+  ToolDockAction,
+  ToolDockSnapshot,
+  ToolDockSurfaceCatalog,
+  ToolDockSurfaceId,
+} from '../domain/toolDock';
 import type { Workspace } from '../domain/workspace';
-import {
-  ListChecks,
-  Loader2,
-  PanelRightClose,
-  PanelRightOpen,
-  Plus,
-  RefreshCw,
-} from 'lucide-react';
+import { FolderOpen, Loader2, Plus, RefreshCw, Wrench } from 'lucide-react';
 import { PipelinePanel } from '../features/pipeline/PipelinePanel';
+import { ToolDockView } from '../features/tool-dock/ToolDockView';
 import { ToolActionButton } from './common';
 
 export function RightSidebar({
-  collapsed,
-  onToggle,
+  dockCatalog,
+  dockSnapshot,
+  onDockAction,
   pipelines,
   capabilities,
   loading,
@@ -47,9 +48,12 @@ export function RightSidebar({
   onRetryLifecycle,
   onLifecycleAction,
   onRetryLifecycleMutation,
+  onNavigateToFiles,
+  onNavigateToGit,
 }: {
-  collapsed: boolean;
-  onToggle: () => void;
+  dockCatalog: ToolDockSurfaceCatalog | null;
+  dockSnapshot: ToolDockSnapshot;
+  onDockAction: (action: ToolDockAction) => void;
   pipelines: PipelineSummary[];
   capabilities: PipelineCapabilities;
   loading: boolean;
@@ -76,67 +80,147 @@ export function RightSidebar({
   onRetryLifecycle: () => void;
   onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
   onRetryLifecycleMutation: () => void;
+  onNavigateToFiles: () => void;
+  onNavigateToGit: () => void;
 }) {
-  if (collapsed) {
+  function renderSurface(surfaceId: ToolDockSurfaceId) {
+    switch (surfaceId) {
+      case 'pipelines':
+        return (
+          <PipelineDockSurface
+            pipelines={pipelines}
+            capabilities={capabilities}
+            loading={loading}
+            error={error}
+            selectedPipelineId={selectedPipelineId}
+            detailOpen={detailOpen}
+            pipelineDetail={pipelineDetail}
+            detailLoading={detailLoading}
+            detailError={detailError}
+            pipelineLifecycle={pipelineLifecycle}
+            lifecycleLoading={lifecycleLoading}
+            lifecycleError={lifecycleError}
+            lifecycleMutationPending={lifecycleMutationPending}
+            lifecycleMutationError={lifecycleMutationError}
+            creatingPipeline={creatingPipeline}
+            creationDisabled={creationDisabled}
+            activeWorkspace={activeWorkspace}
+            onRefresh={onRefresh}
+            onCreatePipeline={onCreatePipeline}
+            onSelectPipeline={onSelectPipeline}
+            onCloseDetail={onCloseDetail}
+            onRetryDetail={onRetryDetail}
+            onRetryLifecycle={onRetryLifecycle}
+            onLifecycleAction={onLifecycleAction}
+            onRetryLifecycleMutation={onRetryLifecycleMutation}
+          />
+        );
+      case 'tools':
+        return (
+          <ToolLauncherSurface
+            activeWorkspace={activeWorkspace}
+            toolActions={toolActions}
+            onNavigateToFiles={onNavigateToFiles}
+            onNavigateToGit={onNavigateToGit}
+          />
+        );
+      default:
+        return assertNever(surfaceId);
+    }
+  }
+
+  if (!dockCatalog || dockSnapshot.catalogRevision === 0) {
     return (
-      <aside className="flex h-full w-[64px] shrink-0 flex-col items-center border-l border-slate-200 bg-white py-4">
-        <button className="panel-toggle" onClick={onToggle} aria-label="展开右侧栏">
-          <PanelRightOpen size={18} />
-        </button>
-        <div className="mt-6 flex flex-col gap-2">
-          <PipelineRailButton count={pipelines.length} />
-          {toolActions.slice(0, 4).map((tool) => (
-            <ToolActionButton key={tool.title} tool={tool} />
-          ))}
-        </div>
-        <button
-          className="mt-auto flex h-10 w-10 items-center justify-center rounded-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-          onClick={onCreatePipeline}
-          disabled={creatingPipeline || creationDisabled}
-          aria-label="创建任务流水线"
-        >
-          <Plus size={19} />
-        </button>
+      <aside
+        aria-label="工具 Dock"
+        data-tool-dock-version="t01"
+        className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-200 bg-white"
+      >
+        {renderSurface('pipelines')}
       </aside>
     );
   }
 
   return (
-    <aside className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-200 bg-white">
-      <div className="flex h-[84px] items-center justify-between px-6">
-        <button className="panel-toggle" onClick={onToggle} aria-label="收起右侧栏">
-          <PanelRightClose size={18} />
-        </button>
-        <div className="flex items-center gap-2">
+    <ToolDockView
+      catalog={dockCatalog}
+      snapshot={dockSnapshot}
+      badges={{ pipelines: pipelines.length }}
+      onAction={onDockAction}
+      renderSurface={renderSurface}
+    />
+  );
+}
+
+function PipelineDockSurface({
+  pipelines,
+  capabilities,
+  loading,
+  error,
+  selectedPipelineId,
+  detailOpen,
+  pipelineDetail,
+  detailLoading,
+  detailError,
+  pipelineLifecycle,
+  lifecycleLoading,
+  lifecycleError,
+  lifecycleMutationPending,
+  lifecycleMutationError,
+  creatingPipeline,
+  creationDisabled,
+  activeWorkspace,
+  onRefresh,
+  onCreatePipeline,
+  onSelectPipeline,
+  onCloseDetail,
+  onRetryDetail,
+  onRetryLifecycle,
+  onLifecycleAction,
+  onRetryLifecycleMutation,
+}: Omit<Parameters<typeof RightSidebar>[0],
+  | 'dockCatalog'
+  | 'dockSnapshot'
+  | 'onDockAction'
+  | 'toolActions'
+  | 'onNavigateToFiles'
+  | 'onNavigateToGit'
+>) {
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5">
+        <p className="min-w-0 truncate text-[12px] text-slate-500" title={activeWorkspace?.path}>
+          {activeWorkspace ? `${activeWorkspace.name} 的进行中任务` : '正在加载工作空间'}
+        </p>
+        <div className="flex shrink-0 items-center gap-2">
           <button
+            type="button"
             className="icon-button"
             onClick={onRefresh}
             disabled={!activeWorkspace || loading}
             aria-label="刷新任务流水线"
+            title="刷新任务流水线"
           >
             <RefreshCw size={18} />
           </button>
           <button
+            type="button"
             className="icon-button"
             onClick={onCreatePipeline}
             disabled={creatingPipeline || creationDisabled}
             aria-label="创建任务流水线"
+            title="创建任务流水线"
           >
             {creatingPipeline ? <Loader2 className="animate-spin" size={18} /> : <Plus size={20} />}
           </button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
-        <p className="mb-4 truncate text-[12px] text-slate-500" title={activeWorkspace?.path}>
-          {activeWorkspace ? `${activeWorkspace.name} 的进行中任务` : '正在加载工作空间'}
-        </p>
-
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-5">
         {error ? (
-          <div className="mb-4 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+          <div className="mb-4 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" role="alert">
             {error}
           </div>
         ) : null}
-
         <PipelinePanel
           capabilities={capabilities}
           pipelines={pipelines}
@@ -161,36 +245,71 @@ export function RightSidebar({
           creatingPipeline={creatingPipeline}
           creationDisabled={creationDisabled}
         />
-
-        <div className="mt-7 border-t border-slate-200 pt-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-[13px] font-semibold text-slate-800">可用工具</h3>
-            <span className="text-[11px] text-slate-400">{toolActions.length}</span>
-          </div>
-          <div className="space-y-2">
-            {toolActions.slice(0, 4).map((tool) => (
-              <ToolActionButton key={tool.title} tool={tool} />
-            ))}
-          </div>
-        </div>
       </div>
-    </aside>
+    </div>
   );
 }
 
-function PipelineRailButton({ count }: { count: number }) {
+function ToolLauncherSurface({
+  activeWorkspace,
+  toolActions,
+  onNavigateToFiles,
+  onNavigateToGit,
+}: {
+  activeWorkspace: Workspace | null;
+  toolActions: ToolAction[];
+  onNavigateToFiles: () => void;
+  onNavigateToGit: () => void;
+}) {
+  function handleToolAction(action: ToolAction) {
+    switch (action.target) {
+      case 'files':
+        onNavigateToFiles();
+        return;
+      case 'git':
+        onNavigateToGit();
+        return;
+      default:
+        assertNever(action.target);
+    }
+  }
+
   return (
-    <button
-      className="relative flex h-10 w-10 items-center justify-center rounded-[10px] bg-slate-900 text-white shadow-sm"
-      title="任务流水线"
-      aria-label="任务流水线"
-    >
-      <ListChecks size={18} />
-      {count > 0 ? (
-        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-semibold text-white">
-          {count > 9 ? '9+' : count}
-        </span>
-      ) : null}
-    </button>
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-100 px-5">
+        <Wrench size={17} className="text-slate-600" />
+        <div className="min-w-0">
+          <h2 className="truncate text-[14px] font-semibold text-slate-900">工具</h2>
+          <p className="truncate text-[11px] text-slate-500" title={activeWorkspace?.path}>
+            {activeWorkspace?.name ?? '当前工作空间'}
+          </p>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-[12px] font-semibold text-slate-700">已就绪</h3>
+          <span className="text-[11px] text-slate-400">{toolActions.length}</span>
+        </div>
+        <div className="space-y-2">
+          {toolActions.map((tool) => (
+            <ToolActionButton
+              key={tool.id}
+              tool={tool}
+              onClick={() => handleToolAction(tool)}
+            />
+          ))}
+        </div>
+        {toolActions.length === 0 ? (
+          <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center text-slate-400">
+            <FolderOpen size={22} />
+            <p className="text-[12px]">暂无可用工具</p>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled Tool Dock value: ${String(value)}`);
 }

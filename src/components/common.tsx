@@ -104,11 +104,22 @@ export function SectionTitle({
   );
 }
 
-export function ToolActionButton({ tool }: { tool: import('../domain/capability').ToolAction }) {
+export function ToolActionButton({
+  tool,
+  onClick,
+}: {
+  tool: import('../domain/capability').ToolAction;
+  onClick?: () => void;
+}) {
   const Icon = tool.icon;
 
   return (
-    <button className="flex h-[62px] w-full items-center gap-4 rounded-[8px] border border-slate-200 bg-white px-4 text-left transition hover:border-slate-300 hover:bg-slate-50">
+    <button
+      type="button"
+      className="flex h-[62px] w-full items-center gap-4 rounded-[8px] border border-slate-200 bg-white px-4 text-left outline-none transition hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-sky-300"
+      onClick={onClick}
+      title={tool.title}
+    >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-slate-100 text-slate-600">
         <Icon size={19} />
       </span>

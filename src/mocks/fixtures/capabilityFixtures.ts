@@ -2,11 +2,7 @@ import {
   Box,
   FilePlus2,
   GitBranch,
-  Globe2,
-  KeyRound,
-  Cpu,
   Lightbulb,
-  Terminal,
   Wrench,
 } from 'lucide-react';
 import type {
@@ -15,6 +11,7 @@ import type {
   RecentThread,
   ToolAction,
 } from '../../domain/capability';
+import type { ToolDockSurfaceCatalog } from '../../domain/toolDock';
 
 export const quickActionFixture: QuickAction[] = [
   {
@@ -41,13 +38,47 @@ export const quickActionFixture: QuickAction[] = [
 ];
 
 export const toolActionFixture: ToolAction[] = [
-  { title: '新建终端', subtitle: '运行命令和脚本', icon: Terminal },
-  { title: '新建文件树', subtitle: '浏览和管理项目文件', icon: FilePlus2 },
-  { title: '新建审查', subtitle: '查看代码变更和提交历史', icon: GitBranch },
-  { title: '新建内网穿透', subtitle: '通过 Gateway 暴露 HTTP 服务', icon: Globe2 },
-  { title: '新建 SSH 连接', subtitle: '启动交互式 SSH 终端并关联项目主机', icon: KeyRound },
-  { title: '后台任务', subtitle: '查看和管理后台进程', icon: Cpu },
+  {
+    id: 'files',
+    title: '打开文件',
+    subtitle: '浏览和管理项目文件',
+    target: 'files',
+    icon: FilePlus2,
+  },
+  {
+    id: 'git-review',
+    title: '打开 Git 审查',
+    subtitle: '查看代码变更和提交历史',
+    target: 'git',
+    icon: GitBranch,
+  },
 ];
+
+export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
+  revision: 1,
+  surfaces: [
+    {
+      id: 'pipelines',
+      label: '流水线',
+      description: '查看当前工作空间的任务流水线',
+      icon: 'pipelines',
+      kind: 'pipeline',
+      defaultOrder: 0,
+      defaultOpen: true,
+      defaultActive: true,
+    },
+    {
+      id: 'tools',
+      label: '工具',
+      description: '打开已就绪的工作空间工具',
+      icon: 'tools',
+      kind: 'launcher',
+      defaultOrder: 1,
+      defaultOpen: true,
+      defaultActive: false,
+    },
+  ],
+};
 
 export const recentThreadFixture: RecentThread[] = [
   { title: '为什么还有个未跟踪的文件' },

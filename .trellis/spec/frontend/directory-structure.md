@@ -35,7 +35,7 @@ src/
 - `src/features/files/**`: FileTreeController plus the recursive Files view; no fixture or host-filesystem ownership.
 - `src/domain/pipeline.ts` and `src/domain/pipelinePresentation.ts`: Pipeline ledger/lifecycle DTOs, validation, cloning, legal action catalogs, and typed UI copy; no React, fixture, Tauri, filesystem, or Git ownership.
 - `src/mocks/fixtures/pipelineFixture.ts` and `src/services/MockPipelineService.ts`: aligned Pipeline details/lifecycle policies plus the canonical deterministic in-memory lifecycle state machine.
-- `src/features/pipeline/**`: request-epoch controller and the 420 px list/detail/lifecycle presentation. It consumes validated actions and owns no Stage sequence, provider/model catalog, worktree policy, or external mutation.
+- `src/features/pipeline/**`: request-epoch controller and the list/detail/lifecycle presentation rendered inside the Pipeline Dock surface. It consumes validated actions and owns no Dock layout, Stage sequence, provider/model catalog, worktree policy, or external mutation.
 - `src/app/AppShell.tsx`: selected lifecycle loading/mutation/retry projection and Apply confirmation; atomic result projection belongs here rather than `PipelinePanel`.
 - `src/mocks/fixtures/fileTreeFixtures.ts`: seeded file-tree business objects and runtime node factory.
 - `src/domain/workspaceDocument.ts` and `src/contracts/WorkspaceDocumentService.ts`: content DTO/validation and replaceable load/save port.
@@ -58,6 +58,9 @@ src/
 - `src/domain/executionPolicy.ts`, `src/domain/messageBus.ts`, `src/domain/todo.ts`, and their separate service contracts: A07 DTOs, bounds, exhaustive mutations, detached validation, and replaceable Mock-only ports.
 - `src/mocks/fixtures/executionCoordinationFixtures.ts`, `src/mocks/MockExecutionCoordinationStore.ts`, and `src/services/MockExecutionCoordinationService.ts`: fixture-owned defaults/history/Todos plus three independently revisioned workspace maps projected from the canonical A05/A06 stores.
 - `src/features/execution-coordination/**`, `src/features/settings/SettingsSectionTabs.tsx`, and `src/app/AppShell.tsx`: six-epoch controller, bounded local Policy/Message/Todo tabs, fourth Settings section, scoped retries, and section/view/workspace cancellation.
+- `src/domain/toolDock.ts`, `src/contracts/CapabilityService.ts`, `src/mocks/fixtures/capabilityFixtures.ts`, and `src/services/MockCapabilityService.ts`: validated Dock surface/catalog/snapshot contracts plus the replaceable, runtime-driven, detached Mock catalog boundary.
+- `src/features/tool-dock/**`: session-local catalog reconciliation, exhaustive Dock transitions, ARIA tabs/panels, closed-surface opener, collapsed rail, reorder, and bounded resize. It owns no Pipeline, Files, Git, process, network, or persistence behavior.
+- `src/app/AppShell.tsx` owns the Dock hook above workbench composition so layout state survives view and workspace changes; `src/components/RightSidebar.tsx` adapts only the existing Pipeline surface and Files/Git launch callbacks.
 - `src/shared/markdown/**`: the one strict Markdown/Mermaid renderer imported by Chat and Files.
 - `src/services/Tauri*.ts`: approved legacy Tauri service entry points; they invoke wire DTOs and return mapped domain data.
 - `src/services/TauriPipelineService.ts`: ledger commands only; lifecycle methods return `UNSUPPORTED_OPERATION` before invoke and must not gain placeholder lifecycle commands.
