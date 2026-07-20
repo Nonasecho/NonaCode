@@ -25,6 +25,7 @@ import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
+import { MockTunnelService } from '../services/MockTunnelService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -84,6 +85,7 @@ describe('createAppServices', () => {
     expect(services.todo).toBe(services.executionPolicy);
     expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
     expect(services.backgroundJobs).toBe(services.terminal);
+    expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -125,6 +127,7 @@ describe('createAppServices', () => {
     expect(services.todo).toBe(services.executionPolicy);
     expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
     expect(services.backgroundJobs).toBe(services.terminal);
+    expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });

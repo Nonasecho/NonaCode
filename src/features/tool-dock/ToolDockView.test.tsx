@@ -61,7 +61,7 @@ describe('ToolDockView', () => {
     await waitFor(() => expect(openers[0]).toHaveFocus());
     fireEvent.click(openers[0]);
     const menu = screen.getByRole('menu', { name: '可打开的工具标签' });
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(4);
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(5);
     fireEvent.click(within(menu).getByRole('menuitem', { name: '流水线' }));
     expect(await screen.findByRole('tab', { name: /流水线/ })).toHaveAttribute('aria-selected', 'true');
     expect(pipelines).not.toBeInTheDocument();
@@ -154,6 +154,17 @@ describe('ToolDockView', () => {
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
+  });
+
+  it('renders the Local Tunnel icon and active badge through stable metadata', async () => {
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: '打开工具标签' });
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Local Tunnel' }));
+
+    const tunnelTab = await screen.findByRole('tab', { name: /Local Tunnel/ });
+    expect(tunnelTab).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('tunnel content');
   });
 
   it('computes responsive maximum widths without exceeding domain bounds', () => {

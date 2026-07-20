@@ -1,12 +1,12 @@
 import { AppError } from '../shared/types';
 
-export const TOOL_DOCK_SURFACE_IDS = ['pipelines', 'tools', 'terminal', 'jobs'] as const;
+export const TOOL_DOCK_SURFACE_IDS = ['pipelines', 'tools', 'terminal', 'jobs', 'tunnel'] as const;
 export type ToolDockSurfaceId = (typeof TOOL_DOCK_SURFACE_IDS)[number];
 
-export const TOOL_DOCK_SURFACE_ICON_KEYS = ['pipelines', 'tools', 'terminal', 'jobs'] as const;
+export const TOOL_DOCK_SURFACE_ICON_KEYS = ['pipelines', 'tools', 'terminal', 'jobs', 'tunnel'] as const;
 export type ToolDockSurfaceIconKey = (typeof TOOL_DOCK_SURFACE_ICON_KEYS)[number];
 
-export const TOOL_DOCK_SURFACE_KINDS = ['pipeline', 'launcher', 'terminal', 'background-jobs'] as const;
+export const TOOL_DOCK_SURFACE_KINDS = ['pipeline', 'launcher', 'terminal', 'background-jobs', 'local-tunnel'] as const;
 export type ToolDockSurfaceKind = (typeof TOOL_DOCK_SURFACE_KINDS)[number];
 
 export const TOOL_DOCK_MIN_WIDTH = 320;

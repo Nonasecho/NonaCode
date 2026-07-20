@@ -13,6 +13,9 @@ import { RightSidebar } from './RightSidebar';
 import type { TerminalJobsState } from '../shared/terminalJobsState';
 import { createTerminalJobsFixture } from '../mocks/fixtures/terminalJobsFixtures';
 import { backgroundJobCapabilities, terminalCapabilities } from '../domain/terminalJobs';
+import { tunnelCapabilities } from '../domain/tunnel';
+import { createTunnelFixture } from '../mocks/fixtures/tunnelFixtures';
+import type { TunnelState } from '../features/tunnel/useTunnelState';
 
 describe('RightSidebar Tool Dock adapter', () => {
   it('keeps the Pipeline surface visible while the async catalog is loading', () => {
@@ -92,6 +95,59 @@ describe('RightSidebar Tool Dock adapter', () => {
     expect(screen.getByRole('tab', { name: /后台任务/ })).toHaveTextContent('1');
     expect(jobsView.container).not.toHaveTextContent(/Tunnel|SSH|Gateway|Remote WebUI/i);
   });
+
+  it('adapts the Local Tunnel surface and projects an active-only badge', () => {
+    const fixture = createTunnelFixture('/mock/workspace');
+    const tunnelState = tunnelStateFixture({
+      snapshot: {
+        workspacePath: '/mock/workspace',
+        revision: fixture.revision,
+        capabilities: { ...tunnelCapabilities },
+        tunnel: fixture.tunnel,
+      },
+      activeCount: 1,
+    });
+    const view = renderRightSidebar({
+      dockCatalog: toolDockSurfaceCatalogFixture,
+      dockSnapshot: {
+        ...createToolDockSnapshot(toolDockSurfaceCatalogFixture),
+        openSurfaceIds: ['tunnel'],
+        activeSurfaceId: 'tunnel',
+      },
+      tunnelState,
+    });
+
+    expect(screen.getByRole('heading', { name: 'Local Tunnel' })).toBeInTheDocument();
+    expect(screen.getByText('https://local-tunnel.preview.invalid/tunnel-fixture-active')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Local Tunnel/ })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: '停止 Local Tunnel' })).toBeEnabled();
+
+    view.unmount();
+    renderRightSidebar({
+      dockCatalog: toolDockSurfaceCatalogFixture,
+      dockSnapshot: {
+        ...createToolDockSnapshot(toolDockSurfaceCatalogFixture),
+        openSurfaceIds: ['tunnel'],
+        activeSurfaceId: 'tunnel',
+      },
+      tunnelState: tunnelStateFixture({
+        snapshot: {
+          workspacePath: '/mock/workspace',
+          revision: 2,
+          capabilities: { ...tunnelCapabilities },
+          tunnel: {
+            ...fixture.tunnel!,
+            status: 'stopped',
+            updatedAt: '2026-07-18T00:01:00.000Z',
+            stoppedAt: '2026-07-18T00:01:00.000Z',
+          },
+        },
+        activeCount: 0,
+      }),
+    });
+    expect(screen.getByRole('tab', { name: 'Local Tunnel' }).textContent).toBe('Local Tunnel');
+    expect(screen.queryByRole('button', { name: '停止 Local Tunnel' })).not.toBeInTheDocument();
+  });
 });
 
 function renderRightSidebar(
@@ -131,6 +187,7 @@ function renderRightSidebar(
       lastOpenedAt: null,
     },
     terminalJobsState: terminalJobsStateFixture(),
+    tunnelState: tunnelStateFixture(),
     toolActions: toolActionFixture,
     onRefresh: vi.fn(),
     onCreatePipeline: vi.fn(),
@@ -145,6 +202,22 @@ function renderRightSidebar(
     ...overrides,
   };
   return render(<RightSidebar {...props} />);
+}
+
+function tunnelStateFixture(overrides: Partial<TunnelState> = {}): TunnelState {
+  return {
+    workspacePath: '/mock/workspace',
+    snapshot: null,
+    loading: false,
+    error: null,
+    mutationPending: null,
+    mutationError: null,
+    activeCount: 0,
+    refresh: vi.fn().mockResolvedValue(false),
+    createTunnel: vi.fn().mockResolvedValue(false),
+    stopTunnel: vi.fn().mockResolvedValue(false),
+    ...overrides,
+  };
 }
 
 function terminalJobsStateFixture(overrides: Partial<TerminalJobsState> = {}): TerminalJobsState {

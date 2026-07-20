@@ -7,6 +7,7 @@
 - `useState` holds loading result and error state.
 - `src/features/tool-dock/useToolDockState.ts` owns session-local Tool Dock presentation state. It reconciles validated catalog arrival and delegates every transition to the pure domain reducer; it performs no I/O or persistence.
 - `src/features/terminal-jobs/useTerminalJobsState.ts` owns the workspace-scoped T02 projection over separate Terminal and Background Job ports. It delegates scope/race validation to a four-epoch controller while the shared Mock store remains canonical.
+- `src/features/tunnel/useTunnelState.ts` owns the workspace-scoped T03 projection over `TunnelService`. It delegates independent read/mutation epochs to `TunnelController` while `MockTunnelStore` remains canonical.
 
 ## Rules
 
@@ -19,6 +20,8 @@
 - On workspace/service replacement, clear old Terminal and Job projection immediately, cancel all four epochs, then load both domains independently. A late success or failure must not update the replacement scope.
 - Keep Terminal and Job read/mutation pending and errors independent. Keep authored Terminal input and Job commands in their components; the hook retains no command text for generic retry.
 - Components clear authored drafts on `workspacePath` replacement. Enable create/start/mutations only after a complete snapshot exists, and keep same-domain refresh and mutation controls mutually locked.
+- Mount `useTunnelState` above Dock surface selection. On workspace/service replacement, clear the old Tunnel snapshot and pending/error projection immediately, cancel both epochs, and load the replacement scope.
+- Keep Tunnel read/mutation pending and errors independent. Derive the active badge from the validated snapshot, retain no authored port in the hook, and require a complete current snapshot before create or stop.
 
 ## Anti-Patterns
 

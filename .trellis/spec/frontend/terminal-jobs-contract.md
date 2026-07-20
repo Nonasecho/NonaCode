@@ -81,7 +81,7 @@ The two Dock surfaces render unavailable, loading, focused read error/retry, val
 
 ### Tool Dock Integration
 
-Tool Dock catalog revision 2 appends stable `terminal` and `jobs` surfaces after `pipelines` and `tools`. Both are default closed. Revision-zero initialization opens only the original T01 defaults, while revision-1 reconciliation preserves the user's open/order choices and leaves T02 surfaces discoverable through the existing opener.
+Tool Dock catalog revision 3 appends stable `terminal` and `jobs` surfaces after `pipelines` and `tools`, followed by the T03 `tunnel` surface. All three are default closed. Revision-zero initialization opens only the original T01 defaults, while reconciliation preserves the user's open/order choices and leaves T02/T03 surfaces discoverable through the existing opener.
 
 `RightSidebar` adapts `terminal` and `jobs` to the shared hook state. The Jobs badge is the running count from the current validated workspace snapshot. Dock actions do not mutate Terminal/Job state, and Terminal/Job actions do not cross Pipeline, Files/Git, Chat, Settings, execution coordination, platform, or native boundaries.
 
@@ -112,7 +112,7 @@ Tool Dock catalog revision 2 appends stable `terminal` and `jobs` surfaces after
 - Domain/store/service: complete invalid-shape matrix, detached values, workspace isolation, independent revisions, every mutation, stale/illegal inputs, deterministic IDs/time/output, runtime event privacy, reset during delay, and atomic failures.
 - Controller/hook: four-epoch independence, workspace/service replacement, obsolete success/failure suppression, canonical restoration, selection reconciliation, focused retries, and independent pending/error state.
 - Components: loading/error/retry/empty/unavailable, create/start/select, known and unknown output, resize bounds, every status, stop code 130, close fallback, authored failure/resubmit, accessible controls, and long local overflow.
-- Dock/AppShell: revision-2 catalog, stable IDs/icons/kinds, default-closed migration, opener access, running badge, T01 preservation, and no unrelated service calls.
+- Dock/AppShell: revision-3 catalog (including the T02 revision-2 migration), stable IDs/icons/kinds, default-closed migration, opener access, running badge, T01 preservation, and no unrelated service calls.
 - Gates: focused Vitest, `pnpm check:hardcoding`, full Vitest, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, and current-worktree browser checks at 1440x900 and 1024x768.
 
 ## 7. Wrong vs Correct

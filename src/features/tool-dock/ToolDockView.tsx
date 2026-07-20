@@ -16,6 +16,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Plus,
+  RadioTower,
   Terminal,
   Wrench,
   X,
@@ -254,7 +255,7 @@ export function ToolDockView({
     return (
       <aside
         aria-label="工具 Dock"
-        data-tool-dock-version="t02"
+        data-tool-dock-version="t03"
         className="flex h-full w-[64px] shrink-0 flex-col items-center border-l border-slate-200 bg-white py-4"
       >
         <button
@@ -298,7 +299,7 @@ export function ToolDockView({
   return (
     <aside
       aria-label="工具 Dock"
-      data-tool-dock-version="t02"
+      data-tool-dock-version="t03"
       className="relative flex h-full shrink-0 flex-col border-l border-slate-200 bg-white"
       style={{ width: snapshot.width }}
     >
@@ -465,6 +466,8 @@ function ToolDockIcon({ icon, size }: { icon: ToolDockSurfaceIconKey; size: numb
       return <Terminal size={size} />;
     case 'jobs':
       return <ListTodo size={size} />;
+    case 'tunnel':
+      return <RadioTower size={size} />;
     default:
       return assertNever(icon);
   }

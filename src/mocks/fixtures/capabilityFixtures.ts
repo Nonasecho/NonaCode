@@ -55,7 +55,7 @@ export const toolActionFixture: ToolAction[] = [
 ];
 
 export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
-  revision: 2,
+  revision: 3,
   surfaces: [
     {
       id: 'pipelines',
@@ -94,6 +94,16 @@ export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
       icon: 'jobs',
       kind: 'background-jobs',
       defaultOrder: 3,
+      defaultOpen: false,
+      defaultActive: false,
+    },
+    {
+      id: 'tunnel',
+      label: 'Local Tunnel',
+      description: '检查当前工作空间的模拟 Local Tunnel',
+      icon: 'tunnel',
+      kind: 'local-tunnel',
+      defaultOrder: 4,
       defaultOpen: false,
       defaultActive: false,
     },

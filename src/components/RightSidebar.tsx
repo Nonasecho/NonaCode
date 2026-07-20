@@ -18,7 +18,10 @@ import { PipelinePanel } from '../features/pipeline/PipelinePanel';
 import { BackgroundJobsDockSurface } from '../features/terminal-jobs/BackgroundJobsDockSurface';
 import { TerminalDockSurface } from '../features/terminal-jobs/TerminalDockSurface';
 import type { TerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
+import { TunnelDockSurface } from '../features/tunnel/TunnelDockSurface';
+import type { TunnelState } from '../features/tunnel/useTunnelState';
 import { ToolDockView } from '../features/tool-dock/ToolDockView';
+import { createToolDockBadges } from '../shared/toolDockBadges';
 import { ToolActionButton } from './common';
 
 export function RightSidebar({
@@ -43,6 +46,7 @@ export function RightSidebar({
   creationDisabled,
   activeWorkspace,
   terminalJobsState,
+  tunnelState,
   toolActions,
   onRefresh,
   onCreatePipeline,
@@ -76,6 +80,7 @@ export function RightSidebar({
   creationDisabled: boolean;
   activeWorkspace: Workspace | null;
   terminalJobsState: TerminalJobsState;
+  tunnelState: TunnelState;
   toolActions: ToolAction[];
   onRefresh: () => void;
   onCreatePipeline: () => void;
@@ -133,6 +138,8 @@ export function RightSidebar({
         return <TerminalDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
       case 'jobs':
         return <BackgroundJobsDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
+      case 'tunnel':
+        return <TunnelDockSurface workspace={activeWorkspace} state={tunnelState} />;
       default:
         return assertNever(surfaceId);
     }
@@ -142,7 +149,7 @@ export function RightSidebar({
     return (
       <aside
         aria-label="工具 Dock"
-        data-tool-dock-version="t02"
+        data-tool-dock-version="t03"
         className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-200 bg-white"
       >
         {renderSurface('pipelines')}
@@ -154,7 +161,11 @@ export function RightSidebar({
     <ToolDockView
       catalog={dockCatalog}
       snapshot={dockSnapshot}
-      badges={{ pipelines: pipelines.length, jobs: terminalJobsState.runningJobCount }}
+      badges={createToolDockBadges(
+        pipelines.length,
+        terminalJobsState.runningJobCount,
+        tunnelState.activeCount,
+      )}
       onAction={onDockAction}
       renderSurface={renderSurface}
     />
@@ -193,6 +204,7 @@ function PipelineDockSurface({
   | 'onDockAction'
   | 'toolActions'
   | 'terminalJobsState'
+  | 'tunnelState'
   | 'onNavigateToFiles'
   | 'onNavigateToGit'
 >) {

@@ -47,6 +47,8 @@ import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtu
 import type { ExecutionPolicySnapshot } from '../domain/executionPolicy';
 import type { MessageBusSnapshot } from '../domain/messageBus';
 import type { TodoSnapshot } from '../domain/todo';
+import { tunnelCapabilities, type TunnelWorkspaceSnapshot } from '../domain/tunnel';
+import type { TunnelService } from '../contracts/TunnelService';
 import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
@@ -176,10 +178,10 @@ describe('AppShell', () => {
       platform: 'mock',
     });
     services.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
-      revision: 2,
+      revision: 3,
       surfaces: toolDockSurfaceCatalogFixture.surfaces.map((surface) => ({
         ...surface,
-        label: surface.id === 'pipelines' ? '流水线 v2' : surface.label,
+        label: surface.id === 'pipelines' ? '流水线 v3' : surface.label,
       })),
     });
     const staleServices = createAppServices({
@@ -188,7 +190,7 @@ describe('AppShell', () => {
       platform: 'mock',
     });
     staleServices.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
-      revision: 1,
+      revision: 2,
       surfaces: toolDockSurfaceCatalogFixture.surfaces.map((surface) => ({
         ...surface,
         label: surface.id === 'pipelines' ? '过期流水线' : surface.label,
@@ -196,15 +198,70 @@ describe('AppShell', () => {
     });
 
     const { rerender } = render(<AppShell services={services} />);
-    expect(await screen.findByRole('tab', { name: /流水线 v2/ })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /流水线 v3/ })).toBeInTheDocument();
 
     rerender(<AppShell services={{ ...services, capability: staleServices.capability }} />);
     await waitFor(() => {
       expect(staleServices.capability.getToolDockSurfaceCatalog).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByRole('tab', { name: /流水线 v2/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /流水线 v3/ })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /过期流水线/ })).not.toBeInTheDocument();
+  });
+
+  it('clears a replaced Tunnel service projection and ignores its late result', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    let resolveOld!: (snapshot: TunnelWorkspaceSnapshot) => void;
+    const oldSnapshot: TunnelWorkspaceSnapshot = {
+      workspacePath: '/mock/workspace',
+      revision: 1,
+      capabilities: { ...tunnelCapabilities },
+      tunnel: null,
+    };
+    const replacementSnapshot: TunnelWorkspaceSnapshot = {
+      workspacePath: '/mock/workspace',
+      revision: 1,
+      capabilities: { ...tunnelCapabilities },
+      tunnel: {
+        id: 'replacement-tunnel',
+        localPort: 4_174,
+        publicUrl: 'https://local-tunnel.preview.invalid/replacement-tunnel',
+        status: 'active',
+        createdAt: '2026-07-18T00:00:00.000Z',
+        updatedAt: '2026-07-18T00:00:00.000Z',
+        stoppedAt: null,
+        failureMessage: null,
+      },
+    };
+    const oldTunnel: TunnelService = {
+      getCapabilities: () => ({ ...tunnelCapabilities }),
+      load: vi.fn(() => new Promise<TunnelWorkspaceSnapshot>((resolve) => { resolveOld = resolve; })),
+      create: vi.fn().mockResolvedValue(oldSnapshot),
+      stop: vi.fn().mockResolvedValue(oldSnapshot),
+    };
+    const newTunnel: TunnelService = {
+      getCapabilities: () => ({ ...tunnelCapabilities }),
+      load: vi.fn().mockResolvedValue(replacementSnapshot),
+      create: vi.fn().mockResolvedValue(replacementSnapshot),
+      stop: vi.fn().mockResolvedValue(replacementSnapshot),
+    };
+
+    const { rerender } = render(<AppShell services={{ ...services, tunnel: oldTunnel }} />);
+    await screen.findByRole('tab', { name: /流水线/ });
+    await waitFor(() => expect(oldTunnel.load).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Local Tunnel' }));
+    expect(await screen.findByText('正在加载 Local Tunnel…')).toBeInTheDocument();
+
+    rerender(<AppShell services={{ ...services, tunnel: newTunnel }} />);
+    expect(await screen.findByText('https://local-tunnel.preview.invalid/replacement-tunnel')).toBeInTheDocument();
+    act(() => resolveOld(oldSnapshot));
+    await waitFor(() => expect(screen.getByText('https://local-tunnel.preview.invalid/replacement-tunnel')).toBeInTheDocument());
+    expect(screen.queryByText('还没有模拟 Tunnel')).not.toBeInTheDocument();
   });
 
   it('launches existing Files and Git views from the Tools surface without losing Dock selection', async () => {
@@ -231,6 +288,8 @@ describe('AppShell', () => {
     });
     const createSession = vi.spyOn(services.terminal, 'createSession');
     const startJob = vi.spyOn(services.backgroundJobs, 'startJob');
+    const tunnelCreate = vi.spyOn(services.tunnel, 'create');
+    const tunnelStop = vi.spyOn(services.tunnel, 'stop');
     const unrelatedMutations = [
       vi.spyOn(services.pipeline, 'create'),
       vi.spyOn(services.pipeline, 'mutateLifecycle'),
@@ -267,6 +326,75 @@ describe('AppShell', () => {
 
     expect(createSession).toHaveBeenCalledOnce();
     expect(startJob).toHaveBeenCalledOnce();
+    expect(tunnelCreate).not.toHaveBeenCalled();
+    expect(tunnelStop).not.toHaveBeenCalled();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
+  it('runs the workspace-scoped Local Tunnel flow without crossing unrelated boundaries', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    const createTunnel = vi.spyOn(services.tunnel, 'create');
+    const stopTunnel = vi.spyOn(services.tunnel, 'stop');
+    const unrelatedMutations = [
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.pipeline, 'mutateLifecycle'),
+      vi.spyOn(services.terminal, 'createSession'),
+      vi.spyOn(services.backgroundJobs, 'startJob'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.fileTree, 'create'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.gitReview, 'setViewed'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.agentCatalog, 'mutateCatalog'),
+      vi.spyOn(services.stageWorkflow, 'mutateWorkflow'),
+      vi.spyOn(services.executionPolicy, 'updateStagePolicy'),
+      vi.spyOn(services.messageBus, 'sendMessage'),
+      vi.spyOn(services.todo, 'mutateTodo'),
+      vi.spyOn(services.platform.directory, 'pickDirectory'),
+      vi.spyOn(services.platform.confirm, 'confirm'),
+    ];
+    render(<AppShell services={services} />);
+    await screen.findByRole('tab', { name: /流水线/ });
+
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Local Tunnel' }));
+    expect(await screen.findByRole('heading', { name: 'Local Tunnel' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Local Tunnel 公开 URL')).toHaveTextContent(
+      'https://local-tunnel.preview.invalid/tunnel-fixture-active',
+    );
+    expect(screen.getByRole('tab', { name: /Local Tunnel/ })).toHaveTextContent('1');
+
+    const stop = screen.getByRole('button', { name: '停止 Local Tunnel' });
+    await waitFor(() => expect(stop).toBeEnabled());
+    fireEvent.click(stop);
+    await waitFor(() => expect(screen.getAllByText('已停止').length).toBeGreaterThan(0));
+    expect(stopTunnel).toHaveBeenCalledOnce();
+    expect(screen.getByRole('tab', { name: /Local Tunnel/ }).textContent).toBe('Local Tunnel');
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+    expect(await screen.findByText('还没有模拟 Tunnel')).toBeInTheDocument();
+    const port = screen.getByRole('spinbutton', { name: '本地端口' });
+    await waitFor(() => expect(port).toBeEnabled());
+    fireEvent.change(port, { target: { value: '4312' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建 Local Tunnel' }));
+    expect(await screen.findByLabelText('Local Tunnel 公开 URL')).toHaveTextContent(
+      'https://local-tunnel.preview.invalid/',
+    );
+    expect(createTunnel).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'create-tunnel',
+      workspacePath: '/home/user/projects/posix-project',
+      localPort: 4312,
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Project：/mock/workspace' }));
+    await waitFor(() => expect(screen.getAllByText('已停止').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: '停止 Local Tunnel' })).not.toBeInTheDocument();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
   });
 
@@ -303,6 +431,8 @@ describe('AppShell', () => {
       vi.spyOn(services.executionPolicy, 'restorePolicyDefaults'),
       vi.spyOn(services.messageBus, 'sendMessage'),
       vi.spyOn(services.todo, 'mutateTodo'),
+      vi.spyOn(services.tunnel, 'create'),
+      vi.spyOn(services.tunnel, 'stop'),
     ];
     render(<AppShell services={services} />);
     await screen.findByRole('tab', { name: /流水线/ });

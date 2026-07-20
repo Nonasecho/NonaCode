@@ -161,6 +161,7 @@ import { ExecutionCoordinationView } from '../features/execution-coordination/Ex
 import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
+import { useTunnelState } from '../features/tunnel/useTunnelState';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -416,6 +417,10 @@ export function AppShell({ services }: { services: AppServices }) {
   const terminalJobsState = useTerminalJobsState(
     services.terminal,
     services.backgroundJobs,
+    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
+  );
+  const tunnelState = useTunnelState(
+    services.tunnel,
     activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
   );
 
@@ -3557,6 +3562,7 @@ export function AppShell({ services }: { services: AppServices }) {
             creationDisabled={pipelineCreationDisabled}
             activeWorkspace={activeWorkspace}
             terminalJobsState={terminalJobsState}
+            tunnelState={tunnelState}
             toolActions={toolActions}
             onRefresh={() => activeWorkspace && void refreshPipelines(activeWorkspace.path)}
             onCreatePipeline={() => void createPipelineFromPrompt(pipelineQuickPrompt)}

@@ -17,6 +17,7 @@
 - `responseActive` may remain true internally through the terminal-to-context transition so queue drain cannot race. `assistantResponseActive` is derived from the live message and is the value passed to the composer for queue/stop rendering.
 - `toolDockSnapshot` is session-local AppShell presentation state. It preserves open order, active surface, collapse, and width across workbench/view and workspace changes, but is never persisted or copied into domain stores.
 - `terminalSnapshot` and `jobsSnapshot` project independent revisions from one workspace-scoped session-memory Mock store. `useTerminalJobsState` owns separate loading/error/mutation/selection state and derives the current running-job Dock badge from the validated Job snapshot.
+- `tunnelSnapshot` projects one current Tunnel revision from a workspace-scoped session-memory Mock store. `useTunnelState` owns independent loading/error/mutation state and derives the Dock badge from a validated active snapshot.
 - `creatingPipeline` belongs only to the Pipeline Dock surface workflow; Chat composer send state is feature-local and must not create a Pipeline.
 - `fileTreeSnapshot`, `selectedFilePath`, `fileTreeLoading`, `fileTreeMutation`, and `fileTreeError` project only the active Files workspace. `FileTreeController` owns independent read/mutation epochs.
 - `workspaceDocument`, load/save/error state, and `workspaceDocumentDrafts` project the selected file. `WorkspaceDocumentController` owns independent load/save epochs; `MockWorkspaceFileStore` is canonical for both trees and documents.
@@ -33,7 +34,9 @@
 - Route Tool Dock initialize/reconcile, activate, open, close, move, collapse, and resize through the pure domain reducer. Workspace and view changes must not reset it, and catalog reconciliation must not reopen a user-closed surface.
 - Workspace/service replacement must clear old Terminal sessions, Jobs, selections, errors, and pending state immediately and invalidate four controller epochs. Returning to a workspace reloads its canonical session-memory state; obsolete callbacks cannot leak into the active scope.
 - Terminal mutations never change the Job revision or object graph, and Job mutations never change Terminal. Selection is preserved only while its stable ID exists in the returned complete snapshot.
+- Tunnel mutations replace only the current workspace Tunnel record. A late Tunnel result may commit canonically in its original workspace, but read/mutation epochs prevent it from entering a replacement workspace or service projection.
 - Keep Terminal input and Job command drafts component-local after failure. Only successful service acceptance clears authored text within the same scope; workspace replacement clears the draft before the new scope is editable. Content-free actions retry against the latest optimistic revision.
+- Keep the Tunnel local-port draft component-local after failure. Only successful create clears it; workspace replacement clears it before the new scope is editable. Stop retries use the latest validated optimistic revision and stable Tunnel ID.
 - Keep IPC response data typed and immutable from the rendering perspective.
 - Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
 - Workspace changes clear Pipeline selection/detail and invalidate both list and detail requests. Rapid detail selection uses a detail-only epoch, so it cannot invalidate or be validated by an unrelated list refresh.

@@ -1,0 +1,48 @@
+{
+  "id": "mock-local-tunnel-ui",
+  "name": "mock-local-tunnel-ui",
+  "title": "Mock Local Tunnel create status and stop",
+  "description": "Deliver a workspace-scoped deterministic Mock Local Tunnel surface with create, status, public URL inspection, and stop behavior inside the capability-driven Tool Dock, without network exposure or host process execution.",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-local-tunnel-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-20",
+  "completedAt": null,
+  "branch": "feat/mock-local-tunnel-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/tunnel.ts",
+    "src/contracts/TunnelService.ts",
+    "src/mocks/fixtures/tunnelFixtures.ts",
+    "src/mocks/MockTunnelStore.ts",
+    "src/services/MockTunnelService.ts",
+    "src/features/tunnel",
+    "src/domain/toolDock.ts",
+    "src/mocks/fixtures/capabilityFixtures.ts",
+    "src/components/RightSidebar.tsx",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx",
+    ".trellis/spec/frontend/local-tunnel-contract.md",
+    ".trellis/spec/frontend/tool-dock-contract.md"
+  ],
+  "notes": "T03 owns one workspace-scoped deterministic Mock Local Tunnel create/status/public-URL/stop flow. It performs no network exposure or host execution. SSH/SFTP, Gateway, and Remote WebUI remain excluded.",
+  "meta": {
+    "roadmap_id": "T03",
+    "depends_on": [
+      "T01"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock local tunnel flows",
+    "required_trailer": "Task-Id: T03"
+  }
+}

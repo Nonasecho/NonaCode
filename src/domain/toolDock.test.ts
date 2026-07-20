@@ -207,9 +207,9 @@ describe('Tool Dock domain', () => {
     expect(reconciled.activeSurfaceId).toBe('pipelines');
   });
 
-  it('keeps revision-2 Terminal and Jobs surfaces default closed during migration', () => {
-    const revisionTwo: ToolDockSurfaceCatalog = {
-      revision: 2,
+  it('keeps revision-3 Terminal, Jobs, and Tunnel surfaces default closed during migration', () => {
+    const revisionThree: ToolDockSurfaceCatalog = {
+      revision: 3,
       surfaces: [
         ...catalog.surfaces,
         {
@@ -232,17 +232,48 @@ describe('Tool Dock domain', () => {
           defaultOpen: false,
           defaultActive: false,
         },
+        {
+          id: 'tunnel',
+          label: 'Local Tunnel',
+          description: '模拟 Local Tunnel',
+          icon: 'tunnel',
+          kind: 'local-tunnel',
+          defaultOrder: 4,
+          defaultOpen: false,
+          defaultActive: false,
+        },
       ],
     };
-    const migrated = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), revisionTwo);
+    const migrated = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), revisionThree);
     expect(migrated).toMatchObject({
-      catalogRevision: 2,
+      catalogRevision: 3,
       openSurfaceIds: ['pipelines', 'tools'],
       activeSurfaceId: 'pipelines',
     });
-    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'terminal' }, revisionTwo)).toMatchObject({
+    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'terminal' }, revisionThree)).toMatchObject({
       openSurfaceIds: ['pipelines', 'tools', 'terminal'],
       activeSurfaceId: 'terminal',
+    });
+    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'tunnel' }, revisionThree)).toMatchObject({
+      openSurfaceIds: ['pipelines', 'tools', 'tunnel'],
+      activeSurfaceId: 'tunnel',
+    });
+
+    const revisionTwo: ToolDockSurfaceCatalog = {
+      revision: 2,
+      surfaces: revisionThree.surfaces.filter((surface) => surface.id !== 'tunnel'),
+    };
+    const revisionTwoUserState = {
+      catalogRevision: 2,
+      openSurfaceIds: ['jobs', 'pipelines', 'terminal'] as ToolDockSurfaceId[],
+      activeSurfaceId: 'jobs' as const,
+      collapsed: true,
+      width: 512,
+    };
+    expect(toolDockSnapshotValidationError(revisionTwoUserState, revisionTwo)).toBeNull();
+    expect(reconcileToolDockSnapshot(revisionTwoUserState, revisionThree)).toEqual({
+      ...revisionTwoUserState,
+      catalogRevision: 3,
     });
   });
 
