@@ -1,23 +1,38 @@
 # Frontend Mock Roadmap Continuation Handoff
 
 > Prepared: 2026-07-20
-> Resume point: after T01 completion; no next child task is active
+> Resume point: after T03 completion; no next child task is active
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
 
-- T01 `Mock Tool Dock interactions` is complete and ff-only merged to `master`.
-- Feature commit: `9eb50fa9513af6faab774d592209dc1298bc8fe9`.
-- Archive commit: `2505c6f`.
-- T01 archive: `.trellis/tasks/archive/2026-07/07-20-mock-tool-dock-ui/`.
-- Final T01 gates passed: focused 7 files / 120 tests, full 100 files / 667 tests, hardcoding 4 baseline / 0 new / 0 stale, TypeScript, production build, Mock-backed Tauri debug no-bundle, task validation, and Chromium at 1440x900 and 1024x768.
-- Post-merge `master` regression passed 100 files / 667 tests and `pnpm build`.
-- Two intermediate default-worker full runs hit different pre-existing AppShell timing assertions under load. Both tests passed in isolation; the full single-worker suite and a later default-worker suite passed all 667 tests.
-- Stop here. Do not create or activate T02 in this session.
+- T01 `Mock Tool Dock interactions`, T02 `Mock Terminal sessions and Background
+  Jobs`, and T03 `Mock Local Tunnel create/status/stop` are complete and
+  ff-only merged to `master`.
+- T03 feature commit:
+  `238fbb48c5c9c9612f033a421c447363b13b480a`.
+- T03 archive commit:
+  `e953842aa8183fb54d9dc2cdb24cfc671b14f04a`.
+- T03 archive:
+  `.trellis/tasks/archive/2026-07/07-20-mock-local-tunnel-ui/`.
+- T03 final gates passed: focused 12 files / 144 tests, supplemental 9 files /
+  126 tests, hardcoding 4 baseline / 0 new / 0 stale, TypeScript, production
+  build, Mock-backed Tauri debug no-bundle, task validation, and Chrome at
+  1440x900 and 1024x768 with both `t03` markers and zero root overflow/overlap.
+- The post-merge stable full regression passed 113 files / 740 tests and
+  `pnpm build`. A default-worker run completed with 738 / 740 passing because
+  two hardcoding-guard tests exceeded their 5-second timeout under load; both
+  passed in the stable full run.
+- The previous handoff stopped at T01 and was stale by two tasks. This document
+  is now the authoritative persisted continuation count.
+- Trellis parent child progress such as `31/32` is internal artifact progress;
+  it is not the approved 43-task roadmap denominator.
+- Codex did not push remote branches or `master`. Cross-machine continuation
+  requires the user to publish the local commits first.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After T01, 28 are complete and 15 remain.
+The approved scope is 43 atomic tasks. After T03, 30 are complete and 13 remain.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -26,19 +41,17 @@ The approved scope is 43 atomic tasks. After T01, 28 are complete and 15 remain.
 | Workspace | W01-W04 | 4 |
 | Chat | C01-C07 | 7 |
 | Pipeline/Agent | A01-A07 | 7 |
-| Dock/local tools | T01 | 1 |
-| Total |  | 28 |
+| Dock/local tools | T01-T03 | 3 |
+| Total |  | 30 |
 
-`T04`, `R01`, and `R02` are permanently excluded by the user. Do not create tasks, placeholders, dependencies, or acceptance gaps for SSH/SFTP, Gateway, or Remote WebUI. They are not part of the 43-task denominator.
+`T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
+part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
+Remote WebUI, remote workspace, or reconnect placeholders.
 
-The former 50 RPM / 10 concurrent-agent limit was removed by the user. No project-specific replacement limit was added; follow the current runtime and `AGENTS.md` limits.
-
-## Remaining 15 Tasks
+## Remaining 13 Tasks
 
 | ID | Deliverable | Branch | Depends |
 |---|---|---|---|
-| T02 | Mock Terminal sessions and Background Jobs | `feat/mock-terminal-jobs-ui` | T01, W01 |
-| T03 | Mock Local Tunnel create/status/stop | `feat/mock-local-tunnel-ui` | T01 |
 | M01 | Mock MCP Hub browse/search/category/install entry | `feat/mock-mcp-hub-ui` | F03, F06 |
 | M02 | Mock MCP Server CRUD/enable/test/diagnostics/tools-list | `feat/mock-mcp-management-ui` | M01, C06 |
 | K01 | Mock Skills library/enable/preview/import/status | `feat/mock-skills-library-ui` | F03, F06 |
@@ -53,18 +66,24 @@ The former 50 RPM / 10 concurrent-agent limit was removed by the user. No projec
 | S02 | Mock System Tools and Hooks settings | `feat/mock-system-tools-hooks-ui` | F03, F06, C06 |
 | I01 | Final public-surface coverage/hardcoding/desktop acceptance | `test/frontend-mock-surface-acceptance` | All included feature tasks |
 
-## Recommended Resume
+## Recommended Order
 
-Resume with T02 on `feat/mock-terminal-jobs-ui`. T01 and W01 are complete, so its dependencies are satisfied, and it is the next item in roadmap Wave 2. Keep T02 limited to deterministic Mock Terminal sessions and Background Jobs; do not absorb T03 or any excluded remote behavior.
+Use this conservative sequence to minimize shared AppShell/Settings churn:
 
-On the other computer:
-
-```powershell
-git switch master
-git pull --ff-only
-python ./.trellis/scripts/get_context.py
+```text
+M01 -> M02
+K01 -> K02 -> K03
+Y01 -> Y02 -> Y03
+N01 -> N02
+S01 -> S02
+I01
 ```
 
-Then start a new Codex goal using this handoff as the persisted resume context. Follow Trellis from task creation/planning through activation; do not reuse the archived T01 task as the active task.
+The dependency-ready roots are M01, K01, Y01, N01, S01, and S02. The persisted
+recommendation is M01, but no task should be created or activated until the user
+selects the next item.
 
-For every remaining child, retain the roadmap discipline: one independently testable task, latest clean `master`, one final feature commit, `git merge --ff-only`, post-merge regression, archive commit, and separate journal commit.
+For every remaining child, retain the roadmap discipline: one independently
+testable task, latest clean `master`, one final feature commit, `git merge
+--ff-only`, post-merge regression, archive commit, continuation update, and
+separate journal commit.
