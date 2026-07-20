@@ -34,7 +34,7 @@
 - [x] Run full Vitest, production build, `git diff --check`, task validation, and Mock-backed Tauri debug build; fix every failure.
 - [x] Run current-worktree browser checks at 1440x900 and 1024x768 for both surfaces, interactions, focus, long content, root overflow, and overlap.
 - [x] Perform full-scope acceptance, atomicity, UI/accessibility, scope, and spec/test reviews; resolve every finding and rerun affected/full gates.
-- [ ] Produce exactly one T02 feature commit, ff-only merge to master, run post-merge regression, archive with the feature hash, record the journal separately, and delete the local feature branch.
+- [x] Produce exactly one T02 feature commit, ff-only merge to master, run post-merge regression, archive with the feature hash, record the journal separately, and delete the local feature branch.
 
 ## Focused Test Gate
 
@@ -67,4 +67,4 @@ pnpm tauri build --debug --no-bundle
 - `python ./.trellis/scripts/task.py validate .trellis/tasks/07-20-mock-terminal-jobs-ui` -> all validations passed.
 - `pnpm tauri build --debug --no-bundle` -> passed; debug application built successfully.
 - Browser evidence from the current Vite worktree (`data-tool-dock-version="t02"`): Chrome outer `1440x900` (inner `1424x749`) and `1024x768` (inner `1008x617`) both had root/body scroll width equal to client width, a 420 px Dock, and no Header/Sidebar/Dock overlap. The Dock opener exposed Terminal and Background Jobs while preserving the default Pipeline/Tools state. Terminal input, resize, stop, close fallback, Job start/stop, running badge, status/log selection, and local detail scrolling were exercised.
-- Final feature commit and post-merge archive hash: pending commit/merge.
+- Final feature commit: `8f51e574afba13759db40b737aebd0de63c928f0`; ff-only merged to `master`; post-merge T02 regression: 7 files, 35 tests passed.
