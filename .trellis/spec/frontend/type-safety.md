@@ -46,6 +46,7 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Tool Dock uses camelCase `ToolDockSurfaceCatalog` and `ToolDockSnapshot` contracts, stable `pipelines | tools` identities, exhaustive actions, validated defaults/order/bounds, conservative reconciliation, and detached catalog/snapshot clones. It is Mock-first presentation state with no wire DTO or Tauri mapper.
 - Terminal and Background Jobs use camelCase `TerminalWorkspaceSnapshot` / `BackgroundJobWorkspaceSnapshot`, separate service ports, independent optimistic revisions, exhaustive mutation inputs, explicit capability literals, bounded output/log lines, and consistent status/exit metadata. T02 is Mock-only and has no wire DTO, Tauri mapper, or host-process handle.
 - Local Tunnel uses camelCase `TunnelWorkspaceSnapshot`, `LocalTunnel`, exhaustive create/stop inputs, explicit capability literals, bounded ports/URLs/failure text, complete status metadata, and one replaceable `TunnelService` port. T03 is Mock-only and has no wire DTO, Tauri mapper, host-process handle, or network boundary.
+- MCP Hub uses camelCase category/catalog/browse/install DTOs, exact bounded-complete result metadata, explicit capability literals, optimistic revision input, and one replaceable `McpHubService` port. M01 is application-scoped and Mock-only with no wire DTO, Tauri mapper, Server lifecycle, tool discovery, package, process, filesystem, persistence, or network boundary.
 
 ## Rules
 
@@ -71,6 +72,8 @@ React/UI -> service contract -> Mock or Tauri service -> transport mapper
 - Tool Dock revision 3 appends the stable `tunnel` ID and `local-tunnel` kind. It defaults closed and must be rendered through the exhaustive ID/icon/kind unions; do not cast excluded remote surfaces into it.
 - Validate complete Tunnel workspace scope, capabilities, IDs, port bounds, URL/timestamp/failure invariants, optimistic revision, status transition, and mutation correspondence after stale checks. Return detached values from fixtures, stores, services, controllers, and projections.
 - Keep authored Tunnel ports and all Tunnel business values out of runtime events, generic errors, notifications, and generic retry state. Runtime events contain operation names only; the component-local draft provides explicit resubmission.
+- Validate complete MCP capability literals, category/entry identity and order, category references, text/tag bounds, installation timestamp/status correspondence, filter/result correspondence, bounded metadata, optimistic revision, and install-result correspondence after stale checks. Return detached values from fixtures, stores, services, controllers, and projections.
+- Keep MCP query text and catalog business values out of runtime events and generic notifications. Events contain only `mcpHub.browse` or `mcpHub.install`; installation retry retains only the stable failed entry ID.
 - Keep output paths, Message bodies, and Todo title/description out of runtime events, errors, notifications, and generic retry. Only Policy restore-defaults and Todo status/remove inputs are retriable; authored mutations require explicit component resubmission.
 - Add mapper tests for valid payloads, null values, missing fields, invalid primitive types, and invalid enums.
 - Run `pnpm check:hardcoding`, `pnpm test --run`, and `pnpm build` after changing contracts.

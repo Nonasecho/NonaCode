@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { CircleHelp, Code2, Sparkles, Zap } from 'lucide-react';
+import { CircleHelp, Code2, Sparkles } from 'lucide-react';
 import type { AppServices } from './createAppServices';
 import type { HealthStatus } from '../domain/health';
 import {
@@ -162,6 +162,8 @@ import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { useTunnelState } from '../features/tunnel/useTunnelState';
+import { useMcpHubState } from '../features/mcp-hub/useMcpHubState';
+import { McpHubView } from '../features/mcp-hub/McpHubView';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -423,6 +425,7 @@ export function AppShell({ services }: { services: AppServices }) {
     services.tunnel,
     activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
   );
+  const mcpHubState = useMcpHubState(services.mcpHub, activeView === 'mcp');
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
     setProviderSettingsSnapshot(snapshot);
@@ -3534,8 +3537,10 @@ export function AppShell({ services }: { services: AppServices }) {
               onSelectChange={selectGitChange}
               onToggleViewed={toggleGitViewed}
             />
+          ) : activeView === 'mcp' ? (
+            <McpHubView state={mcpHubState} />
           ) : (
-            <PlaceholderView view={activeView} />
+            <PlaceholderView />
           )}
         </section>
 
@@ -3609,20 +3614,14 @@ function collectFileTreeNodeIds(node: FileTreeNode, nodeIds: Set<string>): void 
   node.children.forEach((child) => collectFileTreeNodeIds(child, nodeIds));
 }
 
-function PlaceholderView({ view }: { view: Exclude<AppView, 'workbench' | 'files' | 'git' | 'settings'> }) {
-  const config = {
-    skills: { icon: Sparkles, label: 'Skills' },
-    mcp: { icon: Zap, label: 'MCP' },
-  }[view];
-  const Icon = config.icon;
-
+function PlaceholderView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-40">
       <div className="flex flex-col items-center">
         <div className="hero-mark">
-          <Icon size={34} strokeWidth={2.2} />
+          <Sparkles size={34} strokeWidth={2.2} />
         </div>
-        <h1 className="mt-7 text-[20px] font-semibold text-slate-900">{config.label}</h1>
+        <h1 className="mt-7 text-[20px] font-semibold text-slate-900">Skills</h1>
         <p className="mt-3 flex items-center gap-2 text-[14px] text-slate-500">
           <CircleHelp size={16} className="text-amber-500" />
           即将上线

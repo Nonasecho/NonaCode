@@ -50,7 +50,8 @@
     "07-20-mock-execution-policy-controls",
     "07-20-mock-tool-dock-ui",
     "07-20-mock-terminal-jobs-ui",
-    "07-20-mock-local-tunnel-ui"
+    "07-20-mock-local-tunnel-ui",
+    "07-20-mock-mcp-hub-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

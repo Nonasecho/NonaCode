@@ -26,6 +26,7 @@ import { MockExecutionCoordinationService } from '../services/MockExecutionCoord
 import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
+import { MockMcpHubService } from '../services/MockMcpHubService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -86,6 +87,7 @@ describe('createAppServices', () => {
     expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
     expect(services.backgroundJobs).toBe(services.terminal);
     expect(services.tunnel).toBeInstanceOf(MockTunnelService);
+    expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -128,6 +130,7 @@ describe('createAppServices', () => {
     expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
     expect(services.backgroundJobs).toBe(services.terminal);
     expect(services.tunnel).toBeInstanceOf(MockTunnelService);
+    expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -148,7 +151,40 @@ describe('createAppServices', () => {
     expect(services.health).toBeInstanceOf(MockHealthService);
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('creates an isolated Mock MCP Hub store for every composition', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const first = createAppServices(config, runtime);
+    const second = createAppServices(config, runtime);
+
+    expect(first.mcpHub).not.toBe(second.mcpHub);
+    await first.mcpHub.install({
+      action: 'install',
+      entryId: 'repo-navigator',
+      expectedRevision: 1,
+    });
+
+    await expect(first.mcpHub.browse({ query: '', categoryId: null })).resolves.toMatchObject({
+      revision: 2,
+      entries: expect.arrayContaining([
+        expect.objectContaining({ id: 'repo-navigator', installationStatus: 'installed' }),
+      ]),
+    });
+    await expect(second.mcpHub.browse({ query: '', categoryId: null })).resolves.toMatchObject({
+      revision: 1,
+      entries: expect.arrayContaining([
+        expect.objectContaining({ id: 'repo-navigator', installationStatus: 'available' }),
+      ]),
+    });
   });
 
   it('shares one canonical Terminal/Jobs store while keeping their revisions independent', async () => {

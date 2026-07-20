@@ -8,6 +8,7 @@
 - `src/features/tool-dock/useToolDockState.ts` owns session-local Tool Dock presentation state. It reconciles validated catalog arrival and delegates every transition to the pure domain reducer; it performs no I/O or persistence.
 - `src/features/terminal-jobs/useTerminalJobsState.ts` owns the workspace-scoped T02 projection over separate Terminal and Background Job ports. It delegates scope/race validation to a four-epoch controller while the shared Mock store remains canonical.
 - `src/features/tunnel/useTunnelState.ts` owns the workspace-scoped T03 projection over `TunnelService`. It delegates independent read/mutation epochs to `TunnelController` while `MockTunnelStore` remains canonical.
+- `src/features/mcp-hub/useMcpHubState.ts` owns the application-scoped M01 catalog projection. It delegates browse/install epochs and result correspondence to `McpHubController` while `MockMcpHubStore` remains canonical.
 
 ## Rules
 
@@ -22,6 +23,8 @@
 - Components clear authored drafts on `workspacePath` replacement. Enable create/start/mutations only after a complete snapshot exists, and keep same-domain refresh and mutation controls mutually locked.
 - Mount `useTunnelState` above Dock surface selection. On workspace/service replacement, clear the old Tunnel snapshot and pending/error projection immediately, cancel both epochs, and load the replacement scope.
 - Keep Tunnel read/mutation pending and errors independent. Derive the active badge from the validated snapshot, retain no authored port in the hook, and require a complete current snapshot before create or stop.
+- Mount `useMcpHubState` once at AppShell scope and pass whether MCP is active. Leaving MCP cancels only browse projection and preserves query/category/result/install state; returning refreshes canonical data. Service replacement cancels both epochs and immediately clears every old projection before loading the replacement.
+- Keep browse and install pending/error/retry state independent. Retain a successful result on a current browse failure, project one selected entry as `installing`, lock every Install action while pending, roll current failures back to `available`, and retry only the stable failed entry ID.
 
 ## Anti-Patterns
 

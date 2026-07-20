@@ -25,6 +25,7 @@ import type { TodoService } from '../contracts/TodoService';
 import type { TerminalService } from '../contracts/TerminalService';
 import type { BackgroundJobService } from '../contracts/BackgroundJobService';
 import type { TunnelService } from '../contracts/TunnelService';
+import type { McpHubService } from '../contracts/McpHubService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -52,6 +53,7 @@ import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
+import { MockMcpHubService } from '../services/MockMcpHubService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -62,6 +64,7 @@ import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
 import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinationStore';
 import { MockTerminalJobsStore } from '../mocks/MockTerminalJobsStore';
 import { MockTunnelStore } from '../mocks/MockTunnelStore';
+import { MockMcpHubStore } from '../mocks/MockMcpHubStore';
 
 export interface AppServices {
   health: HealthService;
@@ -90,6 +93,7 @@ export interface AppServices {
   terminal: TerminalService;
   backgroundJobs: BackgroundJobService;
   tunnel: TunnelService;
+  mcpHub: McpHubService;
   platform: PlatformPort;
 }
 
@@ -165,6 +169,10 @@ export function createAppServices(
     runtime,
     new MockTunnelStore(),
   );
+  const mcpHubService: McpHubService = new MockMcpHubService(
+    runtime,
+    new MockMcpHubStore(),
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -197,6 +205,7 @@ export function createAppServices(
     terminal: terminalJobsService,
     backgroundJobs: terminalJobsService,
     tunnel: tunnelService,
+    mcpHub: mcpHubService,
     platform: platformPort,
   };
 }

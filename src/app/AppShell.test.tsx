@@ -125,15 +125,104 @@ describe('AppShell', () => {
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
   });
 
-  it('navigates to MCP view and shows placeholder', async () => {
+  it('navigates to the real MCP Hub and installs without crossing unrelated mutation boundaries', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const install = vi.spyOn(services.mcpHub, 'install');
+    const unrelatedMutations = [
+      vi.spyOn(services.workspace, 'add'),
+      vi.spyOn(services.workspace, 'remove'),
+      vi.spyOn(services.workspace, 'setActive'),
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.pipeline, 'mutateLifecycle'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.fileTree, 'create'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.gitReview, 'setViewed'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.agentCatalog, 'mutateCatalog'),
+      vi.spyOn(services.stageWorkflow, 'mutateWorkflow'),
+      vi.spyOn(services.executionPolicy, 'updateStagePolicy'),
+      vi.spyOn(services.messageBus, 'sendMessage'),
+      vi.spyOn(services.todo, 'mutateTodo'),
+      vi.spyOn(services.terminal, 'createSession'),
+      vi.spyOn(services.backgroundJobs, 'startJob'),
+      vi.spyOn(services.tunnel, 'create'),
+      vi.spyOn(services.tunnel, 'stop'),
+      vi.spyOn(services.platform.directory, 'pickDirectory'),
+      vi.spyOn(services.platform.confirm, 'confirm'),
+    ];
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
+    const installButton = await screen.findByRole('button', { name: '安装 Repo Navigator' });
+    await waitFor(() => expect(installButton).toBeEnabled());
+    fireEvent.click(installButton);
+
+    const repoCard = document.querySelector('[data-mcp-entry-id="repo-navigator"]');
+    expect(repoCard).not.toBeNull();
+    await waitFor(() => expect(within(repoCard as HTMLElement).getByText('已安装')).toBeInTheDocument());
+    expect(install).toHaveBeenCalledOnce();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+    expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
+  });
+
+  it('opens the MCP Hub from collapsed sidebar navigation', async () => {
     renderAppShell();
 
-    const mcpButtons = screen.getAllByText('MCP');
-    fireEvent.click(mcpButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
+    fireEvent.click(screen.getByRole('button', { name: 'MCP' }));
 
+    expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
+  });
+
+  it('restores MCP session state after navigation and clears it when the service is replaced', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const replacement = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri' },
+      platform: 'tauri',
+    }, runtime);
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    const installButton = await screen.findByRole('button', { name: '安装 Repo Navigator' });
+    await waitFor(() => expect(installButton).toBeEnabled());
+    fireEvent.click(installButton);
+    const repoCard = document.querySelector('[data-mcp-entry-id="repo-navigator"]');
+    expect(repoCard).not.toBeNull();
+    await waitFor(() => expect(within(repoCard as HTMLElement).getByText('已安装')).toBeInTheDocument());
+
+    const search = screen.getByRole('searchbox', { name: '搜索 MCP 连接器' });
+    fireEvent.change(search, { target: { value: 'repo' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(screen.getByText('显示 1 个连接器')).toBeInTheDocument());
+
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    expect(await screen.findByText('即将上线')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    expect(await screen.findByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveValue('repo');
+    expect(within(document.querySelector('[data-mcp-entry-id="repo-navigator"]') as HTMLElement)
+      .getByText('已安装')).toBeInTheDocument();
+
+    rerender(<AppShell services={{ ...services, mcpHub: replacement.mcpHub }} />);
     await waitFor(() => {
-      expect(screen.getByText('即将上线')).toBeInTheDocument();
+      expect(screen.getByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveValue('');
+      expect(screen.getByRole('button', { name: '安装 Repo Navigator' })).toBeEnabled();
     });
+    expect(await screen.findByText('Task Weaver')).toBeInTheDocument();
   });
 
   it('preserves Tool Dock order, active surface, width, and collapse across view and workspace changes', async () => {
