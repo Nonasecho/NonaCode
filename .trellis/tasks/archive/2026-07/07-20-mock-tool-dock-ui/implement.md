@@ -31,7 +31,7 @@
 - [x] Run full Vitest, production build, `git diff --check`, task validation, and Mock-backed Tauri debug build; fix every failure.
 - [x] Run real Chromium at 1440x900 and 1024x768 for switch, close/reopen, reorder, resize, collapse/restore, empty state, Files/Git navigation, focus, overflow, and overlap.
 - [x] Run independent acceptance, atomicity, UI/accessibility, scope, and spec/test reviews; resolve every finding and rerun affected/full gates.
-- [ ] Squash to exactly one T01 feature commit, rerun the full gate, ff-only merge to `master`, run post-merge regression, archive with the feature hash, record the journal separately, and delete the local feature branch.
+- [x] Squash to exactly one T01 feature commit, rerun the full gate, ff-only merge to `master`, run post-merge regression, archive with the feature hash, record the journal separately, and delete the local feature branch.
 
 ## Focused Test Gate
 
@@ -56,6 +56,7 @@ pnpm tauri build --debug --no-bundle
 - `git diff --check` and task validation passed. Mock-backed `pnpm tauri build --debug --no-bundle` produced `src-tauri/target/debug/nonacode.exe`.
 - Current-worktree Chromium checks passed at 1440x900 and 1024x768; see `research/final-validation.md` for interaction coverage, layout metrics, and screenshot hashes.
 - Final review caught a lower-revision capability-adapter replacement race. AppShell now keeps the accepted catalog revision monotonic, and an integration regression proves the rendered catalog cannot diverge from the newer reducer snapshot.
+- Feature commit `9eb50fa9513af6faab774d592209dc1298bc8fe9` is the sole commit over the recorded base and was ff-only merged to `master`. Post-merge `pnpm test --run` passed 100 files / 667 tests and `pnpm build` passed.
 
 ## Risk and Rollback Points
 

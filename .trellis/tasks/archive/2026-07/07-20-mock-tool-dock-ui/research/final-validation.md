@@ -20,6 +20,8 @@ The production and Tauri builds retained the existing large-chunk warning. Tauri
 
 Two intermediate default-worker full runs hit different pre-existing AppShell timing assertions under load. Each affected test passed immediately in isolation, the complete single-worker suite passed, and a final default-worker `pnpm test --run` passed all 667 tests.
 
+After feature commit `9eb50fa9513af6faab774d592209dc1298bc8fe9` was ff-only merged to `master`, `pnpm test --run` again passed 100 files / 667 tests and `pnpm build` passed.
+
 ## Real Chromium
 
 A fresh Vite process from the current worktree was opened through Playwright 1.55.0 using the installed Microsoft Edge binary. Each viewport independently exercised:

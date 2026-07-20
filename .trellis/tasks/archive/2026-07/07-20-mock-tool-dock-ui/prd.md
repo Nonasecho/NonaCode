@@ -66,7 +66,7 @@ Deliver the capability-driven right-side Tool Dock container: typed surface regi
 - [x] Regression tests prove T01 does not mutate Pipeline lifecycle/history, workspace selection, Files/Git data, Chat, Settings, A07 state, or platform state.
 - [x] Real-browser checks at 1440x900 and 1024x768 cover switch, close/reopen, reorder, resize bounds, collapse/rail restore, Files/Git navigation, empty Dock, focus, overflow, and overlap.
 - [x] Focused tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, and Mock-backed Tauri debug build all pass.
-- [ ] The branch contains exactly one final feature commit relative to its base, is ff-only merged to `master`, passes post-merge regression, is archived with its feature hash, and has a separate journal commit.
+- [x] The branch contains exactly one final feature commit relative to its base, is ff-only merged to `master`, passes post-merge regression, is archived with its feature hash, and has a separate journal commit.
 
 ## Out of Scope
 
