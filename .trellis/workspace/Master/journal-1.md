@@ -646,3 +646,36 @@ Completed, verified, ff-only merged, and archived T01; recorded 28/43 roadmap pr
 ### Next Steps
 
 - None - task complete
+
+
+## Session 20: Complete T02 Mock Terminal and Background Jobs
+
+**Date**: 2026-07-20
+**Task**: Complete T02 Mock Terminal and Background Jobs
+**Branch**: `master`
+
+### Summary
+
+Implemented and verified workspace-scoped deterministic Mock Terminal sessions and Background Jobs, integrated both as default-closed Tool Dock revision-2 surfaces, merged ff-only to master, and archived T02.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8f51e574afba13759db40b737aebd0de63c928f0` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
