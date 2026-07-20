@@ -36,7 +36,7 @@
 - [x] Run focused A03/A05-A07/Settings/AppShell tests and `pnpm check:hardcoding`; keep zero new and zero stale findings.
 - [x] Run full Vitest, production build, `git diff --check`, task validation, Mock-backed Tauri debug build, and real Chrome at 1440x900 and 1024x768; fix every failure.
 - [x] Run independent acceptance, atomicity, UI, scope, and spec/test reviews. Resolve every finding on the feature branch and rerun affected/full gates.
-- [ ] Squash to exactly one A07 feature commit, rerun the full gate, ff-only merge to `master`, run post-merge regression, archive with the feature hash, record the journal separately, and delete the local feature branch.
+- [x] Squash to exactly one A07 feature commit, rerun the full gate, ff-only merge to `master`, run post-merge regression, archive with the feature hash, record the journal separately, and delete the local feature branch.
 
 ## Risk and Rollback Points
 
@@ -73,6 +73,7 @@ Visual checks: real Chrome at 1440x900 and 1024x768 for Policy default/edit/inva
 - Real Chromium at 1440x900 and 1024x768 completed invalid/valid Policy save and restore, Message send/history, and Todo create/status/filter/remove against the current branch. Document, body, and root horizontal overflow; Header/section and sidebar/section overlap; and horizontally unreachable controls were all zero. The Pipeline right sidebar remained absent, and no actionable console, runtime, or network error occurred.
 - Final screenshots are in `C:\Users\16061\AppData\Local\Temp\nonacode-a07-browser-final-286vhU`; all six Policy/Message/Todo captures were visually inspected at both target viewports.
 - Independent domain/store/service/controller, AppShell concurrency, UI/accessibility, scope, spec, and test reviews found no remaining defect after explicit form error/count associations, refresh busy state, valid empty-state coverage, and Message/Todo replacement-race coverage were added. The affected 2-file gate passed at 80 tests before the focused and full reruns.
+- Post-merge `master` regression at `9572ca87bccaf036f2d1c0f5ccc6892d9ad84420` plus the Trellis-only scope-retirement commit passed all 96 test files / 638 tests and `pnpm build`; hardcoding remained 4 baselined, 0 new, 0 stale.
 
 ## Commit and Merge Plan
 

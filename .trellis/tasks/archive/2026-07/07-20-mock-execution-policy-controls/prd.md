@@ -68,13 +68,13 @@ Add an original, deterministic Mock surface where a workspace can configure how 
 
 ## Acceptance Criteria
 
-- [ ] Domain/fixture tests cover capability literals, exhaustive validation, bounds, legal policy combinations, stable IDs/order, detached clones, and complete snapshot validation.
-- [ ] Store/service tests cover workspace and instance isolation, policy/message/Todo workflows, optimistic revisions, atomic failure/no-op behavior, runtime errors/delays/events, reset during delay, redaction, and detachment.
-- [ ] Composition tests prove A07 consumes the same canonical current A05 Agent and A06 Stage stores and contains no independent production identity arrays.
-- [ ] Controller tests cover active-workspace guards, malformed output, independent epochs, rapid replacement, workspace/view switches, stale success/failure suppression, cancellation, and authored-content exclusion from generic retry.
-- [ ] Component/AppShell tests cover the fourth Settings tab and keyboard order, local Policy/Message/Todo tabs, happy/empty/loading/error/retry/resubmit states, all policy combinations, Message send/history, Todo CRUD/transitions/filtering, pending locks, accessible interaction, state isolation, and bounded long content.
-- [ ] Regression tests prove A07 changes do not mutate A03 Pipeline lifecycle/history, A05 Agent settings, A06 Stage settings, Files, Git, Chat transcript/queue, or real platform state.
-- [ ] Focused A03/A05/A06/A07/AppShell tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, real-browser checks, and post-merge master regression all pass.
+- [x] Domain/fixture tests cover capability literals, exhaustive validation, bounds, legal policy combinations, stable IDs/order, detached clones, and complete snapshot validation.
+- [x] Store/service tests cover workspace and instance isolation, policy/message/Todo workflows, optimistic revisions, atomic failure/no-op behavior, runtime errors/delays/events, reset during delay, redaction, and detachment.
+- [x] Composition tests prove A07 consumes the same canonical current A05 Agent and A06 Stage stores and contains no independent production identity arrays.
+- [x] Controller tests cover active-workspace guards, malformed output, independent epochs, rapid replacement, workspace/view switches, stale success/failure suppression, cancellation, and authored-content exclusion from generic retry.
+- [x] Component/AppShell tests cover the fourth Settings tab and keyboard order, local Policy/Message/Todo tabs, happy/empty/loading/error/retry/resubmit states, all policy combinations, Message send/history, Todo CRUD/transitions/filtering, pending locks, accessible interaction, state isolation, and bounded long content.
+- [x] Regression tests prove A07 changes do not mutate A03 Pipeline lifecycle/history, A05 Agent settings, A06 Stage settings, Files, Git, Chat transcript/queue, or real platform state.
+- [x] Focused A03/A05/A06/A07/AppShell tests, `pnpm check:hardcoding`, `pnpm test --run`, `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug build, real-browser checks, and post-merge master regression all pass.
 
 ## Out of Scope
 
