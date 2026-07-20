@@ -25,10 +25,10 @@
   passed in the stable full run.
 - The previous handoff stopped at T01 and was stale by two tasks. This document
   is now the authoritative persisted continuation count.
-- Trellis parent child progress such as `31/32` is internal artifact progress;
+- Trellis parent child progress such as `32/32` is internal artifact progress;
   it is not the approved 43-task roadmap denominator.
-- Codex did not push remote branches or `master`. Cross-machine continuation
-  requires the user to publish the local commits first.
+- The T01-T03 history has been published and pulled across machines. Remote
+  publication is no longer a prerequisite for selecting the next task.
 
 ## Canonical Progress
 
