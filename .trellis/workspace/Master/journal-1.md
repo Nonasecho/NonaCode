@@ -817,3 +817,36 @@ Delivered the application-scoped deterministic Mock Skills library with typed di
 ### Next Steps
 
 - None - task complete
+
+
+## Session 25: Complete K02 mock ClawHub install flows
+
+**Date**: 2026-07-21
+**Task**: Complete K02 mock ClawHub install flows
+**Branch**: `master`
+
+### Summary
+
+Delivered deterministic Mock ClawHub search, detail, versioned install/update, conflict policies, shared K01 store composition, and the mounted-panel layout regression. Focused 12-file/146-test and full 143-file/920-test suites plus hardcoding, production build, Tauri debug, task validation, diff, and Chrome 1440x900/1024x768 gates passed. Fast-forward merged, archived, and advanced the canonical roadmap to 34/43 with K03 next.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `797bd80bb376d825fe532e44dbad5f30f343a99f` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

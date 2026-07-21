@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 24
+- **Total Sessions**: 25
 - **Last Active**: 2026-07-21
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~819 | Active |
+| `journal-1.md` | ~852 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 25 | 2026-07-21 | Complete K02 mock ClawHub install flows | `797bd80bb376d825fe532e44dbad5f30f343a99f` | `master` |
 | 24 | 2026-07-21 | K01 Mock Skills library management | `e3b1da8` | `master` |
 | 23 | 2026-07-21 | Complete M02 Mock MCP Server management | `0279bbbf0922eeb41234bbd1ea35d3b28af62b34` | `master` |
 | 22 | 2026-07-20 | M01 Mock MCP Hub browsing | `c59edb49734509bd3a3f87b44b49a538ef8fff3a` | `master` |
