@@ -1,7 +1,7 @@
 # Frontend Mock Roadmap Continuation Handoff
 
 > Prepared: 2026-07-21
-> Resume point: after K01 completion, fast-forward merge, and archive; K02 is the next child
+> Resume point: after K02 completion, fast-forward merge, and archive; K03 is the next child
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
@@ -52,17 +52,32 @@
   horizontal overflow and zero Sidebar/Header/content overlap at both sizes.
 - The post-merge full regression passed 135 files / 888 tests with the
   repository-wide two-worker ceiling.
+- K02 `Mock ClawHub search/detail/install/update/conflict` is complete and
+  fast-forward merged to `master`.
+- K02 feature commit:
+  `797bd80bb376d825fe532e44dbad5f30f343a99f`.
+- K02 archive commit:
+  `50d9c1d2d71afbd2e663ebf0f8cfe3f716632c6c`.
+- K02 archive:
+  `.trellis/tasks/archive/2026-07/07-21-mock-clawhub-install-ui/`.
+- K02 final gates passed: focused 12 files / 146 tests, full 143 files / 920
+  tests, hardcoding 1 baseline / 0 new / 0 stale, production build,
+  Mock-backed Tauri debug no-bundle, task validation, `git diff --check`, and
+  fresh Chrome at 1440x900 and 1024x768. Browser metrics reported zero root
+  horizontal overflow and zero Header/Sidebar/Skills overlap at both sizes.
+- The post-merge full regression passed 143 files / 920 tests, and the
+  production build passed.
 - This document is now the authoritative persisted continuation count after
-  K01.
-- Trellis parent child progress such as `35/35` is internal artifact progress;
-  it is not the approved 43-task roadmap denominator.
-- The session-end push publishes the K01 feature, archive, continuation, and
+  K02.
+- Trellis parent child progress is internal artifact progress; it is not the
+  approved 43-task roadmap denominator.
+- The session-end push publishes the K02 feature, archive, continuation, and
   journal commits together. A continuation machine should verify that
-  `origin/master` contains the K01 hashes above before starting K02.
+  `origin/master` contains the K02 hashes above before starting K03.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After K01, 33 are complete and 10 remain.
+The approved scope is 43 atomic tasks. After K02, 34 are complete and 9 remain.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -73,18 +88,17 @@ The approved scope is 43 atomic tasks. After K01, 33 are complete and 10 remain.
 | Pipeline/Agent | A01-A07 | 7 |
 | Dock/local tools | T01-T03 | 3 |
 | MCP | M01-M02 | 2 |
-| Skills | K01 | 1 |
-| Total |  | 33 |
+| Skills | K01-K02 | 2 |
+| Total |  | 34 |
 
 `T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
 part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
 Remote WebUI, remote workspace, or reconnect placeholders.
 
-## Remaining 10 Tasks
+## Remaining 9 Tasks
 
 | ID | Deliverable | Branch | Depends |
 |---|---|---|---|
-| K02 | Mock ClawHub search/detail/install/update/conflict | `feat/mock-clawhub-install-ui` | K01 |
 | K03 | Mock Skill authoring/validation/package/Stage binding | `feat/mock-skill-authoring-ui` | K01, A06 |
 | Y01 | Mock Memory list/filter/read/search | `feat/mock-memory-browser-ui` | F02, F06 |
 | Y02 | Mock Memory write/update/delete/accept/conflict | `feat/mock-memory-mutation-ui` | Y01 |
@@ -100,15 +114,15 @@ Remote WebUI, remote workspace, or reconnect placeholders.
 Use this conservative sequence to minimize shared AppShell/Settings churn:
 
 ```text
-K02 -> K03
+K03
 Y01 -> Y02 -> Y03
 N01 -> N02
 S01 -> S02
 I01
 ```
 
-The dependency-ready roots are K02, Y01, N01, S01, and S02. The persisted
-recommendation and next `/goal` child is K02. Create and activate it through the
+The dependency-ready roots are K03, Y01, N01, S01, and S02. The persisted
+recommendation and next `/goal` child is K03. Create and activate it through the
 normal Trellis lifecycle before implementation.
 
 For every remaining child, retain the roadmap discipline: one independently
