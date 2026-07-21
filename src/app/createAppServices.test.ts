@@ -29,6 +29,7 @@ import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
+import { MockClawHubService } from '../services/MockClawHubService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -37,6 +38,7 @@ import { gitDiffInput, gitReviewScopeInput, scmScopeInput } from '../domain/work
 import { findFileTreeNode } from '../domain/fileTree';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { createClawHubMutationInput } from '../domain/clawHub';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -92,6 +94,7 @@ describe('createAppServices', () => {
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
+    expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -137,6 +140,7 @@ describe('createAppServices', () => {
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
+    expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -160,6 +164,7 @@ describe('createAppServices', () => {
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
+    expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -228,6 +233,73 @@ describe('createAppServices', () => {
     expect(secondSnapshot.skills.find((skill) => skill.id === 'release-notes')).toMatchObject({
       enabled: false,
       revision: 1,
+    });
+  });
+
+  it('shares one canonical Skill store with ClawHub in Mock, Tauri, and mixed compositions', async () => {
+    (window as any).__TAURI__ = { invoke: () => {} };
+    const configs = [
+      {
+        dataSource: 'mock' as const,
+        features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+        platform: 'mock' as const,
+      },
+      {
+        dataSource: 'tauri' as const,
+        features: { health: 'tauri' as const, workspace: 'tauri' as const, pipeline: 'tauri' as const },
+        platform: 'tauri' as const,
+      },
+      {
+        dataSource: 'tauri' as const,
+        features: { health: 'mock' as const, workspace: 'tauri' as const, pipeline: 'mock' as const },
+        platform: 'mock' as const,
+      },
+    ];
+
+    for (const config of configs) {
+      const runtime = new ScenarioRuntime();
+      vi.spyOn(runtime, 'delay').mockResolvedValue();
+      const services = createAppServices(config, runtime);
+      const browse = await services.clawHub.browse({ query: 'context lens', sort: 'relevance' });
+      const entry = browse.entries[0];
+      if (!entry) throw new Error('Expected Context Lens fixture');
+      await services.clawHub.mutate(createClawHubMutationInput(
+        'install',
+        entry.id,
+        entry.latestVersion,
+        'backup',
+        browse.catalogRevision,
+        browse.libraryCatalogRevision,
+        entry.installedSkillId,
+        entry.installedSkillRevision,
+      ));
+      await expect(services.skillLibrary.load()).resolves.toMatchObject({
+        catalogRevision: 2,
+        skills: expect.arrayContaining([
+          expect.objectContaining({ name: 'Context Lens', source: 'clawhub', enabled: false }),
+        ]),
+      });
+    }
+
+    const first = createAppServices(configs[0]);
+    const second = createAppServices(configs[0]);
+    expect(first.clawHub).not.toBe(second.clawHub);
+    const firstBrowse = await first.clawHub.browse({ query: 'context lens', sort: 'relevance' });
+    const firstEntry = firstBrowse.entries[0];
+    if (!firstEntry) throw new Error('Expected Context Lens fixture');
+    await first.clawHub.mutate(createClawHubMutationInput(
+      'install',
+      firstEntry.id,
+      firstEntry.latestVersion,
+      'backup',
+      firstBrowse.catalogRevision,
+      firstBrowse.libraryCatalogRevision,
+      null,
+      null,
+    ));
+    await expect(second.clawHub.browse({ query: 'context lens', sort: 'relevance' })).resolves.toMatchObject({
+      libraryCatalogRevision: 1,
+      entries: [expect.objectContaining({ installStatus: 'not-installed' })],
     });
   });
 

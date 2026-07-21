@@ -16,7 +16,7 @@ package execution, persistence, network access, Tauri/Rust commands, or IPC.
 ## 2. Signatures
 
 ```typescript
-type SkillLibrarySource = 'builtin' | 'local' | 'imported';
+type SkillLibrarySource = 'builtin' | 'local' | 'imported' | 'clawhub';
 type SkillLibraryHealth = 'ready' | 'needs-attention' | 'invalid';
 type SkillLibraryEnablementPolicy = 'always-on' | 'user-controlled';
 type SkillLibraryEnablementAction = 'enable' | 'disable';
@@ -101,7 +101,10 @@ application scope.
 
 ### Enablement and Preview Transactions
 
-`MockSkillLibraryStore` owns one lock per Skill plus one catalog import lock.
+`MockSkillLibraryStore` owns one lock per Skill plus one shared membership lock.
+K01 enablement and K02 update/replacement serialize on the same Skill ID. K01
+directory import and K02 new install serialize on membership. Different existing
+Skill IDs may still mutate concurrently.
 Enablement carries `expectedSkillRevision`, rejects missing/stale/duplicate/
 illegal targets atomically, increments the target revision once, updates its
 runtime timestamp, and advances the detached preview revision without changing
@@ -149,12 +152,15 @@ transactions from committing into the replacement fixture.
 enablement epoch per Skill. Current malformed or non-corresponding output is
 `IPC_ERROR`; obsolete success and failure resolve `null`.
 
-`useSkillLibraryState(service, directoryPort, active)` stays mounted at AppShell
-scope. Leaving Skills cancels visible reads and directory selection callbacks,
+`useSkillLibraryState(service, directoryPort, active, externalRefreshVersion)`
+stays mounted at AppShell scope. Leaving the Library tab cancels visible reads and directory selection callbacks,
 but an accepted canonical enable/import may finish. Returning refreshes the
 store while retaining current filters/selection when valid. Service replacement
 cancels all epochs and immediately clears snapshot, selection, preview, filters,
 pending/errors/retries, transient path intent, and feedback.
+
+A non-blocked K02 mutation advances `externalRefreshVersion`. Active Library
+reloads immediately; inactive Library observes the shared store on activation.
 
 The hook keeps load, preview, import, and per-target operation states independent.
 A failed refresh retains a prior snapshot; a failed preview retains only matching
@@ -170,9 +176,10 @@ empty, no-match, retained-error, missing-preview, pending, failure, and retry
 states. Long dynamic content wraps or scrolls locally with no root horizontal
 overflow at 1440x900 or 1024x768.
 
-`createAppServices` creates one fresh `MockSkillLibraryStore` and service per
-composition for Mock, Tauri, and mixed configurations until a real adapter is
-approved. The library is independent of workspace and every other product store.
+`createAppServices` creates one fresh `MockSkillLibraryStore` per composition for
+Mock, Tauri, and mixed configurations, then injects it into both K01 and K02 Mock
+services. The library is independent of workspace and every other product store,
+but is the explicit canonical boundary shared with ClawHub.
 
 ## 4. Validation & Error Matrix
 
@@ -199,17 +206,19 @@ approved. The library is independent of workspace and every other product store.
   reject a duplicate, navigate away/back, and keep unrelated services untouched.
 - Good: retain data after refresh/preview failure, explicitly retry, then replace
   the service and immediately clear all old projection and retry intent.
-- Base: load five ordered fixture Skills, keep the always-on item enabled, render
+- Base: load seven ordered fixture Skills, keep always-on items enabled, render
   a missing preview explicitly, and cancel the directory picker without error.
 - Bad: put Skill arrays in JSX, infer legality from Chinese labels, persist or
   echo a selected path, use ambient time/randomness/timers, run active validation,
-  add a fake Tauri command, or merge K02/K03 controls into K01.
+  add a fake Tauri command, or put K02/K03 controls inside `SkillsLibraryView`.
+  K02 belongs in the mounted sibling ClawHub panel.
 
 ## 6. Tests Required
 
 - Domain/fixture/store tests assert bounds, invariants, catalogs/labels, filtering,
   clone detachment, catalog/per-Skill revisions, preview alignment, policy/health
-  legality, per-target concurrency, import serialization/privacy/duplicates,
+  legality, per-target concurrency, import/registry membership serialization,
+  K02 update/replacement sharing the enablement lock, privacy/duplicates,
   rollback, reset generation, and instance isolation.
 - Service tests assert one operation-only event per well-formed call, no event for
   malformed input, runtime IDs/timestamps/delay/failure, sanitized imports,

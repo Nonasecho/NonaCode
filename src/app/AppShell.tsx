@@ -169,7 +169,11 @@ import {
   type McpWorkspaceSection,
 } from '../features/mcp/McpWorkspaceView';
 import { useSkillLibraryState } from '../features/skills/useSkillLibraryState';
-import { SkillsLibraryView } from '../features/skills/SkillsLibraryView';
+import { useClawHubState } from '../features/clawhub/useClawHubState';
+import {
+  SkillsWorkspaceView,
+  type SkillsWorkspaceSection,
+} from '../features/skills/SkillsWorkspaceView';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -188,6 +192,7 @@ interface WorkspaceDocumentDraft {
 export function AppShell({ services }: { services: AppServices }) {
   const [activeView, setActiveView] = useState<AppView>('workbench');
   const [activeMcpSection, setActiveMcpSection] = useState<McpWorkspaceSection>('hub');
+  const [activeSkillsSection, setActiveSkillsSection] = useState<SkillsWorkspaceSection>('library');
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -441,10 +446,16 @@ export function AppShell({ services }: { services: AppServices }) {
     services.platform.confirm,
     activeView === 'mcp' && activeMcpSection === 'servers',
   );
+  const clawHubState = useClawHubState(
+    services.clawHub,
+    services.platform.confirm,
+    activeView === 'skills' && activeSkillsSection === 'clawhub',
+  );
   const skillLibraryState = useSkillLibraryState(
     services.skillLibrary,
     services.platform.directory,
-    activeView === 'skills',
+    activeView === 'skills' && activeSkillsSection === 'library',
+    clawHubState.libraryMutationVersion,
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -3336,7 +3347,20 @@ export function AppShell({ services }: { services: AppServices }) {
             />
           </div>
 
-          {activeView === 'mcp' ? null : activeView === 'workbench' ? (
+          <div
+            className={activeView === 'skills' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
+            hidden={activeView !== 'skills'}
+            aria-hidden={activeView !== 'skills'}
+          >
+            <SkillsWorkspaceView
+              activeSection={activeSkillsSection}
+              onSectionChange={setActiveSkillsSection}
+              libraryState={skillLibraryState}
+              clawHubState={clawHubState}
+            />
+          </div>
+
+          {activeView === 'mcp' || activeView === 'skills' ? null : activeView === 'workbench' ? (
             <>
               {locatedHistorySegment ? (
                 <LocatedHistorySegment
@@ -3570,8 +3594,6 @@ export function AppShell({ services }: { services: AppServices }) {
               onSelectChange={selectGitChange}
               onToggleViewed={toggleGitViewed}
             />
-          ) : activeView === 'skills' ? (
-            <SkillsLibraryView state={skillLibraryState} />
           ) : (
             null
           )}

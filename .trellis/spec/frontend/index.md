@@ -17,7 +17,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Execution coordination is workspace-scoped Mock session state. It projects canonical A05 Agent and A06 Stage identities while keeping Policy, Message Bus, and Todo revisions independent and non-executing.
 - Local Tunnel is a workspace-scoped Mock session surface. It owns one current validated record per workspace, inspection-only `.invalid` URLs, and no host execution or network exposure.
 - MCP Hub and MCP Server management are application-scoped Mock session surfaces. Hub owns deterministic discovery and simulated installation; Servers own explicit CRUD, lifecycle, checks, diagnostics, and tool discovery. Neither performs host/network work or persistence.
-- Skills is an application-scoped Mock session library with typed filtering, stored health, simulated enablement/import, detached fixture preview, and no filesystem/network/package execution or persistence.
+- Skills is an application-scoped Mock workspace with a canonical K01 library and sibling K02 ClawHub catalog. ClawHub derives install state from the shared Skill store; both remain session-only with no filesystem/network/package execution or persistence.
 
 ## Guidelines Index
 
@@ -35,6 +35,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [MCP Hub Contract](./mcp-hub-contract.md) | Application-scoped deterministic catalog browse/search/category/install, revisions, races, and no-Server boundary | Active |
 | [MCP Server Management Contract](./mcp-server-management-contract.md) | Application-scoped deterministic Server CRUD, lifecycle/checks/diagnostics/tools, revisions, redaction, and no-host boundary | Active |
 | [Skill Library Contract](./skill-library-contract.md) | Application-scoped deterministic library, stored health, per-Skill revisions, preview/import privacy, and no-host boundary | Active |
+| [ClawHub Contract](./clawhub-contract.md) | Application-scoped catalog/detail/install/update/conflict flows over the canonical Skill library | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |
@@ -63,6 +64,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `mcp-hub-contract.md` before changing MCP catalog DTOs, fixtures/store/service/controller/hook/view, AppShell MCP routing, installation transitions, or the Mock-only no-Server boundary.
 - Read `mcp-server-management-contract.md` before changing MCP Server DTOs, fixtures/store/service/controller/hook/view, Hub/Servers navigation, source intent, lifecycle/checks, diagnostics, or `tools/list`.
 - Read `skill-library-contract.md` before changing Skill library DTOs, fixtures/store/service/controller/hook/view, enablement, stored health, preview, directory import, privacy, or Skills AppShell routing.
+- Read `clawhub-contract.md` before changing ClawHub DTOs, fixtures/store/service/controller/hook/view, Skills workspace tabs, internal Skill registry transactions, conflict handling, or K01/K02 refresh wiring.
 - Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.

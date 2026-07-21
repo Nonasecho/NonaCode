@@ -6,6 +6,11 @@ import { MockSkillLibraryStore } from '../../mocks/MockSkillLibraryStore';
 import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../../mocks/scenarioRuntime';
 import { MockSkillLibraryService } from '../../services/MockSkillLibraryService';
+import {
+  completeClawHubTestStoreMutation,
+  createClawHubTestMutationInput,
+  createClawHubTestStores,
+} from '../../test/clawHubTestUtils';
 import { useSkillLibraryState } from './useSkillLibraryState';
 
 describe('useSkillLibraryState', () => {
@@ -13,7 +18,7 @@ describe('useSkillLibraryState', () => {
     const service = new MockSkillLibraryService(immediateRuntime());
     const loadPreview = vi.spyOn(service, 'loadPreview');
     render(<Harness service={service} directory={directory(null)} active />);
-    expect(await screen.findByTestId('snapshot-count')).toHaveTextContent('5');
+    expect(await screen.findByTestId('snapshot-count')).toHaveTextContent('7');
     expect(await screen.findByTestId('preview-name')).toHaveTextContent('Planning Compass');
     await Promise.resolve();
     expect(loadPreview).toHaveBeenCalledTimes(1);
@@ -37,7 +42,7 @@ describe('useSkillLibraryState', () => {
     fireEvent.click(screen.getByTestId('refresh'));
     expect(await screen.findByTestId('load-error')).toHaveTextContent('refresh failed');
     expect(screen.getByTestId('retained-load')).toHaveTextContent('true');
-    expect(screen.getByTestId('snapshot-count')).toHaveTextContent('5');
+    expect(screen.getByTestId('snapshot-count')).toHaveTextContent('7');
     runtime.clearError('skillLibrary.load');
 
     fireEvent.click(screen.getByTestId('select-release-notes'));
@@ -77,7 +82,7 @@ describe('useSkillLibraryState', () => {
 
     runtime.clearError('skillLibrary.import');
     fireEvent.click(screen.getByTestId('retry-import'));
-    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('6'));
+    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('8'));
     expect(screen.getByTestId('selected-name')).toHaveTextContent('Dependency Notes');
     expect(screen.getByTestId('success')).toHaveTextContent('Dependency Notes');
     expect(document.body.textContent).not.toContain(privatePath);
@@ -128,7 +133,7 @@ describe('useSkillLibraryState', () => {
     await waitFor(() => expect(runtime.pendingCount()).toBe(3));
 
     await act(async () => runtime.resolveNext());
-    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('6'));
+    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('8'));
     expect(screen.getByTestId('selected-id')).toHaveTextContent('planning-compass');
     await resolveNext(runtime);
     await resolveNext(runtime);
@@ -150,6 +155,26 @@ describe('useSkillLibraryState', () => {
     fireEvent.click(screen.getByTestId('enable-release-notes'));
     expect(await screen.findByTestId('preview-error')).toHaveTextContent('new revision preview failed');
     expect(screen.queryByTestId('preview-name')).not.toBeInTheDocument();
+  });
+
+  it('reloads the canonical library when an active external mutation version advances', async () => {
+    const runtime = immediateRuntime();
+    const stores = createClawHubTestStores();
+    const service = new MockSkillLibraryService(runtime, stores.skillLibrary);
+    const view = render(
+      <Harness service={service} directory={directory(null)} active externalRefreshVersion={0} />,
+    );
+    expect(await screen.findByTestId('snapshot-count')).toHaveTextContent('7');
+    completeClawHubTestStoreMutation(
+      stores,
+      createClawHubTestMutationInput(stores, 'clawhub.context-lens'),
+      'external-refresh',
+    );
+    view.rerender(
+      <Harness service={service} directory={directory(null)} active externalRefreshVersion={1} />,
+    );
+    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('8'));
+    expect(screen.getByTestId('visible-ids')).toHaveTextContent('skill-clawhub-test-external-refresh');
   });
 
   it('clears projection, filters, pending intent, and late callbacks on service replacement', async () => {
@@ -188,12 +213,14 @@ function Harness({
   service,
   directory: directoryPort,
   active,
+  externalRefreshVersion = 0,
 }: {
   service: SkillLibraryService;
   directory: DirectoryPort;
   active: boolean;
+  externalRefreshVersion?: number;
 }) {
-  const state = useSkillLibraryState(service, directoryPort, active);
+  const state = useSkillLibraryState(service, directoryPort, active, externalRefreshVersion);
   const releaseOperation = state.targetOperations['release-notes'];
   return (
     <div>

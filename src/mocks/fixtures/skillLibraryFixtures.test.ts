@@ -12,7 +12,7 @@ describe('Skill library fixtures', () => {
     expect(skillLibrarySnapshotValidationError(first.snapshot)).toBeNull();
     first.previews.forEach((preview) => expect(skillLibraryPreviewValidationError(preview)).toBeNull());
     expect(new Set(first.snapshot.skills.map((skill) => skill.source))).toEqual(
-      new Set(['builtin', 'local', 'imported']),
+      new Set(['builtin', 'local', 'imported', 'clawhub']),
     );
     expect(new Set(first.snapshot.skills.map((skill) => skill.health))).toEqual(
       new Set(['ready', 'needs-attention', 'invalid']),

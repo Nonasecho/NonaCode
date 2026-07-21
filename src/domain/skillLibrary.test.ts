@@ -110,7 +110,7 @@ describe('Skill library domain', () => {
     const imported: SkillLibraryItem = {
       id: 'skill-42',
       revision: 1,
-      sortOrder: 60,
+      sortOrder: 80,
       name: 'Dependency Notes',
       description: 'Collects dependency decisions and compatibility evidence for a focused implementation task.',
       version: '1.0.0',

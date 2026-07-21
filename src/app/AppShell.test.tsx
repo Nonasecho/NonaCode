@@ -185,6 +185,71 @@ describe('AppShell', () => {
     expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled();
   });
 
+  it('installs from ClawHub into the canonical Library and clears only replaced ClawHub state', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const services = createAppServices(config, runtime);
+    const replacement = createAppServices(config, runtime);
+    const mutate = vi.spyOn(services.clawHub, 'mutate');
+    const unrelatedMutations = [
+      vi.spyOn(services.mcpHub, 'install'),
+      vi.spyOn(services.mcpServer, 'create'),
+      vi.spyOn(services.workspace, 'add'),
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+    ];
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'ClawHub' }));
+    expect(await screen.findByRole('heading', { name: 'ClawHub' })).toBeInTheDocument();
+    const contextEntry = document.querySelector<HTMLButtonElement>(
+      '[data-clawhub-entry-id="clawhub.context-lens"]',
+    );
+    expect(contextEntry).not.toBeNull();
+    fireEvent.click(contextEntry as HTMLButtonElement);
+    expect(await screen.findByRole('heading', { name: 'Context Lens' })).toBeInTheDocument();
+    const install = screen.getByRole('button', { name: '安装' });
+    await waitFor(() => expect(install).toBeEnabled());
+    fireEvent.click(install);
+    expect(await screen.findByText('已安装 Context Lens，默认保持停用。')).toBeVisible();
+    expect(mutate).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+    const contextSkill = await screen.findByRole('button', { name: '查看 Context Lens' });
+    fireEvent.click(contextSkill);
+    expect(await screen.findByRole('heading', { name: 'Context Lens' })).toBeInTheDocument();
+    expect(screen.getAllByText('ClawHub').length).toBeGreaterThan(0);
+    expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'ClawHub' }));
+    const search = await screen.findByRole('searchbox', { name: '搜索 ClawHub' });
+    fireEvent.change(search, { target: { value: 'context' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(screen.getByText('2 项')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByText('工作台')[0]);
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    expect(await screen.findByRole('searchbox', { name: '搜索 ClawHub' })).toHaveValue('context');
+
+    rerender(<AppShell services={{ ...services, clawHub: replacement.clawHub }} />);
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索 ClawHub' })).toHaveValue(''));
+    const replacedContext = document.querySelector<HTMLElement>(
+      '[data-clawhub-entry-id="clawhub.context-lens"]',
+    );
+    expect(replacedContext).not.toBeNull();
+    await waitFor(() => expect(within(replacedContext as HTMLElement).getByText('未安装')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+    expect(await screen.findByRole('button', { name: '查看 Context Lens' })).toBeInTheDocument();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
   it('navigates to the real MCP Hub and installs without crossing unrelated mutation boundaries', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();
@@ -230,7 +295,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(within(repoCard as HTMLElement).getByText('已安装')).toBeInTheDocument());
     expect(install).toHaveBeenCalledOnce();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
-    expect(screen.queryByTestId('skills-library-view')).not.toBeInTheDocument();
+    expect(screen.getByTestId('skills-workspace')).not.toBeVisible();
   });
 
   it('prefills a Server from Hub intent, preserves its draft, and clears it on service replacement', async () => {
@@ -1821,7 +1886,7 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     await waitFor(() => {
-      expect(screen.queryByTestId('skills-library-view')).not.toBeInTheDocument();
+      expect(screen.getByTestId('skills-workspace')).not.toBeVisible();
       expect(screen.getByText('任务流水线')).toBeInTheDocument();
     });
   });

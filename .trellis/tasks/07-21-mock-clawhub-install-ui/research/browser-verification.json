@@ -1,0 +1,275 @@
+{
+  "generatedAt": "2026-07-21T13:06:44.085Z",
+  "source": "http://127.0.0.1:4179/.tmp-k02-browser-harness.html",
+  "browser": "system Chrome via playwright-core 1.55.0",
+  "evidence": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "currentWorktreeMarker": true,
+      "navigationRestored": true,
+      "keyboardTabsVerified": true,
+      "searchAndEverySortVerified": true,
+      "noMatchVerified": true,
+      "selectionReplacementVerified": true,
+      "longDetailVerified": true,
+      "installFailureRetryAndCanonicalLibraryVerified": true,
+      "updateIdentityRevisionEnablementAndMembershipVerified": true,
+      "conflictFailBackupResetCancelOverwriteAndProtectedVerified": true,
+      "backgroundLoadingAndDuplicateLockVerified": true,
+      "noDataBrowseErrorRetryVerified": true,
+      "retainedBrowseErrorRetryVerified": true,
+      "retainedDetailErrorRetryVerified": true,
+      "validEmptyCatalogVerified": true,
+      "metrics": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "documentClientWidth": 1440,
+        "documentScrollWidth": 1440,
+        "bodyClientWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "main": {
+          "top": 0,
+          "right": 1440,
+          "bottom": 900,
+          "left": 0,
+          "width": 1440,
+          "height": 900
+        },
+        "sidebar": {
+          "top": 0,
+          "right": 272,
+          "bottom": 900,
+          "left": 0,
+          "width": 272,
+          "height": 900
+        },
+        "header": {
+          "top": 0,
+          "right": 1440,
+          "bottom": 84,
+          "left": 272,
+          "width": 1168,
+          "height": 84
+        },
+        "skills": {
+          "top": 84,
+          "right": 1440,
+          "bottom": 900,
+          "left": 272,
+          "width": 1168,
+          "height": 816
+        },
+        "skillsScrollTop": 0,
+        "skillsClientHeight": 816,
+        "skillsScrollHeight": 816,
+        "tabs": {
+          "top": 84,
+          "right": 1440,
+          "bottom": 143,
+          "left": 272,
+          "width": 1168,
+          "height": 59
+        },
+        "clawHub": {
+          "top": 143,
+          "right": 1440,
+          "bottom": 900,
+          "left": 272,
+          "width": 1168,
+          "height": 757
+        },
+        "clawHubHeader": {
+          "top": 143,
+          "right": 1440,
+          "bottom": 212,
+          "left": 272,
+          "width": 1168,
+          "height": 69
+        },
+        "sidebarHeaderOverlapArea": 0,
+        "headerSkillsOverlapArea": 0,
+        "sidebarSkillsOverlapArea": 0,
+        "list": {
+          "rect": {
+            "top": 355.5,
+            "right": 686.09375,
+            "bottom": 900,
+            "left": 272,
+            "width": 414.09375,
+            "height": 544.5
+          },
+          "clientWidth": 414,
+          "scrollWidth": 414,
+          "clientHeight": 545,
+          "scrollHeight": 708
+        },
+        "detail": {
+          "rect": {
+            "top": 319.5,
+            "right": 1440,
+            "bottom": 900,
+            "left": 686.09375,
+            "width": 753.90625,
+            "height": 580.5
+          },
+          "clientWidth": 753,
+          "scrollWidth": 753,
+          "clientHeight": 581,
+          "scrollHeight": 882
+        },
+        "markdown": {
+          "clientWidth": 711,
+          "scrollWidth": 711,
+          "clientHeight": 358,
+          "scrollHeight": 432
+        }
+      },
+      "consoleErrors": [],
+      "ignoredBrowserResourceErrors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found) [http://127.0.0.1:4179/favicon.ico:0:0]"
+      ],
+      "pageErrors": [],
+      "httpErrors": [],
+      "screenshot": "clawhub-1440x900.png",
+      "screenshotSha256": "fe7e0acfba955d13a9f41ec905a5b836cdf61417d2eff5725f4c279da591b90b"
+    },
+    {
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "currentWorktreeMarker": true,
+      "navigationRestored": true,
+      "keyboardTabsVerified": true,
+      "searchAndEverySortVerified": true,
+      "noMatchVerified": true,
+      "selectionReplacementVerified": true,
+      "longDetailVerified": true,
+      "installFailureRetryAndCanonicalLibraryVerified": true,
+      "updateIdentityRevisionEnablementAndMembershipVerified": true,
+      "conflictFailBackupResetCancelOverwriteAndProtectedVerified": true,
+      "backgroundLoadingAndDuplicateLockVerified": true,
+      "noDataBrowseErrorRetryVerified": true,
+      "retainedBrowseErrorRetryVerified": true,
+      "retainedDetailErrorRetryVerified": true,
+      "validEmptyCatalogVerified": true,
+      "metrics": {
+        "viewport": {
+          "width": 1024,
+          "height": 768
+        },
+        "documentClientWidth": 1024,
+        "documentScrollWidth": 1024,
+        "bodyClientWidth": 1024,
+        "bodyScrollWidth": 1024,
+        "main": {
+          "top": 0,
+          "right": 1024,
+          "bottom": 768,
+          "left": 0,
+          "width": 1024,
+          "height": 768
+        },
+        "sidebar": {
+          "top": 0,
+          "right": 272,
+          "bottom": 768,
+          "left": 0,
+          "width": 272,
+          "height": 768
+        },
+        "header": {
+          "top": 0,
+          "right": 1024,
+          "bottom": 84,
+          "left": 272,
+          "width": 752,
+          "height": 84
+        },
+        "skills": {
+          "top": 84,
+          "right": 1024,
+          "bottom": 768,
+          "left": 272,
+          "width": 752,
+          "height": 684
+        },
+        "skillsScrollTop": 0,
+        "skillsClientHeight": 684,
+        "skillsScrollHeight": 684,
+        "tabs": {
+          "top": 84,
+          "right": 1024,
+          "bottom": 143,
+          "left": 272,
+          "width": 752,
+          "height": 59
+        },
+        "clawHub": {
+          "top": 143,
+          "right": 1024,
+          "bottom": 768,
+          "left": 272,
+          "width": 752,
+          "height": 625
+        },
+        "clawHubHeader": {
+          "top": 143,
+          "right": 1024,
+          "bottom": 212,
+          "left": 272,
+          "width": 752,
+          "height": 69
+        },
+        "sidebarHeaderOverlapArea": 0,
+        "headerSkillsOverlapArea": 0,
+        "sidebarSkillsOverlapArea": 0,
+        "list": {
+          "rect": {
+            "top": 355.5,
+            "right": 542,
+            "bottom": 768,
+            "left": 272,
+            "width": 270,
+            "height": 412.5
+          },
+          "clientWidth": 270,
+          "scrollWidth": 270,
+          "clientHeight": 413,
+          "scrollHeight": 708
+        },
+        "detail": {
+          "rect": {
+            "top": 319.5,
+            "right": 1024,
+            "bottom": 768,
+            "left": 542,
+            "width": 482,
+            "height": 448.5
+          },
+          "clientWidth": 481,
+          "scrollWidth": 481,
+          "clientHeight": 449,
+          "scrollHeight": 922
+        },
+        "markdown": {
+          "clientWidth": 439,
+          "scrollWidth": 439,
+          "clientHeight": 358,
+          "scrollHeight": 512
+        }
+      },
+      "consoleErrors": [],
+      "ignoredBrowserResourceErrors": [],
+      "pageErrors": [],
+      "httpErrors": [],
+      "screenshot": "clawhub-1024x768.png",
+      "screenshotSha256": "ac5f1b0aa2732c1eb83e939873260c3cddcdc0192285215179c09bf5a95af0d0"
+    }
+  ]
+}

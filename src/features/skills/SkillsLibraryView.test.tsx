@@ -17,7 +17,7 @@ describe('SkillsLibraryView', () => {
     expect(screen.getByRole('combobox', { name: '按来源筛选 Skill' })).toHaveValue('all');
     expect(screen.getByRole('combobox', { name: '按启用状态筛选 Skill' })).toHaveValue('all');
     expect(screen.getByRole('combobox', { name: '按健康状态筛选 Skill' })).toHaveValue('all');
-    expect(screen.getByText('5 / 5 项')).toBeInTheDocument();
+    expect(screen.getByText('7 / 7 项')).toBeInTheDocument();
     expect(screen.getAllByText('Planning Compass').length).toBeGreaterThan(1);
     expect(screen.getAllByText('始终启用').length).toBeGreaterThan(1);
     expect(screen.getByTestId('skill-preview-source')).toHaveTextContent('# Planning Compass');

@@ -28,6 +28,7 @@ import type { TunnelService } from '../contracts/TunnelService';
 import type { McpHubService } from '../contracts/McpHubService';
 import type { McpServerService } from '../contracts/McpServerService';
 import type { SkillLibraryService } from '../contracts/SkillLibraryService';
+import type { ClawHubService } from '../contracts/ClawHubService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -58,6 +59,7 @@ import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
+import { MockClawHubService } from '../services/MockClawHubService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -102,6 +104,7 @@ export interface AppServices {
   mcpHub: McpHubService;
   mcpServer: McpServerService;
   skillLibrary: SkillLibraryService;
+  clawHub: ClawHubService;
   platform: PlatformPort;
 }
 
@@ -183,10 +186,12 @@ export function createAppServices(
     runtime,
     new MockMcpServerStore(() => mcpHubStore.read()),
   );
+  const skillLibraryStore = new MockSkillLibraryStore();
   const skillLibraryService: SkillLibraryService = new MockSkillLibraryService(
     runtime,
-    new MockSkillLibraryStore(),
+    skillLibraryStore,
   );
+  const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -222,6 +227,7 @@ export function createAppServices(
     mcpHub: mcpHubService,
     mcpServer: mcpServerService,
     skillLibrary: skillLibraryService,
+    clawHub: clawHubService,
     platform: platformPort,
   };
 }

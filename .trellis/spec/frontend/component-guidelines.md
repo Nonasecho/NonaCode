@@ -50,8 +50,24 @@
 - Sensitive environment/header values remain transient component-local fields and become status-only metadata after success. Create/update drafts are explicit resubmission state, not generic retry input. `tools/list` renders discovery metadata and never invokes C06 chat tools.
 - MCP Server management covers loading/empty/retained-error/retry, CRUD validation, delete confirmation, lifecycle pending/failure/retry, test/diagnostic outcomes, no-tools/tools, service replacement, keyboard/focus/live regions, and long local overflow. Duplicate same-target actions remain locked.
 - MCP is one Sidebar AppView with mounted Hub and Servers panels, not a Tool Dock surface. M01 Hub does not own M02 Server CRUD/lifecycle/tools.
-- Skills is one application-scoped Mock AppView with a bounded master/detail library, typed search/source/enablement/health filters, stored-status display, legal enablement actions, read-only source preview, and directory import. It exposes no ClawHub, authoring, active validation, package, delete, or Stage-binding control and never renders the selected path.
-- Skills renders initial/background loading, valid empty, no-match, retained load/preview errors, missing preview, per-target pending/failure/retry, import cancel/pending/failure/retry/success, and service replacement. Long names, descriptions, IDs, versions, tags, timestamps, status detail, errors, and Markdown stay inside local wrapping/scrolling at 1024x768 and 1440x900.
+- Skills is one application-scoped Mock AppView with mounted `Library | ClawHub` tabs. Library owns K01 filters, stored health, enablement, preview, and private directory import. ClawHub owns K02 search/sort/detail, version-aware install/update, and conflict policies. Neither panel exposes authoring, active validation, package execution, delete, or Stage binding.
+- Skills renders Library and ClawHub initial/background loading, valid empty/no-match, retained read/detail errors, per-target pending/failure/retry, conflict confirmation, success/blocked outcomes, and service replacement. Long names, slugs, publishers, descriptions, IDs, versions, tags, timestamps, status detail, errors, and Markdown stay inside local wrapping/scrolling at 1024x768 and 1440x900.
+- Mounted tabpanels whose children use `flex-1` must make the active panel a bounded
+  flex container and the inactive panel explicitly `hidden`:
+
+  ```tsx
+  <div
+    className={`${active ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col`}
+    hidden={!active}
+  >
+    {children}
+  </div>
+  ```
+
+  Omitting active `flex` lets child content expand past the workspace and focus-scroll
+  an `overflow-hidden` ancestor. Applying `flex` unconditionally overrides the browser's
+  default `[hidden]` display rule. Tests must assert the active/inactive display classes;
+  browser evidence must keep tabs and headers visible with panel bounds inside the workspace.
 - Pipeline summaries are accessible selection controls. Selected state, adapter capability, detail loading/error/retry, and the ordered Stage timeline stay inside the active Pipeline Dock surface.
 - Render Pipeline status/Stage/outcome/source copy through typed presentation catalogs. Missing Tauri ledger fields must say they were not recorded and must never be replaced with invented provider/model/execution data.
 - Render lifecycle phase/action/capability copy through the Pipeline presentation helpers and the validated `availableActions` list. Components must not infer legal actions from Pipeline status or hardcode Stage order.

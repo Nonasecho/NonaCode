@@ -38,6 +38,7 @@ export function useSkillLibraryState(
   service: SkillLibraryService,
   directoryPort: DirectoryPort,
   active: boolean,
+  externalRefreshVersion = 0,
 ): SkillLibraryState {
   const controller = useMemo(() => new SkillLibraryController(service), [service]);
   const [snapshot, setSnapshot] = useState<SkillLibrarySnapshot | null>(null);
@@ -65,6 +66,7 @@ export function useSkillLibraryState(
   const previewDataRef = useRef<SkillLibraryPreview | null>(null);
   const activeRef = useRef(active);
   const serviceEpochRef = useRef(0);
+  const externalRefreshVersionRef = useRef(externalRefreshVersion);
   const loadTokenRef = useRef<symbol | null>(null);
   const previewTokenRef = useRef<symbol | null>(null);
   const directoryTokenRef = useRef<symbol | null>(null);
@@ -371,6 +373,7 @@ export function useSkillLibraryState(
 
   useEffect(() => {
     serviceEpochRef.current += 1;
+    externalRefreshVersionRef.current = externalRefreshVersion;
     controller.cancelAll();
     loadTokenRef.current = null;
     previewTokenRef.current = null;
@@ -421,6 +424,12 @@ export function useSkillLibraryState(
       directoryTokenRef.current = null;
     };
   }, [active, controller, refresh]);
+
+  useEffect(() => {
+    if (externalRefreshVersionRef.current === externalRefreshVersion) return;
+    externalRefreshVersionRef.current = externalRefreshVersion;
+    if (active) void refresh();
+  }, [active, externalRefreshVersion, refresh]);
 
   const selectedSkill = useMemo(
     () => snapshot?.skills.find((skill) => skill.id === selectedSkillId) ?? null,

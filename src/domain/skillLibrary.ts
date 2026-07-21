@@ -1,6 +1,6 @@
 import { AppError } from '../shared/types';
 
-export const SKILL_LIBRARY_SOURCES = ['builtin', 'local', 'imported'] as const;
+export const SKILL_LIBRARY_SOURCES = ['builtin', 'local', 'imported', 'clawhub'] as const;
 export type SkillLibrarySource = (typeof SKILL_LIBRARY_SOURCES)[number];
 
 export const SKILL_LIBRARY_HEALTHS = ['ready', 'needs-attention', 'invalid'] as const;
@@ -114,6 +114,7 @@ export const SKILL_LIBRARY_SOURCE_FILTER_OPTIONS: readonly SkillLibraryFilterOpt
   { value: 'builtin', label: '内置' },
   { value: 'local', label: '本地' },
   { value: 'imported', label: '已导入' },
+  { value: 'clawhub', label: 'ClawHub' },
 ];
 
 export const SKILL_LIBRARY_ENABLEMENT_FILTER_OPTIONS: readonly SkillLibraryFilterOption<SkillLibraryEnablementFilter>[] = [
@@ -208,6 +209,7 @@ export function skillLibrarySourceLabel(source: SkillLibrarySource): string {
     case 'builtin': return '内置';
     case 'local': return '本地';
     case 'imported': return '已导入';
+    case 'clawhub': return 'ClawHub';
     default: return assertNever(source);
   }
 }

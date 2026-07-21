@@ -6,6 +6,7 @@ import {
 } from '../domain/skillLibrary';
 import { AppError, type AppErrorCode } from '../shared/types';
 import { MockSkillLibraryStore } from './MockSkillLibraryStore';
+import { createSkillLibraryRegistryMutationRequest } from './MockSkillLibraryStore';
 
 const NOW = '2026-07-18T00:03:00.000Z';
 
@@ -138,6 +139,44 @@ describe('MockSkillLibraryStore', () => {
     expect(store.completeImport(importing, NOW).catalogRevision).toBe(2);
   });
 
+  it('serializes ClawHub membership and per-Skill registry work with K01 locks', () => {
+    const store = new MockSkillLibraryStore();
+    const candidate = {
+      name: 'Context Lens',
+      description: 'A registry candidate',
+      version: '1.4.0',
+      tags: ['context'],
+      markdown: '# Context Lens',
+    };
+    const importing = store.beginImport(
+      createSkillLibraryImportInput('C:/private/dependency-notes', 1),
+      'import-before-registry',
+      'skill-import',
+    );
+    expectAppError(() => store.beginRegistryMutation(
+      createSkillLibraryRegistryMutationRequest('install', 1, null, null, 'skill-clawhub', candidate),
+      'registry-during-import',
+    ), 'VALIDATION_ERROR');
+    store.rollbackImport(importing);
+
+    const registry = store.beginRegistryMutation(
+      createSkillLibraryRegistryMutationRequest('update', 1, 'dependency-ledger', 1, null, {
+        ...candidate,
+        name: 'Dependency Ledger',
+      }),
+      'registry-update',
+    );
+    expectAppError(() => store.beginEnablement(
+      createSkillLibraryEnablementInput('enable', 'dependency-ledger', 1),
+      'enablement-during-registry',
+    ), 'VALIDATION_ERROR');
+    store.rollbackRegistryMutation(registry);
+    expect(store.beginEnablement(
+      createSkillLibraryEnablementInput('enable', 'dependency-ledger', 1),
+      'enablement-after-registry',
+    )).toMatchObject({ skillId: 'dependency-ledger' });
+  });
+
   it('invalidates delayed transactions on reset and restores fixture state', () => {
     const store = new MockSkillLibraryStore();
     const enablement = store.beginEnablement(
@@ -155,7 +194,7 @@ describe('MockSkillLibraryStore', () => {
     expectAppError(() => store.completeImport(importing, NOW), 'VALIDATION_ERROR');
     const reset = store.read();
     expect(reset.catalogRevision).toBe(1);
-    expect(reset.skills).toHaveLength(5);
+    expect(reset.skills).toHaveLength(7);
     expect(reset.skills[0]).toMatchObject({ id: 'planning-compass', revision: 1 });
   });
 });
