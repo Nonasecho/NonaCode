@@ -1,0 +1,117 @@
+import type { KeyboardEvent } from 'react';
+import { ServerCog, Store } from 'lucide-react';
+import { McpHubView } from '../mcp-hub/McpHubView';
+import type { McpHubState } from '../mcp-hub/useMcpHubState';
+import { McpServerManagementView } from '../mcp-management/McpServerManagementView';
+import type { McpServerState } from '../mcp-management/useMcpServerState';
+
+export type McpWorkspaceSection = 'hub' | 'servers';
+
+export function McpWorkspaceView({
+  activeSection,
+  onSectionChange,
+  hubState,
+  serverState,
+}: {
+  activeSection: McpWorkspaceSection;
+  onSectionChange: (section: McpWorkspaceSection) => void;
+  hubState: McpHubState;
+  serverState: McpServerState;
+}) {
+  const selectSection = (section: McpWorkspaceSection) => {
+    onSectionChange(section);
+  };
+  const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>, section: McpWorkspaceSection) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = section === 'hub' ? 'servers' : 'hub';
+    selectSection(next);
+    event.currentTarget.parentElement
+      ?.querySelector<HTMLButtonElement>(`[data-mcp-section="${next}"]`)
+      ?.focus();
+  };
+  const configureServer = (entryId: string) => {
+    if (serverState.requestCreateForSource(entryId)) selectSection('servers');
+  };
+
+  return (
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label="MCP Workspace" data-testid="m02-mcp-workspace">
+      <div className="shrink-0 px-5 pb-3" role="tablist" aria-label="MCP 区域">
+        <div className="inline-flex max-w-full rounded-[7px] border border-slate-200 bg-white p-1 shadow-sm">
+          <WorkspaceTab
+            section="hub"
+            active={activeSection === 'hub'}
+            onSelect={selectSection}
+            onKeyDown={handleTabKey}
+            icon={<Store size={14} aria-hidden="true" />}
+          >
+            Hub
+          </WorkspaceTab>
+          <WorkspaceTab
+            section="servers"
+            active={activeSection === 'servers'}
+            onSelect={selectSection}
+            onKeyDown={handleTabKey}
+            icon={<ServerCog size={14} aria-hidden="true" />}
+          >
+            Servers
+          </WorkspaceTab>
+        </div>
+      </div>
+
+      <div
+        id="mcp-hub-panel"
+        role="tabpanel"
+        aria-labelledby="mcp-hub-tab"
+        className="min-h-0 min-w-0 flex-1"
+        hidden={activeSection !== 'hub'}
+      >
+        <McpHubView state={hubState} onConfigureServer={configureServer} />
+      </div>
+      <div
+        id="mcp-servers-panel"
+        role="tabpanel"
+        aria-labelledby="mcp-servers-tab"
+        className="min-h-0 min-w-0 flex-1"
+        hidden={activeSection !== 'servers'}
+      >
+        <McpServerManagementView state={serverState} />
+      </div>
+    </section>
+  );
+}
+
+function WorkspaceTab({
+  section,
+  active,
+  onSelect,
+  onKeyDown,
+  icon,
+  children,
+}: {
+  section: McpWorkspaceSection;
+  active: boolean;
+  onSelect: (section: McpWorkspaceSection) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, section: McpWorkspaceSection) => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      id={`mcp-${section === 'hub' ? 'hub' : 'servers'}-tab`}
+      type="button"
+      role="tab"
+      data-mcp-section={section}
+      aria-controls={`mcp-${section === 'hub' ? 'hub' : 'servers'}-panel`}
+      aria-selected={active}
+      tabIndex={active ? 0 : -1}
+      className={`inline-flex h-8 min-w-24 items-center justify-center gap-1.5 rounded-[5px] px-3 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${active
+        ? 'bg-slate-900 text-white shadow-sm'
+        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'}`}
+      onClick={() => onSelect(section)}
+      onKeyDown={(event) => onKeyDown(event, section)}
+    >
+      {icon}{children}
+    </button>
+  );
+}

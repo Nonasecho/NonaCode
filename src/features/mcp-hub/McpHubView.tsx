@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   RefreshCw,
   Search,
+  Settings2,
   Tags,
   Zap,
 } from 'lucide-react';
@@ -14,7 +15,13 @@ import type { McpHubCatalogEntry } from '../../domain/mcpHub';
 import { MCP_HUB_QUERY_MAX_LENGTH, mcpHubInstallationStatusLabel } from '../../domain/mcpHub';
 import type { McpHubState } from './useMcpHubState';
 
-export function McpHubView({ state }: { state: McpHubState }) {
+export function McpHubView({
+  state,
+  onConfigureServer,
+}: {
+  state: McpHubState;
+  onConfigureServer?: (entryId: string) => void;
+}) {
   const { result } = state;
   const categoryLabels = useMemo(
     () => new Map(result?.categories.map((category) => [category.id, category.label]) ?? []),
@@ -44,7 +51,7 @@ export function McpHubView({ state }: { state: McpHubState }) {
             </span>
           </div>
           <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
-            浏览并模拟安装 MCP 连接器。此页面不访问网络、不下载软件包，也不创建或配置 MCP Server。
+            浏览并模拟安装 MCP 连接器。安装不会自动创建 Server；已安装条目可转到 Servers 区域配置。
           </p>
         </div>
         <button
@@ -202,6 +209,9 @@ export function McpHubView({ state }: { state: McpHubState }) {
                 categoryLabels={categoryLabels}
                 globalInstallPending={state.installingEntryId !== null}
                 onInstall={() => void state.install(entry.id)}
+                onConfigureServer={onConfigureServer
+                  ? () => onConfigureServer(entry.id)
+                  : undefined}
               />
             ))}
           </div>
@@ -242,11 +252,13 @@ function McpHubEntryCard({
   categoryLabels,
   globalInstallPending,
   onInstall,
+  onConfigureServer,
 }: {
   entry: McpHubCatalogEntry;
   categoryLabels: ReadonlyMap<string, string>;
   globalInstallPending: boolean;
   onInstall: () => void;
+  onConfigureServer?: () => void;
 }) {
   const categoryCopy = entry.categoryIds
     .map((categoryId) => categoryLabels.get(categoryId) ?? categoryId)
@@ -297,6 +309,16 @@ function McpHubEntryCard({
             <LoaderCircle size={14} className="animate-spin" />
             正在安装
           </span>
+        ) : onConfigureServer ? (
+          <button
+            type="button"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-emerald-200 bg-emerald-50 px-3 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            onClick={onConfigureServer}
+            aria-label={`配置 ${entry.name} Server`}
+          >
+            <Settings2 size={14} aria-hidden="true" />
+            配置 Server
+          </button>
         ) : (
           <span className="inline-flex h-8 shrink-0 items-center gap-1.5 text-[11px] font-medium text-emerald-700">
             <CheckCircle2 size={14} />

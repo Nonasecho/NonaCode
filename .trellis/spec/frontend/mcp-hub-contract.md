@@ -14,6 +14,12 @@ adds no registry request, package manager, filesystem/process mutation,
 persistence, Tauri/Rust/IPC adapter, Skills, ClawHub, SSH/SFTP, Gateway, or
 Remote WebUI behavior.
 
+After M02, an installed entry may expose `Configure Server` as navigation and a
+one-shot source intent only. It never submits or auto-creates a Server; available
+and installing entries never expose the action. Server source validation reads
+the current Hub snapshot through a detached callback, while Hub installation
+state remains independent and cannot be mutated by Server CRUD.
+
 ## 2. Signatures
 
 ```typescript
@@ -124,8 +130,10 @@ nothing. One pending install disables all Install actions.
 `createAppServices` creates a fresh `MockMcpHubStore` and
 `MockMcpHubService` for every composition. Mock, Tauri, and mixed runtime
 configurations all use that Mock boundary until a real adapter is approved.
-MCP is a Sidebar AppView, not a Tool Dock surface. Skills remains the only
-placeholder until K01.
+MCP is one Sidebar AppView with local Hub and Servers sections, not a Tool Dock
+surface. Both panels remain mounted for temporary navigation state, while their
+services and canonical stores stay separate. Skills remains the only placeholder
+until K01.
 
 Search, categories, refresh/retry, cards, and install actions require accessible
 names, visible focus, keyboard reachability, and live status semantics. Dynamic

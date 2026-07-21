@@ -173,13 +173,116 @@ describe('AppShell', () => {
     expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
   });
 
-  it('opens the MCP Hub from collapsed sidebar navigation', async () => {
+  it('prefills a Server from Hub intent, preserves its draft, and clears it on service replacement', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const replacement = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri' },
+      platform: 'tauri',
+    }, runtime);
+    const createServer = vi.spyOn(services.mcpServer, 'create');
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    fireEvent.click(await screen.findByRole('button', { name: '配置 Schema Lens Server' }));
+
+    expect(await screen.findByRole('heading', { name: '新建 MCP Server' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Hub 安装来源' })).toHaveValue('schema-lens');
+    expect(createServer).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: /^名称/ }), {
+      target: { value: 'Navigation Draft' },
+    });
+
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    expect(await screen.findByText('即将上线')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    expect(await screen.findByRole('textbox', { name: /^名称/ })).toHaveValue('Navigation Draft');
+
+    rerender(<AppShell services={{ ...services, mcpServer: replacement.mcpServer }} />);
+    await waitFor(() => {
+      expect(screen.queryByDisplayValue('Navigation Draft')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: '新建 MCP Server' })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByRole('heading', { name: 'Local Fixture Server' })).toBeInTheDocument();
+  });
+
+  it('opens both MCP sections from collapsed sidebar navigation', async () => {
     renderAppShell();
 
     fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
     fireEvent.click(screen.getByRole('button', { name: 'MCP' }));
 
     expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Servers' }));
+    expect(await screen.findByRole('heading', { name: 'MCP Servers' })).toBeInTheDocument();
+  });
+
+  it('runs Server lifecycle, checks, and tool discovery without mutating Chat execution state', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const enable = vi.spyOn(services.mcpServer, 'enable');
+    const testConnection = vi.spyOn(services.mcpServer, 'testConnection');
+    const diagnose = vi.spyOn(services.mcpServer, 'diagnose');
+    const listTools = vi.spyOn(services.mcpServer, 'listTools');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Servers' }));
+    expect(await screen.findByRole('heading', { name: 'Local Fixture Server' })).toBeInTheDocument();
+
+    const chatMutations = [
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.chatStreaming, 'startResponse'),
+      vi.spyOn(services.chatStreaming, 'stopResponse'),
+      vi.spyOn(services.chatStreaming, 'retryResponse'),
+      vi.spyOn(services.chatToolApproval, 'decideToolCall'),
+      vi.spyOn(services.chatTurnQueue, 'enqueue'),
+      vi.spyOn(services.chatTurnQueue, 'remove'),
+      vi.spyOn(services.chatTurnQueue, 'pause'),
+      vi.spyOn(services.chatTurnQueue, 'resume'),
+      vi.spyOn(services.chatTurnQueue, 'claimNext'),
+      vi.spyOn(services.chatTurnQueue, 'complete'),
+      vi.spyOn(services.chatTurnQueue, 'block'),
+    ];
+
+    const enableButton = screen.getByRole('button', { name: '启用' });
+    await waitFor(() => expect(enableButton).toBeEnabled());
+    fireEvent.click(enableButton);
+    await waitFor(() => expect(enable).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: '停用' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: /Knowledge Stream Fixture/ }));
+    expect(await screen.findByRole('heading', { name: 'Knowledge Stream Fixture' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: '测试与诊断' }));
+
+    const testButton = screen.getByRole('button', { name: '测试连接' });
+    fireEvent.click(testButton);
+    await waitFor(() => expect(testConnection).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(testButton).toBeEnabled());
+
+    const diagnoseButton = screen.getByRole('button', { name: '运行诊断' });
+    fireEvent.click(diagnoseButton);
+    await waitFor(() => expect(diagnose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(diagnoseButton).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Tools' }));
+    const loadToolsButton = screen.getByRole('button', { name: '加载 Tools' });
+    fireEvent.click(loadToolsButton);
+    await waitFor(() => expect(listTools).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('repository.inspect')).toBeInTheDocument();
+    expect(screen.getByText('schema.compare')).toBeInTheDocument();
+    chatMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
   });
 
   it('restores MCP session state after navigation and clears it when the service is replaced', async () => {
@@ -223,6 +326,46 @@ describe('AppShell', () => {
       expect(screen.getByRole('button', { name: '安装 Repo Navigator' })).toBeEnabled();
     });
     expect(await screen.findByText('Task Weaver')).toBeInTheDocument();
+  });
+
+  it('honors Server delete confirmation without mutating unrelated domains', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const deleteServer = vi.spyOn(services.mcpServer, 'delete');
+    const unrelatedMutations = [
+      vi.spyOn(services.mcpHub, 'install'),
+      vi.spyOn(services.workspace, 'add'),
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.terminal, 'createSession'),
+      vi.spyOn(services.tunnel, 'create'),
+    ];
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('MCP')[0]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Servers' }));
+    const deleteButton = await screen.findByRole('button', { name: '删除' });
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+    fireEvent.click(deleteButton);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(deleteServer).not.toHaveBeenCalled();
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+
+    fireEvent.click(deleteButton);
+    await waitFor(() => expect(deleteServer).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('MCP Server 已删除。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Local Fixture Server' })).not.toBeInTheDocument();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
   });
 
   it('preserves Tool Dock order, active surface, width, and collapse across view and workspace changes', async () => {
@@ -1025,6 +1168,7 @@ describe('AppShell', () => {
 
     const form = within(stageSettings).getByRole('form', { name: 'Stage 设置表单' });
     const label = within(form).getByLabelText('显示名称');
+    await waitFor(() => expect(label).toBeEnabled());
     fireEvent.change(label, { target: { value: 'Architecture design' } });
     fireEvent.submit(form);
     expect((await within(stageSettings).findAllByText(/stage authored update failed/)).length).toBeGreaterThan(0);

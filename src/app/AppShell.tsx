@@ -163,7 +163,11 @@ import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { useTunnelState } from '../features/tunnel/useTunnelState';
 import { useMcpHubState } from '../features/mcp-hub/useMcpHubState';
-import { McpHubView } from '../features/mcp-hub/McpHubView';
+import { useMcpServerState } from '../features/mcp-management/useMcpServerState';
+import {
+  McpWorkspaceView,
+  type McpWorkspaceSection,
+} from '../features/mcp/McpWorkspaceView';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -181,6 +185,7 @@ interface WorkspaceDocumentDraft {
 
 export function AppShell({ services }: { services: AppServices }) {
   const [activeView, setActiveView] = useState<AppView>('workbench');
+  const [activeMcpSection, setActiveMcpSection] = useState<McpWorkspaceSection>('hub');
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -425,7 +430,15 @@ export function AppShell({ services }: { services: AppServices }) {
     services.tunnel,
     activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
   );
-  const mcpHubState = useMcpHubState(services.mcpHub, activeView === 'mcp');
+  const mcpHubState = useMcpHubState(
+    services.mcpHub,
+    activeView === 'mcp' && activeMcpSection === 'hub',
+  );
+  const mcpServerState = useMcpServerState(
+    services.mcpServer,
+    services.platform.confirm,
+    activeView === 'mcp' && activeMcpSection === 'servers',
+  );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
     setProviderSettingsSnapshot(snapshot);
@@ -3303,7 +3316,20 @@ export function AppShell({ services }: { services: AppServices }) {
             />
           ) : null}
 
-          {activeView === 'workbench' ? (
+          <div
+            className={activeView === 'mcp' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
+            hidden={activeView !== 'mcp'}
+            aria-hidden={activeView !== 'mcp'}
+          >
+            <McpWorkspaceView
+              activeSection={activeMcpSection}
+              onSectionChange={setActiveMcpSection}
+              hubState={mcpHubState}
+              serverState={mcpServerState}
+            />
+          </div>
+
+          {activeView === 'mcp' ? null : activeView === 'workbench' ? (
             <>
               {locatedHistorySegment ? (
                 <LocatedHistorySegment
@@ -3537,8 +3563,6 @@ export function AppShell({ services }: { services: AppServices }) {
               onSelectChange={selectGitChange}
               onToggleViewed={toggleGitViewed}
             />
-          ) : activeView === 'mcp' ? (
-            <McpHubView state={mcpHubState} />
           ) : (
             <PlaceholderView />
           )}

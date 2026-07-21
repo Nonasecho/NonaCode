@@ -1,0 +1,44 @@
+{
+  "id": "mock-mcp-management-ui",
+  "name": "mock-mcp-management-ui",
+  "title": "Mock MCP Server 管理、启停、测试、诊断与工具列表",
+  "description": "交付 replaceable Mock MCP Server 管理表面，覆盖 Server CRUD、启停、连接测试、诊断、重启与 tools/list；保持确定性、仅当前会话且不执行真实网络或主机操作。",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-mcp-management-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-20",
+  "completedAt": null,
+  "branch": "feat/mock-mcp-management-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/mcpServer.ts",
+    "src/contracts/McpServerService.ts",
+    "src/mocks/fixtures/mcpServerFixtures.ts",
+    "src/services/MockMcpServerService.ts",
+    "src/features/mcp-management/",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx",
+    ".trellis/spec/frontend/mcp-server-management-contract.md"
+  ],
+  "notes": "M01 owns Hub discovery and catalog installation state. M02 owns Server configuration and lifecycle, diagnostics, restart, and tool definition discovery; it does not execute chat tools or perform real host/network work.",
+  "meta": {
+    "roadmap_id": "M02",
+    "depends_on": [
+      "M01",
+      "C06"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock mcp server management",
+    "required_trailer": "Task-Id: M02"
+  }
+}

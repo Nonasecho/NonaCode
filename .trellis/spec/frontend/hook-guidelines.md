@@ -9,6 +9,7 @@
 - `src/features/terminal-jobs/useTerminalJobsState.ts` owns the workspace-scoped T02 projection over separate Terminal and Background Job ports. It delegates scope/race validation to a four-epoch controller while the shared Mock store remains canonical.
 - `src/features/tunnel/useTunnelState.ts` owns the workspace-scoped T03 projection over `TunnelService`. It delegates independent read/mutation epochs to `TunnelController` while `MockTunnelStore` remains canonical.
 - `src/features/mcp-hub/useMcpHubState.ts` owns the application-scoped M01 catalog projection. It delegates browse/install epochs and result correspondence to `McpHubController` while `MockMcpHubStore` remains canonical.
+- `src/features/mcp-management/useMcpServerState.ts` owns the application-scoped M02 Server projection. It delegates load/catalog/per-Server epochs and result correspondence to `McpServerController` while `MockMcpServerStore` remains canonical.
 
 ## Rules
 
@@ -25,6 +26,8 @@
 - Keep Tunnel read/mutation pending and errors independent. Derive the active badge from the validated snapshot, retain no authored port in the hook, and require a complete current snapshot before create or stop.
 - Mount `useMcpHubState` once at AppShell scope and pass whether MCP is active. Leaving MCP cancels only browse projection and preserves query/category/result/install state; returning refreshes canonical data. Service replacement cancels both epochs and immediately clears every old projection before loading the replacement.
 - Keep browse and install pending/error/retry state independent. Retain a successful result on a current browse failure, project one selected entry as `installing`, lock every Install action while pending, roll current failures back to `available`, and retry only the stable failed entry ID.
+- Mount `useMcpServerState` once at AppShell scope beside the Hub hook and pass whether the Servers section is active. Leaving the section cancels visible callbacks while mounted panels preserve authored drafts; returning reloads canonical state. Service replacement cancels every epoch, clears old projection/selection/intent/pending/errors/retry/tools, and advances `draftResetVersion`.
+- Keep catalog create state and per-Server operation state independent. Different Server IDs may be pending concurrently, but one target is locked. Retain successful data on refresh failure, retain prior tools as stale when appropriate, and keep secret-bearing create/update drafts out of hook retry state.
 
 ## Anti-Patterns
 

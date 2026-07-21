@@ -48,7 +48,8 @@ function state(overrides: Partial<McpHubState> = {}): McpHubState {
 describe('McpHubView', () => {
   it('renders the original catalog, approved fields, filters, and legal actions', () => {
     const current = state();
-    render(<McpHubView state={current} />);
+    const onConfigureServer = vi.fn();
+    render(<McpHubView state={current} onConfigureServer={onConfigureServer} />);
     expect(screen.getByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveAttribute('maxlength', '200');
     expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'true');
@@ -57,7 +58,9 @@ describe('McpHubView', () => {
     expect(screen.getByText('repository · symbols · navigation')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '安装 Repo Navigator' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: '安装 Schema Lens' })).not.toBeInTheDocument();
-    expect(screen.getByText('已加入目录')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '配置 Schema Lens Server' }));
+    expect(onConfigureServer).toHaveBeenCalledWith('schema-lens');
+    expect(screen.queryByRole('button', { name: /配置 Repo Navigator Server/ })).not.toBeInTheDocument();
     expect(screen.getByTestId('mcp-hub-scroll-pane')).toHaveClass('overflow-x-hidden');
   });
 

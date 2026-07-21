@@ -27,6 +27,7 @@ import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
+import { MockMcpServerService } from '../services/MockMcpServerService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -88,6 +89,7 @@ describe('createAppServices', () => {
     expect(services.backgroundJobs).toBe(services.terminal);
     expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
+    expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -131,6 +133,7 @@ describe('createAppServices', () => {
     expect(services.backgroundJobs).toBe(services.terminal);
     expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
+    expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -152,10 +155,11 @@ describe('createAppServices', () => {
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
+    expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
-  it('creates an isolated Mock MCP Hub store for every composition', async () => {
+  it('shares a current Hub read with MCP Servers while isolating every composition', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
@@ -167,6 +171,7 @@ describe('createAppServices', () => {
     const second = createAppServices(config, runtime);
 
     expect(first.mcpHub).not.toBe(second.mcpHub);
+    expect(first.mcpServer).not.toBe(second.mcpServer);
     await first.mcpHub.install({
       action: 'install',
       entryId: 'repo-navigator',
@@ -185,6 +190,13 @@ describe('createAppServices', () => {
         expect.objectContaining({ id: 'repo-navigator', installationStatus: 'available' }),
       ]),
     });
+    await expect(first.mcpServer.load()).resolves.toMatchObject({
+      installedSources: expect.arrayContaining([
+        expect.objectContaining({ id: 'repo-navigator' }),
+      ]),
+    });
+    const secondServerSnapshot = await second.mcpServer.load();
+    expect(secondServerSnapshot.installedSources.some((source) => source.id === 'repo-navigator')).toBe(false);
   });
 
   it('shares one canonical Terminal/Jobs store while keeping their revisions independent', async () => {

@@ -26,6 +26,7 @@ import type { TerminalService } from '../contracts/TerminalService';
 import type { BackgroundJobService } from '../contracts/BackgroundJobService';
 import type { TunnelService } from '../contracts/TunnelService';
 import type { McpHubService } from '../contracts/McpHubService';
+import type { McpServerService } from '../contracts/McpServerService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -54,6 +55,7 @@ import { MockExecutionCoordinationService } from '../services/MockExecutionCoord
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
+import { MockMcpServerService } from '../services/MockMcpServerService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -65,6 +67,7 @@ import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinati
 import { MockTerminalJobsStore } from '../mocks/MockTerminalJobsStore';
 import { MockTunnelStore } from '../mocks/MockTunnelStore';
 import { MockMcpHubStore } from '../mocks/MockMcpHubStore';
+import { MockMcpServerStore } from '../mocks/MockMcpServerStore';
 
 export interface AppServices {
   health: HealthService;
@@ -94,6 +97,7 @@ export interface AppServices {
   backgroundJobs: BackgroundJobService;
   tunnel: TunnelService;
   mcpHub: McpHubService;
+  mcpServer: McpServerService;
   platform: PlatformPort;
 }
 
@@ -169,9 +173,11 @@ export function createAppServices(
     runtime,
     new MockTunnelStore(),
   );
-  const mcpHubService: McpHubService = new MockMcpHubService(
+  const mcpHubStore = new MockMcpHubStore();
+  const mcpHubService: McpHubService = new MockMcpHubService(runtime, mcpHubStore);
+  const mcpServerService: McpServerService = new MockMcpServerService(
     runtime,
-    new MockMcpHubStore(),
+    new MockMcpServerStore(() => mcpHubStore.read()),
   );
 
   const platformPort: PlatformPort = isMock(config.platform)
@@ -206,6 +212,7 @@ export function createAppServices(
     backgroundJobs: terminalJobsService,
     tunnel: tunnelService,
     mcpHub: mcpHubService,
+    mcpServer: mcpServerService,
     platform: platformPort,
   };
 }
