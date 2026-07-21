@@ -784,3 +784,36 @@ Completed M02 Mock MCP Server management with typed CRUD, lifecycle, diagnostics
 ### Next Steps
 
 - None - task complete
+
+
+## Session 24: K01 Mock Skills library management
+
+**Date**: 2026-07-21
+**Task**: K01 Mock Skills library management
+**Branch**: `master`
+
+### Summary
+
+Delivered the application-scoped deterministic Mock Skills library with typed discovery filters, stored health, simulated enablement and import, detached preview, AppShell composition, race/privacy regressions, browser evidence, and stable two-worker full-suite execution. All K01 gates and the post-merge 135-file/888-test regression passed; the roadmap advanced to 33/43 with K02 next.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e3b1da8` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
