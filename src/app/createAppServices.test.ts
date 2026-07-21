@@ -28,6 +28,7 @@ import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
+import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -90,6 +91,7 @@ describe('createAppServices', () => {
     expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
+    expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -134,6 +136,7 @@ describe('createAppServices', () => {
     expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
+    expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -156,6 +159,7 @@ describe('createAppServices', () => {
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
     expect(services.mcpHub).toBeInstanceOf(MockMcpHubService);
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
+    expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -197,6 +201,34 @@ describe('createAppServices', () => {
     });
     const secondServerSnapshot = await second.mcpServer.load();
     expect(secondServerSnapshot.installedSources.some((source) => source.id === 'repo-navigator')).toBe(false);
+  });
+
+  it('creates one fresh application-scoped Skill library per composition', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const first = createAppServices(config, runtime);
+    const second = createAppServices(config, runtime);
+    expect(first.skillLibrary).not.toBe(second.skillLibrary);
+    await first.skillLibrary.setEnablement({
+      action: 'enable',
+      skillId: 'release-notes',
+      expectedSkillRevision: 1,
+    });
+    const firstSnapshot = await first.skillLibrary.load();
+    const secondSnapshot = await second.skillLibrary.load();
+    expect(firstSnapshot.skills.find((skill) => skill.id === 'release-notes')).toMatchObject({
+      enabled: true,
+      revision: 2,
+    });
+    expect(secondSnapshot.skills.find((skill) => skill.id === 'release-notes')).toMatchObject({
+      enabled: false,
+      revision: 1,
+    });
   });
 
   it('shares one canonical Terminal/Jobs store while keeping their revisions independent', async () => {

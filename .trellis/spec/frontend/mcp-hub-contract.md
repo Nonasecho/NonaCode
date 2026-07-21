@@ -132,8 +132,8 @@ nothing. One pending install disables all Install actions.
 configurations all use that Mock boundary until a real adapter is approved.
 MCP is one Sidebar AppView with local Hub and Servers sections, not a Tool Dock
 surface. Both panels remain mounted for temporary navigation state, while their
-services and canonical stores stay separate. Skills remains the only placeholder
-until K01.
+services and canonical stores stay separate. Skills is a separate K01
+application-scoped Mock library and shares no MCP canonical state.
 
 Search, categories, refresh/retry, cards, and install actions require accessible
 names, visible focus, keyboard reachability, and live status semantics. Dynamic

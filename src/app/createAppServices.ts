@@ -27,6 +27,7 @@ import type { BackgroundJobService } from '../contracts/BackgroundJobService';
 import type { TunnelService } from '../contracts/TunnelService';
 import type { McpHubService } from '../contracts/McpHubService';
 import type { McpServerService } from '../contracts/McpServerService';
+import type { SkillLibraryService } from '../contracts/SkillLibraryService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -56,6 +57,7 @@ import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
+import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -68,6 +70,7 @@ import { MockTerminalJobsStore } from '../mocks/MockTerminalJobsStore';
 import { MockTunnelStore } from '../mocks/MockTunnelStore';
 import { MockMcpHubStore } from '../mocks/MockMcpHubStore';
 import { MockMcpServerStore } from '../mocks/MockMcpServerStore';
+import { MockSkillLibraryStore } from '../mocks/MockSkillLibraryStore';
 
 export interface AppServices {
   health: HealthService;
@@ -98,6 +101,7 @@ export interface AppServices {
   tunnel: TunnelService;
   mcpHub: McpHubService;
   mcpServer: McpServerService;
+  skillLibrary: SkillLibraryService;
   platform: PlatformPort;
 }
 
@@ -179,6 +183,10 @@ export function createAppServices(
     runtime,
     new MockMcpServerStore(() => mcpHubStore.read()),
   );
+  const skillLibraryService: SkillLibraryService = new MockSkillLibraryService(
+    runtime,
+    new MockSkillLibraryStore(),
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -213,6 +221,7 @@ export function createAppServices(
     tunnel: tunnelService,
     mcpHub: mcpHubService,
     mcpServer: mcpServerService,
+    skillLibrary: skillLibraryService,
     platform: platformPort,
   };
 }

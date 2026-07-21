@@ -10,6 +10,7 @@
 - `src/features/tunnel/useTunnelState.ts` owns the workspace-scoped T03 projection over `TunnelService`. It delegates independent read/mutation epochs to `TunnelController` while `MockTunnelStore` remains canonical.
 - `src/features/mcp-hub/useMcpHubState.ts` owns the application-scoped M01 catalog projection. It delegates browse/install epochs and result correspondence to `McpHubController` while `MockMcpHubStore` remains canonical.
 - `src/features/mcp-management/useMcpServerState.ts` owns the application-scoped M02 Server projection. It delegates load/catalog/per-Server epochs and result correspondence to `McpServerController` while `MockMcpServerStore` remains canonical.
+- `src/features/skills/useSkillLibraryState.ts` owns the application-scoped K01 library projection. It delegates load/preview/import/per-Skill epochs to `SkillLibraryController` while `MockSkillLibraryStore` remains canonical and import paths remain transient hook-only retry input.
 
 ## Rules
 
@@ -28,6 +29,8 @@
 - Keep browse and install pending/error/retry state independent. Retain a successful result on a current browse failure, project one selected entry as `installing`, lock every Install action while pending, roll current failures back to `available`, and retry only the stable failed entry ID.
 - Mount `useMcpServerState` once at AppShell scope beside the Hub hook and pass whether the Servers section is active. Leaving the section cancels visible callbacks while mounted panels preserve authored drafts; returning reloads canonical state. Service replacement cancels every epoch, clears old projection/selection/intent/pending/errors/retry/tools, and advances `draftResetVersion`.
 - Keep catalog create state and per-Server operation state independent. Different Server IDs may be pending concurrently, but one target is locked. Retain successful data on refresh failure, retain prior tools as stale when appropriate, and keep secret-bearing create/update drafts out of hook retry state.
+- Mount `useSkillLibraryState` once at AppShell scope and pass whether Skills is active. Navigation cancels visible load/preview/directory callbacks but not accepted canonical mutations; service replacement clears all projection, filters, pending/error/retry state, feedback, and path intent before loading the replacement.
+- Keep Skill load, preview, import, and per-target pending/error/retry state independent. Mirror retained preview data in a ref rather than making the preview loader depend on `preview.data`, which would retrigger the selection effect after every successful preview object replacement.
 
 ## Anti-Patterns
 

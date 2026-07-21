@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { CircleHelp, Code2, Sparkles } from 'lucide-react';
+import { Code2 } from 'lucide-react';
 import type { AppServices } from './createAppServices';
 import type { HealthStatus } from '../domain/health';
 import {
@@ -168,6 +168,8 @@ import {
   McpWorkspaceView,
   type McpWorkspaceSection,
 } from '../features/mcp/McpWorkspaceView';
+import { useSkillLibraryState } from '../features/skills/useSkillLibraryState';
+import { SkillsLibraryView } from '../features/skills/SkillsLibraryView';
 
 export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -438,6 +440,11 @@ export function AppShell({ services }: { services: AppServices }) {
     services.mcpServer,
     services.platform.confirm,
     activeView === 'mcp' && activeMcpSection === 'servers',
+  );
+  const skillLibraryState = useSkillLibraryState(
+    services.skillLibrary,
+    services.platform.directory,
+    activeView === 'skills',
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -3563,8 +3570,10 @@ export function AppShell({ services }: { services: AppServices }) {
               onSelectChange={selectGitChange}
               onToggleViewed={toggleGitViewed}
             />
+          ) : activeView === 'skills' ? (
+            <SkillsLibraryView state={skillLibraryState} />
           ) : (
-            <PlaceholderView />
+            null
           )}
         </section>
 
@@ -3636,23 +3645,6 @@ function pruneWorkspaceDocumentDrafts(
 function collectFileTreeNodeIds(node: FileTreeNode, nodeIds: Set<string>): void {
   nodeIds.add(node.id);
   node.children.forEach((child) => collectFileTreeNodeIds(child, nodeIds));
-}
-
-function PlaceholderView() {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-40">
-      <div className="flex flex-col items-center">
-        <div className="hero-mark">
-          <Sparkles size={34} strokeWidth={2.2} />
-        </div>
-        <h1 className="mt-7 text-[20px] font-semibold text-slate-900">Skills</h1>
-        <p className="mt-3 flex items-center gap-2 text-[14px] text-slate-500">
-          <CircleHelp size={16} className="text-amber-500" />
-          即将上线
-        </p>
-      </div>
-    </div>
-  );
 }
 
 function isCurrentChatScopeRef(

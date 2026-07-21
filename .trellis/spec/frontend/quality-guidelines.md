@@ -13,6 +13,9 @@ pnpm build
 
 - `pnpm check:hardcoding` rejects new business hardcoding and stale baseline entries.
 - `pnpm test --run` runs the Vitest suite once in CI-style mode.
+- Vitest uses at most two workers so subprocess-backed guard tests and the large
+  AppShell integration suite retain their deterministic five-second test budget
+  under full-suite load.
 - `pnpm build` runs the hardcoding guard, type-checks application and Vite/Vitest config files, then runs the production Vite build.
 
 ## Test Harness

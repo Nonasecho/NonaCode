@@ -106,7 +106,7 @@ describe('AppShell', () => {
     expect(await screen.findByText('边界清单')).toBeInTheDocument();
   });
 
-  it('navigates to Skills view and shows placeholder', async () => {
+  it('navigates to the real Skills library view', async () => {
     renderAppShell();
 
     // 初始为工作台，有任务流水线
@@ -116,13 +116,73 @@ describe('AppShell', () => {
     const skillsButtons = screen.getAllByText('Skills');
     fireEvent.click(skillsButtons[0]);
 
-    // 应显示占位空状态
-    await waitFor(() => {
-      expect(screen.getByText('即将上线')).toBeInTheDocument();
-    });
+    expect(await screen.findByRole('heading', { name: 'Skills' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '查看 Planning Compass' })).toBeInTheDocument();
+    expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
 
     // 不应再显示任务流水线（那是 workbench 的右侧栏）
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+  });
+
+  it('imports, mutates, restores, and replaces the application-scoped Skills state in isolation', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const replacement = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri' },
+      platform: 'tauri',
+    }, runtime);
+    const privatePath = 'C:/private/team/dependency-notes';
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
+    services.platform.configure({ directoryPath: privatePath });
+    const importSkill = vi.spyOn(services.skillLibrary, 'importSkill');
+    const setEnablement = vi.spyOn(services.skillLibrary, 'setEnablement');
+    const unrelatedMutations = [
+      vi.spyOn(services.mcpHub, 'install'),
+      vi.spyOn(services.mcpServer, 'create'),
+      vi.spyOn(services.workspace, 'add'),
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.terminal, 'createSession'),
+      vi.spyOn(services.tunnel, 'create'),
+    ];
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    expect(await screen.findByRole('button', { name: '查看 Planning Compass' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '从目录导入' }));
+    await waitFor(() => expect(importSkill).toHaveBeenCalledOnce());
+    expect((await screen.findAllByText('已导入 Dependency Notes。')).some((element) => element.className !== 'sr-only'))
+      .toBe(true);
+    expect(document.body.textContent).not.toContain(privatePath);
+
+    const search = screen.getByRole('searchbox', { name: '搜索 Skill' });
+    fireEvent.change(search, { target: { value: 'release' } });
+    fireEvent.click(screen.getByRole('button', { name: '查看 Release Notes' }));
+    const enable = screen.getByRole('button', { name: '启用' });
+    await waitFor(() => expect(enable).toBeEnabled());
+    fireEvent.click(enable);
+    await waitFor(() => expect(setEnablement).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('button', { name: '停用' })).toBeEnabled();
+
+    fireEvent.click(screen.getAllByText('工作台')[0]);
+    expect(await screen.findByText('任务流水线')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    expect(await screen.findByRole('searchbox', { name: '搜索 Skill' })).toHaveValue('release');
+    expect(await screen.findByRole('button', { name: '停用' })).toBeEnabled();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+
+    rerender(<AppShell services={{ ...services, skillLibrary: replacement.skillLibrary }} />);
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索 Skill' })).toHaveValue(''));
+    fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
+    expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled();
   });
 
   it('navigates to the real MCP Hub and installs without crossing unrelated mutation boundaries', async () => {
@@ -170,7 +230,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(within(repoCard as HTMLElement).getByText('已安装')).toBeInTheDocument());
     expect(install).toHaveBeenCalledOnce();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
-    expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('skills-library-view')).not.toBeInTheDocument();
   });
 
   it('prefills a Server from Hub intent, preserves its draft, and clears it on service replacement', async () => {
@@ -200,7 +260,7 @@ describe('AppShell', () => {
     });
 
     fireEvent.click(screen.getAllByText('Skills')[0]);
-    expect(await screen.findByText('即将上线')).toBeInTheDocument();
+    expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
     fireEvent.click(screen.getAllByText('MCP')[0]);
     expect(await screen.findByRole('textbox', { name: /^名称/ })).toHaveValue('Navigation Draft');
 
@@ -314,7 +374,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(screen.getByText('显示 1 个连接器')).toBeInTheDocument());
 
     fireEvent.click(screen.getAllByText('Skills')[0]);
-    expect(await screen.findByText('即将上线')).toBeInTheDocument();
+    expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
     fireEvent.click(screen.getAllByText('MCP')[0]);
     expect(await screen.findByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveValue('repo');
     expect(within(document.querySelector('[data-mcp-entry-id="repo-navigator"]') as HTMLElement)
@@ -1752,21 +1812,16 @@ describe('AppShell', () => {
     )).toBeInTheDocument();
   });
 
-  it('toggles back to workbench from Skills', async () => {
+  it('opens Skills from collapsed navigation and toggles back to workbench', async () => {
     renderAppShell();
 
-    // 切到 Skills
-    const skillsButtons = screen.getAllByText('Skills');
-    fireEvent.click(skillsButtons[0]);
-    await waitFor(() => {
-      expect(screen.getByText('即将上线')).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+    expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
 
-    // 切回工作台
-    const workbenchButtons = screen.getAllByText('工作台');
-    fireEvent.click(workbenchButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     await waitFor(() => {
-      expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('skills-library-view')).not.toBeInTheDocument();
       expect(screen.getByText('任务流水线')).toBeInTheDocument();
     });
   });

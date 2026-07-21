@@ -9,5 +9,6 @@ export default defineConfig({
     clearMocks: true,
     mockReset: true,
     restoreMocks: true,
+    maxWorkers: 2,
   },
 });

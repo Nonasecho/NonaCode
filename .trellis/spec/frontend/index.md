@@ -17,6 +17,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Execution coordination is workspace-scoped Mock session state. It projects canonical A05 Agent and A06 Stage identities while keeping Policy, Message Bus, and Todo revisions independent and non-executing.
 - Local Tunnel is a workspace-scoped Mock session surface. It owns one current validated record per workspace, inspection-only `.invalid` URLs, and no host execution or network exposure.
 - MCP Hub and MCP Server management are application-scoped Mock session surfaces. Hub owns deterministic discovery and simulated installation; Servers own explicit CRUD, lifecycle, checks, diagnostics, and tool discovery. Neither performs host/network work or persistence.
+- Skills is an application-scoped Mock session library with typed filtering, stored health, simulated enablement/import, detached fixture preview, and no filesystem/network/package execution or persistence.
 
 ## Guidelines Index
 
@@ -33,6 +34,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Local Tunnel Contract](./local-tunnel-contract.md) | Workspace-scoped deterministic Tunnel create/status/stop, revision/epoch races, and no-host-execution boundary | Active |
 | [MCP Hub Contract](./mcp-hub-contract.md) | Application-scoped deterministic catalog browse/search/category/install, revisions, races, and no-Server boundary | Active |
 | [MCP Server Management Contract](./mcp-server-management-contract.md) | Application-scoped deterministic Server CRUD, lifecycle/checks/diagnostics/tools, revisions, redaction, and no-host boundary | Active |
+| [Skill Library Contract](./skill-library-contract.md) | Application-scoped deterministic library, stored health, per-Skill revisions, preview/import privacy, and no-host boundary | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |
@@ -60,6 +62,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `local-tunnel-contract.md` before changing Tunnel DTOs, fixtures/store/service/controller/hook, the Tunnel Dock surface, active badges, or Mock-only no-network behavior.
 - Read `mcp-hub-contract.md` before changing MCP catalog DTOs, fixtures/store/service/controller/hook/view, AppShell MCP routing, installation transitions, or the Mock-only no-Server boundary.
 - Read `mcp-server-management-contract.md` before changing MCP Server DTOs, fixtures/store/service/controller/hook/view, Hub/Servers navigation, source intent, lifecycle/checks, diagnostics, or `tools/list`.
+- Read `skill-library-contract.md` before changing Skill library DTOs, fixtures/store/service/controller/hook/view, enablement, stored health, preview, directory import, privacy, or Skills AppShell routing.
 - Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.
