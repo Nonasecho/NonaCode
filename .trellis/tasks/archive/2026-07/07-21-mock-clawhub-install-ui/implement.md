@@ -49,7 +49,7 @@
   every verified finding, and repeat until the full-scope review is green.
 - [x] Run browser checks at 1440x900 and 1024x768 plus the Mock-backed Tauri
   debug build; persist state, cross-tab mutation, overflow, and overlap evidence.
-- [ ] Produce exactly one K02 feature commit, ff-only merge to `master`, run
+- [x] Produce exactly one K02 feature commit, ff-only merge to `master`, run
   post-merge regression, archive, update continuation to 34/43 and 9 remaining,
   record the journal separately, push, and remove the local feature branch.
 
