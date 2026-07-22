@@ -924,3 +924,48 @@ Delivered the read-only workspace-aware Mock Memory browser with deterministic l
 ### Next Steps
 
 - None - task complete
+
+
+## Session 28: Complete Y02 Mock Memory mutations
+
+**Date**: 2026-07-22
+**Task**: Complete Y02 Mock Memory mutations
+**Branch**: `master`
+
+### Summary
+
+Delivered deterministic Mock Memory create, update, delete, accept, and conflict-relation flows with atomic revisions and resilient UI state; passed 154 files / 1021 tests, production and Tauri builds, fresh-Chrome verification, fast-forward merged and archived Y02, and advanced the 43-task roadmap to Y03.
+
+### Main Changes
+
+- Added the typed mutation port, shared canonical store transactions, revision
+  guards, reset invalidation, detached cloning, and create/update/delete/accept
+  coverage.
+- Added accessible authoring, confirmation, conflict relation, exact retry, draft
+  retention, stale projection suppression, and Y01-compatible browse behavior.
+- Fast-forward merged feature commit `570e4e7`, archived Y02 in `80d5723`, and
+  advanced the canonical continuation to 37/43 complete with Y03 next.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `570e4e76d1af160fa32429fb03f4da09ccbe1ff2` | (see git log) |
+
+### Testing
+
+- Focused Memory: 10 files / 86 tests; AppShell Memory: 2 tests.
+- Full Vitest: 154 files / 1021 tests; hardcoding: 0 new / 0 stale; both
+  TypeScript projects, production build, Tauri debug no-bundle, task validation,
+  and final net diff hygiene passed.
+- Fresh Chrome 151 passed at 1440x900 and 1024x768 with zero application errors,
+  root overflow, or Header/Sidebar/Memory overlap.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Pause after Y02. Y03 `Mock Memory Organizer settings/history/apply/quota/clear`
+  is the next roadmap child.
