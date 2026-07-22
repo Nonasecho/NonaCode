@@ -1,7 +1,7 @@
 # K03 Verification Evidence
 
-Verified from the current `feat/mock-skill-authoring-ui` worktree on
-2026-07-22.
+Initial verification ran from the `feat/mock-skill-authoring-ui` worktree on
+2026-07-22. The post-merge regression below ran from clean `master`.
 
 ## Automated Gates
 
@@ -23,6 +23,12 @@ An additional focused attempt hit one transient, unrelated Git/Files timing
 assertion. Its isolated replay passed, the complete 28-file focused replay
 passed 247/247, and both surrounding full-suite runs passed 947/947. No
 Git/Files product code was changed.
+
+## Post-Merge Regression
+
+- Clean `master` at feature commit
+  `bde347e37cb9fb0bc117dbdbfe4a1fe05c47cc8f` reran `pnpm test --run`.
+- The merged full suite passed 145 files and 947 tests in 143.40 seconds.
 
 ## Browser Verification
 

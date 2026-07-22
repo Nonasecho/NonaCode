@@ -76,7 +76,7 @@
 ## 8. Delivery
 
 - [x] Record verification evidence under task research.
-- [ ] Squash K03 to one `feat(frontend): add mock skill authoring and bindings`
+- [x] Squash K03 to one `feat(frontend): add mock skill authoring and bindings`
   commit with `Task-Id: K03`, ff-only merge to `master`, rerun post-merge
   regression, archive the task, update continuation count, and record the
   journal separately.
