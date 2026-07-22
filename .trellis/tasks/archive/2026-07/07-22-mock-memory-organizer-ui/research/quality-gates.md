@@ -25,6 +25,14 @@ Vite reports the repository's existing large-chunk advisory during production
 build; it is not a build failure and this task adds no dependency or bundling
 configuration change.
 
+## Post-Merge Verification
+
+| Gate | Result |
+|---|---|
+| `pnpm test --run --reporter=dot` | Passed: 162 files, 1070 tests |
+| `pnpm build` | Passed: hardcoding + both TS projects + 4350-module Vite build |
+| `git diff --check HEAD^ HEAD` | Passed for the fast-forwarded Y03 feature commit |
+
 ## Browser Verification
 
 - Fresh Chrome `151.0.7922.34` at exact `1440x900` and `1024x768`.

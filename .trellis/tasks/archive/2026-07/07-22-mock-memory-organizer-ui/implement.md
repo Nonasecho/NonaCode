@@ -90,9 +90,9 @@
 - [x] Run independent code, acceptance, and spec/hygiene reviews; verify cited
   findings in the main session.
 - [x] Apply AC1-AC10 to implementation, tests, and browser evidence.
-- [ ] Produce exactly one feature commit:
+- [x] Produce exactly one feature commit:
   `feat(frontend): add mock memory organizer controls` with `Task-Id: Y03`.
-- [ ] Fast-forward merge to `master`, rerun post-merge tests/build/diff, archive
+- [x] Fast-forward merge to `master`, rerun post-merge tests/build/diff, archive
   separately, advance the continuation from 37/43 to 38/43 with N01 next, record
   the journal separately, push accumulated commits, and delete the feature branch.
 
