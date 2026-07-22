@@ -11,6 +11,7 @@ import {
   cloneMemoryDetail,
   memoryBrowseInputValidationError,
   memoryBrowsePageValidationError,
+  memoryCursorCatalogRevision,
   memoryCursorFromOffset,
   memoryCursorOffset,
   memoryDetailValidationError,
@@ -107,8 +108,13 @@ function validateBrowseCorrespondence(page: MemoryBrowsePage, input: MemoryBrows
     throw new AppError('IPC_ERROR', 'Memory browse entries do not match the current scope or filters');
   }
   const offset = memoryCursorOffset(input.cursor);
-  const expectedNextCursor = memoryCursorFromOffset(offset + page.items.length, page.total);
-  if (offset > page.total
+  const expectedNextCursor = memoryCursorFromOffset(
+    offset + page.items.length,
+    page.total,
+    page.catalogRevision,
+  );
+  if ((input.cursor !== null && memoryCursorCatalogRevision(input.cursor) !== page.catalogRevision)
+    || offset > page.total
     || page.items.length > input.limit
     || (offset < page.total && page.items.length === 0)
     || page.nextCursor !== expectedNextCursor) {

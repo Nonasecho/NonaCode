@@ -1,24 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MemoryBrowserService } from '../../contracts/MemoryBrowserService';
+import type { MemoryMutationService } from '../../contracts/MemoryMutationService';
+import type { ConfirmPort } from '../../contracts/PlatformPort';
 import type {
+  MemoryCreateDraft,
   MemoryBrowseInput,
   MemoryBrowsePage,
   MemoryDetail,
+  MemoryEditableDraft,
+  MemoryMutationAction,
+  MemoryMutationInput,
+  MemoryMutationResult,
   MemoryRelation,
+  RetriableMemoryMutationInput,
   MemoryScopeFilter,
   MemoryTypeFilter,
 } from '../../domain/memory';
 import {
+  cloneRetriableMemoryMutationInput,
+  createMemoryAcceptInput,
   createMemoryBrowseInput,
+  createMemoryCreateInput,
+  createMemoryDeleteInput,
   createMemoryReadInput,
+  createMemoryUpdateInput,
   mergeMemoryBrowsePages,
   normalizeMemoryQuery,
 } from '../../domain/memory';
+import { AppError } from '../../shared/types';
 import { MemoryBrowserController } from './MemoryBrowserController';
+import { MemoryMutationController } from './MemoryMutationController';
 
 interface MemoryBrowseRetry {
   input: MemoryBrowseInput;
   append: boolean;
+}
+
+interface MemoryMutationRetry {
+  input: RetriableMemoryMutationInput;
 }
 
 export interface MemoryBrowserState {
@@ -37,6 +56,13 @@ export interface MemoryBrowserState {
   detailLoading: boolean;
   detailError: string | null;
   detailRetryMemoryId: string | null;
+  mutationPending: MemoryMutationAction | null;
+  mutationTargetId: string | null;
+  mutationError: string | null;
+  mutationErrorAction: MemoryMutationAction | null;
+  mutationRetryAvailable: boolean;
+  successMessage: string | null;
+  draftResetVersion: number;
   setDraftQuery: (value: string) => void;
   submitSearch: () => Promise<boolean>;
   selectScopeFilter: (value: MemoryScopeFilter) => Promise<boolean>;
@@ -48,14 +74,26 @@ export interface MemoryBrowserState {
   selectMemory: (memoryId: string) => Promise<boolean>;
   openRelation: (relation: MemoryRelation) => Promise<boolean>;
   retryDetail: () => Promise<boolean>;
+  createMemory: (draft: MemoryCreateDraft) => Promise<boolean>;
+  updateMemory: (memoryId: string, draft: MemoryEditableDraft) => Promise<boolean>;
+  acceptMemory: (memoryId: string) => Promise<boolean>;
+  deleteMemory: (memoryId: string) => Promise<boolean>;
+  retryMutation: () => Promise<boolean>;
+  clearMutationFeedback: () => void;
 }
 
 export function useMemoryBrowserState(
   service: MemoryBrowserService,
+  mutationService: MemoryMutationService,
   workspacePath: string | null,
   active: boolean,
+  confirmPort: ConfirmPort,
 ): MemoryBrowserState {
   const controller = useMemo(() => new MemoryBrowserController(service), [service]);
+  const mutationController = useMemo(
+    () => new MemoryMutationController(mutationService),
+    [mutationService],
+  );
   const [draftQuery, setDraftQueryState] = useState('');
   const [committedQuery, setCommittedQuery] = useState('');
   const [scopeFilter, setScopeFilter] = useState<MemoryScopeFilter>('all');
@@ -71,6 +109,13 @@ export function useMemoryBrowserState(
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailRetryMemoryId, setDetailRetryMemoryId] = useState<string | null>(null);
+  const [mutationPending, setMutationPending] = useState<MemoryMutationAction | null>(null);
+  const [mutationTargetId, setMutationTargetId] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [mutationErrorAction, setMutationErrorAction] = useState<MemoryMutationAction | null>(null);
+  const [mutationRetryAvailable, setMutationRetryAvailable] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [draftResetVersion, setDraftResetVersion] = useState(0);
 
   const activeRef = useRef(active);
   const workspacePathRef = useRef(workspacePath);
@@ -86,6 +131,9 @@ export function useMemoryBrowserState(
   const detailRef = useRef<MemoryDetail | null>(null);
   const browseRetryRef = useRef<MemoryBrowseRetry | null>(null);
   const detailRetryMemoryIdRef = useRef<string | null>(null);
+  const mutationTokenRef = useRef<symbol | null>(null);
+  const mutationPendingRef = useRef<MemoryMutationAction | null>(null);
+  const mutationRetryRef = useRef<MemoryMutationRetry | null>(null);
 
   activeRef.current = active;
   workspacePathRef.current = workspacePath;
@@ -109,6 +157,59 @@ export function useMemoryBrowserState(
     draftQueryRef.current = value;
     setDraftQueryState(value);
   }, []);
+
+  const clearMutationRetry = useCallback(() => {
+    mutationRetryRef.current = null;
+    setMutationRetryAvailable(false);
+  }, []);
+
+  const clearMutationFeedback = useCallback(() => {
+    setMutationError(null);
+    setMutationErrorAction(null);
+    setSuccessMessage(null);
+    clearMutationRetry();
+  }, [clearMutationRetry]);
+
+  const acquireMutation = useCallback((
+    action: MemoryMutationAction,
+    targetId: string | null,
+  ): symbol | null => {
+    if (mutationPendingRef.current !== null) return null;
+    const token = Symbol(`memory-${action}`);
+    mutationTokenRef.current = token;
+    mutationPendingRef.current = action;
+    setMutationPending(action);
+    setMutationTargetId(targetId);
+    setMutationError(null);
+    setMutationErrorAction(null);
+    setSuccessMessage(null);
+    clearMutationRetry();
+    return token;
+  }, [clearMutationRetry]);
+
+  const releaseMutation = useCallback((token: symbol) => {
+    if (mutationTokenRef.current !== token) return;
+    mutationTokenRef.current = null;
+    mutationPendingRef.current = null;
+    setMutationPending(null);
+    setMutationTargetId(null);
+  }, []);
+
+  const projectedMemory = useCallback((memoryId: string) => {
+    const currentDetail = detailRef.current;
+    if (currentDetail?.id === memoryId) return currentDetail;
+    return pageRef.current?.items.find((item) => item.memory.id === memoryId)?.memory ?? null;
+  }, []);
+
+  const reportMutationError = useCallback((
+    action: MemoryMutationAction,
+    cause: unknown,
+  ) => {
+    clearMutationRetry();
+    setMutationError(String(cause));
+    setMutationErrorAction(action);
+    setSuccessMessage(null);
+  }, [clearMutationRetry]);
 
   const runRead = useCallback(async (memoryId: string): Promise<boolean> => {
     const currentWorkspace = workspacePathRef.current;
@@ -301,12 +402,253 @@ export function useMemoryBrowserState(
     return memoryId ? runRead(memoryId) : Promise.resolve(false);
   }, [runRead]);
 
+  const executeMutation = useCallback(async (
+    input: MemoryMutationInput,
+    token: symbol,
+    serviceEpoch: number,
+  ): Promise<boolean> => {
+    try {
+      let result: MemoryMutationResult | null;
+      switch (input.action) {
+        case 'create':
+          result = await mutationController.create(input);
+          break;
+        case 'update':
+          result = await mutationController.update(input);
+          break;
+        case 'delete':
+          result = await mutationController.delete(input);
+          break;
+        case 'accept':
+          result = await mutationController.accept(input);
+          break;
+        default:
+          return assertNever(input);
+      }
+      if (!result
+        || mutationTokenRef.current !== token
+        || serviceEpochRef.current !== serviceEpoch
+        || workspacePathRef.current !== input.workspacePath
+        || !activeRef.current) return false;
+
+      if (result.action === 'delete') {
+        if (selectedMemoryIdRef.current === result.deletedMemoryId) {
+          applySelection(null);
+          applyDetail(null);
+        }
+      } else {
+        applySelection(result.memory.id);
+        applyDetail(result.memory);
+      }
+      setMutationError(null);
+      setMutationErrorAction(null);
+      clearMutationRetry();
+      setSuccessMessage(memoryMutationSuccessMessage(result));
+
+      await runFirstPage(
+        committedQueryRef.current,
+        scopeFilterRef.current,
+        typeFilterRef.current,
+      );
+      return true;
+    } catch (cause) {
+      if (mutationTokenRef.current === token
+        && serviceEpochRef.current === serviceEpoch
+        && workspacePathRef.current === input.workspacePath
+        && activeRef.current) {
+        const retryInput = cloneRetriableMemoryMutationInput(input);
+        if (retryInput && isRecoverableMemoryMutationError(cause)) {
+          mutationRetryRef.current = { input: retryInput };
+          setMutationRetryAvailable(true);
+        } else {
+          clearMutationRetry();
+        }
+        setMutationError(String(cause));
+        setMutationErrorAction(input.action);
+      }
+      return false;
+    } finally {
+      releaseMutation(token);
+    }
+  }, [
+    applyDetail,
+    applySelection,
+    clearMutationRetry,
+    mutationController,
+    releaseMutation,
+    runFirstPage,
+  ]);
+
+  const createMemory = useCallback((draft: MemoryCreateDraft): Promise<boolean> => {
+    const currentWorkspace = workspacePathRef.current;
+    const currentPage = pageRef.current;
+    if (!activeRef.current || !currentWorkspace) return Promise.resolve(false);
+    if (!currentPage) {
+      reportMutationError('create', new AppError('VALIDATION_ERROR', '请先加载 Memory 列表。'));
+      return Promise.resolve(false);
+    }
+    let input;
+    try {
+      input = createMemoryCreateInput(currentWorkspace, currentPage.catalogRevision, draft);
+    } catch (cause) {
+      reportMutationError('create', cause);
+      return Promise.resolve(false);
+    }
+    const token = acquireMutation('create', null);
+    if (!token) return Promise.resolve(false);
+    return executeMutation(input, token, serviceEpochRef.current);
+  }, [acquireMutation, executeMutation, reportMutationError]);
+
+  const updateMemory = useCallback((
+    memoryId: string,
+    draft: MemoryEditableDraft,
+  ): Promise<boolean> => {
+    const currentWorkspace = workspacePathRef.current;
+    const memory = projectedMemory(memoryId);
+    if (!activeRef.current || !currentWorkspace) return Promise.resolve(false);
+    if (!memory) {
+      reportMutationError('update', new AppError('NOT_FOUND', '当前 Memory 已不可用。'));
+      return Promise.resolve(false);
+    }
+    let input;
+    try {
+      input = createMemoryUpdateInput(currentWorkspace, memory.id, memory.revision, draft);
+    } catch (cause) {
+      reportMutationError('update', cause);
+      return Promise.resolve(false);
+    }
+    const token = acquireMutation('update', memory.id);
+    if (!token) return Promise.resolve(false);
+    return executeMutation(input, token, serviceEpochRef.current);
+  }, [acquireMutation, executeMutation, projectedMemory, reportMutationError]);
+
+  const acceptMemory = useCallback((memoryId: string): Promise<boolean> => {
+    const currentWorkspace = workspacePathRef.current;
+    const memory = projectedMemory(memoryId);
+    if (!activeRef.current || !currentWorkspace) return Promise.resolve(false);
+    if (!memory) {
+      reportMutationError('accept', new AppError('NOT_FOUND', '当前 Memory 已不可用。'));
+      return Promise.resolve(false);
+    }
+    if (memory.reviewStatus !== 'unreviewed') {
+      reportMutationError('accept', new AppError('VALIDATION_ERROR', '只有未审核 Memory 可以接受。'));
+      return Promise.resolve(false);
+    }
+    let input;
+    try {
+      input = createMemoryAcceptInput(currentWorkspace, memory.id, memory.revision);
+    } catch (cause) {
+      reportMutationError('accept', cause);
+      return Promise.resolve(false);
+    }
+    const token = acquireMutation('accept', memory.id);
+    if (!token) return Promise.resolve(false);
+    return executeMutation(input, token, serviceEpochRef.current);
+  }, [acquireMutation, executeMutation, projectedMemory, reportMutationError]);
+
+  const deleteMemory = useCallback(async (memoryId: string): Promise<boolean> => {
+    const currentWorkspace = workspacePathRef.current;
+    const currentPage = pageRef.current;
+    const memory = projectedMemory(memoryId);
+    if (!activeRef.current || !currentWorkspace) return false;
+    if (!currentPage || !memory) {
+      reportMutationError('delete', new AppError('NOT_FOUND', '当前 Memory 已不可用。'));
+      return false;
+    }
+    let input;
+    try {
+      input = createMemoryDeleteInput(
+        currentWorkspace,
+        memory.id,
+        currentPage.catalogRevision,
+        memory.revision,
+      );
+    } catch (cause) {
+      reportMutationError('delete', cause);
+      return false;
+    }
+    const token = acquireMutation('delete', memory.id);
+    if (!token) return false;
+    const serviceEpoch = serviceEpochRef.current;
+    let confirmed: boolean;
+    try {
+      confirmed = await confirmPort.confirm(`删除 Memory“${memory.slug}”？此操作不可撤销。`);
+    } catch (cause) {
+      if (mutationTokenRef.current === token
+        && serviceEpochRef.current === serviceEpoch
+        && workspacePathRef.current === currentWorkspace
+        && activeRef.current) reportMutationError('delete', cause);
+      releaseMutation(token);
+      return false;
+    }
+    if (mutationTokenRef.current !== token
+      || serviceEpochRef.current !== serviceEpoch
+      || workspacePathRef.current !== currentWorkspace
+      || !activeRef.current) {
+      releaseMutation(token);
+      return false;
+    }
+    if (!confirmed) {
+      releaseMutation(token);
+      return false;
+    }
+    const latestPage = pageRef.current;
+    const latestMemory = projectedMemory(memory.id);
+    if (!latestPage
+      || latestPage.catalogRevision !== input.expectedCatalogRevision
+      || latestMemory?.revision !== input.expectedMemoryRevision) {
+      reportMutationError(
+        'delete',
+        new AppError('VALIDATION_ERROR', 'Memory 状态已变化，请重新执行删除。'),
+      );
+      releaseMutation(token);
+      return false;
+    }
+    return executeMutation(input, token, serviceEpoch);
+  }, [
+    acquireMutation,
+    confirmPort,
+    executeMutation,
+    projectedMemory,
+    releaseMutation,
+    reportMutationError,
+  ]);
+
+  const retryMutation = useCallback((): Promise<boolean> => {
+    const retained = mutationRetryRef.current;
+    const currentWorkspace = workspacePathRef.current;
+    if (!retained || !activeRef.current || !currentWorkspace) return Promise.resolve(false);
+    const input = cloneRetriableMemoryMutationInput(retained.input);
+    if (!input || input.workspacePath !== currentWorkspace) {
+      clearMutationRetry();
+      return Promise.resolve(false);
+    }
+    const memory = projectedMemory(input.memoryId);
+    const corresponds = memory?.revision === input.expectedMemoryRevision
+      && (input.action !== 'delete'
+        || pageRef.current?.catalogRevision === input.expectedCatalogRevision)
+      && (input.action !== 'accept' || memory.reviewStatus === 'unreviewed');
+    if (!corresponds) {
+      clearMutationRetry();
+      setMutationError('Memory 状态已变化，请重新执行操作。');
+      setMutationErrorAction(input.action);
+      return Promise.resolve(false);
+    }
+    const token = acquireMutation(input.action, input.memoryId);
+    if (!token) return Promise.resolve(false);
+    return executeMutation(input, token, serviceEpochRef.current);
+  }, [acquireMutation, clearMutationRetry, executeMutation, projectedMemory]);
+
   useEffect(() => {
     serviceEpochRef.current += 1;
     controller.cancelAll();
     controller.setActiveWorkspacePath(workspacePath);
+    mutationController.cancelAll();
+    mutationController.setActiveWorkspacePath(workspacePath);
     browseTokenRef.current = null;
     readTokenRef.current = null;
+    mutationTokenRef.current = null;
+    mutationPendingRef.current = null;
     draftQueryRef.current = '';
     committedQueryRef.current = '';
     scopeFilterRef.current = 'all';
@@ -316,6 +658,7 @@ export function useMemoryBrowserState(
     detailRef.current = null;
     browseRetryRef.current = null;
     detailRetryMemoryIdRef.current = null;
+    mutationRetryRef.current = null;
     setDraftQueryState('');
     setCommittedQuery('');
     setScopeFilter('all');
@@ -331,27 +674,47 @@ export function useMemoryBrowserState(
     setDetailLoading(false);
     setDetailError(null);
     setDetailRetryMemoryId(null);
-    return () => controller.cancelAll();
-  }, [controller, workspacePath]);
+    setMutationPending(null);
+    setMutationTargetId(null);
+    setMutationError(null);
+    setMutationErrorAction(null);
+    setMutationRetryAvailable(false);
+    setSuccessMessage(null);
+    setDraftResetVersion((version) => version + 1);
+    return () => {
+      controller.cancelAll();
+      mutationController.cancelAll();
+    };
+  }, [controller, mutationController, workspacePath]);
 
   useEffect(() => {
     if (!active || !workspacePath) {
       controller.cancelAll();
+      mutationController.cancelAll();
       browseTokenRef.current = null;
       readTokenRef.current = null;
+      mutationTokenRef.current = null;
+      mutationPendingRef.current = null;
       setLoading(false);
       setLoadingMore(false);
       setDetailLoading(false);
+      setMutationPending(null);
+      setMutationTargetId(null);
+      clearMutationFeedback();
       return;
     }
     controller.setActiveWorkspacePath(workspacePath);
+    mutationController.setActiveWorkspacePath(workspacePath);
     void refresh();
     return () => {
       controller.cancelAll();
+      mutationController.cancelAll();
       browseTokenRef.current = null;
       readTokenRef.current = null;
+      mutationTokenRef.current = null;
+      mutationPendingRef.current = null;
     };
-  }, [active, controller, refresh, workspacePath]);
+  }, [active, clearMutationFeedback, controller, mutationController, refresh, workspacePath]);
 
   return {
     draftQuery,
@@ -369,6 +732,13 @@ export function useMemoryBrowserState(
     detailLoading,
     detailError,
     detailRetryMemoryId,
+    mutationPending,
+    mutationTargetId,
+    mutationError,
+    mutationErrorAction,
+    mutationRetryAvailable,
+    successMessage,
+    draftResetVersion,
     setDraftQuery,
     submitSearch,
     selectScopeFilter,
@@ -380,5 +750,32 @@ export function useMemoryBrowserState(
     selectMemory,
     openRelation,
     retryDetail,
+    createMemory,
+    updateMemory,
+    acceptMemory,
+    deleteMemory,
+    retryMutation,
+    clearMutationFeedback,
   };
+}
+
+function isRecoverableMemoryMutationError(cause: unknown): boolean {
+  if (!(cause instanceof AppError)) return true;
+  return cause.code === 'NETWORK_ERROR'
+    || cause.code === 'IPC_ERROR'
+    || cause.code === 'UNKNOWN_ERROR';
+}
+
+function memoryMutationSuccessMessage(result: MemoryMutationResult): string {
+  switch (result.action) {
+    case 'create': return 'Memory 已创建。';
+    case 'update': return 'Memory 已更新。';
+    case 'delete': return 'Memory 已删除。';
+    case 'accept': return 'Memory 已接受并标记为已审核。';
+    default: return assertNever(result);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled Memory mutation value: ${String(value)}`);
 }

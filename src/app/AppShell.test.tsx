@@ -137,6 +137,7 @@ describe('AppShell', () => {
     const replacement = createAppServices(config, runtime);
     const browse = vi.spyOn(services.memoryBrowser, 'browse');
     const read = vi.spyOn(services.memoryBrowser, 'read');
+    const createMemory = vi.spyOn(services.memoryMutation, 'create');
     const replacementBrowse = vi.spyOn(replacement.memoryBrowser, 'browse');
     const unrelatedMutations = [
       vi.spyOn(services.pipeline, 'create'),
@@ -147,11 +148,34 @@ describe('AppShell', () => {
     ];
     const { rerender } = render(<AppShell services={services} />);
 
-    fireEvent.click(await screen.findByText('Memory'));
-    let memoryView = await screen.findByTestId('memory-browser-view');
+    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    let memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
     expect(await within(memoryView).findByRole('option', { name: /mock-first-memory-browser/ })).toBeInTheDocument();
+    expect(memoryView.parentElement).not.toHaveAttribute('hidden');
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
+    fireEvent.click(within(memoryView).getByRole('button', { name: '新建' }));
+    let dialog = screen.getByRole('dialog', { name: '新建 Memory' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '标识' }), {
+      target: { value: 'app-shell-memory-draft' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '摘要' }), {
+      target: { value: 'Draft retained while Memory is hidden.' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '正文' }), {
+      target: { value: 'AppShell keeps the Memory view mounted across temporary navigation.' },
+    });
+    fireEvent.click(screen.getAllByText('工作台')[0]);
+    expect(memoryView.parentElement).toHaveAttribute('hidden');
+    dialog = screen.getByRole('dialog', { name: '新建 Memory', hidden: true });
+    expect(within(dialog).getByRole('textbox', { name: '标识', hidden: true })).toHaveValue('app-shell-memory-draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    dialog = screen.getByRole('dialog', { name: '新建 Memory' });
+    expect(within(dialog).getByRole('textbox', { name: '标识' })).toHaveValue('app-shell-memory-draft');
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(createMemory).toHaveBeenCalledOnce());
+    expect(await within(memoryView).findByRole('option', { name: /app-shell-memory-draft/ })).toBeInTheDocument();
 
     const search = within(memoryView).getByRole('searchbox', { name: '搜索 Memory' });
     fireEvent.change(search, { target: { value: '检索边界' } });
@@ -160,8 +184,9 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getAllByText('工作台')[0]);
     expect(await screen.findByText('任务流水线')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Memory'));
-    memoryView = await screen.findByTestId('memory-browser-view');
+    expect(memoryView.parentElement).toHaveAttribute('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' })).toHaveValue('检索边界');
     expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
 
@@ -178,7 +203,11 @@ describe('AppShell', () => {
     fireEvent.change(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' }), {
       target: { value: 'project memory' },
     });
-    rerender(<AppShell services={{ ...services, memoryBrowser: replacement.memoryBrowser }} />);
+    rerender(<AppShell services={{
+      ...services,
+      memoryBrowser: replacement.memoryBrowser,
+      memoryMutation: replacement.memoryMutation,
+    }} />);
     await waitFor(() => expect(
       within(screen.getByTestId('memory-browser-view')).getByRole('searchbox', { name: '搜索 Memory' }),
     ).toHaveValue(''));
@@ -193,10 +222,54 @@ describe('AppShell', () => {
     expect(read).toHaveBeenCalled();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('工作台'));
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
     fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
     expect(await screen.findByTestId('memory-browser-view')).toBeInTheDocument();
+  });
+
+  it('retries Memory accept and honors delete cancellation before canonical removal', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
+    const accept = vi.spyOn(services.memoryMutation, 'accept');
+    const remove = vi.spyOn(services.memoryMutation, 'delete');
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    const memoryView = screen.getByTestId('memory-browser-view');
+    await within(memoryView).findByRole('option', { name: /mock-first-memory-browser/ });
+    fireEvent.click(within(memoryView).getByRole('button', { name: '打开关系 untyped-memory-draft' }));
+    await within(memoryView).findByRole('heading', { name: 'untyped-memory-draft' });
+
+    runtime.injectError('memory.accept', new Error('memory accept failed'));
+    fireEvent.click(within(memoryView).getByRole('button', { name: '接受' }));
+    const mutationAlert = await within(memoryView).findByRole('alert');
+    expect(mutationAlert).toHaveTextContent('memory accept failed');
+    expect(accept).toHaveBeenCalledOnce();
+    runtime.clearError('memory.accept');
+    fireEvent.click(within(mutationAlert).getByRole('button', { name: '重试接受' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(memoryView).queryByRole('button', { name: '接受' })).not.toBeInTheDocument());
+
+    services.platform.configure({ confirmResult: false });
+    fireEvent.click(within(memoryView).getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(remove).not.toHaveBeenCalled();
+    expect(within(memoryView).getByRole('heading', { name: 'untyped-memory-draft' })).toBeInTheDocument();
+
+    services.platform.configure({ confirmResult: true });
+    fireEvent.click(within(memoryView).getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledOnce());
+    await waitFor(() => expect(
+      within(memoryView).queryByRole('option', { name: /untyped-memory-draft/ }),
+    ).not.toBeInTheDocument());
   });
 
   it('imports, mutates, restores, and replaces the application-scoped Skills state in isolation', async () => {

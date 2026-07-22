@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MemoryBrowsePage, MemoryDetail } from '../../domain/memory';
 import { cloneMemorySummary } from '../../domain/memory';
@@ -9,12 +9,13 @@ import type { MemoryBrowserState } from './useMemoryBrowserState';
 const WORKSPACE = '/mock/workspace';
 
 describe('MemoryBrowserView', () => {
-  it('renders the read-only list, evidence, aliases, and distinct relationships', () => {
+  it('renders mutation controls, review state, evidence, aliases, and distinct relationships', () => {
     const state = createState();
     render(<MemoryBrowserView state={state} />);
 
     expect(screen.getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
-    expect(screen.getByText('只读')).toBeInTheDocument();
+    expect(screen.queryByText('只读')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新建' })).toBeEnabled();
     const listbox = screen.getByRole('listbox', { name: 'Memory 条目' });
     expect(listbox).toBeInTheDocument();
     expect(within(listbox).getAllByRole('option')).toHaveLength(2);
@@ -24,9 +25,13 @@ describe('MemoryBrowserView', () => {
     expect(screen.getByRole('button', { name: '打开关系 untyped-memory-draft' })).toBeInTheDocument();
     expect(screen.getByText('取代 · 1')).toBeInTheDocument();
     expect(screen.getByText('冲突 · 0')).toBeInTheDocument();
+    expect(screen.getAllByText('已审核').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '编辑' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '删除' })).toBeEnabled();
     expect(screen.getByTestId('memory-list-scroll-pane')).toHaveClass('min-h-0', 'overflow-y-auto');
     expect(screen.getByTestId('memory-detail-scroll-pane')).toHaveClass('min-w-0', 'overflow-y-auto');
-    expect(screen.queryByRole('button', { name: /删除|写入|接受|解决冲突/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '接受' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /解决冲突/ })).not.toBeInTheDocument();
   });
 
   it('routes toolbar, roving selection, pagination, and relation actions through state', () => {
@@ -179,12 +184,143 @@ describe('MemoryBrowserView', () => {
     fireEvent.click(within(detailAlert).getByRole('button', { name: '重试' }));
     expect(detailFailed.retryDetail).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps a failed create draft, authors conflicts, closes with Escape, and restores focus', async () => {
+    const state = createState({ createMemory: vi.fn(async () => false) });
+    render(<MemoryBrowserView state={state} />);
+    const opener = screen.getByRole('button', { name: '新建' });
+    fireEvent.click(opener);
+
+    const dialog = screen.getByRole('dialog', { name: '新建 Memory' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const slug = within(dialog).getByRole('textbox', { name: '标识' });
+    expect(slug).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    expect(state.createMemory).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('请输入有效标识。')).toBeInTheDocument();
+    expect(within(dialog).getByText('请输入摘要。')).toBeInTheDocument();
+    expect(within(dialog).getByText('请输入正文。')).toBeInTheDocument();
+    fireEvent.change(slug, { target: { value: 'component-created-memory' } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '摘要' }), {
+      target: { value: 'Created from the Memory dialog.' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '正文' }), {
+      target: { value: 'The authored draft stays local until accepted.' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '别名' }), {
+      target: { value: 'component draft\nmutation surface' },
+    });
+    const scope = within(dialog).getByRole('combobox', { name: '范围' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /chinese-search-notes/ }));
+    fireEvent.change(scope, { target: { value: 'global' } });
+    expect(within(dialog).queryByRole('checkbox', { name: /chinese-search-notes/ })).not.toBeInTheDocument();
+    fireEvent.change(scope, { target: { value: 'project' } });
+    const conflict = within(dialog).getByRole('checkbox', { name: /chinese-search-notes/ });
+    expect(conflict).not.toBeChecked();
+    fireEvent.click(conflict);
+    expect(within(dialog).getByRole('combobox', { name: '类型' })).not.toHaveTextContent('每日记录');
+
+    const close = within(dialog).getByRole('button', { name: '关闭 Memory 编辑器' });
+    const save = within(dialog).getByRole('button', { name: '保存' });
+    save.focus();
+    fireEvent.keyDown(save, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(save).toHaveFocus();
+    fireEvent.click(save);
+    await waitFor(() => expect(state.createMemory).toHaveBeenCalledWith(expect.objectContaining({
+      slug: 'component-created-memory',
+      type: 'project',
+      aliases: ['component draft', 'mutation surface'],
+      relations: [{ kind: 'conflicts-with', targetSlug: 'chinese-search-notes' }],
+    })));
+    expect(screen.getByRole('dialog', { name: '新建 Memory' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '标识' })).toHaveValue('component-created-memory');
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '标识' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '新建 Memory' })).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(state.clearMutationFeedback).toHaveBeenCalled();
+  });
+
+  it('keeps edit identity fixed, preserves non-conflict relations, and resets drafts on service scope change', async () => {
+    const updateMemory = vi.fn(async () => false);
+    const state = createState({ updateMemory });
+    const view = render(<MemoryBrowserView state={state} />);
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+
+    const dialog = screen.getByRole('dialog', { name: '编辑 Memory' });
+    expect(within(dialog).getAllByText('mock-first-memory-browser')).toHaveLength(2);
+    expect(within(dialog).queryByRole('textbox', { name: '标识' })).not.toBeInTheDocument();
+    const description = within(dialog).getByRole('textbox', { name: '摘要' });
+    expect(description).toHaveFocus();
+    fireEvent.change(description, { target: { value: 'Edited Memory description.' } });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /chinese-search-notes/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(updateMemory).toHaveBeenCalledWith(
+      'memory:mock-first-memory-browser',
+      expect.objectContaining({
+        description: 'Edited Memory description.',
+        relations: expect.arrayContaining([
+          { kind: 'supersedes', targetSlug: 'untyped-memory-draft' },
+          { kind: 'conflicts-with', targetSlug: 'chinese-search-notes' },
+        ]),
+      }),
+    ));
+    expect(screen.getByRole('dialog', { name: '编辑 Memory' })).toBeInTheDocument();
+
+    view.rerender(<MemoryBrowserView state={createState({ draftResetVersion: 2 })} />);
+    expect(screen.queryByRole('dialog', { name: '编辑 Memory' })).not.toBeInTheDocument();
+  });
+
+  it('exposes accept/delete states and exact mutation feedback without conflict-resolution semantics', () => {
+    const unreviewed = fixture('memory:untyped-memory-draft');
+    const state = createState({
+      selectedMemoryId: unreviewed.id,
+      detail: unreviewed,
+    });
+    const view = render(<MemoryBrowserView state={state} />);
+    expect(screen.getAllByText('未审核').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '接受' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    expect(state.acceptMemory).toHaveBeenCalledWith(unreviewed.id);
+    expect(state.deleteMemory).toHaveBeenCalledWith(unreviewed.id);
+
+    const failed = createState({
+      selectedMemoryId: unreviewed.id,
+      detail: unreviewed,
+      mutationError: 'temporary delete failure',
+      mutationErrorAction: 'delete',
+      mutationRetryAvailable: true,
+    });
+    view.rerender(<MemoryBrowserView state={failed} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('temporary delete failure');
+    fireEvent.click(within(alert).getByRole('button', { name: '重试删除' }));
+    expect(failed.retryMutation).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(alert).getByRole('button', { name: '关闭 Memory 操作错误' }));
+    expect(failed.clearMutationFeedback).toHaveBeenCalledTimes(1);
+
+    view.rerender(<MemoryBrowserView state={createState({
+      selectedMemoryId: unreviewed.id,
+      detail: unreviewed,
+      mutationPending: 'delete',
+      mutationTargetId: unreviewed.id,
+    })} />);
+    expect(screen.getByRole('button', { name: '接受' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '编辑' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '删除' })).toBeDisabled();
+    expect(screen.getByRole('searchbox', { name: '搜索 Memory' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /解决冲突/ })).not.toBeInTheDocument();
+  });
 });
 
 function createState(overrides: Partial<MemoryBrowserState> = {}): MemoryBrowserState {
   const primary = fixture('memory:mock-first-memory-browser');
   const secondary = fixture('memory:chinese-search-notes');
   const page: MemoryBrowsePage = {
+    catalogRevision: 1,
     workspacePath: WORKSPACE,
     normalizedQuery: '',
     scopeFilter: 'all',
@@ -194,7 +330,7 @@ function createState(overrides: Partial<MemoryBrowserState> = {}): MemoryBrowser
       { memory: cloneMemorySummary(secondary), match: null },
     ],
     total: 9,
-    nextCursor: '2',
+    nextCursor: '1:2',
   };
   return {
     draftQuery: '',
@@ -212,6 +348,13 @@ function createState(overrides: Partial<MemoryBrowserState> = {}): MemoryBrowser
     detailLoading: false,
     detailError: null,
     detailRetryMemoryId: null,
+    mutationPending: null,
+    mutationTargetId: null,
+    mutationError: null,
+    mutationErrorAction: null,
+    mutationRetryAvailable: false,
+    successMessage: null,
+    draftResetVersion: 1,
     setDraftQuery: vi.fn(),
     submitSearch: vi.fn(async () => true),
     selectScopeFilter: vi.fn(async () => true),
@@ -223,12 +366,19 @@ function createState(overrides: Partial<MemoryBrowserState> = {}): MemoryBrowser
     selectMemory: vi.fn(async () => true),
     openRelation: vi.fn(async () => true),
     retryDetail: vi.fn(async () => true),
+    createMemory: vi.fn(async () => true),
+    updateMemory: vi.fn(async () => true),
+    acceptMemory: vi.fn(async () => true),
+    deleteMemory: vi.fn(async () => true),
+    retryMutation: vi.fn(async () => true),
+    clearMutationFeedback: vi.fn(),
     ...overrides,
   };
 }
 
 function emptyPage(): MemoryBrowsePage {
   return {
+    catalogRevision: 1,
     workspacePath: WORKSPACE,
     normalizedQuery: '',
     scopeFilter: 'all',

@@ -6,8 +6,14 @@ export type MemoryScope = (typeof MEMORY_SCOPES)[number];
 export const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference', 'daily'] as const;
 export type MemoryType = (typeof MEMORY_TYPES)[number];
 
+export const MEMORY_WRITABLE_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
+export type MemoryWritableType = (typeof MEMORY_WRITABLE_TYPES)[number];
+
 export const MEMORY_CONFIDENCE_LEVELS = ['low', 'medium', 'high'] as const;
 export type MemoryConfidence = (typeof MEMORY_CONFIDENCE_LEVELS)[number];
+
+export const MEMORY_REVIEW_STATUSES = ['reviewed', 'unreviewed'] as const;
+export type MemoryReviewStatus = (typeof MEMORY_REVIEW_STATUSES)[number];
 
 export const MEMORY_RELATION_KINDS = ['supersedes', 'conflicts-with'] as const;
 export type MemoryRelationKind = (typeof MEMORY_RELATION_KINDS)[number];
@@ -39,6 +45,7 @@ export const MEMORY_MAX_ENTRIES = 200;
 export const MEMORY_MATCH_EXCERPT_MAX_LENGTH = 180;
 export const MEMORY_PAGE_LIMIT_MAX = 50;
 export const MEMORY_PAGE_LIMIT_DEFAULT = 20;
+export const MEMORY_INITIAL_CATALOG_REVISION = 1;
 
 export interface MemoryFilterOption<T extends string> {
   value: T;
@@ -60,6 +67,13 @@ export const MEMORY_TYPE_FILTER_OPTIONS: readonly MemoryFilterOption<MemoryTypeF
   { value: 'daily', label: '每日记录' },
 ];
 
+export const MEMORY_WRITABLE_TYPE_OPTIONS: readonly MemoryFilterOption<MemoryWritableType>[] = [
+  { value: 'user', label: '用户偏好' },
+  { value: 'feedback', label: '反馈' },
+  { value: 'project', label: '项目' },
+  { value: 'reference', label: '参考资料' },
+];
+
 export interface MemoryRelationCounts {
   supersedes: number;
   conflictsWith: number;
@@ -67,6 +81,7 @@ export interface MemoryRelationCounts {
 
 export interface MemorySummary {
   id: string;
+  revision: number;
   slug: string;
   scope: MemoryScope;
   workspacePath: string | null;
@@ -74,6 +89,7 @@ export interface MemorySummary {
   description: string;
   confidence: MemoryConfidence;
   confidenceAutoDowngraded: boolean;
+  reviewStatus: MemoryReviewStatus;
   sourceQuote: string | null;
   createdAt: string;
   updatedAt: string;
@@ -115,6 +131,7 @@ export interface MemoryBrowseInput {
 }
 
 export interface MemoryBrowsePage {
+  catalogRevision: number;
   workspacePath: string;
   normalizedQuery: string;
   scopeFilter: MemoryScopeFilter;
@@ -128,6 +145,96 @@ export interface MemoryReadInput {
   workspacePath: string;
   memoryId: string;
 }
+
+export interface MemoryRelationDraft {
+  kind: MemoryRelationKind;
+  targetSlug: string;
+}
+
+export interface MemoryEditableDraft {
+  description: string;
+  body: string;
+  confidence: MemoryConfidence;
+  sourceQuote: string | null;
+  reasoning: string | null;
+  aliases: string[];
+  relations: MemoryRelationDraft[];
+}
+
+export interface MemoryCreateDraft extends MemoryEditableDraft {
+  slug: string;
+  scope: MemoryScope;
+  type: MemoryWritableType;
+}
+
+export interface MemoryCreateInput {
+  action: 'create';
+  workspacePath: string;
+  expectedCatalogRevision: number;
+  draft: MemoryCreateDraft;
+}
+
+export interface MemoryUpdateInput {
+  action: 'update';
+  workspacePath: string;
+  memoryId: string;
+  expectedMemoryRevision: number;
+  draft: MemoryEditableDraft;
+}
+
+export interface MemoryDeleteInput {
+  action: 'delete';
+  workspacePath: string;
+  memoryId: string;
+  expectedCatalogRevision: number;
+  expectedMemoryRevision: number;
+}
+
+export interface MemoryAcceptInput {
+  action: 'accept';
+  workspacePath: string;
+  memoryId: string;
+  expectedMemoryRevision: number;
+}
+
+export type MemoryMutationInput =
+  | MemoryCreateInput
+  | MemoryUpdateInput
+  | MemoryDeleteInput
+  | MemoryAcceptInput;
+
+export type RetriableMemoryMutationInput = MemoryDeleteInput | MemoryAcceptInput;
+export type MemoryMutationAction = MemoryMutationInput['action'];
+
+export interface MemoryCreateResult {
+  action: 'create';
+  catalogRevision: number;
+  memory: MemoryDetail;
+}
+
+export interface MemoryUpdateResult {
+  action: 'update';
+  catalogRevision: number;
+  memory: MemoryDetail;
+}
+
+export interface MemoryAcceptResult {
+  action: 'accept';
+  catalogRevision: number;
+  memory: MemoryDetail;
+}
+
+export interface MemoryDeleteResult {
+  action: 'delete';
+  catalogRevision: number;
+  deletedMemoryId: string;
+}
+
+export type MemoryMutationResult =
+  | MemoryCreateResult
+  | MemoryUpdateResult
+  | MemoryAcceptResult
+  | MemoryDeleteResult;
 
 export function createMemoryBrowseInput(
   workspacePath: string,
@@ -155,6 +262,117 @@ export function createMemoryReadInput(workspacePath: string, memoryId: string): 
   const error = memoryReadInputValidationError(input);
   if (error) throw new AppError('VALIDATION_ERROR', error);
   return { ...input };
+}
+
+export function createMemoryCreateInput(
+  workspacePath: string,
+  expectedCatalogRevision: number,
+  draft: MemoryCreateDraft,
+): MemoryCreateInput {
+  const input: MemoryCreateInput = {
+    action: 'create',
+    workspacePath,
+    expectedCatalogRevision,
+    draft: normalizeMemoryCreateDraft(draft),
+  };
+  const error = memoryMutationInputValidationError(input);
+  if (error) throw new AppError('VALIDATION_ERROR', error);
+  return cloneMemoryCreateInput(input);
+}
+
+export function createMemoryUpdateInput(
+  workspacePath: string,
+  memoryId: string,
+  expectedMemoryRevision: number,
+  draft: MemoryEditableDraft,
+): MemoryUpdateInput {
+  const input: MemoryUpdateInput = {
+    action: 'update',
+    workspacePath,
+    memoryId,
+    expectedMemoryRevision,
+    draft: normalizeMemoryEditableDraft(draft),
+  };
+  const error = memoryMutationInputValidationError(input);
+  if (error) throw new AppError('VALIDATION_ERROR', error);
+  return cloneMemoryUpdateInput(input);
+}
+
+export function createMemoryDeleteInput(
+  workspacePath: string,
+  memoryId: string,
+  expectedCatalogRevision: number,
+  expectedMemoryRevision: number,
+): MemoryDeleteInput {
+  const input: MemoryDeleteInput = {
+    action: 'delete',
+    workspacePath,
+    memoryId,
+    expectedCatalogRevision,
+    expectedMemoryRevision,
+  };
+  const error = memoryMutationInputValidationError(input);
+  if (error) throw new AppError('VALIDATION_ERROR', error);
+  return { ...input };
+}
+
+export function createMemoryAcceptInput(
+  workspacePath: string,
+  memoryId: string,
+  expectedMemoryRevision: number,
+): MemoryAcceptInput {
+  const input: MemoryAcceptInput = {
+    action: 'accept',
+    workspacePath,
+    memoryId,
+    expectedMemoryRevision,
+  };
+  const error = memoryMutationInputValidationError(input);
+  if (error) throw new AppError('VALIDATION_ERROR', error);
+  return { ...input };
+}
+
+export function normalizeMemoryEditableDraft(draft: MemoryEditableDraft): MemoryEditableDraft {
+  return {
+    description: draft.description.trim(),
+    body: draft.body.trim(),
+    confidence: draft.confidence,
+    sourceQuote: normalizeNullableText(draft.sourceQuote),
+    reasoning: normalizeNullableText(draft.reasoning),
+    aliases: draft.aliases.map((alias) => alias.trim()).filter(Boolean),
+    relations: draft.relations.map((relation) => ({
+      kind: relation.kind,
+      targetSlug: relation.targetSlug.trim().toLocaleLowerCase('en-US'),
+    })),
+  };
+}
+
+export function normalizeMemoryCreateDraft(draft: MemoryCreateDraft): MemoryCreateDraft {
+  return {
+    slug: draft.slug.trim().toLocaleLowerCase('en-US'),
+    scope: draft.scope,
+    type: draft.type,
+    ...normalizeMemoryEditableDraft(draft),
+  };
+}
+
+export function resolveMemoryConfidence(
+  confidence: MemoryConfidence,
+  sourceQuote: string | null,
+): { confidence: MemoryConfidence; confidenceAutoDowngraded: boolean } {
+  if (confidence === 'high') {
+    if (sourceQuote !== null && sourceQuote.length >= 5) {
+      return { confidence, confidenceAutoDowngraded: false };
+    }
+    return {
+      confidence: sourceQuote === null ? 'low' : 'medium',
+      confidenceAutoDowngraded: true,
+    };
+  }
+  if (confidence === 'medium' && sourceQuote === null) {
+    return { confidence: 'low', confidenceAutoDowngraded: true };
+  }
+  return { confidence, confidenceAutoDowngraded: false };
 }
 
 export function normalizeMemoryQuery(value: string): string {
@@ -186,6 +404,14 @@ export function memoryConfidenceLabel(confidence: MemoryConfidence): string {
     case 'medium': return '中';
     case 'high': return '高';
     default: return assertNever(confidence);
+  }
+}
+
+export function memoryReviewStatusLabel(status: MemoryReviewStatus): string {
+  switch (status) {
+    case 'reviewed': return '已审核';
+    case 'unreviewed': return '未审核';
+    default: return assertNever(status);
   }
 }
 
@@ -238,17 +464,31 @@ export function createMemoryMatch(memory: MemoryDetail, normalizedQuery: string)
   return null;
 }
 
-export function memoryCursorOffset(cursor: string | null): number {
-  return cursor === null ? 0 : Number.parseInt(cursor, 10);
+export function memoryCursorOffset(cursor: string | null, expectedCatalogRevision?: number): number {
+  if (cursor === null) return 0;
+  const parsed = parseMemoryCursor(cursor);
+  if (expectedCatalogRevision !== undefined && parsed.catalogRevision !== expectedCatalogRevision) {
+    throw new AppError('VALIDATION_ERROR', 'Memory cursor is stale for the current catalog revision');
+  }
+  return parsed.offset;
 }
 
-export function memoryCursorFromOffset(offset: number, total: number): string | null {
-  return offset < total ? String(offset) : null;
+export function memoryCursorCatalogRevision(cursor: string): number {
+  return parseMemoryCursor(cursor).catalogRevision;
+}
+
+export function memoryCursorFromOffset(
+  offset: number,
+  total: number,
+  catalogRevision: number,
+): string | null {
+  return offset < total ? `${catalogRevision}:${offset}` : null;
 }
 
 export function cloneMemorySummary(memory: MemorySummary): MemorySummary {
   return {
     id: memory.id,
+    revision: memory.revision,
     slug: memory.slug,
     scope: memory.scope,
     workspacePath: memory.workspacePath,
@@ -256,6 +496,7 @@ export function cloneMemorySummary(memory: MemorySummary): MemorySummary {
     description: memory.description,
     confidence: memory.confidence,
     confidenceAutoDowngraded: memory.confidenceAutoDowngraded,
+    reviewStatus: memory.reviewStatus,
     sourceQuote: memory.sourceQuote,
     createdAt: memory.createdAt,
     updatedAt: memory.updatedAt,
@@ -295,6 +536,71 @@ export function cloneMemoryBrowsePage(page: MemoryBrowsePage): MemoryBrowsePage 
   };
 }
 
+export function cloneMemoryRelationDraft(relation: MemoryRelationDraft): MemoryRelationDraft {
+  return {
+    kind: relation.kind,
+    targetSlug: relation.targetSlug,
+  };
+}
+
+export function cloneMemoryEditableDraft(draft: MemoryEditableDraft): MemoryEditableDraft {
+  return {
+    description: draft.description,
+    body: draft.body,
+    confidence: draft.confidence,
+    sourceQuote: draft.sourceQuote,
+    reasoning: draft.reasoning,
+    aliases: [...draft.aliases],
+    relations: draft.relations.map(cloneMemoryRelationDraft),
+  };
+}
+
+export function cloneMemoryCreateDraft(draft: MemoryCreateDraft): MemoryCreateDraft {
+  return { ...cloneMemoryEditableDraft(draft), slug: draft.slug, scope: draft.scope, type: draft.type };
+}
+
+export function cloneMemoryCreateInput(input: MemoryCreateInput): MemoryCreateInput {
+  return { ...input, draft: cloneMemoryCreateDraft(input.draft) };
+}
+
+export function cloneMemoryUpdateInput(input: MemoryUpdateInput): MemoryUpdateInput {
+  return { ...input, draft: cloneMemoryEditableDraft(input.draft) };
+}
+
+export function cloneMemoryDeleteInput(input: MemoryDeleteInput): MemoryDeleteInput {
+  return { ...input };
+}
+
+export function cloneMemoryAcceptInput(input: MemoryAcceptInput): MemoryAcceptInput {
+  return { ...input };
+}
+
+export function cloneMemoryMutationInput(input: MemoryMutationInput): MemoryMutationInput {
+  switch (input.action) {
+    case 'create': return cloneMemoryCreateInput(input);
+    case 'update': return cloneMemoryUpdateInput(input);
+    case 'delete': return cloneMemoryDeleteInput(input);
+    case 'accept': return cloneMemoryAcceptInput(input);
+    default: return assertNever(input);
+  }
+}
+
+export function cloneRetriableMemoryMutationInput(
+  input: MemoryMutationInput,
+): RetriableMemoryMutationInput | null {
+  return input.action === 'delete' || input.action === 'accept' ? { ...input } : null;
+}
+
+export function cloneMemoryMutationResult(result: MemoryMutationResult): MemoryMutationResult {
+  switch (result.action) {
+    case 'create': return { ...result, memory: cloneMemoryDetail(result.memory) };
+    case 'update': return { ...result, memory: cloneMemoryDetail(result.memory) };
+    case 'accept': return { ...result, memory: cloneMemoryDetail(result.memory) };
+    case 'delete': return { ...result };
+    default: return assertNever(result);
+  }
+}
+
 export function mergeMemoryBrowsePages(
   current: MemoryBrowsePage,
   next: MemoryBrowsePage,
@@ -307,6 +613,7 @@ export function mergeMemoryBrowsePages(
     || current.normalizedQuery !== next.normalizedQuery
     || current.scopeFilter !== next.scopeFilter
     || current.typeFilter !== next.typeFilter
+    || current.catalogRevision !== next.catalogRevision
     || current.total !== next.total) {
     throw new AppError('VALIDATION_ERROR', 'Memory pages do not share one browse intent');
   }
@@ -355,9 +662,120 @@ export function memoryReadInputValidationError(value: unknown): string | null {
     ?? memoryIdValidationError(value.memoryId, 'Memory ID');
 }
 
+export function memoryMutationInputValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory mutation input must be an object';
+  switch (value.action) {
+    case 'create': return memoryCreateInputValidationError(value);
+    case 'update': return memoryUpdateInputValidationError(value);
+    case 'delete': return memoryDeleteInputValidationError(value);
+    case 'accept': return memoryAcceptInputValidationError(value);
+    default: return 'Memory mutation action is invalid';
+  }
+}
+
+export function memoryCreateInputValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory create input must be an object';
+  if (value.action !== 'create') return 'Memory create action is invalid';
+  return workspacePathValidationError(value.workspacePath)
+    ?? positiveIntegerValidationError(value.expectedCatalogRevision, 'Memory expected catalog revision')
+    ?? memoryCreateDraftValidationError(value.draft);
+}
+
+export function memoryUpdateInputValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory update input must be an object';
+  if (value.action !== 'update') return 'Memory update action is invalid';
+  return workspacePathValidationError(value.workspacePath)
+    ?? memoryIdValidationError(value.memoryId, 'Memory ID')
+    ?? positiveIntegerValidationError(value.expectedMemoryRevision, 'Memory expected revision')
+    ?? memoryEditableDraftValidationError(value.draft);
+}
+
+export function memoryDeleteInputValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory delete input must be an object';
+  if (value.action !== 'delete') return 'Memory delete action is invalid';
+  return workspacePathValidationError(value.workspacePath)
+    ?? memoryIdValidationError(value.memoryId, 'Memory ID')
+    ?? positiveIntegerValidationError(value.expectedCatalogRevision, 'Memory expected catalog revision')
+    ?? positiveIntegerValidationError(value.expectedMemoryRevision, 'Memory expected revision');
+}
+
+export function memoryAcceptInputValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory accept input must be an object';
+  if (value.action !== 'accept') return 'Memory accept action is invalid';
+  return workspacePathValidationError(value.workspacePath)
+    ?? memoryIdValidationError(value.memoryId, 'Memory ID')
+    ?? positiveIntegerValidationError(value.expectedMemoryRevision, 'Memory expected revision');
+}
+
+export function memoryCreateDraftValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory create draft must be an object';
+  const shapeError = memorySlugValidationError(value.slug)
+    ?? enumValidationError(value.scope, MEMORY_SCOPES, 'Memory scope')
+    ?? enumValidationError(value.type, MEMORY_WRITABLE_TYPES, 'Memory writable type')
+    ?? memoryEditableDraftValidationError(value);
+  if (shapeError) return shapeError;
+  const slug = value.slug as string;
+  const relations = value.relations as MemoryRelationDraft[];
+  return relations.some((relation) => relation.targetSlug === slug)
+    ? 'Memory cannot relate to itself'
+    : null;
+}
+
+export function memoryEditableDraftValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory editable draft must be an object';
+  const shapeError = canonicalTextValidationError(value.description, MEMORY_DESCRIPTION_MAX_LENGTH, 'Memory description')
+    ?? canonicalTextValidationError(value.body, MEMORY_BODY_MAX_LENGTH, 'Memory body')
+    ?? enumValidationError(value.confidence, MEMORY_CONFIDENCE_LEVELS, 'Memory confidence')
+    ?? nullableCanonicalTextValidationError(value.sourceQuote, MEMORY_SOURCE_QUOTE_MAX_LENGTH, 'Memory source quote')
+    ?? nullableCanonicalTextValidationError(value.reasoning, MEMORY_REASONING_MAX_LENGTH, 'Memory reasoning')
+    ?? canonicalStringArrayValidationError(
+      value.aliases,
+      MEMORY_MAX_ALIASES,
+      MEMORY_ALIAS_MAX_LENGTH,
+      'Memory alias',
+    );
+  if (shapeError) return shapeError;
+  if (!Array.isArray(value.relations) || value.relations.length > MEMORY_MAX_RELATIONS) {
+    return 'Memory relation drafts must be a bounded array';
+  }
+  const keys = new Set<string>();
+  for (const relation of value.relations) {
+    const error = memoryRelationDraftValidationError(relation);
+    if (error) return error;
+    const typed = relation as MemoryRelationDraft;
+    const key = `${typed.kind}:${typed.targetSlug}`;
+    if (keys.has(key)) return `Duplicate Memory relation draft: ${key}`;
+    keys.add(key);
+  }
+  return null;
+}
+
+export function memoryRelationDraftValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory relation draft must be an object';
+  return enumValidationError(value.kind, MEMORY_RELATION_KINDS, 'Memory relation kind')
+    ?? memorySlugValidationError(value.targetSlug);
+}
+
+export function memoryMutationResultValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Memory mutation result must be an object';
+  const catalogError = positiveIntegerValidationError(value.catalogRevision, 'Memory result catalog revision');
+  if (catalogError) return catalogError;
+  switch (value.action) {
+    case 'create':
+    case 'update':
+    case 'accept':
+      return memoryDetailValidationError(value.memory);
+    case 'delete':
+      return memoryIdValidationError(value.deletedMemoryId, 'Deleted Memory ID');
+    default:
+      return 'Memory mutation result action is invalid';
+  }
+}
+
 export function memorySummaryValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Memory summary must be an object';
   const shapeError = memoryIdValidationError(value.id, 'Memory ID')
+    ?? positiveIntegerValidationError(value.revision, 'Memory revision')
     ?? memorySlugValidationError(value.slug)
     ?? enumValidationError(value.scope, MEMORY_SCOPES, 'Memory scope')
     ?? enumValidationError(value.type, MEMORY_TYPES, 'Memory type')
@@ -366,6 +784,7 @@ export function memorySummaryValidationError(value: unknown): string | null {
     ?? (typeof value.confidenceAutoDowngraded === 'boolean'
       ? null
       : 'Memory confidence downgrade flag must be boolean')
+    ?? enumValidationError(value.reviewStatus, MEMORY_REVIEW_STATUSES, 'Memory review status')
     ?? nullableCanonicalTextValidationError(value.sourceQuote, MEMORY_SOURCE_QUOTE_MAX_LENGTH, 'Memory source quote')
     ?? timestampValidationError(value.createdAt, 'Memory createdAt')
     ?? timestampValidationError(value.updatedAt, 'Memory updatedAt')
@@ -444,7 +863,8 @@ export function memoryDetailValidationError(value: unknown): string | null {
 
 export function memoryBrowsePageValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Memory browse page must be an object';
-  const workspaceError = workspacePathValidationError(value.workspacePath);
+  const workspaceError = positiveIntegerValidationError(value.catalogRevision, 'Memory catalog revision')
+    ?? workspacePathValidationError(value.workspacePath);
   if (workspaceError) return workspaceError;
   if (typeof value.normalizedQuery !== 'string'
     || value.normalizedQuery.length > MEMORY_QUERY_MAX_LENGTH
@@ -529,9 +949,9 @@ function canonicalStringArrayValidationError(
 }
 
 function memoryCursorValidationError(value: unknown): string | null {
-  return value === null || (typeof value === 'string' && /^(?:0|[1-9]\d*)$/.test(value))
+  return value === null || (typeof value === 'string' && /^[1-9]\d*:(?:0|[1-9]\d*)$/.test(value))
     ? null
-    : 'Memory cursor must be an opaque non-negative offset';
+    : 'Memory cursor must be an opaque revision and offset token';
 }
 
 function memoryIdValidationError(value: unknown, label: string): string | null {
@@ -602,6 +1022,26 @@ function enumValidationError<T extends readonly string[]>(
 
 function nonNegativeIntegerValidationError(value: unknown, label: string): string | null {
   return Number.isInteger(value) && (value as number) >= 0 ? null : `${label} must be non-negative`;
+}
+
+function positiveIntegerValidationError(value: unknown, label: string): string | null {
+  return Number.isInteger(value) && (value as number) > 0 ? null : `${label} must be positive`;
+}
+
+function normalizeNullableText(value: string | null): string | null {
+  if (value === null) return null;
+  const normalized = value.trim();
+  return normalized || null;
+}
+
+function parseMemoryCursor(cursor: string): { catalogRevision: number; offset: number } {
+  const error = memoryCursorValidationError(cursor);
+  if (error) throw new AppError('VALIDATION_ERROR', error);
+  const separator = cursor.indexOf(':');
+  return {
+    catalogRevision: Number.parseInt(cursor.slice(0, separator), 10),
+    offset: Number.parseInt(cursor.slice(separator + 1), 10),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

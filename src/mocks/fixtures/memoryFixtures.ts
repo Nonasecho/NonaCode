@@ -101,6 +101,7 @@ const memoryFixture: MemoryDetail[] = [
     description: UNTYPED_DRAFT_DESCRIPTION,
     confidence: 'low',
     confidenceAutoDowngraded: true,
+    reviewStatus: 'unreviewed',
     sourceQuote: null,
     createdAt: '2026-07-18T12:00:00.000Z',
     updatedAt: '2026-07-19T08:00:00.000Z',
@@ -228,15 +229,20 @@ export function createEmptyMemoryFixtures(): MemoryDetail[] {
 }
 
 function createFixtureMemory(
-  input: Omit<MemoryDetail, 'relationCounts'> & { relations: MemoryRelation[] },
+  input: Omit<MemoryDetail, 'relationCounts' | 'revision' | 'reviewStatus'>
+    & Partial<Pick<MemoryDetail, 'revision' | 'reviewStatus'>>
+    & { relations: MemoryRelation[] },
 ): MemoryDetail {
+  const { revision = 1, reviewStatus = 'reviewed', ...fixture } = input;
   const detail: MemoryDetail = {
-    ...input,
-    aliases: [...input.aliases],
-    relations: input.relations.map((relation) => ({ ...relation })),
+    ...fixture,
+    revision,
+    reviewStatus,
+    aliases: [...fixture.aliases],
+    relations: fixture.relations.map((relation) => ({ ...relation })),
     relationCounts: {
-      supersedes: input.relations.filter((relation) => relation.kind === 'supersedes').length,
-      conflictsWith: input.relations.filter((relation) => relation.kind === 'conflicts-with').length,
+      supersedes: fixture.relations.filter((relation) => relation.kind === 'supersedes').length,
+      conflictsWith: fixture.relations.filter((relation) => relation.kind === 'conflicts-with').length,
     },
   };
   const error = memoryDetailValidationError(detail);

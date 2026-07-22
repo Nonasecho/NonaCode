@@ -13,6 +13,10 @@ describe('memory fixtures', () => {
     expect(new Set(fixtures.map((memory) => memory.confidence))).toEqual(new Set([
       'low', 'medium', 'high',
     ]));
+    expect(new Set(fixtures.map((memory) => memory.reviewStatus))).toEqual(new Set([
+      'reviewed', 'unreviewed',
+    ]));
+    expect(fixtures.every((memory) => memory.revision === 1)).toBe(true);
     expect(fixtures.some((memory) => memory.relations.some((relation) => (
       relation.kind === 'supersedes' && relation.availability === 'available'
     )))).toBe(true);

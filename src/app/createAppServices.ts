@@ -30,6 +30,7 @@ import type { McpServerService } from '../contracts/McpServerService';
 import type { SkillLibraryService } from '../contracts/SkillLibraryService';
 import type { ClawHubService } from '../contracts/ClawHubService';
 import type { MemoryBrowserService } from '../contracts/MemoryBrowserService';
+import type { MemoryMutationService } from '../contracts/MemoryMutationService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -62,6 +63,7 @@ import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
+import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -109,6 +111,7 @@ export interface AppServices {
   skillLibrary: SkillLibraryService;
   clawHub: ClawHubService;
   memoryBrowser: MemoryBrowserService;
+  memoryMutation: MemoryMutationService;
   platform: PlatformPort;
 }
 
@@ -122,6 +125,7 @@ export function createAppServices(
   const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);
   const providerModelStore = new MockProviderModelStore(runtime);
   const skillLibraryStore = new MockSkillLibraryStore();
+  const memoryStore = new MockMemoryStore();
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -200,7 +204,11 @@ export function createAppServices(
   const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
   const memoryBrowserService: MemoryBrowserService = new MockMemoryBrowserService(
     runtime,
-    new MockMemoryStore(),
+    memoryStore,
+  );
+  const memoryMutationService: MemoryMutationService = new MockMemoryMutationService(
+    runtime,
+    memoryStore,
   );
 
   const platformPort: PlatformPort = isMock(config.platform)
@@ -239,6 +247,7 @@ export function createAppServices(
     skillLibrary: skillLibraryService,
     clawHub: clawHubService,
     memoryBrowser: memoryBrowserService,
+    memoryMutation: memoryMutationService,
     platform: platformPort,
   };
 }

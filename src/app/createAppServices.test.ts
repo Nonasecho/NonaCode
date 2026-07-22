@@ -31,6 +31,7 @@ import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
+import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -40,6 +41,7 @@ import { findFileTreeNode } from '../domain/fileTree';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { createClawHubMutationInput } from '../domain/clawHub';
+import { createMemoryBrowseInput, createMemoryCreateInput, createMemoryReadInput } from '../domain/memory';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -97,6 +99,7 @@ describe('createAppServices', () => {
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
+    expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -144,6 +147,7 @@ describe('createAppServices', () => {
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
+    expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -169,7 +173,52 @@ describe('createAppServices', () => {
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
+    expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('shares one canonical Memory store between browse and mutation per composition', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const first = createAppServices(config, runtime);
+    const second = createAppServices(config, runtime);
+    const workspacePath = '/mock/workspace';
+    const firstPage = await first.memoryBrowser.browse(createMemoryBrowseInput(workspacePath));
+
+    const created = await first.memoryMutation.create(createMemoryCreateInput(
+      workspacePath,
+      firstPage.catalogRevision,
+      {
+        slug: 'composed-memory-mutation',
+        scope: 'project',
+        type: 'project',
+        description: 'Created through the composed mutation service.',
+        body: 'The composed browser must observe this canonical entry.',
+        confidence: 'low',
+        sourceQuote: null,
+        reasoning: null,
+        aliases: [],
+        relations: [],
+      },
+    ));
+
+    await expect(first.memoryBrowser.read(createMemoryReadInput(
+      workspacePath,
+      created.memory.id,
+    ))).resolves.toMatchObject({ slug: 'composed-memory-mutation' });
+    await expect(first.memoryBrowser.browse(createMemoryBrowseInput(workspacePath))).resolves.toMatchObject({
+      total: firstPage.total + 1,
+      catalogRevision: firstPage.catalogRevision + 1,
+    });
+    await expect(second.memoryBrowser.browse(createMemoryBrowseInput(workspacePath))).resolves.toMatchObject({
+      total: firstPage.total,
+      catalogRevision: firstPage.catalogRevision,
+    });
   });
 
   it('shares a current Hub read with MCP Servers while isolating every composition', async () => {

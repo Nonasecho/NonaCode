@@ -1,37 +1,139 @@
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Brain,
+  Check,
   ChevronDown,
   FileText,
   GitCompareArrows,
   LoaderCircle,
   Network,
+  Pencil,
+  Plus,
   Quote,
   RefreshCw,
+  Save,
   Search,
   Tags,
+  Trash2,
+  X,
 } from 'lucide-react';
 import type {
   MemoryBrowseItem,
   MemoryConfidence,
+  MemoryCreateDraft,
   MemoryDetail,
+  MemoryEditableDraft,
   MemoryRelation,
+  MemoryScope,
+  MemoryType,
 } from '../../domain/memory';
 import {
+  MEMORY_ALIAS_MAX_LENGTH,
+  MEMORY_BODY_MAX_LENGTH,
+  MEMORY_CONFIDENCE_LEVELS,
+  MEMORY_DESCRIPTION_MAX_LENGTH,
+  MEMORY_MAX_ALIASES,
   MEMORY_QUERY_MAX_LENGTH,
+  MEMORY_REASONING_MAX_LENGTH,
+  MEMORY_SCOPES,
+  MEMORY_SLUG_MAX_LENGTH,
   MEMORY_SCOPE_FILTER_OPTIONS,
+  MEMORY_SOURCE_QUOTE_MAX_LENGTH,
   MEMORY_TYPE_FILTER_OPTIONS,
+  MEMORY_WRITABLE_TYPE_OPTIONS,
+  cloneMemoryEditableDraft,
   memoryConfidenceLabel,
   memoryMatchFieldLabel,
   memoryRelationKindLabel,
+  memoryReviewStatusLabel,
   memoryScopeLabel,
   memoryTypeLabel,
 } from '../../domain/memory';
 import type { MemoryBrowserState } from './useMemoryBrowserState';
 
+type MemoryEditorState =
+  | {
+    mode: 'create';
+    draft: MemoryCreateDraft;
+  }
+  | {
+    mode: 'edit';
+    memoryId: string;
+    slug: string;
+    scope: MemoryScope;
+    type: MemoryType;
+    existingConflicts: MemoryRelation[];
+    draft: MemoryEditableDraft;
+  };
+
+const MEMORY_EDITOR_EDIT_MODE = 'edit' as const;
+
+interface MemoryEditorValidationErrors {
+  slug?: string;
+  description?: string;
+  body?: string;
+}
+
 export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
+  const [editor, setEditor] = useState<MemoryEditorState | null>(null);
+  const editorOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const editorWasOpenRef = useRef(false);
+  const draftResetVersionRef = useRef(state.draftResetVersion);
+
+  useEffect(() => {
+    if (draftResetVersionRef.current === state.draftResetVersion) return;
+    draftResetVersionRef.current = state.draftResetVersion;
+    setEditor(null);
+  }, [state.draftResetVersion]);
+
+  useEffect(() => {
+    if (editor) {
+      editorWasOpenRef.current = true;
+      return;
+    }
+    if (!editorWasOpenRef.current) return;
+    editorWasOpenRef.current = false;
+    if (editorOpenerRef.current?.isConnected) editorOpenerRef.current.focus();
+  }, [editor]);
+
+  const openCreate = (opener: HTMLButtonElement) => {
+    editorOpenerRef.current = opener;
+    state.clearMutationFeedback();
+    setEditor({ mode: 'create', draft: createEmptyMemoryDraft() });
+  };
+
+  const openEdit = (detail: MemoryDetail, opener: HTMLButtonElement) => {
+    editorOpenerRef.current = opener;
+    state.clearMutationFeedback();
+    const existingConflicts = detail.relations.filter((relation) => relation.kind === 'conflicts-with');
+    const draft = cloneMemoryEditableDraft(detail);
+    setEditor({
+      mode: MEMORY_EDITOR_EDIT_MODE,
+      memoryId: detail.id,
+      slug: detail.slug,
+      scope: detail.scope,
+      type: detail.type,
+      existingConflicts,
+      draft,
+    });
+  };
+
+  const closeEditor = () => {
+    if (state.mutationPending !== null) return;
+    state.clearMutationFeedback();
+    setEditor(null);
+  };
+
+  const submitEditor = async (): Promise<void> => {
+    if (!editor) return;
+    const accepted = editor.mode === 'create'
+      ? await state.createMemory(editor.draft)
+      : await state.updateMemory(editor.memoryId, editor.draft);
+    if (accepted) setEditor(null);
+  };
+
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void state.submitSearch();
@@ -72,7 +174,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/70"
       data-testid="memory-browser-view"
-      aria-busy={state.loading || state.detailLoading}
+      aria-busy={state.loading || state.detailLoading || state.mutationPending !== null}
     >
       <header className="shrink-0 border-b border-slate-200 bg-white px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
@@ -80,21 +182,31 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             <Brain size={19} className="shrink-0 text-teal-600" aria-hidden="true" />
             <h1 className="text-[18px] font-semibold text-slate-900">Memory</h1>
             <StatusChip tone="teal">Mock</StatusChip>
-            <StatusChip tone="slate">只读</StatusChip>
             <StatusChip tone="amber">会话内</StatusChip>
           </div>
-          <button
-            type="button"
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => void state.refresh()}
-            disabled={state.loading && !state.loadingMore}
-            aria-label="刷新 Memory"
-          >
-            {state.loading && !state.loadingMore
-              ? <LoaderCircle size={15} className="animate-spin" />
-              : <RefreshCw size={15} />}
-            刷新
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] bg-teal-600 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={(event) => openCreate(event.currentTarget)}
+              disabled={!page || state.mutationPending !== null}
+            >
+              <Plus size={15} aria-hidden="true" />
+              新建
+            </button>
+            <button
+              type="button"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => void state.refresh()}
+              disabled={state.loading && !state.loadingMore}
+              aria-label="刷新 Memory"
+            >
+              {state.loading && !state.loadingMore
+                ? <LoaderCircle size={15} className="animate-spin" />
+                : <RefreshCw size={15} />}
+              刷新
+            </button>
+          </div>
         </div>
       </header>
 
@@ -161,6 +273,12 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
       </div>
 
       <BrowseFeedback state={state} />
+      <MutationFeedback
+        state={state}
+        suppressError={editor !== null && state.mutationErrorAction === (
+          editor.mode === 'create' ? 'create' : 'update'
+        )}
+      />
 
       {!page && state.loading ? (
         <CenteredState
@@ -240,10 +358,20 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             aria-label="Memory 详情"
             data-testid="memory-detail-scroll-pane"
           >
-            <MemoryDetailPane state={state} />
+            <MemoryDetailPane state={state} onEdit={openEdit} />
           </section>
         </div>
       )}
+
+      {editor ? (
+        <MemoryEditorDialog
+          editor={editor}
+          state={state}
+          onChange={setEditor}
+          onClose={closeEditor}
+          onSubmit={submitEditor}
+        />
+      ) : null}
     </div>
   );
 }
@@ -284,6 +412,7 @@ function MemoryRow({
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="break-all font-mono text-[11px] font-semibold leading-5 text-slate-900">{memory.slug}</span>
           <ConfidenceChip confidence={memory.confidence} />
+          <ReviewChip status={memory.reviewStatus} />
         </span>
         <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-500">{memory.description}</span>
         {item.match ? (
@@ -303,7 +432,13 @@ function MemoryRow({
   );
 }
 
-function MemoryDetailPane({ state }: { state: MemoryBrowserState }) {
+function MemoryDetailPane({
+  state,
+  onEdit,
+}: {
+  state: MemoryBrowserState;
+  onEdit: (detail: MemoryDetail, opener: HTMLButtonElement) => void;
+}) {
   const detail = state.detail?.id === state.selectedMemoryId ? state.detail : null;
   if (!state.selectedMemoryId) {
     return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title="未选择 Memory" />;
@@ -327,12 +462,22 @@ function MemoryDetailPane({ state }: { state: MemoryBrowserState }) {
     return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title="详情不可用" />;
   }
 
-  return <MemoryDetailContent detail={detail} state={state} />;
+  return <MemoryDetailContent detail={detail} state={state} onEdit={onEdit} />;
 }
 
-function MemoryDetailContent({ detail, state }: { detail: MemoryDetail; state: MemoryBrowserState }) {
+function MemoryDetailContent({
+  detail,
+  state,
+  onEdit,
+}: {
+  detail: MemoryDetail;
+  state: MemoryBrowserState;
+  onEdit: (detail: MemoryDetail, opener: HTMLButtonElement) => void;
+}) {
   const supersedes = detail.relations.filter((relation) => relation.kind === 'supersedes');
   const conflicts = detail.relations.filter((relation) => relation.kind === 'conflicts-with');
+  const mutationBusy = state.mutationPending !== null;
+  const targetPending = state.mutationTargetId === detail.id;
   return (
     <div className="min-w-0 px-5 py-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
@@ -340,16 +485,52 @@ function MemoryDetailContent({ detail, state }: { detail: MemoryDetail; state: M
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2 className="break-all font-mono text-[16px] font-semibold text-slate-900">{detail.slug}</h2>
             <ConfidenceChip confidence={detail.confidence} />
+            <ReviewChip status={detail.reviewStatus} />
             {detail.confidenceAutoDowngraded ? <StatusChip tone="amber">自动降级</StatusChip> : null}
           </div>
           <p className="mt-1 break-all font-mono text-[9px] text-slate-400">{detail.id}</p>
           <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{detail.description}</p>
         </div>
-        {state.detailLoading ? (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-slate-500" role="status">
-            <LoaderCircle size={13} className="animate-spin" />刷新详情
-          </span>
-        ) : null}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {state.detailLoading ? (
+            <span className="inline-flex h-8 shrink-0 items-center gap-1.5 text-[10px] text-slate-500" role="status">
+              <LoaderCircle size={13} className="animate-spin" />刷新详情
+            </span>
+          ) : null}
+          {detail.reviewStatus === 'unreviewed' ? (
+            <button
+              type="button"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-teal-200 bg-teal-50 px-3 text-[10px] font-medium text-teal-700 hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+              onClick={() => void state.acceptMemory(detail.id)}
+              disabled={mutationBusy}
+            >
+              {targetPending && state.mutationPending === 'accept'
+                ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+                : <Check size={13} aria-hidden="true" />}
+              接受
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-slate-200 bg-white px-3 text-[10px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+            onClick={(event) => onEdit(detail, event.currentTarget)}
+            disabled={mutationBusy}
+          >
+            <Pencil size={13} aria-hidden="true" />
+            编辑
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-rose-200 bg-white px-3 text-[10px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+            onClick={() => void state.deleteMemory(detail.id)}
+            disabled={mutationBusy}
+          >
+            {targetPending && state.mutationPending === 'delete'
+              ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+              : <Trash2 size={13} aria-hidden="true" />}
+            删除
+          </button>
+        </div>
       </div>
 
       {state.detailError ? (
@@ -368,10 +549,12 @@ function MemoryDetailContent({ detail, state }: { detail: MemoryDetail; state: M
         </div>
       ) : null}
 
-      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[10px] sm:grid-cols-4">
+      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[10px] sm:grid-cols-5">
         <Metadata label="范围" value={memoryScopeLabel(detail.scope)} />
         <Metadata label="类型" value={memoryTypeLabel(detail.type)} />
         <Metadata label="置信度" value={memoryConfidenceLabel(detail.confidence)} />
+        <Metadata label="审核" value={memoryReviewStatusLabel(detail.reviewStatus)} />
+        <Metadata label="版本" value={String(detail.revision)} />
         <Metadata label="更新时间" value={formatTimestamp(detail.updatedAt)} />
         <Metadata label="创建时间" value={formatTimestamp(detail.createdAt)} />
         <Metadata label="工作空间" value={detail.workspacePath ?? '全局'} mono />
@@ -517,6 +700,505 @@ function BrowseFeedback({ state }: { state: MemoryBrowserState }) {
   );
 }
 
+function MutationFeedback({
+  state,
+  suppressError,
+}: {
+  state: MemoryBrowserState;
+  suppressError: boolean;
+}) {
+  const error = suppressError ? null : state.mutationError;
+  return (
+    <>
+      {error ? (
+        <div className="mx-5 mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800" role="alert">
+          <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          {state.mutationRetryAvailable ? (
+            <button
+              type="button"
+              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+              onClick={() => void state.retryMutation()}
+              disabled={state.mutationPending !== null}
+            >
+              重试{memoryMutationActionLabel(state.mutationErrorAction)}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            onClick={state.clearMutationFeedback}
+            aria-label="关闭 Memory 操作错误"
+            title="关闭"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      {state.successMessage ? (
+        <div className="mx-5 mt-3 flex shrink-0 items-center gap-3 rounded-[8px] border border-teal-200 bg-teal-50 px-3 py-2 text-[11px] text-teal-800" role="status">
+          <Check size={15} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{state.successMessage}</span>
+          <button
+            type="button"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-teal-700 hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+            onClick={state.clearMutationFeedback}
+            aria-label="关闭 Memory 操作结果"
+            title="关闭"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {state.mutationPending ? `正在${memoryMutationActionLabel(state.mutationPending)} Memory` : ''}
+      </p>
+    </>
+  );
+}
+
+function MemoryEditorDialog({
+  editor,
+  state,
+  onChange,
+  onClose,
+  onSubmit,
+}: {
+  editor: MemoryEditorState;
+  state: MemoryBrowserState;
+  onChange: (editor: MemoryEditorState) => void;
+  onClose: () => void;
+  onSubmit: () => Promise<void>;
+}) {
+  const [validationErrors, setValidationErrors] = useState<MemoryEditorValidationErrors>({});
+  const action = editor.mode === 'create' ? 'create' : 'update';
+  const pending = state.mutationPending === action;
+  const error = state.mutationErrorAction === action ? state.mutationError : null;
+  const conflictOptions = createMemoryConflictOptions(state.page, editor);
+  const selectedConflicts = new Set(
+    editor.draft.relations
+      .filter((relation) => relation.kind === 'conflicts-with')
+      .map((relation) => relation.targetSlug),
+  );
+  const titleId = `memory-${editor.mode}-dialog-title`;
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextValidationErrors = validateMemoryEditor(editor);
+    setValidationErrors(nextValidationErrors);
+    if (Object.keys(nextValidationErrors).length > 0) return;
+    void onSubmit();
+  };
+
+  const handleDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && state.mutationPending === null) {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+    )];
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  const toggleConflict = (targetSlug: string, checked: boolean) => {
+    const relations = editor.draft.relations.filter((relation) => (
+      relation.kind !== 'conflicts-with' || relation.targetSlug !== targetSlug
+    ));
+    if (checked) relations.push({ kind: 'conflicts-with', targetSlug });
+    onChange(updateMemoryEditorDraft(editor, { relations }));
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onKeyDown={handleDialogKeyDown}
+    >
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] min-w-0 flex-col overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-[15px] font-semibold text-slate-900">
+              {editor.mode === 'create' ? '新建 Memory' : '编辑 Memory'}
+            </h2>
+            {editor.mode === 'edit' ? (
+              <p className="mt-1 break-all font-mono text-[10px] text-slate-500">{editor.slug}</p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
+            onClick={onClose}
+            disabled={state.mutationPending !== null}
+            aria-label="关闭 Memory 编辑器"
+            title="关闭"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+
+        <form className="flex min-h-0 min-w-0 flex-1 flex-col" onSubmit={submit} noValidate>
+          <fieldset
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden border-0 px-5 py-4 disabled:opacity-70"
+            disabled={state.mutationPending !== null}
+            data-testid="memory-editor-scroll-pane"
+          >
+            {editor.mode === 'create' ? (
+              <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+                <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                  标识
+                  <input
+                    autoFocus
+                    required
+                    value={editor.draft.slug}
+                    maxLength={MEMORY_SLUG_MAX_LENGTH}
+                    pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                    aria-label="标识"
+                    aria-invalid={Boolean(validationErrors.slug)}
+                    aria-describedby={validationErrors.slug ? 'memory-editor-slug-error' : undefined}
+                    onChange={(event) => {
+                      setValidationErrors((current) => ({ ...current, slug: undefined }));
+                      onChange({
+                        ...editor,
+                        draft: { ...editor.draft, slug: event.target.value },
+                      });
+                    }}
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 px-3 font-mono text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  />
+                  {validationErrors.slug ? (
+                    <span id="memory-editor-slug-error" className="mt-1 block text-[9px] text-rose-700">
+                      {validationErrors.slug}
+                    </span>
+                  ) : null}
+                </label>
+                <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                  范围
+                  <select
+                    value={editor.draft.scope}
+                    onChange={(event) => {
+                      const scope = MEMORY_SCOPES.find((value) => value === event.target.value);
+                      if (scope) onChange({
+                        ...editor,
+                        draft: {
+                          ...editor.draft,
+                          scope,
+                          relations: createRelationsForScope(state.page, editor.draft.relations, scope),
+                        },
+                      });
+                    }}
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  >
+                    {MEMORY_SCOPES.map((scope) => (
+                      <option key={scope} value={scope}>{memoryScopeLabel(scope)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                  类型
+                  <select
+                    value={editor.draft.type}
+                    onChange={(event) => {
+                      const type = MEMORY_WRITABLE_TYPE_OPTIONS.find((option) => option.value === event.target.value)?.value;
+                      if (type) onChange({ ...editor, draft: { ...editor.draft, type } });
+                    }}
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  >
+                    {MEMORY_WRITABLE_TYPE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : (
+              <dl className="grid min-w-0 grid-cols-2 gap-4 border-b border-slate-200 pb-4 text-[10px] sm:grid-cols-4">
+                <Metadata label="标识" value={editor.slug} mono />
+                <Metadata label="范围" value={memoryScopeLabel(editor.scope)} />
+                <Metadata label="类型" value={memoryTypeLabel(editor.type)} />
+                <Metadata label="ID" value={editor.memoryId} mono />
+              </dl>
+            )}
+
+            <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
+              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                摘要
+                <input
+                  autoFocus={editor.mode === 'edit'}
+                  required
+                  value={editor.draft.description}
+                  maxLength={MEMORY_DESCRIPTION_MAX_LENGTH}
+                  aria-label="摘要"
+                  aria-invalid={Boolean(validationErrors.description)}
+                  aria-describedby={validationErrors.description ? 'memory-editor-description-error' : undefined}
+                  onChange={(event) => {
+                    setValidationErrors((current) => ({ ...current, description: undefined }));
+                    onChange(updateMemoryEditorDraft(editor, { description: event.target.value }));
+                  }}
+                  className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                />
+                {validationErrors.description ? (
+                  <span id="memory-editor-description-error" className="mt-1 block text-[9px] text-rose-700">
+                    {validationErrors.description}
+                  </span>
+                ) : null}
+              </label>
+              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                置信度
+                <select
+                  value={editor.draft.confidence}
+                  onChange={(event) => {
+                    const confidence = MEMORY_CONFIDENCE_LEVELS.find((value) => value === event.target.value);
+                    if (confidence) onChange(updateMemoryEditorDraft(editor, { confidence }));
+                  }}
+                  className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                >
+                  {MEMORY_CONFIDENCE_LEVELS.map((confidence) => (
+                    <option key={confidence} value={confidence}>{memoryConfidenceLabel(confidence)}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="mt-4 block min-w-0 text-[10px] font-medium text-slate-600">
+              正文
+              <textarea
+                required
+                value={editor.draft.body}
+                maxLength={MEMORY_BODY_MAX_LENGTH}
+                rows={7}
+                aria-label="正文"
+                aria-invalid={Boolean(validationErrors.body)}
+                aria-describedby={validationErrors.body ? 'memory-editor-body-error' : undefined}
+                onChange={(event) => {
+                  setValidationErrors((current) => ({ ...current, body: undefined }));
+                  onChange(updateMemoryEditorDraft(editor, { body: event.target.value }));
+                }}
+                className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+              />
+              {validationErrors.body ? (
+                <span id="memory-editor-body-error" className="mt-1 block text-[9px] text-rose-700">
+                  {validationErrors.body}
+                </span>
+              ) : null}
+            </label>
+
+            <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                来源片段
+                <textarea
+                  value={editor.draft.sourceQuote ?? ''}
+                  maxLength={MEMORY_SOURCE_QUOTE_MAX_LENGTH}
+                  rows={4}
+                  onChange={(event) => onChange(updateMemoryEditorDraft(editor, {
+                    sourceQuote: event.target.value || null,
+                  }))}
+                  className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                />
+              </label>
+              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                推理
+                <textarea
+                  value={editor.draft.reasoning ?? ''}
+                  maxLength={MEMORY_REASONING_MAX_LENGTH}
+                  rows={4}
+                  onChange={(event) => onChange(updateMemoryEditorDraft(editor, {
+                    reasoning: event.target.value || null,
+                  }))}
+                  className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                />
+              </label>
+            </div>
+
+            <label className="mt-4 block min-w-0 text-[10px] font-medium text-slate-600">
+              别名
+              <textarea
+                value={editor.draft.aliases.join('\n')}
+                maxLength={(MEMORY_ALIAS_MAX_LENGTH + 1) * MEMORY_MAX_ALIASES}
+                rows={3}
+                onChange={(event) => onChange(updateMemoryEditorDraft(editor, {
+                  aliases: event.target.value.split(/\r?\n/),
+                }))}
+                className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+              />
+            </label>
+
+            <fieldset className="mt-5 min-w-0 border-t border-slate-200 pt-4">
+              <legend className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                <GitCompareArrows size={14} className="text-slate-400" aria-hidden="true" />
+                冲突关系
+              </legend>
+              {conflictOptions.length === 0 ? (
+                <p className="mt-3 text-[10px] text-slate-400">没有可选目标</p>
+              ) : (
+                <div className="mt-3 grid max-h-48 min-w-0 grid-cols-1 gap-px overflow-y-auto rounded-[7px] border border-slate-200 bg-slate-200 sm:grid-cols-2">
+                  {conflictOptions.map((option) => (
+                    <label key={option.slug} className="flex min-w-0 cursor-pointer items-start gap-3 bg-white px-3 py-2.5 text-[10px] hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        checked={selectedConflicts.has(option.slug)}
+                        onChange={(event) => toggleConflict(option.slug, event.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="break-all font-mono font-medium text-slate-700">{option.slug}</span>
+                          {option.missing ? <StatusChip tone="amber">缺失</StatusChip> : null}
+                        </span>
+                        {option.description ? (
+                          <span className="mt-1 block break-words leading-4 text-slate-500">{option.description}</span>
+                        ) : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+
+            {error ? (
+              <div className="mt-4 flex min-w-0 items-start gap-2 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] text-rose-800" role="alert">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words">{error}</span>
+              </div>
+            ) : null}
+          </fieldset>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <button
+              type="button"
+              className="inline-flex h-9 items-center justify-center rounded-[7px] border border-slate-200 bg-white px-4 text-[11px] font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
+              onClick={onClose}
+              disabled={state.mutationPending !== null}
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-[7px] bg-teal-600 px-4 text-[11px] font-medium text-white hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+              disabled={state.mutationPending !== null}
+            >
+              {pending
+                ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                : <Save size={14} aria-hidden="true" />}
+              {pending ? '正在保存' : '保存'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface MemoryConflictOption {
+  slug: string;
+  description: string | null;
+  missing: boolean;
+}
+
+function createMemoryConflictOptions(
+  page: MemoryBrowserState['page'],
+  editor: MemoryEditorState,
+): MemoryConflictOption[] {
+  const sourceId = editor.mode === 'edit' ? editor.memoryId : null;
+  const sourceScope = editor.mode === 'edit' ? editor.scope : editor.draft.scope;
+  const options = new Map<string, MemoryConflictOption>();
+  page?.items.forEach(({ memory }) => {
+    if (memory.id === sourceId || (sourceScope === 'global' && memory.scope === 'project')) return;
+    options.set(memory.slug, {
+      slug: memory.slug,
+      description: memory.description,
+      missing: false,
+    });
+  });
+  if (editor.mode === 'edit') {
+    editor.existingConflicts.forEach((relation) => {
+      if (!options.has(relation.targetSlug)) {
+        options.set(relation.targetSlug, {
+          slug: relation.targetSlug,
+          description: relation.targetDescription,
+          missing: relation.availability === 'missing',
+        });
+      }
+    });
+  }
+  return [...options.values()];
+}
+
+function createRelationsForScope(
+  page: MemoryBrowserState['page'],
+  relations: MemoryEditableDraft['relations'],
+  scope: MemoryScope,
+): MemoryEditableDraft['relations'] {
+  if (scope === 'project') return relations;
+  const projectSlugs = new Set(
+    page?.items
+      .filter(({ memory }) => memory.scope === 'project')
+      .map(({ memory }) => memory.slug) ?? [],
+  );
+  return relations.filter((relation) => !projectSlugs.has(relation.targetSlug));
+}
+
+function validateMemoryEditor(editor: MemoryEditorState): MemoryEditorValidationErrors {
+  const errors: MemoryEditorValidationErrors = {};
+  if (editor.mode === 'create') {
+    const slug = editor.draft.slug.trim().toLocaleLowerCase('en-US');
+    if (!slug || slug.length > MEMORY_SLUG_MAX_LENGTH || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      errors.slug = '请输入有效标识。';
+    }
+  }
+  if (!editor.draft.description.trim()) errors.description = '请输入摘要。';
+  if (!editor.draft.body.trim()) errors.body = '请输入正文。';
+  return errors;
+}
+
+function createEmptyMemoryDraft(): MemoryCreateDraft {
+  return {
+    slug: '',
+    scope: 'project',
+    type: 'project',
+    description: '',
+    body: '',
+    confidence: 'low',
+    sourceQuote: null,
+    reasoning: null,
+    aliases: [],
+    relations: [],
+  };
+}
+
+function updateMemoryEditorDraft(
+  editor: MemoryEditorState,
+  patch: Partial<MemoryEditableDraft>,
+): MemoryEditorState {
+  if (editor.mode === 'create') {
+    return { ...editor, draft: { ...editor.draft, ...patch } };
+  }
+  return { ...editor, draft: { ...editor.draft, ...patch } };
+}
+
+function memoryMutationActionLabel(action: MemoryBrowserState['mutationErrorAction']): string {
+  switch (action) {
+    case 'create': return '创建';
+    case 'update': return '更新';
+    case 'delete': return '删除';
+    case 'accept': return '接受';
+    case null: return '操作';
+    default: return assertNever(action);
+  }
+}
+
 function ConfidenceChip({ confidence }: { confidence: MemoryConfidence }) {
   const classes = confidence === 'high'
     ? 'border-teal-200 bg-teal-50 text-teal-700'
@@ -527,6 +1209,14 @@ function ConfidenceChip({ confidence }: { confidence: MemoryConfidence }) {
     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${classes}`}>
       置信度 {memoryConfidenceLabel(confidence)}
     </span>
+  );
+}
+
+function ReviewChip({ status }: { status: MemoryDetail['reviewStatus'] }) {
+  return (
+    <StatusChip tone={status === 'reviewed' ? 'teal' : 'amber'}>
+      {memoryReviewStatusLabel(status)}
+    </StatusChip>
   );
 }
 
@@ -594,4 +1284,8 @@ function CenteredState({
 
 function formatTimestamp(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled Memory value: ${String(value)}`);
 }

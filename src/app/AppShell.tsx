@@ -462,8 +462,10 @@ export function AppShell({ services }: { services: AppServices }) {
   );
   const memoryBrowserState = useMemoryBrowserState(
     services.memoryBrowser,
+    services.memoryMutation,
     activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
     activeView === 'memory',
+    services.platform.confirm,
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -3380,9 +3382,15 @@ export function AppShell({ services }: { services: AppServices }) {
             />
           </div>
 
-          {activeView === 'mcp' || activeView === 'skills' ? null : activeView === 'memory' ? (
+          <div
+            className={activeView === 'memory' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
+            hidden={activeView !== 'memory'}
+            aria-hidden={activeView !== 'memory'}
+          >
             <MemoryBrowserView state={memoryBrowserState} />
-          ) : activeView === 'workbench' ? (
+          </div>
+
+          {activeView === 'mcp' || activeView === 'skills' || activeView === 'memory' ? null : activeView === 'workbench' ? (
             <>
               {locatedHistorySegment ? (
                 <LocatedHistorySegment
