@@ -1,0 +1,138 @@
+$ pnpm check:hardcoding && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && vite build
+$ node scripts/frontend-hardcoding-guard.mjs
+Hardcoding guard passed: 1 baselined finding(s), 0 new, 0 stale.
+vite v7.3.6 building client environment for production...
+transforming...
+✓ 4340 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                           0.41 kB │ gzip:   0.27 kB
+dist/assets/KaTeX_Size3-Regular-CTq5MqoE.woff             4.42 kB
+dist/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2            4.93 kB
+dist/assets/KaTeX_Size2-Regular-Dy4dx90m.woff2            5.21 kB
+dist/assets/KaTeX_Size1-Regular-mCD8mA8B.woff2            5.47 kB
+dist/assets/KaTeX_Size4-Regular-BF-4gkZK.woff             5.98 kB
+dist/assets/KaTeX_Size2-Regular-oD1tc_U0.woff             6.19 kB
+dist/assets/KaTeX_Size1-Regular-C195tn64.woff             6.50 kB
+dist/assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2      6.91 kB
+dist/assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2         6.91 kB
+dist/assets/KaTeX_Size3-Regular-DgpXs0kz.ttf              7.59 kB
+dist/assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff       7.66 kB
+dist/assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff          7.72 kB
+dist/assets/KaTeX_Script-Regular-D3wIWfF6.woff2           9.64 kB
+dist/assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2       10.34 kB
+dist/assets/KaTeX_Size4-Regular-DWFBv043.ttf             10.36 kB
+dist/assets/KaTeX_Script-Regular-D5yQViql.woff           10.59 kB
+dist/assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2         11.32 kB
+dist/assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2            11.35 kB
+dist/assets/KaTeX_Size2-Regular-B7gKUWhC.ttf             11.51 kB
+dist/assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2        12.03 kB
+dist/assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2          12.22 kB
+dist/assets/KaTeX_Size1-Regular-Dbsnue_I.ttf             12.23 kB
+dist/assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff        12.32 kB
+dist/assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf       12.34 kB
+dist/assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf          12.37 kB
+dist/assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff          13.21 kB
+dist/assets/KaTeX_Fraktur-Bold-BsDP51OF.woff             13.30 kB
+dist/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2      13.57 kB
+dist/assets/KaTeX_SansSerif-Italic-DN2j7dab.woff         14.11 kB
+dist/assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff           14.41 kB
+dist/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff       16.03 kB
+dist/assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2         16.40 kB
+dist/assets/KaTeX_Math-Italic-t53AETM-.woff2             16.44 kB
+dist/assets/KaTeX_Script-Regular-C5JkGWo-.ttf            16.65 kB
+dist/assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2         16.78 kB
+dist/assets/KaTeX_Main-Italic-NWA7e6Wa.woff2             16.99 kB
+dist/assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff          18.67 kB
+dist/assets/KaTeX_Math-Italic-DA0__PXp.woff              18.75 kB
+dist/assets/KaTeX_Main-BoldItalic-SpSLRI95.woff          19.41 kB
+dist/assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf         19.44 kB
+dist/assets/KaTeX_Fraktur-Regular-CB_wures.ttf           19.57 kB
+dist/assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf              19.58 kB
+dist/assets/KaTeX_Main-Italic-BMLOBm91.woff              19.68 kB
+dist/assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf          22.36 kB
+dist/assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf            24.50 kB
+dist/assets/KaTeX_Main-Bold-Cx986IdX.woff2               25.32 kB
+dist/assets/KaTeX_Main-Regular-B22Nviop.woff2            26.27 kB
+dist/assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf        27.56 kB
+dist/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2             28.08 kB
+dist/assets/KaTeX_Main-Bold-Jm3AIy58.woff                29.91 kB
+dist/assets/KaTeX_Main-Regular-Dr94JaBh.woff             30.77 kB
+dist/assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf           31.20 kB
+dist/assets/KaTeX_Math-Italic-flOr_0UB.ttf               31.31 kB
+dist/assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf           32.97 kB
+dist/assets/KaTeX_AMS-Regular-DMm9YOAa.woff              33.52 kB
+dist/assets/KaTeX_Main-Italic-3WenGoN9.ttf               33.58 kB
+dist/assets/KaTeX_Main-Bold-waoOVXN0.ttf                 51.34 kB
+dist/assets/KaTeX_Main-Regular-ypZvNtVU.ttf              53.58 kB
+dist/assets/KaTeX_AMS-Regular-DRggAlZN.ttf               63.63 kB
+dist/assets/index-Dl9aM6Oc.css                           82.90 kB │ gzip:  17.74 kB
+dist/assets/channel-BzDY3Fub.js                           0.12 kB │ gzip:   0.13 kB
+dist/assets/init-Gi6I4Gst.js                              0.15 kB │ gzip:   0.13 kB
+dist/assets/chunk-2Q5K7J3B-CKY0KsQg.js                    0.19 kB │ gzip:   0.16 kB
+dist/assets/chunk-JWPE2WC7-C_87w9f1.js                    0.23 kB │ gzip:   0.17 kB
+dist/assets/chunk-XXDRQBXY-DrUecckD.js                    0.24 kB │ gzip:   0.21 kB
+dist/assets/chunk-5VM5RSS4-LvKXvwLi.js                    0.37 kB │ gzip:   0.27 kB
+dist/assets/stateDiagram-v2-6OUMAXLB-ANI2WXkG.js          0.43 kB │ gzip:   0.30 kB
+dist/assets/classDiagram-OUVF2IWQ-Kbg_tjG5.js             0.47 kB │ gzip:   0.32 kB
+dist/assets/classDiagram-v2-EOCWNBFH-Kbg_tjG5.js          0.47 kB │ gzip:   0.32 kB
+dist/assets/chunk-VR4S4FIN-_ZkLAdx2.js                    0.51 kB │ gzip:   0.36 kB
+dist/assets/swimlanesDiagram-G3AALYLV--aTVxutI.js         0.55 kB │ gzip:   0.37 kB
+dist/assets/infoDiagram-FWYZ7A6U-Cwb2oiJ7.js              0.59 kB │ gzip:   0.41 kB
+dist/assets/sizeCapture-X5ZJPWSS-DEzWY9Qb.js              0.94 kB │ gzip:   0.53 kB
+dist/assets/ordinal-Cboi1Yqb.js                           1.19 kB │ gzip:   0.57 kB
+dist/assets/railroadDiagram-RFXS5EU6-DCX1Djns.js          1.61 kB │ gzip:   0.76 kB
+dist/assets/abnfDiagram-VRR7QNED-BfbTjClf.js              1.81 kB │ gzip:   0.89 kB
+dist/assets/chunk-32BRIVSS-C4F_xdP2.js                    1.88 kB │ gzip:   0.83 kB
+dist/assets/pegDiagram-2B236MQR-DKp0I5Mh.js               1.96 kB │ gzip:   0.92 kB
+dist/assets/ebnfDiagram-CCIWWBDH-Ce3tThPh.js              2.01 kB │ gzip:   0.88 kB
+dist/assets/arc-CbzWM-Mh.js                               3.44 kB │ gzip:   1.49 kB
+dist/assets/diagram-NH7WQ7WH-MrCJLgcn.js                  4.21 kB │ gzip:   1.83 kB
+dist/assets/defaultLocale-DX6XiGOO.js                     4.69 kB │ gzip:   2.18 kB
+dist/assets/map-DxJ2ADlA.js                               5.07 kB │ gzip:   2.07 kB
+dist/assets/linear-CqScTq7S.js                            5.66 kB │ gzip:   2.31 kB
+dist/assets/diagram-WEI45ONY-D0i-JH3d.js                  5.93 kB │ gzip:   2.55 kB
+dist/assets/pieDiagram-ENE6RG2P-6l-pNE_n.js               6.29 kB │ gzip:   2.63 kB
+dist/assets/chunk-RYQCIY6F-Cn_GvUQA.js                    7.08 kB │ gzip:   2.72 kB
+dist/assets/diagram-OA4YK3LP-li0Dvu3S.js                  8.33 kB │ gzip:   3.72 kB
+dist/assets/dagre-VKFMJZFB-BXjldtkH.js                    8.57 kB │ gzip:   3.31 kB
+dist/assets/cynefinDiagram-TSTJHNR4-ChiMmGzs.js          10.10 kB │ gzip:   3.63 kB
+dist/assets/stateDiagram-2N3HPSRC-BRJ7ho8F.js            10.42 kB │ gzip:   3.65 kB
+dist/assets/diagram-FQU43EPY-Bc2Z5nUh.js                 10.72 kB │ gzip:   4.13 kB
+dist/assets/chunk-MOJQB5TN-erA28sJm.js                   15.74 kB │ gzip:   4.41 kB
+dist/assets/diagram-G47NLZAW-Lt9rsqJ7.js                 15.96 kB │ gzip:   5.70 kB
+dist/assets/ishikawaDiagram-FXEZZL3T-00pb98rQ.js         17.47 kB │ gzip:   6.64 kB
+dist/assets/kanban-definition-HUTT4EX6-BJI33cXp.js       20.29 kB │ gzip:   7.21 kB
+dist/assets/mindmap-definition-LN4V7U3C-ugaMRtCL.js      23.18 kB │ gzip:   7.82 kB
+dist/assets/sankeyDiagram-HTMAVEWB-F3XNyJ8Q.js           23.20 kB │ gzip:   8.56 kB
+dist/assets/journeyDiagram-5HDEW3XC-DLGSjr0P.js          23.57 kB │ gzip:   8.35 kB
+dist/assets/graph-DOmOIIwC.js                            23.92 kB │ gzip:   8.32 kB
+dist/assets/wardleyDiagram-EHGQE667-DdR51BU3.js          25.50 kB │ gzip:   6.79 kB
+dist/assets/erDiagram-Q63AITRT-4nH5NI7g.js               27.10 kB │ gzip:   9.42 kB
+dist/assets/gitGraphDiagram-IHSO6WYX-Kxb-zoRJ.js         29.42 kB │ gzip:   8.70 kB
+dist/assets/timeline-definition-FHXFAJF6-BMTBlFsA.js     30.83 kB │ gzip:  10.15 kB
+dist/assets/layout-D-LzfAck.js                           31.00 kB │ gzip:  11.19 kB
+dist/assets/requirementDiagram-TGXJPOKE-DMAXOVSD.js      31.00 kB │ gzip:   9.74 kB
+dist/assets/quadrantDiagram-ABIIQ3AL-D_vyiBlW.js         34.01 kB │ gzip:   9.98 kB
+dist/assets/chunk-EX3LRPZG-CeePOK34.js                   38.12 kB │ gzip:  12.54 kB
+dist/assets/xychartDiagram-FW5EYKEG-DZfUptVp.js          41.93 kB │ gzip:  12.05 kB
+dist/assets/vennDiagram-L72KCM5P-mNsxyLce.js             41.96 kB │ gzip:  15.70 kB
+dist/assets/chunk-V7JOEXUC-C1YpjxRy.js                   49.18 kB │ gzip:  15.74 kB
+dist/assets/flowDiagram-23GEKE2U-CeunA-Zm.js             60.72 kB │ gzip:  19.52 kB
+dist/assets/ganttDiagram-NO4QXBWP-BnCXhi8k.js            69.70 kB │ gzip:  23.56 kB
+dist/assets/c4Diagram-LMCZKHZV-CSeeiHwW.js               69.94 kB │ gzip:  19.63 kB
+dist/assets/blockDiagram-677ZJIJ3-Cizi2tyg.js            73.74 kB │ gzip:  21.26 kB
+dist/assets/cose-bilkent-JH36ORCC-CSf_z8tt.js            81.70 kB │ gzip:  22.47 kB
+dist/assets/sequenceDiagram-DBY2YBRQ-Bb4JTsZD.js        116.96 kB │ gzip:  31.14 kB
+dist/assets/swimlanes-5IMT3BWC-BCd7MXfa.js              118.82 kB │ gzip:  43.64 kB
+dist/assets/architectureDiagram-ZJ3FMSHR-DmpFdgQy.js    151.36 kB │ gzip:  42.99 kB
+dist/assets/cytoscape.esm-D3_iZ_3b.js                   442.92 kB │ gzip: 141.93 kB
+dist/assets/mermaid.core-BSh8GMUl.js                    621.62 kB │ gzip: 148.97 kB
+dist/assets/cynefin-VYW2F7L2-wiSfWwVW.js                687.89 kB │ gzip: 154.14 kB
+dist/assets/index-B8fdYDVI.js                         1,625.11 kB │ gzip: 424.55 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 13.92s

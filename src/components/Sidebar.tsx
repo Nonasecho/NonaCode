@@ -5,6 +5,7 @@ import type { AppView } from '../app/AppShell';
 import { ConversationCatalogPanel } from '../features/conversations/ConversationCatalogPanel';
 import {
   BookOpen,
+  Brain,
   Code2,
   Folder,
   GitBranch,
@@ -99,6 +100,7 @@ export function Sidebar({
           <RailButton icon={Sparkles} label="Skills" active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
           <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
           <RailButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
+          <RailButton icon={Brain} label="Memory" active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
           <RailButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
           <RailButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
           <RailButton icon={BookOpen} label="最近会话" />
@@ -126,6 +128,7 @@ export function Sidebar({
         <SidebarButton icon={Sparkles} label="Skills" active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
         <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
         <SidebarButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
+        <SidebarButton icon={Brain} label="Memory" active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
         <SidebarButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
         <SidebarButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
       </nav>

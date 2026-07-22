@@ -125,6 +125,80 @@ describe('AppShell', () => {
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
   });
 
+  it('mounts the workspace Memory browser, preserves navigation state, and resets scope and service', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const services = createAppServices(config, runtime);
+    const replacement = createAppServices(config, runtime);
+    const browse = vi.spyOn(services.memoryBrowser, 'browse');
+    const read = vi.spyOn(services.memoryBrowser, 'read');
+    const replacementBrowse = vi.spyOn(replacement.memoryBrowser, 'browse');
+    const unrelatedMutations = [
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.mcpHub, 'install'),
+      vi.spyOn(services.skillLibrary, 'setEnablement'),
+    ];
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByText('Memory'));
+    let memoryView = await screen.findByTestId('memory-browser-view');
+    expect(within(memoryView).getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
+    expect(await within(memoryView).findByRole('option', { name: /mock-first-memory-browser/ })).toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
+    const search = within(memoryView).getByRole('searchbox', { name: '搜索 Memory' });
+    fireEvent.change(search, { target: { value: '检索边界' } });
+    fireEvent.click(within(memoryView).getByRole('button', { name: '搜索' }));
+    expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByText('工作台')[0]);
+    expect(await screen.findByText('任务流水线')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Memory'));
+    memoryView = await screen.findByTestId('memory-browser-view');
+    expect(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' })).toHaveValue('检索边界');
+    expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+    await waitFor(() => expect(
+      within(screen.getByTestId('memory-browser-view')).getByRole('searchbox', { name: '搜索 Memory' }),
+    ).toHaveValue(''));
+    memoryView = screen.getByTestId('memory-browser-view');
+    expect(await within(memoryView).findByRole('option', { name: /posix-workspace-conventions/ })).toBeInTheDocument();
+    expect(within(memoryView).queryByRole('option', { name: /mock-first-memory-browser/ })).not.toBeInTheDocument();
+
+    fireEvent.change(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' }), {
+      target: { value: 'project memory' },
+    });
+    rerender(<AppShell services={{ ...services, memoryBrowser: replacement.memoryBrowser }} />);
+    await waitFor(() => expect(
+      within(screen.getByTestId('memory-browser-view')).getByRole('searchbox', { name: '搜索 Memory' }),
+    ).toHaveValue(''));
+    await waitFor(() => expect(replacementBrowse).toHaveBeenCalledWith(expect.objectContaining({
+      workspacePath: '/home/user/projects/posix-project',
+      query: '',
+    })));
+    expect(browse).toHaveBeenCalledWith(expect.objectContaining({ workspacePath: '/mock/workspace' }));
+    expect(browse).toHaveBeenCalledWith(expect.objectContaining({
+      workspacePath: '/home/user/projects/posix-project',
+    }));
+    expect(read).toHaveBeenCalled();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText('工作台'));
+    fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    expect(await screen.findByTestId('memory-browser-view')).toBeInTheDocument();
+  });
+
   it('imports, mutates, restores, and replaces the application-scoped Skills state in isolation', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();

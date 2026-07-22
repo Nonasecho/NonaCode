@@ -18,6 +18,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Local Tunnel is a workspace-scoped Mock session surface. It owns one current validated record per workspace, inspection-only `.invalid` URLs, and no host execution or network exposure.
 - MCP Hub and MCP Server management are application-scoped Mock session surfaces. Hub owns deterministic discovery and simulated installation; Servers own explicit CRUD, lifecycle, checks, diagnostics, and tool discovery. Neither performs host/network work or persistence.
 - Skills is an application-scoped Mock workspace with a canonical K01/K03 library and sibling K02 ClawHub catalog. K03 adds simulated authoring, active validation, in-memory package artifacts, confirmed deletion, and a typed bridge to workspace Stage bindings. All remain session-only with no filesystem/network/host package execution or persistence.
+- Memory is a workspace-aware read-only Mock browser over global plus active-project facts, deterministic filtering/search/pagination, evidence, and relationship tracing. It has no mutation, Organizer, storage, Tauri, or IPC boundary.
 
 ## Guidelines Index
 
@@ -36,6 +37,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [MCP Server Management Contract](./mcp-server-management-contract.md) | Application-scoped deterministic Server CRUD, lifecycle/checks/diagnostics/tools, revisions, redaction, and no-host boundary | Active |
 | [Skill Library Contract](./skill-library-contract.md) | Canonical K01/K03 library, authoring/validation/artifacts/deletion, Stage binding bridge, revisions, privacy, and no-host boundary | Active |
 | [ClawHub Contract](./clawhub-contract.md) | Application-scoped catalog/detail/install/update/conflict flows over the canonical Skill library | Active |
+| [Memory Browser Contract](./memory-browser-contract.md) | Workspace-aware global/project list, deterministic search, detail/evidence/relations, pagination correspondence, and stale-result handling | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |
@@ -65,6 +67,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `mcp-server-management-contract.md` before changing MCP Server DTOs, fixtures/store/service/controller/hook/view, Hub/Servers navigation, source intent, lifecycle/checks, diagnostics, or `tools/list`.
 - Read `skill-library-contract.md` before changing Skill library DTOs, fixtures/store/service/controller/hook/view, enablement, stored health, preview, directory import, privacy, or Skills AppShell routing.
 - Read `clawhub-contract.md` before changing ClawHub DTOs, fixtures/store/service/controller/hook/view, Skills workspace tabs, internal Skill registry transactions, conflict handling, or K01/K02 refresh wiring.
+- Read `memory-browser-contract.md` before changing Memory DTOs, fixtures/store/service/controller/hook/view, relationship visibility, pagination, Sidebar routing, or AppShell Memory composition.
 - Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.

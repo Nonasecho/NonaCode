@@ -174,8 +174,10 @@ import {
   SkillsWorkspaceView,
   type SkillsWorkspaceSection,
 } from '../features/skills/SkillsWorkspaceView';
+import { useMemoryBrowserState } from '../features/memory/useMemoryBrowserState';
+import { MemoryBrowserView } from '../features/memory/MemoryBrowserView';
 
-export type AppView = 'workbench' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
+export type AppView = 'workbench' | 'memory' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
 export interface FeatureSlot {
   view: AppView;
@@ -457,6 +459,11 @@ export function AppShell({ services }: { services: AppServices }) {
     activeView === 'skills' && activeSkillsSection === 'library',
     clawHubState.libraryMutationVersion,
     services.platform.confirm,
+  );
+  const memoryBrowserState = useMemoryBrowserState(
+    services.memoryBrowser,
+    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
+    activeView === 'memory',
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -3373,7 +3380,9 @@ export function AppShell({ services }: { services: AppServices }) {
             />
           </div>
 
-          {activeView === 'mcp' || activeView === 'skills' ? null : activeView === 'workbench' ? (
+          {activeView === 'mcp' || activeView === 'skills' ? null : activeView === 'memory' ? (
+            <MemoryBrowserView state={memoryBrowserState} />
+          ) : activeView === 'workbench' ? (
             <>
               {locatedHistorySegment ? (
                 <LocatedHistorySegment

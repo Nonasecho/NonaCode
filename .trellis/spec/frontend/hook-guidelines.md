@@ -12,6 +12,7 @@
 - `src/features/mcp-management/useMcpServerState.ts` owns the application-scoped M02 Server projection. It delegates load/catalog/per-Server epochs and result correspondence to `McpServerController` while `MockMcpServerStore` remains canonical.
 - `src/features/skills/useSkillLibraryState.ts` owns the application-scoped K01/K03 library projection. It delegates load/preview/import/create/validate/package/delete and per-Skill epochs to `SkillLibraryController` while `MockSkillLibraryStore` remains canonical, import paths remain transient hook-only retry input, and deletion confirmation uses `ConfirmPort` before any service event.
 - `src/features/clawhub/useClawHubState.ts` owns the application-scoped K02 catalog/detail/mutation projection. It delegates independent browse/detail and per-entry mutation epochs to `ClawHubController` while the injected K01 store remains the only installed-Skill owner.
+- `src/features/memory/useMemoryBrowserState.ts` owns the workspace-aware Y01 read-only list/detail projection. It delegates independent browse/read epochs and result correspondence to `MemoryBrowserController` while one injected `MockMemoryStore` remains canonical.
 
 ## Rules
 
@@ -34,6 +35,7 @@
 - Keep Skill load, preview, import, create, and per-target enable/validate/package/delete pending/error/retry state independent. Retain detached authored create input only for the current service, retain validation reports and artifacts only while their Skill/revisions correspond, and confirm every delete intent before constructing its mutation input. Mirror retained preview data in a ref rather than making the preview loader depend on `preview.data`, which would retrigger the selection effect after every successful preview object replacement.
 - Increment `libraryMutationVersion` after import, create, validation, or delete so an active Stage projection captures current membership/health. Do not increment it for packaging. AppShell loads Stage state while either Settings/Stages or Skills/Library is active; a successful Stage mutation immediately replaces the Library binding projection.
 - Keep ClawHub browse, detail, and per-entry mutation/error/retry state independent. Retain only stable entry/action/version/policy retry intent, confirm overwrite before the service call, and clear projection/intent/library signal on service replacement.
+- Mount `useMemoryBrowserState` once at AppShell scope and pass the active available workspace plus Memory-view activity. Temporary navigation preserves intent/page/selection/detail; workspace or service identity replacement clears every projection/ref/pending/error/retry value before loading the replacement. Keep browse/detail errors independent, distinguish `loadingMore`, and allow a newer search/filter/clear intent to invalidate pending pagination.
 
 ## Anti-Patterns
 

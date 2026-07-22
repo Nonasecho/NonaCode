@@ -30,6 +30,7 @@ import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
+import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -95,6 +96,7 @@ describe('createAppServices', () => {
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
+    expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -141,6 +143,7 @@ describe('createAppServices', () => {
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
+    expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -165,6 +168,7 @@ describe('createAppServices', () => {
     expect(services.mcpServer).toBeInstanceOf(MockMcpServerService);
     expect(services.skillLibrary).toBeInstanceOf(MockSkillLibraryService);
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
+    expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 

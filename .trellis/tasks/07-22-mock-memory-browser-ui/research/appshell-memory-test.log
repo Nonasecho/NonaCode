@@ -1,0 +1,11 @@
+$ vitest "--run" "src/app/AppShell.test.tsx" "-t" "Memory"
+
+ RUN  v4.1.10 D:/code/NonaCode
+
+ ✓ src/app/AppShell.test.tsx (90 tests | 89 skipped) 1157ms
+     ✓ mounts the workspace Memory browser, preserves navigation state, and resets scope and service  1156ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 89 skipped (90)
+   Start at  17:58:03
+   Duration  7.61s (transform 1.89s, setup 202ms, import 5.36s, tests 1.16s, environment 720ms)

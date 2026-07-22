@@ -1,0 +1,45 @@
+{
+  "id": "mock-memory-browser-ui",
+  "name": "mock-memory-browser-ui",
+  "title": "Mock Memory list filter read and search",
+  "description": "Deliver a deterministic workspace-aware Mock Memory browser with list, scope/type filters, search, read-only detail, relationship tracing, and resilient loading/error/race states.",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-memory-browser-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-22",
+  "completedAt": null,
+  "branch": "feat/mock-memory-browser-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/memory.ts",
+    "src/contracts/MemoryBrowserService.ts",
+    "src/mocks/fixtures/memoryFixtures.ts",
+    "src/mocks/MockMemoryStore.ts",
+    "src/services/MockMemoryBrowserService.ts",
+    "src/features/memory/",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx",
+    "src/components/Sidebar.tsx"
+  ],
+  "notes": "Y01 is read-only and Mock-only. Y02 owns write/update/delete/accept/conflict actions; Y03 owns Organizer, quota, apply, history, and clear. No Rust, IPC, filesystem, database, persistence, extraction, or Pipeline Ledger behavior is added.",
+  "meta": {
+    "roadmap_id": "Y01",
+    "depends_on": [
+      "F02",
+      "F06"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock memory browser",
+    "required_trailer": "Task-Id: Y01"
+  }
+}

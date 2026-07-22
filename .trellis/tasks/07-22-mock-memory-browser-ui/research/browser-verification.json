@@ -1,0 +1,260 @@
+{
+  "generatedAt": "2026-07-22T09:44:14.279Z",
+  "appUrl": "http://127.0.0.1:4191/",
+  "browser": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "coverageBoundary": {
+    "browser": "Real AppShell product controls and visible Mock-backed behavior.",
+    "automatedTests": "Injected failures, stale completions, and service identity replacement have no product UI trigger and are covered by hook/AppShell tests."
+  },
+  "results": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "name": "1440x900"
+      },
+      "status": "passed",
+      "assertions": [
+        "actual viewport is 1440x900",
+        "opened Memory from the expanded Sidebar",
+        "rendered full detail, evidence, reasoning, and aliases",
+        "opened an available supersedes relation",
+        "rendered an unavailable conflict relation without a false action",
+        "intersected project/reference filters with multilingual search",
+        "clear restored the unfiltered workspace projection",
+        "same-workspace navigation preserved query and selection",
+        "workspace replacement cleared old state and loaded the new projection",
+        "opened Memory from the collapsed Sidebar",
+        "roving keyboard navigation moved focus and selection",
+        "geometry, local overflow, overlap, and focus checks passed",
+        "no application console or page errors"
+      ],
+      "geometry": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "document": {
+          "htmlClientWidth": 1440,
+          "htmlScrollWidth": 1440,
+          "bodyClientWidth": 1440,
+          "bodyScrollWidth": 1440,
+          "scrollX": 0,
+          "scrollY": 0
+        },
+        "rectangles": {
+          "shell": {
+            "left": 0,
+            "top": 0,
+            "right": 1440,
+            "bottom": 900,
+            "width": 1440,
+            "height": 900
+          },
+          "sidebar": {
+            "left": 0,
+            "top": 0,
+            "right": 272,
+            "bottom": 900,
+            "width": 272,
+            "height": 900
+          },
+          "header": {
+            "left": 272,
+            "top": 0,
+            "right": 1440,
+            "bottom": 84,
+            "width": 1168,
+            "height": 84
+          },
+          "memory": {
+            "left": 272,
+            "top": 84,
+            "right": 1440,
+            "bottom": 900,
+            "width": 1168,
+            "height": 816
+          },
+          "list": {
+            "left": 272,
+            "top": 250,
+            "right": 707.34375,
+            "bottom": 900,
+            "width": 435.34375,
+            "height": 650
+          },
+          "detail": {
+            "left": 707.34375,
+            "top": 214,
+            "right": 1439.984375,
+            "bottom": 900,
+            "width": 732.640625,
+            "height": 686
+          }
+        },
+        "localScroll": {
+          "list": {
+            "clientWidth": 435,
+            "scrollWidth": 435,
+            "clientHeight": 650,
+            "scrollHeight": 650,
+            "overflowX": "hidden",
+            "overflowY": "auto"
+          },
+          "detail": {
+            "clientWidth": 732,
+            "scrollWidth": 732,
+            "clientHeight": 686,
+            "scrollHeight": 726,
+            "overflowX": "hidden",
+            "overflowY": "auto"
+          }
+        },
+        "focus": {
+          "memoryId": "memory:mock-first-memory-browser",
+          "outlineStyle": "none",
+          "outlineWidth": "3px",
+          "boxShadow": "none"
+        },
+        "keyboardFocus": {
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
+          "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(45, 212, 191) 0px 0px 0px 2px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+        }
+      },
+      "consoleErrors": [
+        {
+          "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          "location": {
+            "url": "http://127.0.0.1:4191/favicon.ico",
+            "lineNumber": 0,
+            "columnNumber": 0
+          }
+        }
+      ],
+      "pageErrors": [],
+      "requestFailures": [],
+      "screenshot": ".trellis/tasks/07-22-mock-memory-browser-ui/research/memory-1440x900.png"
+    },
+    {
+      "viewport": {
+        "width": 1024,
+        "height": 768,
+        "name": "1024x768"
+      },
+      "status": "passed",
+      "assertions": [
+        "actual viewport is 1024x768",
+        "opened Memory from the expanded Sidebar",
+        "rendered full detail, evidence, reasoning, and aliases",
+        "opened an available supersedes relation",
+        "rendered an unavailable conflict relation without a false action",
+        "intersected project/reference filters with multilingual search",
+        "clear restored the unfiltered workspace projection",
+        "same-workspace navigation preserved query and selection",
+        "workspace replacement cleared old state and loaded the new projection",
+        "opened Memory from the collapsed Sidebar",
+        "roving keyboard navigation moved focus and selection",
+        "geometry, local overflow, overlap, and focus checks passed",
+        "no application console or page errors"
+      ],
+      "geometry": {
+        "viewport": {
+          "width": 1024,
+          "height": 768
+        },
+        "document": {
+          "htmlClientWidth": 1024,
+          "htmlScrollWidth": 1024,
+          "bodyClientWidth": 1024,
+          "bodyScrollWidth": 1024,
+          "scrollX": 0,
+          "scrollY": 0
+        },
+        "rectangles": {
+          "shell": {
+            "left": 0,
+            "top": 0,
+            "right": 1024,
+            "bottom": 768,
+            "width": 1024,
+            "height": 768
+          },
+          "sidebar": {
+            "left": 0,
+            "top": 0,
+            "right": 272,
+            "bottom": 768,
+            "width": 272,
+            "height": 768
+          },
+          "header": {
+            "left": 272,
+            "top": 0,
+            "right": 1024,
+            "bottom": 84,
+            "width": 752,
+            "height": 84
+          },
+          "memory": {
+            "left": 272,
+            "top": 84,
+            "right": 1024,
+            "bottom": 768,
+            "width": 752,
+            "height": 684
+          },
+          "list": {
+            "left": 272,
+            "top": 250,
+            "right": 552.28125,
+            "bottom": 768,
+            "width": 280.28125,
+            "height": 518
+          },
+          "detail": {
+            "left": 552.28125,
+            "top": 214,
+            "right": 1023.984375,
+            "bottom": 768,
+            "width": 471.703125,
+            "height": 554
+          }
+        },
+        "localScroll": {
+          "list": {
+            "clientWidth": 280,
+            "scrollWidth": 280,
+            "clientHeight": 518,
+            "scrollHeight": 518,
+            "overflowX": "hidden",
+            "overflowY": "auto"
+          },
+          "detail": {
+            "clientWidth": 471,
+            "scrollWidth": 471,
+            "clientHeight": 554,
+            "scrollHeight": 878,
+            "overflowX": "hidden",
+            "overflowY": "auto"
+          }
+        },
+        "focus": {
+          "memoryId": "memory:mock-first-memory-browser",
+          "outlineStyle": "none",
+          "outlineWidth": "3px",
+          "boxShadow": "none"
+        },
+        "keyboardFocus": {
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
+          "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(45, 212, 191) 0px 0px 0px 2px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+        }
+      },
+      "consoleErrors": [],
+      "pageErrors": [],
+      "requestFailures": [],
+      "screenshot": ".trellis/tasks/07-22-mock-memory-browser-ui/research/memory-1024x768.png"
+    }
+  ]
+}

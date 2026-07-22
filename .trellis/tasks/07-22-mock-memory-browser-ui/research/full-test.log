@@ -1,0 +1,260 @@
+$ vitest "--run"
+
+ RUN  v4.1.10 D:/code/NonaCode
+
+ ✓ src/test/hardcoding-guard.test.ts (22 tests) 8107ms
+     ✓ accepts an exact baseline and rejects a new entry in the same business array  826ms
+     ✓ fails when a baseline entry becomes stale  841ms
+     ✓ detects business collections by object shape in feature ts files  321ms
+     ✓ detects IPC property access, destructuring, inline DTOs and invoke calls  325ms
+     ✓ detects branch, workspace path and network literals by context  306ms
+     ✓ allows typed static Mock scenarios but rejects inline business objects in Mock adapters  521ms
+     ✓ detects renamed snake_case destructuring and numeric UI ports  308ms
+     ✓ only exempts dependency arrays at known React hook positions  542ms
+     ✓ rejects duplicate exact baseline entries  562ms
+ ✓ src/app/createAppServices.test.ts (15 tests) 5466ms
+     ✓ shares one canonical message source across composer, transcript, search, and locator  719ms
+     ✓ shares one current Provider model catalog across settings, composer, queue, and streaming  748ms
+     ✓ shares the current Provider model catalog with Agent preferences and delegation  449ms
+     ✓ shares the current Provider model catalog with workspace Stage workflows  353ms
+     ✓ shares canonical Agent and Stage identities with A07 without mutating A05 or A06  929ms
+     ✓ shares one canonical workspace file store across tree and document services  404ms
+     ✓ projects tree and saved-document mutations through the shared Git services  550ms
+     ✓ records Mock Pipeline Apply without changing Files, documents, Git, or review state  990ms
+ ✓ src/features/execution-coordination/ExecutionCoordinationView.test.tsx (7 tests) 1537ms
+     ✓ supports local tab keyboard navigation and resets to Policy after workspace replacement  308ms
+     ✓ supports Todo create/edit/status/filter/remove flows and preserves authored failures  402ms
+ ✓ src/features/stage-workflow/StageWorkflowView.test.tsx (8 tests) 1080ms
+     ✓ creates a Stage with local validation and removes with explicit confirmation  346ms
+ ✓ src/features/mcp-management/McpServerManagementView.test.tsx (7 tests) 1124ms
+     ✓ authors all three transports and retains transient values after rejected submission  380ms
+ ✓ src/features/skills/SkillsLibraryView.test.tsx (8 tests) 1079ms
+ ✓ src/features/agent-settings/AgentSettingsView.test.tsx (4 tests) 825ms
+     ✓ submits template update/create and protected custom deletion workflows  316ms
+ ✓ src/features/provider-settings/ProviderModelSettingsView.test.tsx (7 tests) 823ms
+ ✓ src/features/chat-composer/ChatComposer.test.tsx (7 tests) 790ms
+ ✓ src/features/terminal-jobs/TerminalDockSurface.test.tsx (7 tests) 621ms
+ ✓ src/features/tool-dock/ToolDockView.test.tsx (10 tests) 582ms
+ ✓ src/features/files/WorkspaceFilesView.test.tsx (6 tests) 622ms
+ ✓ src/features/terminal-jobs/BackgroundJobsDockSurface.test.tsx (7 tests) 597ms
+ ✓ src/features/chat/ChatTranscriptPanel.test.tsx (9 tests) 601ms
+ ✓ src/features/skills/useSkillLibraryState.test.tsx (11 tests) 572ms
+ ✓ src/features/pipeline/PipelinePanel.test.tsx (7 tests) 470ms
+ ✓ src/features/mcp-management/useMcpServerState.test.tsx (11 tests) 488ms
+ ✓ src/features/mcp/McpWorkspaceView.test.tsx (3 tests) 485ms
+ ✓ src/features/skills/SkillsWorkspaceView.test.tsx (3 tests) 484ms
+ ✓ src/features/memory/MemoryBrowserView.test.tsx (5 tests) 419ms
+ ✓ src/features/git/WorkspaceGitView.test.tsx (6 tests) 446ms
+ ✓ src/features/clawhub/ClawHubView.test.tsx (3 tests) 380ms
+ ✓ src/features/memory/useMemoryBrowserState.test.tsx (9 tests) 344ms
+ ✓ src/features/mcp-hub/McpHubView.test.tsx (5 tests) 389ms
+ ✓ src/App.test.tsx (2 tests) 356ms
+ ✓ src/features/clawhub/useClawHubState.test.tsx (5 tests) 291ms
+ ✓ src/features/tunnel/useTunnelState.test.tsx (5 tests) 326ms
+ ✓ src/features/mcp-hub/useMcpHubState.test.tsx (6 tests) 293ms
+ ✓ src/features/conversations/ConversationCatalogPanel.test.tsx (3 tests) 263ms
+ ✓ src/features/chat/ChatMessageContent.test.tsx (5 tests) 249ms
+ ✓ src/features/history-search/HistorySearchPanel.test.tsx (4 tests) 237ms
+ ✓ src/components/RightSidebar.test.tsx (4 tests) 302ms
+ ✓ src/features/files/WorkspaceDocumentPane.test.tsx (7 tests) 252ms
+ ✓ src/features/tunnel/TunnelDockSurface.test.tsx (5 tests) 259ms
+ ✓ src/features/chat-context/ChatContextBudget.test.tsx (3 tests) 195ms
+ ✓ src/features/chat-streaming/ChatAssistantResponsePanel.test.tsx (3 tests) 166ms
+ ✓ src/features/terminal-jobs/useTerminalJobsState.test.tsx (2 tests) 151ms
+ ✓ src/features/history-search/LocatedHistorySegment.test.tsx (2 tests) 196ms
+ ✓ src/features/chat-tools/ChatToolCallPanel.test.tsx (2 tests) 156ms
+ ✓ src/features/settings/SettingsSectionTabs.test.tsx (1 test) 138ms
+ ✓ src/features/chat-queue/ChatTurnQueuePanel.test.tsx (2 tests) 155ms
+ ✓ src/features/chat-queue/ChatTurnQueueController.test.ts (5 tests) 130ms
+ ✓ src/features/chat-context/ChatContextCheckpointMarker.test.tsx (2 tests) 37ms
+ ✓ src/services/MockChatStreamingService.test.ts (11 tests) 30ms
+ ✓ src/services/MockGitReviewService.test.ts (2 tests) 28ms
+ ✓ src/mocks/MockSkillLibraryStore.test.ts (9 tests) 16ms
+ ✓ src/mocks/MockGitRepositoryStore.test.ts (6 tests) 33ms
+ ✓ src/app/AppShell.test.tsx (90 tests) 85086ms
+     ✓ renders the workbench view by default  784ms
+     ✓ navigates to the real Skills library view  343ms
+     ✓ mounts the workspace Memory browser, preserves navigation state, and resets scope and service  804ms
+     ✓ imports, mutates, restores, and replaces the application-scoped Skills state in isolation  890ms
+     ✓ authors, validates, packages, and binds a Skill through the shared Stage workflow  1592ms
+     ✓ cancels Skill deletion, blocks bound deletion, and succeeds after explicit unbinding  638ms
+     ✓ installs from ClawHub into the canonical Library and clears only replaced ClawHub state  1210ms
+     ✓ prefills a Server from Hub intent, preserves its draft, and clears it on service replacement  597ms
+     ✓ runs Server lifecycle, checks, and tool discovery without mutating Chat execution state  832ms
+     ✓ restores MCP session state after navigation and clears it when the service is replaced  709ms
+     ✓ preserves Tool Dock order, active surface, width, and collapse across view and workspace changes  801ms
+     ✓ clears a replaced Tunnel service projection and ignores its late result  382ms
+     ✓ launches existing Files and Git views from the Tools surface without losing Dock selection  581ms
+     ✓ opens default-closed Terminal and Background Jobs without crossing unrelated mutation boundaries  983ms
+     ✓ runs the workspace-scoped Local Tunnel flow without crossing unrelated boundaries  1257ms
+     ✓ keeps local Tool Dock interactions isolated from every business mutation boundary  583ms
+     ✓ retains and explicitly retries a failed non-credential Provider mutation  574ms
+     ✓ never retains a credential secret in generic retry or notification state  404ms
+     ✓ applies a redacted import, refreshes the Composer catalog, and preserves the unsent draft  1145ms
+     ✓ drops late Provider settings success and failure after navigation replacement  381ms
+     ✓ lazy-loads Settings tabs, remembers the active section, and preserves the Chat draft  798ms
+     ✓ isolates an Agent catalog error from the Provider tab and retries only the Agent read  497ms
+     ✓ retains and explicitly retries a failed Agent mutation  634ms
+     ✓ keeps a failed delegation summary component-local and resubmits it explicitly  535ms
+     ✓ refreshes Agent Model fallback and restores the retained preference from the shared catalog  831ms
+     ✓ isolates a Stage workflow load failure and retries only the Stage read  338ms
+     ✓ retries content-free Stage mutations but keeps authored updates component-local  760ms
+     ✓ retains and explicitly retries a failed Stage restore-defaults operation  398ms
+     ✓ completes Stage create, edit, reorder, remove, and restore through AppShell  919ms
+     ✓ refreshes Stage Model fallback and restores the retained preference without a workflow revision  616ms
+     ✓ clears the old Stage projection and ignores a late read after a workspace switch  521ms
+     ✓ routes A07 authored resubmission and content-free retries through AppShell  1484ms
+     ✓ drops late A07 Policy success and failure after tab and navigation replacement  452ms
+     ✓ keeps replacement Message and Todo reads isolated after leaving A07  552ms
+     ✓ clears the old A07 projection and ignores a late Policy read after a workspace switch  511ms
+     ✓ loads the Mock conversation catalog and creates a deterministic conversation  701ms
+     ✓ searches user history and navigates to the original message segment  1194ms
+     ✓ sends a user message into transcript/search without creating a Pipeline  1551ms
+     ✓ opens Pipeline detail and preserves selection through close, sidebar collapse, reopen, and refresh  1124ms
+     ✓ clears Pipeline selection on workspace switch and loads the new workspace list  1098ms
+     ✓ keeps the newest Pipeline detail when an older selection resolves late  655ms
+     ✓ keeps the newest Pipeline lifecycle when an older selection resolves late  639ms
+     ✓ shows a Pipeline detail error and retries the selected Pipeline  528ms
+     ✓ shows a Pipeline lifecycle read error and retries without discarding detail  575ms
+     ✓ clears selected Pipeline detail when refresh removes it from the active list  740ms
+     ✓ runs the visible reject/retry/review/complete/apply chain with atomic projections and confirmation  1351ms
+     ✓ retains a failed lifecycle mutation for explicit retry  795ms
+     ✓ keeps parallel Pipeline lifecycle state isolated across selection changes  980ms
+     ✓ suppresses a stale lifecycle mutation after workspace switch and reloads its canonical result on return  1642ms
+     ✓ automatically streams an assistant response and drains one queued follow-up in FIFO order  2553ms
+     ✓ automatically compacts the exact fixture before claiming a queued follow-up and preserves canonical history/search  4652ms
+     ✓ runs manual compaction from the budget surface and projects a transcript checkpoint without adding a message  724ms
+     ✓ stores a canonical compaction after scope switch and rehydrates its checkpoint on return  1207ms
+     ✓ blocks queue drain on compaction failure and resumes exactly once after retry  7005ms
+     ✓ stops an active response while preserving partial thinking and exposing retry  1090ms
+     ✓ approves a pending Mock tool call and renders the typed result in the same assistant response  1360ms
+     ✓ pauses queued turns on explicit stop and drains them only after resume  3726ms
+     ✓ compacts an existing pending context before resume releases the FIFO head  1352ms
+     ✓ retries a failed response in the same transcript slot with a new attempt  1261ms
+     ✓ drops stale streaming UI updates after a conversation switch and reloads canonical state on return  1450ms
+     ✓ rehydrates a pending tool approval after a conversation switch and follows it to completion  2486ms
+     ✓ keeps generated assistant content out of user-only history search  1216ms
+     ✓ isolates drafts and composer context while switching conversations  1674ms
+     ✓ opens Files from expanded and collapsed navigation and restores the workbench  327ms
+     ✓ creates and renames a workspace-scoped Mock file from the Files view  768ms
+     ✓ does not call delete after cancelled confirmation and applies confirmed recursive deletion  799ms
+     ✓ reloads per workspace and ignores a late tree from the previous workspace  344ms
+     ✓ restores a stable-node draft across selection, refresh, and rename, then saves tree metadata  1507ms
+     ✓ initializes created files empty and removes deleted stable-node drafts  1491ms
+     ✓ keeps a failed save draft intact and allows an explicit retry  776ms
+     ✓ clears the previous document immediately and ignores a late load after file reselection  577ms
+     ✓ ignores a late selected document after switching workspaces  601ms
+     ✓ opens Git from expanded and collapsed navigation while preserving a Files draft on return  1004ms
+     ✓ excludes an unsaved Files draft from Git diff and includes it after explicit save and refresh  1939ms
+     ✓ switches inspection branches, reviews commit files, and isolates viewed progress by target  967ms
+     ✓ keeps the newest selected Git change when an older diff resolves late  584ms
+     ✓ reloads Git per workspace and ignores a late repository from the previous workspace  368ms
+ ✓ src/mocks/MockStageWorkflowStore.test.ts (11 tests) 34ms
+ ✓ src/mocks/MockMcpServerStore.test.ts (16 tests) 28ms
+ ✓ src/services/MockMcpServerService.test.ts (11 tests) 27ms
+ ✓ src/services/MockHistorySearchService.test.ts (6 tests) 21ms
+ ✓ src/domain/clawHub.test.ts (4 tests) 21ms
+ ✓ src/services/MockScmService.test.ts (2 tests) 24ms
+ ✓ src/mocks/MockExecutionCoordinationStore.test.ts (10 tests) 24ms
+ ✓ src/services/MockSkillLibraryService.test.ts (10 tests) 25ms
+ ✓ src/services/MockExecutionCoordinationService.test.ts (8 tests) 23ms
+ ✓ src/features/clawhub/ClawHubController.test.ts (4 tests) 22ms
+ ✓ src/features/mcp-management/McpServerController.test.ts (7 tests) 25ms
+ ✓ src/services/MockServices.contract.test.ts (8 tests) 22ms
+ ✓ src/services/MockStageWorkflowService.test.ts (7 tests) 18ms
+ ✓ src/services/MockConversationCatalogService.test.ts (7 tests) 23ms
+ ✓ src/mocks/MockWorkspaceFileStore.test.ts (8 tests) 16ms
+ ✓ src/services/MockChatComposerService.test.ts (5 tests) 15ms
+ ✓ src/services/MockWorkspaceService.test.ts (22 tests) 18ms
+ ✓ src/services/MockFileTreeService.test.ts (11 tests) 18ms
+ ✓ src/services/MockClawHubService.test.ts (4 tests) 18ms
+ ✓ src/features/execution-coordination/ExecutionCoordinationController.test.ts (6 tests) 18ms
+ ✓ src/services/MockPipelineService.test.ts (8 tests) 18ms
+ ✓ src/features/chat-context/ChatContextController.test.ts (4 tests) 10ms
+ ✓ src/features/chat/messageFormatting.test.ts (2 tests) 19ms
+ ✓ src/domain/mcpServer.test.ts (12 tests) 16ms
+ ✓ src/services/MockChatContextService.test.ts (5 tests) 17ms
+ ✓ src/features/pipeline/PipelineController.test.ts (23 tests) 16ms
+ ✓ src/mocks/MockClawHubStore.test.ts (4 tests) 17ms
+ ✓ src/services/MockAgentSettingsService.test.ts (6 tests) 13ms
+ ✓ src/services/MockChatTurnQueueService.test.ts (5 tests) 13ms
+ ✓ src/mocks/MockAgentSettingsStore.test.ts (9 tests) 13ms
+ ✓ src/mocks/MockProviderModelStore.test.ts (8 tests) 15ms
+ ✓ src/features/stage-workflow/StageWorkflowController.test.ts (6 tests) 14ms
+ ✓ src/services/MockWorkspaceDocumentService.test.ts (4 tests) 13ms
+ ✓ src/mocks/fixtures/mcpServerFixtures.test.ts (6 tests) 17ms
+ ✓ src/services/MockChatTranscriptService.test.ts (6 tests) 15ms
+ ✓ src/mocks/MockMcpHubStore.test.ts (7 tests) 11ms
+ ✓ src/domain/stageWorkflow.test.ts (6 tests) 11ms
+ ✓ src/services/TauriServices.test.ts (11 tests) 12ms
+ ✓ src/features/git/WorkspaceGitController.test.ts (7 tests) 13ms
+ ✓ src/domain/stageWorkflowForm.test.ts (4 tests) 8ms
+ ✓ src/mocks/MockTerminalJobsStore.test.ts (7 tests) 11ms
+ ✓ src/features/files/FileTreeController.test.ts (11 tests) 11ms
+ ✓ src/features/chat-streaming/ChatStreamingController.test.ts (6 tests) 12ms
+ ✓ src/features/skills/SkillLibraryController.test.ts (4 tests) 11ms
+ ✓ src/services/MockMemoryBrowserService.test.ts (4 tests) 10ms
+ ✓ src/features/files/WorkspaceDocumentController.test.ts (12 tests) 11ms
+ ✓ src/features/chat-composer/ChatComposerController.test.ts (5 tests) 9ms
+ ✓ src/features/terminal-jobs/TerminalJobsController.test.ts (5 tests) 11ms
+ ✓ src/mocks/MockMemoryStore.test.ts (6 tests) 13ms
+ ✓ src/services/MockMcpHubService.test.ts (6 tests) 11ms
+ ✓ src/domain/skillAuthoring.test.ts (5 tests) 9ms
+ ✓ src/features/provider-settings/ProviderModelSettingsController.test.ts (6 tests) 9ms
+ ✓ src/features/memory/MemoryBrowserController.test.ts (7 tests) 10ms
+ ✓ src/features/tunnel/TunnelController.test.ts (5 tests) 9ms
+ ✓ src/features/mcp-hub/McpHubController.test.ts (4 tests) 9ms
+ ✓ src/mocks/scenarioRuntime.test.ts (8 tests) 9ms
+ ✓ src/services/MockTerminalJobsService.test.ts (4 tests) 10ms
+ ✓ src/domain/memory.test.ts (9 tests) 9ms
+ ✓ src/features/agent-settings/AgentSettingsController.test.ts (5 tests) 13ms
+ ✓ src/domain/mcpHub.test.ts (5 tests) 8ms
+ ✓ src/mocks/MockTunnelStore.test.ts (6 tests) 8ms
+ ✓ src/services/MockTunnelService.test.ts (4 tests) 9ms
+ ✓ src/domain/skillLibrary.test.ts (4 tests) 10ms
+ ✓ src/domain/tunnel.test.ts (4 tests) 7ms
+ ✓ src/services/MockProviderModelSettingsService.test.ts (4 tests) 10ms
+ ✓ src/features/chat/ChatTranscriptController.test.ts (5 tests) 8ms
+ ✓ src/domain/toolDock.test.ts (13 tests) 9ms
+ ✓ src/domain/fileTree.test.ts (12 tests) 8ms
+ ✓ src/services/MockCapabilityService.test.ts (2 tests) 9ms
+ ✓ src/domain/agentSettings.test.ts (6 tests) 7ms
+ ✓ src/domain/workspaceGit.test.ts (5 tests) 8ms
+ ✓ src/mocks/chatMessageStore.test.ts (6 tests) 8ms
+ ✓ src/domain/executionPolicy.test.ts (7 tests) 7ms
+ ✓ src/features/conversations/ConversationCatalogController.test.ts (5 tests) 10ms
+ ✓ src/features/chat-tools/ChatToolApprovalController.test.ts (3 tests) 8ms
+ ✓ src/domain/messageBus.test.ts (5 tests) 7ms
+ ✓ src/domain/workspaceDocument.test.ts (6 tests) 7ms
+ ✓ src/domain/todo.test.ts (6 tests) 24ms
+ ✓ src/mocks/fixtures/skillLibraryFixtures.test.ts (1 test) 10ms
+ ✓ src/domain/pipeline.test.ts (5 tests) 6ms
+ ✓ src/features/history-search/HistorySearchController.test.ts (4 tests) 8ms
+ ✓ src/mocks/fixtures/clawHubFixtures.test.ts (2 tests) 6ms
+ ✓ src/domain/agentSettingsForm.test.ts (2 tests) 7ms
+ ✓ src/domain/providerModelSettings.test.ts (5 tests) 6ms
+ ✓ src/mocks/fixtures/memoryFixtures.test.ts (2 tests) 5ms
+ ✓ src/adapters/tauri/mappers/workspaceMapper.test.ts (4 tests) 8ms
+ ✓ src/adapters/tauri/mappers/pipelineMapper.test.ts (9 tests) 6ms
+ ✓ src/domain/terminalJobs.test.ts (3 tests) 5ms
+ ✓ src/app/runtimeConfig.test.ts (9 tests) 6ms
+ ✓ src/domain/chatContext.test.ts (4 tests) 5ms
+ ✓ src/mocks/fixtures/mcpHubFixtures.test.ts (1 test) 5ms
+ ✓ src/services/MockPlatformPort.test.ts (7 tests) 5ms
+ ✓ src/shared/types.test.ts (7 tests) 5ms
+ ✓ src/mocks/fixtures/executionCoordinationFixtures.test.ts (2 tests) 5ms
+ ✓ src/adapters/tauri/mappers/healthMapper.test.ts (2 tests) 6ms
+ ✓ src/domain/skillAuthoringForm.test.ts (1 test) 5ms
+ ✓ src/domain/chatTools.test.ts (2 tests) 5ms
+ ✓ src/test/time.test.ts (1 test) 4ms
+ ✓ src/domain/chatComposer.test.ts (2 tests) 4ms
+ ✓ src/domain/chatTurnQueue.test.ts (1 test) 5ms
+ ✓ src/mocks/fixtures/stageWorkflowFixtures.test.ts (1 test) 4ms
+ ✓ src/mocks/fixtures/agentSettingsFixtures.test.ts (1 test) 4ms
+ ✓ src/domain/pipelinePresentation.test.ts (1 test) 4ms
+ ✓ src/domain/executionCoordinationPresentation.test.ts (1 test) 3ms
+
+ Test Files  152 passed (152)
+      Tests  990 passed (990)
+   Start at  17:52:55
+   Duration  151.97s (transform 3.95s, setup 29.79s, import 16.71s, tests 118.91s, environment 112.21s)

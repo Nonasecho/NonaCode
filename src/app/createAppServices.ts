@@ -29,6 +29,7 @@ import type { McpHubService } from '../contracts/McpHubService';
 import type { McpServerService } from '../contracts/McpServerService';
 import type { SkillLibraryService } from '../contracts/SkillLibraryService';
 import type { ClawHubService } from '../contracts/ClawHubService';
+import type { MemoryBrowserService } from '../contracts/MemoryBrowserService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -60,6 +61,7 @@ import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
+import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -73,6 +75,7 @@ import { MockTunnelStore } from '../mocks/MockTunnelStore';
 import { MockMcpHubStore } from '../mocks/MockMcpHubStore';
 import { MockMcpServerStore } from '../mocks/MockMcpServerStore';
 import { MockSkillLibraryStore } from '../mocks/MockSkillLibraryStore';
+import { MockMemoryStore } from '../mocks/MockMemoryStore';
 
 export interface AppServices {
   health: HealthService;
@@ -105,6 +108,7 @@ export interface AppServices {
   mcpServer: McpServerService;
   skillLibrary: SkillLibraryService;
   clawHub: ClawHubService;
+  memoryBrowser: MemoryBrowserService;
   platform: PlatformPort;
 }
 
@@ -194,6 +198,10 @@ export function createAppServices(
     stageWorkflowStore,
   );
   const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
+  const memoryBrowserService: MemoryBrowserService = new MockMemoryBrowserService(
+    runtime,
+    new MockMemoryStore(),
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -230,6 +238,7 @@ export function createAppServices(
     mcpServer: mcpServerService,
     skillLibrary: skillLibraryService,
     clawHub: clawHubService,
+    memoryBrowser: memoryBrowserService,
     platform: platformPort,
   };
 }

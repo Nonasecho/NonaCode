@@ -55,7 +55,8 @@
     "07-20-mock-mcp-management-ui",
     "07-21-mock-skills-library-ui",
     "07-21-mock-clawhub-install-ui",
-    "07-21-mock-skill-authoring-ui"
+    "07-21-mock-skill-authoring-ui",
+    "07-22-mock-memory-browser-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [
