@@ -28,6 +28,7 @@ pnpm build
 - Tauri IPC and native plugins must be mocked at the module boundary in browser-only unit tests.
 - Time-dependent tests must use fake timers with an explicit fixed system time; restore real timers after every test.
 - Fixtures and asynchronous outcomes must be deterministic. Do not use random delays or wall-clock timestamps in assertions.
+- Organizer tests must cover reset/provider/workspace/service replacement during delayed settings/run/apply/clear work, and must assert both canonical rollback and stale UI suppression.
 
 ### Async Interaction Tests
 
@@ -59,6 +60,11 @@ fireEvent.click(action);
   `window.innerHeight` against the target dimensions alongside document/body
   geometry. A screenshot filename or launcher option alone is not viewport
   evidence.
+- Memory Organizer browser evidence must exercise mounted Browse/Organizer state,
+  settings, quota, Run Now, history filtering, decision apply, Memory clear, and
+  history clear. Record root overflow, ancestor-clipped control overlap, accessible
+  control names, application error channels, screenshots, and hashes at 1440x900
+  and 1024x768.
 
 ## Anti-Patterns
 

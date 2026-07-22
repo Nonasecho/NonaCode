@@ -8,9 +8,10 @@ AppShell composition.
 
 Y01 provides deterministic workspace-aware browse/read. Y02 adds Mock-only
 create/update/delete/accept and authored `conflicts-with` relationships through a
-separate mutation port over the same canonical store. Neither phase owns Memory
-Organizer/quota/history, extraction, persistence, Markdown files, SQLite/FTS,
-Rust, Tauri IPC, Chat history, context compaction, or Pipeline Ledger records.
+separate mutation port over the same canonical store. Y03 Organizer/quota/history/
+apply/clear behavior is specified separately in `memory-organizer-contract.md`.
+Y01/Y02 do not own extraction, persistence, Markdown files, SQLite/FTS, Rust,
+Tauri IPC, Chat history, context compaction, or Pipeline Ledger records.
 
 The ownership chain is:
 
@@ -22,6 +23,9 @@ MemoryBrowserView (component-local create/edit drafts)
     -> ConfirmPort (delete confirmation)
       -> one shared MockMemoryStore -> deterministic Memory fixtures
 ```
+
+Application composition also injects this store into the independent Y03
+`MemoryOrganizerService`; Y01/Y02 public ports do not widen for Organizer methods.
 
 ## 2. Signatures
 
@@ -208,8 +212,10 @@ validate and clone input
   merge, reject, or accept semantics. Missing relations remain descriptive only.
 - Scope, type, review, confidence, evidence, aliases, body, timestamps, relations,
   errors, and long paths/slugs wrap or scroll locally at 1024x768 and 1440x900.
-- The view exposes no Organizer, quota, clear-store, persistence, host execution,
-  conflict resolution, bulk mutation, trash, or restore control.
+- Browse mode exposes no Organizer, quota, clear-store, persistence, host execution,
+  conflict resolution, bulk mutation, trash, or restore control. The mounted Memory
+  workspace owns the `Browse | Organizer` mode switch; Organizer controls follow
+  `memory-organizer-contract.md` and do not widen the Browser/Mutation ports.
 
 ## 4. Validation & Error Matrix
 

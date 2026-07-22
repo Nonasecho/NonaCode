@@ -175,7 +175,11 @@ import {
   type SkillsWorkspaceSection,
 } from '../features/skills/SkillsWorkspaceView';
 import { useMemoryBrowserState } from '../features/memory/useMemoryBrowserState';
-import { MemoryBrowserView } from '../features/memory/MemoryBrowserView';
+import { useMemoryOrganizerState } from '../features/memory/useMemoryOrganizerState';
+import {
+  MemoryWorkspaceView,
+  type MemoryWorkspaceSection,
+} from '../features/memory/MemoryWorkspaceView';
 
 export type AppView = 'workbench' | 'memory' | 'files' | 'git' | 'settings' | 'skills' | 'mcp';
 
@@ -195,6 +199,7 @@ export function AppShell({ services }: { services: AppServices }) {
   const [activeView, setActiveView] = useState<AppView>('workbench');
   const [activeMcpSection, setActiveMcpSection] = useState<McpWorkspaceSection>('hub');
   const [activeSkillsSection, setActiveSkillsSection] = useState<SkillsWorkspaceSection>('library');
+  const [activeMemorySection, setActiveMemorySection] = useState<MemoryWorkspaceSection>('browse');
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -464,8 +469,15 @@ export function AppShell({ services }: { services: AppServices }) {
     services.memoryBrowser,
     services.memoryMutation,
     activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
-    activeView === 'memory',
+    activeView === 'memory' && activeMemorySection === 'browse',
     services.platform.confirm,
+  );
+  const memoryOrganizerState = useMemoryOrganizerState(
+    services.memoryOrganizer,
+    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
+    activeView === 'memory' && activeMemorySection === 'organizer',
+    services.platform.confirm,
+    () => { void memoryBrowserState.refresh(); },
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -3387,7 +3399,13 @@ export function AppShell({ services }: { services: AppServices }) {
             hidden={activeView !== 'memory'}
             aria-hidden={activeView !== 'memory'}
           >
-            <MemoryBrowserView state={memoryBrowserState} />
+            <MemoryWorkspaceView
+              active={activeView === 'memory'}
+              activeSection={activeMemorySection}
+              onSectionChange={setActiveMemorySection}
+              browserState={memoryBrowserState}
+              organizerState={memoryOrganizerState}
+            />
           </div>
 
           {activeView === 'mcp' || activeView === 'skills' || activeView === 'memory' ? null : activeView === 'workbench' ? (

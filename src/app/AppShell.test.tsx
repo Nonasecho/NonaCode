@@ -149,6 +149,21 @@ describe('AppShell', () => {
     const { rerender } = render(<AppShell services={services} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    const memoryWorkspace = screen.getByTestId('memory-workspace-view');
+    const browseTab = within(memoryWorkspace).getByRole('tab', { name: '浏览' });
+    const organizerTab = within(memoryWorkspace).getByRole('tab', { name: 'Organizer' });
+    expect(within(memoryWorkspace).getByRole('tablist', { name: 'Memory 工作区' })).toBeInTheDocument();
+    expect(browseTab).toHaveAttribute('aria-selected', 'true');
+    expect(browseTab).toHaveAttribute('aria-controls', 'memory-browse-panel');
+    expect(organizerTab).toHaveAttribute('aria-selected', 'false');
+    expect(within(memoryWorkspace).getByRole('tabpanel', { name: '浏览' })).not.toHaveAttribute('hidden');
+    expect(memoryWorkspace.querySelector('#memory-organizer-panel')).toHaveAttribute('hidden');
+    fireEvent.keyDown(browseTab, { key: 'ArrowRight' });
+    expect(organizerTab).toHaveFocus();
+    expect(organizerTab).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(organizerTab, { key: 'ArrowLeft' });
+    expect(browseTab).toHaveFocus();
+    expect(browseTab).toHaveAttribute('aria-selected', 'true');
     let memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
     expect(await within(memoryView).findByRole('option', { name: /mock-first-memory-browser/ })).toBeInTheDocument();
@@ -270,6 +285,109 @@ describe('AppShell', () => {
     await waitFor(() => expect(
       within(memoryView).queryByRole('option', { name: /untyped-memory-draft/ }),
     ).not.toBeInTheDocument());
+  });
+
+  it('runs and applies Memory Organizer decisions through the shared AppShell store', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
+    const runNow = vi.spyOn(services.memoryOrganizer, 'runNow');
+    const apply = vi.spyOn(services.memoryOrganizer, 'apply');
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm').mockResolvedValue(true);
+    const unrelatedMutations = [
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.workspaceDocument, 'save'),
+      vi.spyOn(services.skillLibrary, 'setEnablement'),
+    ];
+    render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    await within(screen.getByTestId('memory-browser-view')).findByRole('option', {
+      name: /untyped-memory-draft/,
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
+    const organizer = await screen.findByTestId('memory-organizer-view');
+    expect(within(organizer).getByRole('heading', { name: 'Memory Organizer' })).toBeVisible();
+    expect(await within(organizer).findByText('6 / 500')).toBeVisible();
+
+    fireEvent.click(within(organizer).getByRole('button', { name: '立即运行' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalledOnce());
+    const applyButton = await within(organizer).findByRole('button', { name: /应用已选 \(2\)/ });
+    fireEvent.click(applyButton);
+    await waitFor(() => expect(apply).toHaveBeenCalledOnce());
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/合并或删除 Memory/));
+    expect(await within(organizer).findByText(/已应用 2 条 Organizer 决策/)).toBeVisible();
+    expect(within(organizer).getByText('5 / 500')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
+    const browser = screen.getByTestId('memory-browser-view');
+    await waitFor(() => expect(within(browser).queryByRole('option', {
+      name: /untyped-memory-draft/,
+    })).not.toBeInTheDocument());
+    expect(await within(browser).findByRole('option', { name: /chinese-search-notes/ })).toBeVisible();
+    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
+  it('retains Organizer tab state, resets on service replacement, and clears only owned state', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const services = createAppServices(config, runtime);
+    const replacement = createAppServices(config, runtime);
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
+    vi.spyOn(services.platform.confirm, 'confirm').mockResolvedValue(true);
+    const clearHistory = vi.spyOn(replacement.memoryOrganizer, 'clearHistory');
+    const clearMemory = vi.spyOn(replacement.memoryOrganizer, 'clearMemory');
+    const unrelatedMutation = vi.spyOn(services.pipeline, 'create');
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
+    let organizer = await screen.findByTestId('memory-organizer-view');
+    await within(organizer).findByLabelText('积极');
+    fireEvent.click(within(organizer).getByLabelText('积极'));
+    fireEvent.change(within(organizer).getByLabelText('Organizer 历史状态'), {
+      target: { value: 'failed' },
+    });
+    await waitFor(() => expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed'));
+
+    fireEvent.click(screen.getAllByText('工作台')[0]);
+    expect(organizer.parentElement).toHaveAttribute('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    organizer = screen.getByTestId('memory-organizer-view');
+    expect(within(organizer).getByLabelText('积极')).toBeChecked();
+    expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed');
+
+    rerender(<AppShell services={{
+      ...services,
+      memoryBrowser: replacement.memoryBrowser,
+      memoryMutation: replacement.memoryMutation,
+      memoryOrganizer: replacement.memoryOrganizer,
+      platform: replacement.platform,
+    }} />);
+    organizer = await screen.findByTestId('memory-organizer-view');
+    await waitFor(() => expect(within(organizer).getByLabelText('标准')).toBeChecked());
+    expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('all');
+
+    fireEvent.click(within(organizer).getByRole('button', { name: '清空 Organizer 历史' }));
+    await waitFor(() => expect(clearHistory).toHaveBeenCalledOnce());
+    fireEvent.click(within(organizer).getByRole('button', { name: '清空全部 Memory' }));
+    await waitFor(() => expect(clearMemory).toHaveBeenCalledOnce());
+    await waitFor(() => expect(within(organizer).getAllByText('0 / 500').length).toBeGreaterThanOrEqual(2));
+    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
+    const browser = screen.getByTestId('memory-browser-view');
+    expect(await within(browser).findByRole('heading', { name: '当前没有 Memory' })).toBeVisible();
+    expect(unrelatedMutation).not.toHaveBeenCalled();
   });
 
   it('imports, mutates, restores, and replaces the application-scoped Skills state in isolation', async () => {

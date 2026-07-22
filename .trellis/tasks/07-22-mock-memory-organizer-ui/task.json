@@ -1,0 +1,44 @@
+{
+  "id": "mock-memory-organizer-ui",
+  "name": "mock-memory-organizer-ui",
+  "title": "Mock Memory Organizer settings history apply quota and clear",
+  "description": "Add deterministic Mock Memory Organizer settings, quota, manual scan-plan history/review/apply, history clearing, and confirmed canonical Memory clearing over the shared Y02 store.",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-memory-organizer-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-22",
+  "completedAt": null,
+  "branch": "feat/mock-memory-organizer-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/memoryOrganizer.ts",
+    "src/contracts/MemoryOrganizerService.ts",
+    "src/mocks/MockMemoryStore.ts",
+    "src/mocks/fixtures/memoryOrganizerFixtures.ts",
+    "src/services/MockMemoryOrganizerService.ts",
+    "src/features/memory/",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx"
+  ],
+  "notes": "Y03 remains frontend Mock-first and session-only. It adds Organizer configuration, quota, deterministic manual planning/history/review/apply, history clearing, and confirmed Memory clearing without Rust, IPC, filesystem, database, real LLM execution, extraction, persistence, trash, restore, or Chat compaction.",
+  "meta": {
+    "roadmap_id": "Y03",
+    "depends_on": [
+      "Y02"
+    ],
+    "unlocks": [],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock memory organizer controls",
+    "required_trailer": "Task-Id: Y03"
+  }
+}

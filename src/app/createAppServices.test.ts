@@ -32,6 +32,7 @@ import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
+import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -100,6 +101,7 @@ describe('createAppServices', () => {
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
+    expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -148,6 +150,7 @@ describe('createAppServices', () => {
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
+    expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -174,10 +177,11 @@ describe('createAppServices', () => {
     expect(services.clawHub).toBeInstanceOf(MockClawHubService);
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
+    expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
-  it('shares one canonical Memory store between browse and mutation per composition', async () => {
+  it('shares one canonical Memory store across browse, mutation, and Organizer per composition', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
@@ -189,6 +193,9 @@ describe('createAppServices', () => {
     const second = createAppServices(config, runtime);
     const workspacePath = '/mock/workspace';
     const firstPage = await first.memoryBrowser.browse(createMemoryBrowseInput(workspacePath));
+    const firstQuota = await first.memoryOrganizer.readQuota({ workspacePath });
+    const secondQuota = await second.memoryOrganizer.readQuota({ workspacePath });
+    const firstProjectUsed = firstQuota.rows.find((row) => row.workspacePath === workspacePath)!.used;
 
     const created = await first.memoryMutation.create(createMemoryCreateInput(
       workspacePath,
@@ -215,6 +222,21 @@ describe('createAppServices', () => {
       total: firstPage.total + 1,
       catalogRevision: firstPage.catalogRevision + 1,
     });
+    await expect(first.memoryOrganizer.readQuota({ workspacePath })).resolves.toMatchObject({
+      catalogRevision: firstPage.catalogRevision + 1,
+      rows: expect.arrayContaining([
+        expect.objectContaining({ workspacePath, used: firstProjectUsed + 1 }),
+      ]),
+    });
+    await expect(second.memoryOrganizer.readQuota({ workspacePath })).resolves.toEqual(secondQuota);
+
+    await first.memoryOrganizer.clearMemory({ expectedCatalogRevision: created.catalogRevision });
+    await expect(first.memoryBrowser.browse(createMemoryBrowseInput(workspacePath))).resolves.toMatchObject({
+      total: 0,
+      catalogRevision: firstPage.catalogRevision + 2,
+    });
+    expect((await first.memoryOrganizer.readQuota({ workspacePath })).rows.every((row) => row.used === 0))
+      .toBe(true);
     await expect(second.memoryBrowser.browse(createMemoryBrowseInput(workspacePath))).resolves.toMatchObject({
       total: firstPage.total,
       catalogRevision: firstPage.catalogRevision,

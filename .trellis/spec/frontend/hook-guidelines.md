@@ -13,6 +13,7 @@
 - `src/features/skills/useSkillLibraryState.ts` owns the application-scoped K01/K03 library projection. It delegates load/preview/import/create/validate/package/delete and per-Skill epochs to `SkillLibraryController` while `MockSkillLibraryStore` remains canonical, import paths remain transient hook-only retry input, and deletion confirmation uses `ConfirmPort` before any service event.
 - `src/features/clawhub/useClawHubState.ts` owns the application-scoped K02 catalog/detail/mutation projection. It delegates independent browse/detail and per-entry mutation epochs to `ClawHubController` while the injected K01 store remains the only installed-Skill owner.
 - `src/features/memory/useMemoryBrowserState.ts` owns the workspace-aware Y01/Y02 list/detail/mutation projection. It delegates browse/read correspondence to `MemoryBrowserController`, mutation correspondence to `MemoryMutationController`, and delete confirmation to `ConfirmPort`; separately injected read/write services share one canonical `MockMemoryStore`.
+- `src/features/memory/useMemoryOrganizerState.ts` owns Y03 settings drafts, live Models, quota, filtered history/report selection, decision selection, mutation/retry/feedback, and both clear workflows. It delegates correspondence and epochs to `MemoryOrganizerController`, destructive confirmation to `ConfirmPort`, and canonical Browse reconciliation to an AppShell callback over the same store.
 
 ## Rules
 
@@ -38,6 +39,8 @@
 - Mount `useMemoryBrowserState` once at AppShell scope and keep the Memory view mounted/hidden across temporary navigation. Pass both service ports, the active available workspace, Memory-view activity, and `ConfirmPort`. Temporary navigation preserves query/page/selection/detail and component-local drafts; workspace or either service identity replacement clears projections, refs, pending/error/retry state, advances `draftResetVersion`, and then loads the replacement.
 - Keep browse, detail, and mutation errors independent. One global mutation token locks only conflicting writes; browsing remains available. Mutation success reconciles through the read port, and a failed reconciliation exposes browse retry without replaying the committed mutation.
 - Create/update retain no generic retry input because their authored content remains in the mounted dialog. Accept/delete retain an exact descriptor only for non-`AppError` runtime exceptions or `NETWORK_ERROR | IPC_ERROR | UNKNOWN_ERROR`; validation, stale revision, and not-found failures do not. Clear exact retry when service/workspace/projection changes or its captured revisions no longer match.
+- Mount `useMemoryOrganizerState` beside the Browser hook and keep both modes mounted. Temporary mode/view navigation preserves same-workspace settings/history/report selection; workspace or Organizer-service replacement clears projections, pending state, exact retry, and authored settings through `draftResetVersion` before loading the replacement.
+- Organizer settings/run/apply retries retain only detached revision-bound descriptors for recoverable errors. Confirmation cancel starts no service work. Apply/Memory-clear success refreshes quota/history and signals Browser reconciliation; a later read failure must never replay the committed mutation.
 
 ## Anti-Patterns
 
