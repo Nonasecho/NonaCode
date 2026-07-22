@@ -1,7 +1,7 @@
 # Frontend Mock Roadmap Continuation Handoff
 
 > Prepared: 2026-07-22
-> Resume point: after K03 completion, fast-forward merge, and archive; Y01 is the next child
+> Resume point: after Y01 completion, fast-forward merge, and archive; Y02 is the next child
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
@@ -81,17 +81,32 @@
   and fresh Chrome at 1440x900 and 1024x768. Browser metrics reported zero root
   horizontal overflow and zero Header/Sidebar/Skills overlap at both sizes.
 - The post-merge full regression passed 145 files / 947 tests.
+- Y01 `Mock Memory list/filter/read/search` is complete and fast-forward merged
+  to `master`.
+- Y01 feature commit:
+  `6205b5f33ff1a9a6b7173c5ca0b181936cf39707`.
+- Y01 archive commit:
+  `552484c7b554864981696af38e8c988cc7645ab9`.
+- Y01 archive:
+  `.trellis/tasks/archive/2026-07/07-22-mock-memory-browser-ui/`.
+- Y01 final gates passed: focused 7 files / 42 tests plus the AppShell Memory
+  integration, full 152 files / 990 tests, hardcoding 1 baseline / 0 new / 0
+  stale, both TypeScript configurations, production build, Mock-backed Tauri
+  debug no-bundle, task validation, `git diff --check`, and fresh system Chrome
+  at exact 1440x900 and 1024x768 viewports. Browser metrics reported zero root
+  horizontal overflow and zero Header/Sidebar/Memory overlap at both sizes.
+- The post-merge full regression passed 152 files / 990 tests.
 - This document is now the authoritative persisted continuation count after
-  K03.
+  Y01.
 - Trellis parent child progress is internal artifact progress; it is not the
   approved 43-task roadmap denominator.
-- The session-end push publishes the K03 feature, archive, continuation, and
+- The session-end push publishes the Y01 feature, archive, continuation, and
   journal commits together. A continuation machine should verify that
-  `origin/master` contains the K03 hashes above before starting Y01.
+  `origin/master` contains the Y01 hashes above before starting Y02.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After K03, 35 are complete and 8 remain.
+The approved scope is 43 atomic tasks. After Y01, 36 are complete and 7 remain.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -103,17 +118,17 @@ The approved scope is 43 atomic tasks. After K03, 35 are complete and 8 remain.
 | Dock/local tools | T01-T03 | 3 |
 | MCP | M01-M02 | 2 |
 | Skills | K01-K03 | 3 |
-| Total |  | 35 |
+| Memory | Y01 | 1 |
+| Total |  | 36 |
 
 `T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
 part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
 Remote WebUI, remote workspace, or reconnect placeholders.
 
-## Remaining 8 Tasks
+## Remaining 7 Tasks
 
 | ID | Deliverable | Branch | Depends |
 |---|---|---|---|
-| Y01 | Mock Memory list/filter/read/search | `feat/mock-memory-browser-ui` | F02, F06 |
 | Y02 | Mock Memory write/update/delete/accept/conflict | `feat/mock-memory-mutation-ui` | Y01 |
 | Y03 | Mock Memory Organizer settings/history/apply/quota/clear | `feat/mock-memory-organizer-ui` | Y02 |
 | N01 | Mock Cron bash/http/prompt CRUD/enable/remaining runs | `feat/mock-cron-task-ui` | F02, F06 |
@@ -127,14 +142,14 @@ Remote WebUI, remote workspace, or reconnect placeholders.
 Use this conservative sequence to minimize shared AppShell/Settings churn:
 
 ```text
-Y01 -> Y02 -> Y03
+Y02 -> Y03
 N01 -> N02
 S01 -> S02
 I01
 ```
 
-The dependency-ready roots are Y01, N01, S01, and S02. The persisted
-recommendation and next `/goal` child is Y01. Create and activate it through the
+The dependency-ready roots are Y02, N01, S01, and S02. The persisted
+recommendation and next `/goal` child is Y02. Create and activate it through the
 normal Trellis lifecycle before implementation.
 
 For every remaining child, retain the roadmap discipline: one independently
