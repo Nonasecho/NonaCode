@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { DirectoryPort } from '../../contracts/PlatformPort';
+import type { ConfirmPort, DirectoryPort } from '../../contracts/PlatformPort';
 import type { SkillLibraryService } from '../../contracts/SkillLibraryService';
 import { MockSkillLibraryStore } from '../../mocks/MockSkillLibraryStore';
 import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
@@ -207,20 +207,75 @@ describe('useSkillLibraryState', () => {
     expect(screen.getByTestId('import-retry')).toHaveTextContent('false');
     expect(screen.getByTestId('selected-id')).toHaveTextContent('none');
   });
+
+  it('creates, validates, packages, and confirms deletion through independent K03 state', async () => {
+    const runtime = immediateRuntime();
+    const service = new MockSkillLibraryService(runtime);
+    const confirmation = confirm(true);
+    render(<Harness
+      service={service}
+      directory={directory(null)}
+      confirm={confirmation}
+      active
+    />);
+    await screen.findByTestId('snapshot-count');
+
+    fireEvent.click(screen.getByTestId('create-review-guide'));
+    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('8'));
+    expect(screen.getByTestId('selected-id')).toHaveTextContent('review-guide');
+    expect(screen.getByTestId('preview-name')).toHaveTextContent('Review Guide');
+    expect(screen.getByTestId('library-mutation-version')).toHaveTextContent('1');
+
+    fireEvent.click(screen.getByTestId('validate-selected'));
+    await waitFor(() => expect(screen.getByTestId('validation-status')).toHaveTextContent('valid'));
+    expect(screen.getByTestId('library-mutation-version')).toHaveTextContent('2');
+
+    fireEvent.click(screen.getByTestId('package-selected'));
+    await waitFor(() => expect(screen.getByTestId('artifact-name')).toHaveTextContent('review-guide-1.0.0'));
+
+    fireEvent.click(screen.getByTestId('delete-selected'));
+    await waitFor(() => expect(screen.getByTestId('snapshot-count')).toHaveTextContent('7'));
+    expect(confirmation.confirm).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('selected-id')).not.toHaveTextContent('review-guide');
+    expect(runtime.getEvents()).toEqual(expect.arrayContaining([
+      'skillLibrary.create',
+      'skillLibrary.validate',
+      'skillLibrary.package',
+      'skillLibrary.delete',
+    ]));
+  });
+
+  it('treats deletion confirmation cancellation as a no-op', async () => {
+    const service = new MockSkillLibraryService(immediateRuntime());
+    const deleteSkill = vi.spyOn(service, 'deleteSkill');
+    render(<Harness
+      service={service}
+      directory={directory(null)}
+      confirm={confirm(false)}
+      active
+    />);
+    await screen.findByTestId('snapshot-count');
+    fireEvent.click(screen.getByTestId('select-release-notes'));
+    fireEvent.click(screen.getByTestId('delete-selected'));
+    await Promise.resolve();
+    expect(deleteSkill).not.toHaveBeenCalled();
+  });
 });
 
 function Harness({
   service,
   directory: directoryPort,
+  confirm: confirmPort,
   active,
   externalRefreshVersion = 0,
 }: {
   service: SkillLibraryService;
   directory: DirectoryPort;
+  confirm?: ConfirmPort;
   active: boolean;
   externalRefreshVersion?: number;
 }) {
-  const state = useSkillLibraryState(service, directoryPort, active, externalRefreshVersion);
+  const state = useSkillLibraryState(service, directoryPort, active, externalRefreshVersion, confirmPort);
   const releaseOperation = state.targetOperations['release-notes'];
   return (
     <div>
@@ -232,6 +287,7 @@ function Harness({
       <span data-testid="release-enabled">
         {String(state.snapshot?.skills.find((skill) => skill.id === 'release-notes')?.enabled ?? false)}
       </span>
+      <span data-testid="library-mutation-version">{state.libraryMutationVersion}</span>
       <input data-testid="query" value={state.query} onChange={(event) => state.setQuery(event.target.value)} />
       <button type="button" data-testid="clear-filters" onClick={state.clearFilters} />
       <button type="button" data-testid="refresh" onClick={() => void state.refresh()} />
@@ -250,6 +306,21 @@ function Harness({
       />
       <button type="button" data-testid="import" onClick={() => void state.importFromDirectory()} />
       <button type="button" data-testid="retry-import" onClick={() => void state.retryImport()} />
+      <button
+        type="button"
+        data-testid="create-review-guide"
+        onClick={() => void state.createSkill({
+          id: 'review-guide',
+          name: 'Review Guide',
+          description: 'Reviews a focused change against current project contracts.',
+          version: '1.0.0',
+          tags: ['review', 'evidence'],
+          markdown: '# Review Guide\n\nReview the focused change against current project contracts.',
+        })}
+      />
+      <button type="button" data-testid="validate-selected" onClick={() => state.selectedSkillId && void state.validateSkill(state.selectedSkillId)} />
+      <button type="button" data-testid="package-selected" onClick={() => state.selectedSkillId && void state.packageSkill(state.selectedSkillId)} />
+      <button type="button" data-testid="delete-selected" onClick={() => state.selectedSkillId && void state.deleteSkill(state.selectedSkillId)} />
       <span data-testid="import-retry">{String(state.importRetryAvailable)}</span>
       {state.loadError ? <span data-testid="load-error">{state.loadError}</span> : null}
       {state.showingRetainedData ? <span data-testid="retained-load">true</span> : null}
@@ -258,12 +329,18 @@ function Harness({
       {state.preview.error ? <span data-testid="preview-error">{state.preview.error}</span> : null}
       {state.importError ? <span data-testid="import-error">{state.importError}</span> : null}
       {state.successMessage ? <span data-testid="success">{state.successMessage}</span> : null}
+      {state.selectedValidationReport ? <span data-testid="validation-status">{state.selectedValidationReport.status}</span> : null}
+      {state.selectedPackageArtifact ? <span data-testid="artifact-name">{state.selectedPackageArtifact.name}</span> : null}
     </div>
   );
 }
 
 function directory(path: string | null): DirectoryPort & { pickDirectory: ReturnType<typeof vi.fn> } {
   return { pickDirectory: vi.fn().mockResolvedValue(path) };
+}
+
+function confirm(result: boolean): ConfirmPort & { confirm: ReturnType<typeof vi.fn> } {
+  return { confirm: vi.fn().mockResolvedValue(result) };
 }
 
 function immediateRuntime(): ScenarioRuntime {

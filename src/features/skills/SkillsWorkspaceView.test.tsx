@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { projectStageWorkflowSnapshot } from '../../domain/stageWorkflow';
+import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
+import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
 import type { ClawHubState } from '../../shared/clawHubState';
 import {
   createClawHubTestBrowseResult,
@@ -50,16 +53,42 @@ describe('SkillsWorkspaceView', () => {
     expect(clawHub).toHaveFocus();
     expect(clawHub).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('passes the active workspace Stage binding projection into the mounted Library panel', () => {
+    render(<Harness withStageBinding />);
+    const binding = screen.getByRole('region', { name: '当前工作空间 Stage 绑定' });
+    expect(binding).toBeVisible();
+    expect(within(binding).getByRole('checkbox', { name: /Research/ })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'ClawHub' }));
+    expect(binding).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+    expect(binding).toBeVisible();
+  });
 });
 
-function Harness() {
+function Harness({ withStageBinding = false }: { withStageBinding?: boolean }) {
   const [section, setSection] = useState<SkillsWorkspaceSection>('library');
+  const skills = createSkillLibraryFixture();
   return (
     <SkillsWorkspaceView
       activeSection={section}
       onSectionChange={setSection}
       libraryState={libraryState()}
       clawHubState={clawHubState()}
+      stageBinding={withStageBinding ? {
+        snapshot: projectStageWorkflowSnapshot(
+          '/mock/workspace',
+          createStageWorkflowFixture(),
+          createProviderModelSettingsFixture(),
+          skills.snapshot,
+        ),
+        loading: false,
+        mutationPending: false,
+        error: null,
+        onRefresh: vi.fn(),
+        onMutate: vi.fn().mockResolvedValue(true),
+      } : undefined}
     />
   );
 }
@@ -85,6 +114,14 @@ function libraryState(): SkillLibraryState {
     importPending: false,
     importError: null,
     importRetryAvailable: false,
+    createPending: false,
+    createError: null,
+    createRetryAvailable: false,
+    validationReports: {},
+    packageArtifacts: {},
+    selectedValidationReport: null,
+    selectedPackageArtifact: null,
+    libraryMutationVersion: 0,
     successMessage: null,
     setQuery: vi.fn(),
     setSourceFilter: vi.fn(),
@@ -99,6 +136,15 @@ function libraryState(): SkillLibraryState {
     importFromDirectory: vi.fn().mockResolvedValue(true),
     retryImport: vi.fn().mockResolvedValue(true),
     clearImportError: vi.fn(),
+    createSkill: vi.fn().mockResolvedValue(true),
+    retryCreate: vi.fn().mockResolvedValue(true),
+    clearCreateError: vi.fn(),
+    validateSkill: vi.fn().mockResolvedValue(true),
+    retryValidation: vi.fn().mockResolvedValue(true),
+    packageSkill: vi.fn().mockResolvedValue(true),
+    retryPackage: vi.fn().mockResolvedValue(true),
+    deleteSkill: vi.fn().mockResolvedValue(true),
+    retryDelete: vi.fn().mockResolvedValue(true),
   };
 }
 

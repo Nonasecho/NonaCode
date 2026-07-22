@@ -4,7 +4,16 @@ import {
   createSkillLibraryImportInput,
   createSkillLibraryPreviewInput,
 } from '../domain/skillLibrary';
+import {
+  createSkillLibraryCreateInput,
+  createSkillLibraryDeleteInput,
+  createSkillLibraryPackageInput,
+  createSkillLibraryValidationInput,
+} from '../domain/skillAuthoring';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { MockSkillLibraryStore } from '../mocks/MockSkillLibraryStore';
+import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
+import { createSkillLibraryFixture } from '../mocks/fixtures/skillLibraryFixtures';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockSkillLibraryService } from './MockSkillLibraryService';
 
@@ -69,6 +78,191 @@ describe('MockSkillLibraryService', () => {
     enabled.skill.name = 'Changed';
     expect(store.read().skills.find((skill) => skill.id === 'release-notes')?.name).toBe('Release Notes');
     expect(runtime.getEvents()).toEqual(['skillLibrary.enable', 'skillLibrary.disable']);
+  });
+
+  it('runs authoring, active validation, packaging, and deletion with operation-only events', async () => {
+    const runtime = immediateRuntime();
+    const service = new MockSkillLibraryService(runtime, new MockSkillLibraryStore());
+    const created = await service.createSkill(createSkillLibraryCreateInput({
+      expectedCatalogRevision: 1,
+      id: 'review-guide',
+      name: 'Review Guide',
+      description: 'Reviews a focused change against current project contracts.',
+      version: '1.0.0',
+      tags: ['review', 'evidence'],
+      markdown: '# Review Guide\n\nReview current evidence and report only actionable findings.',
+    }));
+    const validated = await service.validateSkill(createSkillLibraryValidationInput('review-guide', 1));
+    const artifact = await service.packageSkill(createSkillLibraryPackageInput('review-guide', 2, 2));
+    const deleted = await service.deleteSkill(createSkillLibraryDeleteInput('review-guide', 2, 2));
+    expect(created).toMatchObject({ catalogRevision: 2, skill: { id: 'review-guide', revision: 1 } });
+    expect(validated).toMatchObject({ skill: { revision: 2, health: 'ready' }, report: { status: 'valid' } });
+    expect(artifact).toMatchObject({ skillId: 'review-guide', skillRevision: 2, previewRevision: 2 });
+    expect(deleted).toEqual({ catalogRevision: 3, removedSkillId: 'review-guide', removedSkillRevision: 2 });
+    expect(runtime.getEvents()).toEqual([
+      'skillLibrary.create',
+      'skillLibrary.validate',
+      'skillLibrary.package',
+      'skillLibrary.delete',
+    ]);
+  });
+
+  it('maps active warning and invalid reports while protecting always-on state', async () => {
+    const runtime = immediateRuntime();
+    const fixture = createSkillLibraryFixture();
+    for (const skillId of ['change-review', 'planning-compass']) {
+      const preview = fixture.previews.find((candidate) => candidate.skillId === skillId);
+      if (!preview) throw new Error('Expected ' + skillId + ' preview');
+      preview.markdown = null;
+    }
+    const store = new MockSkillLibraryStore(() => fixture);
+    const service = new MockSkillLibraryService(runtime, store);
+
+    const warning = await service.validateSkill(
+      createSkillLibraryValidationInput('release-notes', 1),
+    );
+    expect(warning).toMatchObject({
+      skill: { revision: 2, health: 'needs-attention' },
+      preview: { skillRevision: 2 },
+      report: {
+        status: 'warning',
+        diagnostics: [{ severity: 'warning', code: 'fixture-warning' }],
+      },
+    });
+
+    const invalid = await service.validateSkill(
+      createSkillLibraryValidationInput('change-review', 1),
+    );
+    expect(invalid).toMatchObject({
+      skill: { revision: 2, health: 'invalid', enabled: false },
+      preview: { skillRevision: 2 },
+      report: {
+        status: 'invalid',
+        diagnostics: [
+          { severity: 'error', code: 'missing-heading' },
+          { severity: 'error', code: 'missing-instructions' },
+        ],
+      },
+    });
+
+    await expect(service.validateSkill(
+      createSkillLibraryValidationInput('planning-compass', 1),
+    )).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Always-on Skill validation must remain valid',
+    });
+    expect(store.read().skills.find((skill) => skill.id === 'planning-compass')).toMatchObject({
+      revision: 1,
+      enabled: true,
+      health: 'ready',
+    });
+    expect(runtime.getEvents()).toEqual([
+      'skillLibrary.validate',
+      'skillLibrary.validate',
+      'skillLibrary.validate',
+    ]);
+  });
+
+  it('retains the prior Skill on injected K03 failures and permits explicit retry', async () => {
+    const runtime = immediateRuntime();
+    const store = new MockSkillLibraryStore();
+    const service = new MockSkillLibraryService(runtime, store);
+    runtime.injectError('skillLibrary.create', new Error('create failed'));
+    const input = createSkillLibraryCreateInput({
+      expectedCatalogRevision: 1,
+      id: 'retry-guide',
+      name: 'Retry Guide',
+      description: 'Keeps a failed authoring attempt available for an explicit retry.',
+      version: '1.0.0',
+      tags: ['retry'],
+      markdown: '# Retry Guide\n\nRetry only after the current failure is visible.',
+    });
+    await expect(service.createSkill(input)).rejects.toThrow('create failed');
+    expect(store.read().catalogRevision).toBe(1);
+    runtime.clearError('skillLibrary.create');
+    await expect(service.createSkill(input)).resolves.toMatchObject({
+      catalogRevision: 2,
+      skill: { id: 'retry-guide' },
+    });
+
+    runtime.injectError('skillLibrary.validate', new Error('validate failed'));
+    await expect(service.validateSkill(createSkillLibraryValidationInput('retry-guide', 1)))
+      .rejects.toThrow('validate failed');
+    expect(store.read().skills.find((skill) => skill.id === 'retry-guide')).toMatchObject({
+      revision: 1,
+      health: 'ready',
+    });
+    runtime.clearError('skillLibrary.validate');
+    await expect(service.validateSkill(createSkillLibraryValidationInput('retry-guide', 1)))
+      .resolves.toMatchObject({ skill: { revision: 2 } });
+  });
+
+  it('rejects a bound user-controlled Skill without mutating the canonical library', async () => {
+    const runtime = immediateRuntime();
+    const skillStore = new MockSkillLibraryStore();
+    const providerStore = new MockProviderModelStore(runtime);
+    const stageStore = new MockStageWorkflowStore(providerStore, skillStore);
+    const stageSnapshot = stageStore.read('/workspace/review');
+    const design = stageSnapshot.stages.find((stage) => stage.id === 'design');
+    if (!design) throw new Error('Expected Design Stage');
+    stageStore.mutate({
+      action: 'update-stage',
+      workspacePath: stageSnapshot.workspacePath,
+      expectedRevision: stageSnapshot.revision,
+      expectedModelCatalogRevision: stageSnapshot.modelCatalogRevision,
+      expectedSkillCatalogRevision: stageSnapshot.skillCatalogRevision,
+      stageId: design.id,
+      label: design.label,
+      description: design.description,
+      preferredModelId: design.preferredModelId,
+      skillIds: ['release-notes'],
+    });
+    const service = new MockSkillLibraryService(runtime, skillStore, stageStore);
+
+    await expect(service.deleteSkill(createSkillLibraryDeleteInput('release-notes', 1, 1)))
+      .rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('/workspace/review / design (Design)'),
+      });
+    expect(skillStore.read().skills.some((skill) => skill.id === 'release-notes')).toBe(true);
+    expect(runtime.getEvents()).toEqual(['skillLibrary.delete']);
+  });
+
+  it('rolls deletion back when Stage bindings mutate or reset during the delay', async () => {
+    const runtime = new DeferredRuntime();
+    const skillStore = new MockSkillLibraryStore();
+    const providerStore = new MockProviderModelStore(runtime);
+    const stageStore = new MockStageWorkflowStore(providerStore, skillStore);
+    const service = new MockSkillLibraryService(runtime, skillStore, stageStore);
+    const stageSnapshot = stageStore.read('/workspace/review');
+
+    const changedDuringDelete = service.deleteSkill(
+      createSkillLibraryDeleteInput('release-notes', 1, 1),
+    );
+    expect(runtime.pendingCount()).toBe(1);
+    stageStore.mutate({
+      action: 'toggle-stage',
+      workspacePath: stageSnapshot.workspacePath,
+      expectedRevision: stageSnapshot.revision,
+      expectedModelCatalogRevision: stageSnapshot.modelCatalogRevision,
+      expectedSkillCatalogRevision: stageSnapshot.skillCatalogRevision,
+      stageId: 'audit',
+      enabled: true,
+    });
+    runtime.resolveNext();
+    await expect(changedDuringDelete).rejects.toThrow('Stage Skill bindings changed during the operation');
+    expect(skillStore.read().skills.some((skill) => skill.id === 'release-notes')).toBe(true);
+
+    stageStore.reset();
+    const resetDuringDelete = service.deleteSkill(
+      createSkillLibraryDeleteInput('workspace-map', 1, 1),
+    );
+    expect(runtime.pendingCount()).toBe(1);
+    stageStore.reset();
+    runtime.resolveNext();
+    await expect(resetDuringDelete).rejects.toThrow('Stage Skill bindings changed during the operation');
+    expect(skillStore.read().skills.some((skill) => skill.id === 'workspace-map')).toBe(true);
+    expect(runtime.getEvents()).toEqual(['skillLibrary.delete', 'skillLibrary.delete']);
   });
 
   it('rolls failures back, sanitizes import errors, and supports explicit retry', async () => {

@@ -11,6 +11,7 @@ const initialStageWorkflowFixture: StageWorkflowState = {
       label: 'Design',
       description: 'Shape the implementation boundary before code changes begin.',
       preferredModelId: 'claude-sonnet',
+      skillIds: [],
     },
     {
       id: 'research',
@@ -19,6 +20,7 @@ const initialStageWorkflowFixture: StageWorkflowState = {
       label: 'Research',
       description: 'Collect source-backed evidence for uncertain technical choices.',
       preferredModelId: 'gemini-pro',
+      skillIds: ['planning-compass'],
     },
     {
       id: 'coding',
@@ -27,6 +29,7 @@ const initialStageWorkflowFixture: StageWorkflowState = {
       label: 'Coding',
       description: 'Implement the approved scope and its focused tests.',
       preferredModelId: 'gpt-5-codex',
+      skillIds: [],
     },
     {
       id: 'audit',
@@ -35,6 +38,7 @@ const initialStageWorkflowFixture: StageWorkflowState = {
       label: 'Audit',
       description: 'Review behavior, regressions, and completion evidence.',
       preferredModelId: 'claude-sonnet',
+      skillIds: ['long-context-atlas'],
     },
   ],
 };

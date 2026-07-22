@@ -142,4 +142,7 @@ function validateMutationSnapshot(
   if (snapshot.modelCatalogRevision !== input.expectedModelCatalogRevision) {
     throw new AppError('IPC_ERROR', 'Stage workflow result Model catalog revision is invalid');
   }
+  if (snapshot.skillCatalogRevision !== input.expectedSkillCatalogRevision) {
+    throw new AppError('IPC_ERROR', 'Stage workflow result Skill catalog revision is invalid');
+  }
 }

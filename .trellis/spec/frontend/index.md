@@ -17,7 +17,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Execution coordination is workspace-scoped Mock session state. It projects canonical A05 Agent and A06 Stage identities while keeping Policy, Message Bus, and Todo revisions independent and non-executing.
 - Local Tunnel is a workspace-scoped Mock session surface. It owns one current validated record per workspace, inspection-only `.invalid` URLs, and no host execution or network exposure.
 - MCP Hub and MCP Server management are application-scoped Mock session surfaces. Hub owns deterministic discovery and simulated installation; Servers own explicit CRUD, lifecycle, checks, diagnostics, and tool discovery. Neither performs host/network work or persistence.
-- Skills is an application-scoped Mock workspace with a canonical K01 library and sibling K02 ClawHub catalog. ClawHub derives install state from the shared Skill store; both remain session-only with no filesystem/network/package execution or persistence.
+- Skills is an application-scoped Mock workspace with a canonical K01/K03 library and sibling K02 ClawHub catalog. K03 adds simulated authoring, active validation, in-memory package artifacts, confirmed deletion, and a typed bridge to workspace Stage bindings. All remain session-only with no filesystem/network/host package execution or persistence.
 
 ## Guidelines Index
 
@@ -34,7 +34,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Local Tunnel Contract](./local-tunnel-contract.md) | Workspace-scoped deterministic Tunnel create/status/stop, revision/epoch races, and no-host-execution boundary | Active |
 | [MCP Hub Contract](./mcp-hub-contract.md) | Application-scoped deterministic catalog browse/search/category/install, revisions, races, and no-Server boundary | Active |
 | [MCP Server Management Contract](./mcp-server-management-contract.md) | Application-scoped deterministic Server CRUD, lifecycle/checks/diagnostics/tools, revisions, redaction, and no-host boundary | Active |
-| [Skill Library Contract](./skill-library-contract.md) | Application-scoped deterministic library, stored health, per-Skill revisions, preview/import privacy, and no-host boundary | Active |
+| [Skill Library Contract](./skill-library-contract.md) | Canonical K01/K03 library, authoring/validation/artifacts/deletion, Stage binding bridge, revisions, privacy, and no-host boundary | Active |
 | [ClawHub Contract](./clawhub-contract.md) | Application-scoped catalog/detail/install/update/conflict flows over the canonical Skill library | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |

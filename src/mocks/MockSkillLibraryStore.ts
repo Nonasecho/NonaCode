@@ -8,7 +8,19 @@ import type {
   SkillLibraryPreviewInput,
   SkillLibrarySnapshot,
 } from '../domain/skillLibrary';
+import type {
+  SkillLibraryCreateInput,
+  SkillLibraryCreateResult,
+  SkillLibraryDeleteInput,
+  SkillLibraryDeleteResult,
+  SkillLibraryPackageInput,
+  SkillLibraryValidationInput,
+  SkillLibraryValidationResult,
+  SkillPackageArtifact,
+  SkillValidationReport,
+} from '../domain/skillAuthoring';
 import {
+  SKILL_LIBRARY_MAX_SKILLS,
   cloneSkillLibraryEnablementResult,
   cloneSkillLibraryImportResult,
   cloneSkillLibraryItem,
@@ -24,6 +36,27 @@ import {
   skillLibraryPreviewValidationError,
   skillLibrarySnapshotValidationError,
 } from '../domain/skillLibrary';
+import {
+  cloneSkillLibraryCreateInput,
+  cloneSkillLibraryCreateResult,
+  cloneSkillLibraryDeleteInput,
+  cloneSkillLibraryDeleteResult,
+  cloneSkillLibraryPackageInput,
+  cloneSkillLibraryValidationInput,
+  cloneSkillLibraryValidationResult,
+  cloneSkillPackageArtifact,
+  cloneSkillValidationReport,
+  createSkillPackageArtifact,
+  deriveSkillValidationReport,
+  healthForValidationStatus,
+  skillLibraryCreateInputValidationError,
+  skillLibraryCreateResultValidationError,
+  skillLibraryDeleteInputValidationError,
+  skillLibraryDeleteResultValidationError,
+  skillLibraryPackageInputValidationError,
+  skillLibraryValidationInputValidationError,
+  skillLibraryValidationResultValidationError,
+} from '../domain/skillAuthoring';
 import { AppError } from '../shared/types';
 import {
   createSkillLibraryFixture,
@@ -32,6 +65,33 @@ import {
 } from './fixtures/skillLibraryFixtures';
 
 type SkillLibraryFixtureFactory = () => SkillLibraryFixture;
+
+export interface SkillLibraryStoreCapture {
+  snapshot: SkillLibrarySnapshot;
+  catalogRevision: number;
+  generation: number;
+}
+
+export interface SkillLibraryCreateTransaction extends SkillLibraryCreateInput {
+  operationId: string;
+  generation: number;
+}
+
+export interface SkillLibraryValidationTransaction extends SkillLibraryValidationInput {
+  operationId: string;
+  generation: number;
+}
+
+export interface SkillLibraryPackageTransaction extends SkillLibraryPackageInput {
+  operationId: string;
+  generation: number;
+  capture: SkillLibraryStoreCapture;
+}
+
+export interface SkillLibraryDeleteTransaction extends SkillLibraryDeleteInput {
+  operationId: string;
+  generation: number;
+}
 
 export interface SkillLibraryEnablementTransaction {
   operationId: string;
@@ -107,6 +167,11 @@ export class MockSkillLibraryStore {
   private activeImport: SkillLibraryImportTransaction | null = null;
   private readonly activeRegistryTargets = new Map<string, SkillLibraryRegistryTransaction>();
   private activeRegistryInstall: SkillLibraryRegistryTransaction | null = null;
+  private activeCreate: SkillLibraryCreateTransaction | null = null;
+  private readonly activeValidations = new Map<string, SkillLibraryValidationTransaction>();
+  private activeDelete: SkillLibraryDeleteTransaction | null = null;
+  private readonly validationReports = new Map<string, SkillValidationReport>();
+  private readonly packageArtifacts = new Map<string, SkillPackageArtifact>();
 
   constructor(private readonly fixtureFactory: SkillLibraryFixtureFactory = createSkillLibraryFixture) {
     const loaded = this.loadFixture();
@@ -129,6 +194,24 @@ export class MockSkillLibraryStore {
     return cloneSkillLibrarySnapshot(this.snapshot);
   }
 
+  captureVersionedSnapshot(): SkillLibraryStoreCapture {
+    return {
+      snapshot: this.read(),
+      catalogRevision: this.snapshot.catalogRevision,
+      generation: this.generation,
+    };
+  }
+
+  assertVersionedSnapshotCurrent(capture: SkillLibraryStoreCapture): void {
+    if (
+      capture.generation !== this.generation
+      || capture.catalogRevision !== this.snapshot.catalogRevision
+      || capture.snapshot.catalogRevision !== capture.catalogRevision
+    ) {
+      throw new AppError('VALIDATION_ERROR', 'Skill library catalog changed during the operation');
+    }
+  }
+
   readPreview(input: SkillLibraryPreviewInput): SkillLibraryPreview {
     const error = skillLibraryPreviewInputValidationError(input);
     if (error) throw new AppError('VALIDATION_ERROR', error);
@@ -145,6 +228,16 @@ export class MockSkillLibraryStore {
     return cloneSkillLibraryPreview(preview);
   }
 
+  readValidationReport(skillId: string): SkillValidationReport | null {
+    const report = this.validationReports.get(skillId);
+    return report ? cloneSkillValidationReport(report) : null;
+  }
+
+  readPackageArtifact(skillId: string): SkillPackageArtifact | null {
+    const artifact = this.packageArtifacts.get(skillId);
+    return artifact ? cloneSkillPackageArtifact(artifact) : null;
+  }
+
   beginEnablement(
     input: SkillLibraryEnablementInput,
     operationId: string,
@@ -152,7 +245,7 @@ export class MockSkillLibraryStore {
     const error = skillLibraryEnablementInputValidationError(input);
     if (error) throw new AppError('VALIDATION_ERROR', error);
     this.assertOperationId(operationId);
-    if (this.activeEnablement.has(input.skillId) || this.activeRegistryTargets.has(input.skillId)) {
+    if (this.hasTargetOperation(input.skillId)) {
       throw new AppError('VALIDATION_ERROR', 'A Skill enablement operation is already in progress');
     }
     const skill = this.snapshot.skills.find((candidate) => candidate.id === input.skillId);
@@ -220,7 +313,7 @@ export class MockSkillLibraryStore {
     if (error) throw new AppError('VALIDATION_ERROR', error);
     this.assertOperationId(operationId);
     this.assertOperationId(generatedSkillId);
-    if (this.activeImport || this.activeRegistryInstall) {
+    if (this.hasMembershipOperation()) {
       throw new AppError('VALIDATION_ERROR', 'Another Skill import is already in progress');
     }
     if (this.snapshot.catalogRevision !== input.expectedCatalogRevision) {
@@ -304,6 +397,299 @@ export class MockSkillLibraryStore {
     if (this.importMatches(transaction)) this.activeImport = null;
   }
 
+  beginCreate(input: SkillLibraryCreateInput, operationId: string): SkillLibraryCreateTransaction {
+    const error = skillLibraryCreateInputValidationError(input);
+    if (error) throw new AppError('VALIDATION_ERROR', error);
+    this.assertOperationId(operationId);
+    if (this.hasMembershipOperation()) {
+      throw new AppError('VALIDATION_ERROR', 'Another Skill membership operation is already in progress');
+    }
+    if (this.snapshot.catalogRevision !== input.expectedCatalogRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill library catalog revision is stale');
+    }
+    if (this.snapshot.skills.length >= SKILL_LIBRARY_MAX_SKILLS) {
+      throw new AppError('VALIDATION_ERROR', 'Skill library has reached its maximum size');
+    }
+    if (this.snapshot.skills.some((skill) => (
+      skill.id === input.id
+      || normalizeSkillLibraryQuery(skill.name) === normalizeSkillLibraryQuery(input.name)
+    ))) {
+      throw new AppError('VALIDATION_ERROR', 'The authored Skill already exists in the library');
+    }
+    const transaction: SkillLibraryCreateTransaction = {
+      ...cloneSkillLibraryCreateInput(input),
+      operationId,
+      generation: this.generation,
+    };
+    this.activeCreate = cloneCreateTransaction(transaction);
+    return cloneCreateTransaction(transaction);
+  }
+
+  completeCreate(
+    transaction: SkillLibraryCreateTransaction,
+    timestamp: string,
+  ): SkillLibraryCreateResult {
+    this.assertCurrentCreate(transaction);
+    const next = cloneSkillLibrarySnapshot(this.snapshot);
+    if (next.skills.some((skill) => (
+      skill.id === transaction.id
+      || normalizeSkillLibraryQuery(skill.name) === normalizeSkillLibraryQuery(transaction.name)
+    ))) {
+      throw new AppError('VALIDATION_ERROR', 'The authored Skill already exists in the library');
+    }
+    const skill: SkillLibraryItem = {
+      id: transaction.id,
+      revision: 1,
+      sortOrder: (next.skills.at(-1)?.sortOrder ?? 0) + 10,
+      name: transaction.name,
+      description: transaction.description,
+      version: transaction.version,
+      source: 'local',
+      enablementPolicy: 'user-controlled',
+      enabled: false,
+      health: 'ready',
+      healthDetail: null,
+      tags: [...transaction.tags],
+      installedAt: timestamp,
+      updatedAt: timestamp,
+      checkedAt: timestamp,
+    };
+    next.catalogRevision += 1;
+    next.skills.push(skill);
+    this.assertValidSnapshot(next);
+    const preview: SkillLibraryPreview = {
+      skillId: skill.id,
+      skillRevision: skill.revision,
+      name: skill.name,
+      description: skill.description,
+      version: skill.version,
+      markdown: transaction.markdown,
+    };
+    const previewError = skillLibraryPreviewValidationError(preview);
+    if (previewError) throw new AppError('VALIDATION_ERROR', previewError);
+    const result: SkillLibraryCreateResult = {
+      catalogRevision: next.catalogRevision,
+      skill: cloneSkillLibraryItem(skill),
+      preview: cloneSkillLibraryPreview(preview),
+    };
+    const resultError = skillLibraryCreateResultValidationError(result);
+    if (resultError) throw new AppError('VALIDATION_ERROR', resultError);
+    this.snapshot = next;
+    this.previews.set(skill.id, cloneSkillLibraryPreview(preview));
+    this.validationReports.delete(skill.id);
+    this.packageArtifacts.delete(skill.id);
+    this.activeCreate = null;
+    return cloneSkillLibraryCreateResult(result);
+  }
+
+  rollbackCreate(transaction: SkillLibraryCreateTransaction): void {
+    if (transaction.generation !== this.generation) return;
+    if (this.createMatches(transaction)) this.activeCreate = null;
+  }
+
+  beginValidation(
+    input: SkillLibraryValidationInput,
+    operationId: string,
+  ): SkillLibraryValidationTransaction {
+    const error = skillLibraryValidationInputValidationError(input);
+    if (error) throw new AppError('VALIDATION_ERROR', error);
+    this.assertOperationId(operationId);
+    if (this.hasTargetOperation(input.skillId)) {
+      throw new AppError('VALIDATION_ERROR', 'Another operation for this Skill is already in progress');
+    }
+    const skill = this.snapshot.skills.find((candidate) => candidate.id === input.skillId);
+    if (!skill) throw new AppError('NOT_FOUND', 'Skill validation target was not found');
+    if (skill.revision !== input.expectedSkillRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill revision is stale');
+    }
+    const preview = this.previews.get(skill.id);
+    if (!preview) throw new AppError('NOT_FOUND', 'Skill validation preview is unavailable');
+    if (preview.skillRevision !== skill.revision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill validation preview is stale');
+    }
+    const transaction: SkillLibraryValidationTransaction = {
+      ...cloneSkillLibraryValidationInput(input),
+      operationId,
+      generation: this.generation,
+    };
+    this.activeValidations.set(input.skillId, cloneValidationTransaction(transaction));
+    return cloneValidationTransaction(transaction);
+  }
+
+  completeValidation(
+    transaction: SkillLibraryValidationTransaction,
+    timestamp: string,
+  ): SkillLibraryValidationResult {
+    this.assertCurrentValidation(transaction);
+    const next = cloneSkillLibrarySnapshot(this.snapshot);
+    const target = next.skills.find((skill) => skill.id === transaction.skillId);
+    if (!target) throw new AppError('NOT_FOUND', 'Skill validation target was not found');
+    const currentPreview = this.previews.get(target.id);
+    if (!currentPreview) throw new AppError('NOT_FOUND', 'Skill validation preview is unavailable');
+    if (currentPreview.skillRevision !== target.revision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill validation preview is stale');
+    }
+    const projectedSkill: SkillLibraryItem = {
+      ...target,
+      revision: target.revision + 1,
+      updatedAt: timestamp,
+      checkedAt: timestamp,
+    };
+    const projectedPreview: SkillLibraryPreview = {
+      ...currentPreview,
+      skillRevision: projectedSkill.revision,
+    };
+    const report = deriveSkillValidationReport(projectedSkill, projectedPreview, timestamp);
+    if (target.enablementPolicy === 'always-on' && report.status !== 'valid') {
+      throw new AppError('VALIDATION_ERROR', 'Always-on Skill validation must remain valid');
+    }
+    projectedSkill.health = healthForValidationStatus(report.status);
+    projectedSkill.healthDetail = report.status === 'valid'
+      ? null
+      : report.diagnostics[0]?.message ?? 'Skill validation requires attention';
+    if (report.status === 'invalid' && projectedSkill.enablementPolicy === 'user-controlled') {
+      projectedSkill.enabled = false;
+    }
+    const itemError = skillLibraryItemValidationError(projectedSkill);
+    if (itemError) throw new AppError('VALIDATION_ERROR', itemError);
+    next.skills = next.skills.map((skill) => skill.id === projectedSkill.id ? projectedSkill : skill);
+    const result: SkillLibraryValidationResult = {
+      catalogRevision: next.catalogRevision,
+      skill: cloneSkillLibraryItem(projectedSkill),
+      preview: cloneSkillLibraryPreview(projectedPreview),
+      report: cloneSkillValidationReport(report),
+    };
+    const resultError = skillLibraryValidationResultValidationError(result);
+    if (resultError) throw new AppError('VALIDATION_ERROR', resultError);
+    this.assertValidSnapshot(next);
+    this.snapshot = next;
+    this.previews.set(projectedSkill.id, cloneSkillLibraryPreview(projectedPreview));
+    this.validationReports.set(projectedSkill.id, cloneSkillValidationReport(report));
+    this.packageArtifacts.delete(projectedSkill.id);
+    this.activeValidations.delete(projectedSkill.id);
+    return cloneSkillLibraryValidationResult(result);
+  }
+
+  rollbackValidation(transaction: SkillLibraryValidationTransaction): void {
+    if (transaction.generation !== this.generation) return;
+    if (this.validationMatches(transaction)) this.activeValidations.delete(transaction.skillId);
+  }
+
+  beginPackage(
+    input: SkillLibraryPackageInput,
+    operationId: string,
+  ): SkillLibraryPackageTransaction {
+    const error = skillLibraryPackageInputValidationError(input);
+    if (error) throw new AppError('VALIDATION_ERROR', error);
+    this.assertOperationId(operationId);
+    const capture = this.captureVersionedSnapshot();
+    const skill = capture.snapshot.skills.find((candidate) => candidate.id === input.skillId);
+    if (!skill) throw new AppError('NOT_FOUND', 'Skill package target was not found');
+    if (skill.revision !== input.expectedSkillRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill package revision is stale');
+    }
+    const preview = this.previews.get(skill.id);
+    if (!preview) throw new AppError('NOT_FOUND', 'Skill package preview is unavailable');
+    if (preview.skillRevision !== input.expectedPreviewRevision || preview.skillRevision !== skill.revision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill package preview is stale');
+    }
+    this.assertPackageEligible(skill, preview);
+    return {
+      ...cloneSkillLibraryPackageInput(input),
+      operationId,
+      generation: this.generation,
+      capture: cloneStoreCapture(capture),
+    };
+  }
+
+  completePackage(
+    transaction: SkillLibraryPackageTransaction,
+    artifactId: string,
+    createdAt: string,
+  ): SkillPackageArtifact {
+    this.assertGeneration(transaction.generation);
+    this.assertVersionedSnapshotCurrent(transaction.capture);
+    const skill = this.snapshot.skills.find((candidate) => candidate.id === transaction.skillId);
+    if (!skill) throw new AppError('NOT_FOUND', 'Skill package target was not found');
+    if (skill.revision !== transaction.expectedSkillRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill package revision is stale');
+    }
+    const preview = this.previews.get(skill.id);
+    if (!preview || preview.skillRevision !== transaction.expectedPreviewRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill package preview is stale');
+    }
+    this.assertPackageEligible(skill, preview);
+    const artifact = createSkillPackageArtifact(skill, preview, artifactId, createdAt);
+    this.packageArtifacts.set(skill.id, cloneSkillPackageArtifact(artifact));
+    return cloneSkillPackageArtifact(artifact);
+  }
+
+  rollbackPackage(_transaction: SkillLibraryPackageTransaction): void {
+    // Packaging has no canonical mutation or lock to roll back.
+  }
+
+  beginDelete(input: SkillLibraryDeleteInput, operationId: string): SkillLibraryDeleteTransaction {
+    const error = skillLibraryDeleteInputValidationError(input);
+    if (error) throw new AppError('VALIDATION_ERROR', error);
+    this.assertOperationId(operationId);
+    if (this.hasMembershipOperation()) {
+      throw new AppError('VALIDATION_ERROR', 'Another Skill membership operation is already in progress');
+    }
+    if (this.hasTargetOperation(input.skillId)) {
+      throw new AppError('VALIDATION_ERROR', 'Another operation for this Skill is already in progress');
+    }
+    if (this.snapshot.catalogRevision !== input.expectedCatalogRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill library catalog revision is stale');
+    }
+    const skill = this.snapshot.skills.find((candidate) => candidate.id === input.skillId);
+    if (!skill) throw new AppError('NOT_FOUND', 'Skill delete target was not found');
+    if (skill.revision !== input.expectedSkillRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill revision is stale');
+    }
+    if (skill.enablementPolicy === 'always-on' || skill.source === 'builtin') {
+      throw new AppError('VALIDATION_ERROR', 'Protected Skill cannot be deleted');
+    }
+    if (!this.previews.has(skill.id)) throw new AppError('NOT_FOUND', 'Skill delete preview is unavailable');
+    const transaction: SkillLibraryDeleteTransaction = {
+      ...cloneSkillLibraryDeleteInput(input),
+      operationId,
+      generation: this.generation,
+    };
+    this.activeDelete = cloneDeleteTransaction(transaction);
+    return cloneDeleteTransaction(transaction);
+  }
+
+  completeDelete(transaction: SkillLibraryDeleteTransaction): SkillLibraryDeleteResult {
+    this.assertCurrentDelete(transaction);
+    const next = cloneSkillLibrarySnapshot(this.snapshot);
+    const skill = next.skills.find((candidate) => candidate.id === transaction.skillId);
+    if (!skill) throw new AppError('NOT_FOUND', 'Skill delete target was not found');
+    if (skill.enablementPolicy === 'always-on' || skill.source === 'builtin') {
+      throw new AppError('VALIDATION_ERROR', 'Protected Skill cannot be deleted');
+    }
+    next.skills = next.skills.filter((candidate) => candidate.id !== skill.id);
+    next.catalogRevision += 1;
+    this.assertValidSnapshot(next);
+    const result: SkillLibraryDeleteResult = {
+      catalogRevision: next.catalogRevision,
+      removedSkillId: skill.id,
+      removedSkillRevision: skill.revision,
+    };
+    const resultError = skillLibraryDeleteResultValidationError(result);
+    if (resultError) throw new AppError('VALIDATION_ERROR', resultError);
+    this.snapshot = next;
+    this.previews.delete(skill.id);
+    this.validationReports.delete(skill.id);
+    this.packageArtifacts.delete(skill.id);
+    this.activeDelete = null;
+    return cloneSkillLibraryDeleteResult(result);
+  }
+
+  rollbackDelete(transaction: SkillLibraryDeleteTransaction): void {
+    if (transaction.generation !== this.generation) return;
+    if (this.deleteMatches(transaction)) this.activeDelete = null;
+  }
+
   beginRegistryMutation(
     request: SkillLibraryRegistryMutationRequest,
     operationId: string,
@@ -321,7 +707,7 @@ export class MockSkillLibraryStore {
     };
 
     if (request.action === 'install') {
-      if (this.activeImport || this.activeRegistryInstall) {
+      if (this.hasMembershipOperation()) {
         throw new AppError('VALIDATION_ERROR', 'Another Skill membership operation is already in progress');
       }
       if (!request.generatedSkillId) {
@@ -339,7 +725,7 @@ export class MockSkillLibraryStore {
     }
 
     const skillId = request.skillId as string;
-    if (this.activeEnablement.has(skillId) || this.activeRegistryTargets.has(skillId)) {
+    if (this.hasTargetOperation(skillId)) {
       throw new AppError('VALIDATION_ERROR', 'Another operation for this Skill is already in progress');
     }
     const skill = this.snapshot.skills.find((candidate) => candidate.id === skillId);
@@ -459,6 +845,11 @@ export class MockSkillLibraryStore {
     this.activeImport = null;
     this.activeRegistryTargets.clear();
     this.activeRegistryInstall = null;
+    this.activeCreate = null;
+    this.activeValidations.clear();
+    this.activeDelete = null;
+    this.validationReports.clear();
+    this.packageArtifacts.clear();
     const loaded = this.loadFixture();
     this.snapshot = loaded.snapshot;
     this.previews = loaded.previews;
@@ -483,6 +874,44 @@ export class MockSkillLibraryStore {
     }
     if (this.snapshot.catalogRevision !== transaction.expectedCatalogRevision) {
       throw new AppError('VALIDATION_ERROR', 'Skill library changed during import');
+    }
+  }
+
+  private assertCurrentCreate(transaction: SkillLibraryCreateTransaction): void {
+    this.assertGeneration(transaction.generation);
+    if (!this.createMatches(transaction)) {
+      throw new AppError('VALIDATION_ERROR', 'Skill create transaction is stale');
+    }
+    if (this.snapshot.catalogRevision !== transaction.expectedCatalogRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill library changed during authoring');
+    }
+  }
+
+  private assertCurrentValidation(transaction: SkillLibraryValidationTransaction): void {
+    this.assertGeneration(transaction.generation);
+    if (!this.validationMatches(transaction)) {
+      throw new AppError('VALIDATION_ERROR', 'Skill validation transaction is stale');
+    }
+    const skill = this.snapshot.skills.find((candidate) => candidate.id === transaction.skillId);
+    if (!skill || skill.revision !== transaction.expectedSkillRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill changed during validation');
+    }
+  }
+
+  private assertCurrentDelete(transaction: SkillLibraryDeleteTransaction): void {
+    this.assertGeneration(transaction.generation);
+    if (!this.deleteMatches(transaction)) {
+      throw new AppError('VALIDATION_ERROR', 'Skill delete transaction is stale');
+    }
+    if (this.snapshot.catalogRevision !== transaction.expectedCatalogRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill library changed during deletion');
+    }
+    const skill = this.snapshot.skills.find((candidate) => candidate.id === transaction.skillId);
+    if (!skill || skill.revision !== transaction.expectedSkillRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Skill changed during deletion');
+    }
+    if (!this.previews.has(skill.id)) {
+      throw new AppError('NOT_FOUND', 'Skill delete preview is unavailable');
     }
   }
 
@@ -528,6 +957,61 @@ export class MockSkillLibraryStore {
       && this.activeImport.expectedCatalogRevision === transaction.expectedCatalogRevision
       && this.activeImport.candidateKey === transaction.candidateKey
       && this.activeImport.generatedSkillId === transaction.generatedSkillId;
+  }
+
+  private createMatches(transaction: SkillLibraryCreateTransaction): boolean {
+    return Boolean(this.activeCreate)
+      && this.activeCreate?.operationId === transaction.operationId
+      && this.activeCreate.generation === transaction.generation
+      && this.activeCreate.expectedCatalogRevision === transaction.expectedCatalogRevision
+      && this.activeCreate.id === transaction.id
+      && this.activeCreate.name === transaction.name
+      && this.activeCreate.description === transaction.description
+      && this.activeCreate.version === transaction.version
+      && this.activeCreate.markdown === transaction.markdown
+      && this.activeCreate.tags.length === transaction.tags.length
+      && this.activeCreate.tags.every((tag, index) => tag === transaction.tags[index]);
+  }
+
+  private validationMatches(transaction: SkillLibraryValidationTransaction): boolean {
+    const current = this.activeValidations.get(transaction.skillId);
+    return current?.operationId === transaction.operationId
+      && current.generation === transaction.generation
+      && current.action === transaction.action
+      && current.expectedSkillRevision === transaction.expectedSkillRevision;
+  }
+
+  private deleteMatches(transaction: SkillLibraryDeleteTransaction): boolean {
+    return Boolean(this.activeDelete)
+      && this.activeDelete?.operationId === transaction.operationId
+      && this.activeDelete.generation === transaction.generation
+      && this.activeDelete.action === transaction.action
+      && this.activeDelete.skillId === transaction.skillId
+      && this.activeDelete.expectedCatalogRevision === transaction.expectedCatalogRevision
+      && this.activeDelete.expectedSkillRevision === transaction.expectedSkillRevision;
+  }
+
+  private hasMembershipOperation(): boolean {
+    return Boolean(this.activeImport || this.activeRegistryInstall || this.activeCreate || this.activeDelete);
+  }
+
+  private hasTargetOperation(skillId: string): boolean {
+    return this.activeEnablement.has(skillId)
+      || this.activeRegistryTargets.has(skillId)
+      || this.activeValidations.has(skillId)
+      || this.activeDelete?.skillId === skillId;
+  }
+
+  private assertPackageEligible(skill: SkillLibraryItem, preview: SkillLibraryPreview): void {
+    if (skill.enablementPolicy === 'always-on' || skill.source === 'builtin') {
+      throw new AppError('VALIDATION_ERROR', 'Protected Skill cannot be packaged');
+    }
+    if (skill.health !== 'ready') {
+      throw new AppError('VALIDATION_ERROR', 'Only a valid Skill can be packaged');
+    }
+    if (preview.markdown === null) {
+      throw new AppError('NOT_FOUND', 'Skill package preview is unavailable');
+    }
   }
 
   private registryTransactionMatches(
@@ -664,6 +1148,44 @@ export class MockSkillLibraryStore {
 
 function cloneRegistryCandidate(candidate: SkillLibraryRegistryCandidate): SkillLibraryRegistryCandidate {
   return { ...candidate, tags: [...candidate.tags] };
+}
+
+function cloneStoreCapture(capture: SkillLibraryStoreCapture): SkillLibraryStoreCapture {
+  return {
+    snapshot: cloneSkillLibrarySnapshot(capture.snapshot),
+    catalogRevision: capture.catalogRevision,
+    generation: capture.generation,
+  };
+}
+
+function cloneCreateTransaction(
+  transaction: SkillLibraryCreateTransaction,
+): SkillLibraryCreateTransaction {
+  return {
+    ...cloneSkillLibraryCreateInput(transaction),
+    operationId: transaction.operationId,
+    generation: transaction.generation,
+  };
+}
+
+function cloneValidationTransaction(
+  transaction: SkillLibraryValidationTransaction,
+): SkillLibraryValidationTransaction {
+  return {
+    ...cloneSkillLibraryValidationInput(transaction),
+    operationId: transaction.operationId,
+    generation: transaction.generation,
+  };
+}
+
+function cloneDeleteTransaction(
+  transaction: SkillLibraryDeleteTransaction,
+): SkillLibraryDeleteTransaction {
+  return {
+    ...cloneSkillLibraryDeleteInput(transaction),
+    operationId: transaction.operationId,
+    generation: transaction.generation,
+  };
 }
 
 function cloneRegistryTransaction(

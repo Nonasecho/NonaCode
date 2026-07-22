@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createSkillLibraryImportInput } from '../domain/skillLibrary';
 import type { StageWorkflowMutationInput, StageWorkflowSnapshot } from '../domain/stageWorkflow';
 import { MockProviderModelStore } from './MockProviderModelStore';
 import { MockStageWorkflowStore } from './MockStageWorkflowStore';
@@ -12,7 +13,7 @@ function createStores() {
 }
 
 type UnrevisionedStageMutation<T = StageWorkflowMutationInput> = T extends StageWorkflowMutationInput
-  ? Omit<T, 'workspacePath' | 'expectedRevision' | 'expectedModelCatalogRevision'>
+  ? Omit<T, 'workspacePath' | 'expectedRevision' | 'expectedModelCatalogRevision' | 'expectedSkillCatalogRevision'>
   : never;
 
 function mutate(
@@ -25,6 +26,7 @@ function mutate(
     workspacePath: snapshot.workspacePath,
     expectedRevision: snapshot.revision,
     expectedModelCatalogRevision: snapshot.modelCatalogRevision,
+    expectedSkillCatalogRevision: snapshot.skillCatalogRevision,
   } as StageWorkflowMutationInput);
 }
 
@@ -36,6 +38,23 @@ describe('MockStageWorkflowStore', () => {
     first.availableModels[0].label = 'Changed';
     expect(stageStore.read('/workspace/one').stages[0].label).toBe('Design');
     expect(stageStore.read('/workspace/one').availableModels[0].label).toBe('Claude Sonnet');
+
+    const rebound = mutate(stageStore, stageStore.read('/workspace/one'), {
+      action: 'update-stage',
+      stageId: 'research',
+      label: 'Research',
+      description: 'Collect source-backed evidence for uncertain technical choices.',
+      preferredModelId: 'gemini-pro',
+      skillIds: ['workspace-map'],
+    });
+    const otherWorkspace = stageStore.read('/workspace/two');
+    expect(rebound.stages.find((stage) => stage.id === 'research')?.skillIds).toEqual(['workspace-map']);
+    expect(rebound.stages.find((stage) => stage.id === 'design')?.availableSkills.map((skill) => skill.id))
+      .not.toContain('workspace-map');
+    expect(otherWorkspace.stages.find((stage) => stage.id === 'research')?.skillIds)
+      .toEqual(['planning-compass']);
+    expect(otherWorkspace.stages.find((stage) => stage.id === 'design')?.availableSkills.map((skill) => skill.id))
+      .toContain('workspace-map');
 
     const removed = mutate(stageStore, stageStore.read('/workspace/one'), {
       action: 'remove-stage',
@@ -58,6 +77,7 @@ describe('MockStageWorkflowStore', () => {
         label: 'Release',
         description: 'Prepare release evidence.',
         preferredModelId: 'claude-sonnet',
+        skillIds: [],
       },
     });
     snapshot = mutate(stageStore, snapshot, {
@@ -66,6 +86,7 @@ describe('MockStageWorkflowStore', () => {
       label: 'Release audit',
       description: 'Prepare final release evidence.',
       preferredModelId: 'gpt-5-codex',
+      skillIds: ['release-notes'],
     });
     snapshot = mutate(stageStore, snapshot, {
       action: 'toggle-stage',
@@ -128,6 +149,7 @@ describe('MockStageWorkflowStore', () => {
       workspacePath: '/workspace',
       expectedRevision: 99,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'audit',
     })).toThrow('revision is stale');
     expect(() => mutate(stageStore, before, {
@@ -140,7 +162,16 @@ describe('MockStageWorkflowStore', () => {
       label: 'Design',
       description: '',
       preferredModelId: 'claude-opus',
+      skillIds: [],
     })).toThrow('unavailable');
+    expect(() => mutate(stageStore, before, {
+      action: 'update-stage',
+      stageId: 'design',
+      label: 'Design',
+      description: '',
+      preferredModelId: 'claude-sonnet',
+      skillIds: ['missing-skill'],
+    })).toThrow('Skill is unavailable');
     expect(() => mutate(stageStore, before, {
       action: 'reorder-stage',
       stageId: 'design',
@@ -165,9 +196,44 @@ describe('MockStageWorkflowStore', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'audit',
     })).toThrow('Model catalog revision is stale');
     expect(stageStore.read('/workspace').revision).toBe(1);
+  });
+
+  it('rejects stale or reset Skill catalog captures without mutating the workflow', () => {
+    const { stageStore, providerStore } = createStores();
+    const skillStore = stageStore.getSkillLibraryStore();
+    const before = stageStore.read('/workspace');
+    const membership = skillStore.beginImport(
+      createSkillLibraryImportInput('C:/private/dependency-notes', before.skillCatalogRevision),
+      'stage-skill-import',
+      'stage-skill-runtime',
+    );
+    skillStore.completeImport(membership, '2026-07-21T00:00:00.000Z');
+    expect(() => stageStore.mutate({
+      action: 'remove-stage',
+      workspacePath: '/workspace',
+      expectedRevision: before.revision,
+      expectedModelCatalogRevision: before.modelCatalogRevision,
+      expectedSkillCatalogRevision: before.skillCatalogRevision,
+      stageId: 'audit',
+    })).toThrow('Skill catalog revision is stale');
+    expect(stageStore.read('/workspace').revision).toBe(before.revision);
+
+    const providerCapture = providerStore.captureVersionedSnapshot();
+    const skillCapture = skillStore.captureVersionedSnapshot();
+    skillStore.reset();
+    expect(() => stageStore.mutate({
+      action: 'remove-stage',
+      workspacePath: '/workspace',
+      expectedRevision: before.revision,
+      expectedModelCatalogRevision: providerCapture.revision,
+      expectedSkillCatalogRevision: skillCapture.catalogRevision,
+      stageId: 'audit',
+    }, providerCapture, skillCapture)).toThrow('changed during the operation');
+    expect(stageStore.read('/workspace').revision).toBe(before.revision);
   });
 
   it('projects fallback and restore without changing authored workflow revision', () => {
@@ -218,6 +284,7 @@ describe('MockStageWorkflowStore', () => {
       workspacePath: '/workspace',
       expectedRevision: snapshot.revision,
       expectedModelCatalogRevision: snapshot.modelCatalogRevision,
+      expectedSkillCatalogRevision: snapshot.skillCatalogRevision,
       stageId: 'audit',
     }, changedCapture)).toThrow('changed during the operation');
     expect(stageStore.read('/workspace').revision).toBe(1);
@@ -229,6 +296,7 @@ describe('MockStageWorkflowStore', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: resetCapture.revision,
+      expectedSkillCatalogRevision: snapshot.skillCatalogRevision,
       stageId: 'audit',
     }, resetCapture)).toThrow('changed during the operation');
     expect(stageStore.read('/workspace').revision).toBe(1);
@@ -273,6 +341,43 @@ describe('MockStageWorkflowStore', () => {
     );
   });
 
+  it('captures detached, ordered Skill binding references and invalidates them on mutation or reset', () => {
+    const { stageStore } = createStores();
+    stageStore.read('/workspace/z');
+    stageStore.read('/workspace/a');
+    const capture = stageStore.captureSkillBindings('planning-compass');
+    expect(capture.workspaceRevisions).toEqual([
+      { workspacePath: '/workspace/a', revision: 1 },
+      { workspacePath: '/workspace/z', revision: 1 },
+    ]);
+    expect(capture.references).toEqual([
+      { workspacePath: '/workspace/a', stageId: 'research', stageLabel: 'Research' },
+      { workspacePath: '/workspace/z', stageId: 'research', stageLabel: 'Research' },
+    ]);
+
+    capture.workspaceRevisions[0].revision = 99;
+    capture.references[0].stageLabel = 'Changed outside the store';
+    const detached = stageStore.captureSkillBindings('planning-compass');
+    expect(detached.workspaceRevisions[0].revision).toBe(1);
+    expect(detached.references[0].stageLabel).toBe('Research');
+
+    const beforeMutation = stageStore.captureSkillBindings('planning-compass');
+    mutate(stageStore, stageStore.read('/workspace/a'), {
+      action: 'toggle-stage',
+      stageId: 'audit',
+      enabled: true,
+    });
+    expect(() => stageStore.assertSkillBindingCaptureCurrent(beforeMutation)).toThrow(
+      'Stage Skill bindings changed during the operation',
+    );
+
+    const beforeReset = stageStore.captureSkillBindings('planning-compass');
+    stageStore.reset();
+    expect(() => stageStore.assertSkillBindingCaptureCurrent(beforeReset)).toThrow(
+      'Stage Skill bindings changed during the operation',
+    );
+  });
+
   it('restores only one workspace, preserves a default no-op, and isolates reset and instances', () => {
     const runtime = new ScenarioRuntime();
     const providerStore = new MockProviderModelStore(runtime);
@@ -283,6 +388,7 @@ describe('MockStageWorkflowStore', () => {
       workspacePath: '/one',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     }).revision).toBe(1);
     const removed = mutate(first, initial, { action: 'remove-stage', stageId: 'audit' });
     expect(removed.revision).toBe(2);
@@ -290,6 +396,7 @@ describe('MockStageWorkflowStore', () => {
       workspacePath: '/one',
       expectedRevision: 2,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     });
     expect(restored.revision).toBe(3);
     expect(restored.stages).toHaveLength(4);

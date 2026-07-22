@@ -37,9 +37,10 @@ export interface SkillLibraryCapabilities {
   filesystemAccess: 'disabled';
   packageExecution: 'disabled';
   networkAccess: 'disabled';
-  authoring: 'deferred';
-  validation: 'status-only';
-  stageBinding: 'deferred';
+  authoring: 'simulated';
+  validation: 'simulated';
+  packaging: 'simulated-artifact';
+  stageBinding: 'workspace-simulated';
   scope: 'application';
 }
 
@@ -140,9 +141,10 @@ export const skillLibraryCapabilities: SkillLibraryCapabilities = {
   filesystemAccess: 'disabled',
   packageExecution: 'disabled',
   networkAccess: 'disabled',
-  authoring: 'deferred',
-  validation: 'status-only',
-  stageBinding: 'deferred',
+  authoring: 'simulated',
+  validation: 'simulated',
+  packaging: 'simulated-artifact',
+  stageBinding: 'workspace-simulated',
   scope: 'application',
 };
 
@@ -496,11 +498,12 @@ function skillLibraryCapabilitiesEqual(value: unknown): boolean {
     && value.networkAccess === skillLibraryCapabilities.networkAccess
     && value.authoring === skillLibraryCapabilities.authoring
     && value.validation === skillLibraryCapabilities.validation
+    && value.packaging === skillLibraryCapabilities.packaging
     && value.stageBinding === skillLibraryCapabilities.stageBinding
     && value.scope === skillLibraryCapabilities.scope;
 }
 
-function skillLibraryIdValidationError(value: unknown, label: string): string | null {
+export function skillLibraryIdValidationError(value: unknown, label = 'Skill ID'): string | null {
   return typeof value === 'string'
     && value.length > 0
     && value.length <= SKILL_LIBRARY_ID_MAX_LENGTH

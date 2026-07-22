@@ -16,7 +16,10 @@ function createStores() {
 }
 
 type UnrevisionedStageMutation<T = StageWorkflowMutationInput> = T extends StageWorkflowMutationInput
-  ? Omit<T, 'workspacePath' | 'expectedRevision' | 'expectedModelCatalogRevision'>
+  ? Omit<
+      T,
+      'workspacePath' | 'expectedRevision' | 'expectedModelCatalogRevision' | 'expectedSkillCatalogRevision'
+    >
   : never;
 
 function mutateStage(
@@ -29,6 +32,7 @@ function mutateStage(
     workspacePath: snapshot.workspacePath,
     expectedRevision: snapshot.revision,
     expectedModelCatalogRevision: snapshot.modelCatalogRevision,
+    expectedSkillCatalogRevision: snapshot.skillCatalogRevision,
   } as StageWorkflowMutationInput);
 }
 
@@ -126,6 +130,7 @@ describe('MockExecutionCoordinationStore', () => {
       label: 'Implementation',
       description: 'Implement the approved scope and its focused tests.',
       preferredModelId: 'gpt-5-codex',
+      skillIds: [],
     });
     capture = stageStore.captureIdentityCatalog('/workspace');
     const renamed = store.loadPolicy('/workspace', capture);
@@ -144,6 +149,7 @@ describe('MockExecutionCoordinationStore', () => {
         label: 'Coding restored',
         description: '',
         preferredModelId: 'gpt-5-codex',
+        skillIds: [],
       },
     });
     capture = stageStore.captureIdentityCatalog('/workspace');
@@ -168,6 +174,7 @@ describe('MockExecutionCoordinationStore', () => {
         label: 'Release',
         description: '',
         preferredModelId: 'claude-sonnet',
+        skillIds: [],
       },
     });
     const capture = stageStore.captureIdentityCatalog('/workspace');

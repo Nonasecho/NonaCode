@@ -1,7 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { SkillLibraryPreview, SkillLibrarySnapshot } from '../../domain/skillLibrary';
+import type { SkillPackageArtifact, SkillValidationReport } from '../../domain/skillAuthoring';
+import { projectStageWorkflowSnapshot } from '../../domain/stageWorkflow';
+import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
+import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
 import type { SkillLibraryState } from './useSkillLibraryState';
 import { SkillsLibraryView } from './SkillsLibraryView';
 
@@ -32,7 +36,9 @@ describe('SkillsLibraryView', () => {
     expect(screen.getByRole('button', { name: '启用' })).toBeEnabled();
     expect(screen.getByText('已存储健康状态')).toBeInTheDocument();
     expect(screen.getByText(/optional reference/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /验证/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '主动验证' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '生成模拟包' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '删除 Skill' })).toBeEnabled();
 
     const invalid = skill('legacy-audit');
     view.rerender(<SkillsLibraryView state={state({
@@ -88,6 +94,149 @@ describe('SkillsLibraryView', () => {
     expect(current.retryPreview).toHaveBeenCalledOnce();
   });
 
+  it('submits a detached authoring draft and cancels with buttons or Escape without another service call', async () => {
+    const current = state();
+    render(<SkillsLibraryView state={current} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
+    let form = screen.getByRole('form', { name: '创建 Skill 表单' });
+    fireEvent.change(within(form).getByLabelText('Canonical ID'), { target: { value: 'review-guide' } });
+    fireEvent.change(within(form).getByLabelText('名称'), { target: { value: 'Review Guide' } });
+    fireEvent.change(within(form).getByLabelText('描述'), {
+      target: { value: 'Reviews a focused change against current project contracts.' },
+    });
+    fireEvent.change(within(form).getByLabelText('版本'), { target: { value: '1.2.0' } });
+    fireEvent.change(within(form).getByLabelText('标签（逗号分隔）'), {
+      target: { value: ' review, evidence , ' },
+    });
+    fireEvent.change(within(form).getByLabelText('SKILL.md Markdown'), {
+      target: { value: '# Review Guide\n\nReview current evidence and report actionable findings.' },
+    });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(current.createSkill).toHaveBeenCalledWith({
+      id: 'review-guide',
+      name: 'Review Guide',
+      description: 'Reviews a focused change against current project contracts.',
+      version: '1.2.0',
+      tags: ['review', 'evidence'],
+      markdown: '# Review Guide\n\nReview current evidence and report actionable findings.',
+    }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: '创建 Skill 表单' })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
+    form = screen.getByRole('form', { name: '创建 Skill 表单' });
+    expect(within(form).getByLabelText('Canonical ID')).toHaveValue('');
+    fireEvent.click(within(form).getByRole('button', { name: '取消创建 Skill' }));
+    expect(screen.queryByRole('form', { name: '创建 Skill 表单' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
+    form = screen.getByRole('form', { name: '创建 Skill 表单' });
+    fireEvent.keyDown(form, { key: 'Escape' });
+    expect(screen.queryByRole('form', { name: '创建 Skill 表单' })).not.toBeInTheDocument();
+    expect(current.createSkill).toHaveBeenCalledTimes(1);
+    expect(current.clearCreateError).toHaveBeenCalled();
+  });
+
+  it('renders active validation and package metadata and routes K03 actions and retries', () => {
+    const workspace = skill('workspace-map');
+    const report: SkillValidationReport = {
+      skillId: workspace.id,
+      skillRevision: workspace.revision,
+      status: 'warning',
+      checkedAt: '2026-07-21T08:30:00.000Z',
+      diagnostics: [{
+        severity: 'warning',
+        code: 'fixture-warning',
+        message: 'Review the optional workspace evidence before use.',
+      }],
+    };
+    const artifact: SkillPackageArtifact = {
+      artifactId: 'skill-artifact-7',
+      skillId: workspace.id,
+      skillRevision: workspace.revision,
+      previewRevision: workspace.revision,
+      name: 'workspace-map-1.0.3.mock-skill',
+      format: 'mock-skill-package',
+      entryCount: 2,
+      byteCount: 864,
+      checksum: 'mock-sha256:workspace-map-r1-p1',
+      createdAt: '2026-07-21T08:31:00.000Z',
+    };
+    const current = state({
+      selectedSkillId: workspace.id,
+      selectedSkill: workspace,
+      preview: previewState(preview(workspace.id)),
+      selectedValidationReport: report,
+      selectedPackageArtifact: artifact,
+    });
+    const view = render(<SkillsLibraryView state={current} />);
+
+    expect(screen.getByTestId('skill-validation-report')).toHaveTextContent('主动验证：需要关注');
+    expect(screen.getByTestId('skill-validation-report')).toHaveTextContent(report.diagnostics[0].message);
+    expect(screen.getByTestId('skill-package-artifact')).toHaveTextContent(artifact.name);
+    expect(screen.getByTestId('skill-package-artifact')).toHaveTextContent(artifact.checksum);
+    fireEvent.click(screen.getByRole('button', { name: '主动验证' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成模拟包' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除 Skill' }));
+    expect(current.validateSkill).toHaveBeenCalledWith(workspace.id);
+    expect(current.packageSkill).toHaveBeenCalledWith(workspace.id);
+    expect(current.deleteSkill).toHaveBeenCalledWith(workspace.id);
+
+    const validationFailure = state({
+      selectedSkillId: workspace.id,
+      selectedSkill: workspace,
+      preview: previewState(preview(workspace.id)),
+      targetOperations: {
+        [workspace.id]: operationFailure('validate', 'validation failed'),
+      },
+    });
+    view.rerender(<SkillsLibraryView state={validationFailure} />);
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '重试' }));
+    expect(validationFailure.retryValidation).toHaveBeenCalledWith(workspace.id);
+
+    const packageFailure = state({
+      selectedSkillId: workspace.id,
+      selectedSkill: workspace,
+      preview: previewState(preview(workspace.id)),
+      targetOperations: {
+        [workspace.id]: operationFailure('package', 'package failed'),
+      },
+    });
+    view.rerender(<SkillsLibraryView state={packageFailure} />);
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '重试' }));
+    expect(packageFailure.retryPackage).toHaveBeenCalledWith(workspace.id);
+
+    const deleteFailure = state({
+      selectedSkillId: workspace.id,
+      selectedSkill: workspace,
+      preview: previewState(preview(workspace.id)),
+      targetOperations: {
+        [workspace.id]: operationFailure('delete', 'delete failed'),
+      },
+    });
+    view.rerender(<SkillsLibraryView state={deleteFailure} />);
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '重试' }));
+    expect(deleteFailure.retryDelete).toHaveBeenCalledWith(workspace.id);
+
+    view.rerender(<SkillsLibraryView state={state({
+      selectedSkillId: workspace.id,
+      selectedSkill: workspace,
+      preview: previewState(preview(workspace.id)),
+      targetOperations: {
+        [workspace.id]: {
+          pendingAction: 'validate',
+          failedAction: null,
+          error: null,
+          retryAvailable: false,
+        },
+      },
+    })} />);
+    expect(screen.getByRole('button', { name: '停用' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '停用中' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '验证中' })).toBeDisabled();
+  });
+
   it('distinguishes initial loading, no-data error, retained error, empty library, and no matches', () => {
     const view = render(<SkillsLibraryView state={state({
       snapshot: null,
@@ -125,6 +274,11 @@ describe('SkillsLibraryView', () => {
       preview: previewState(null),
     })} />);
     expect(screen.getByText('Skill 库为空')).toBeInTheDocument();
+    const emptyPanel = screen.getByText('Skill 库为空').parentElement;
+    if (!emptyPanel) throw new Error('Expected empty library panel');
+    fireEvent.click(within(emptyPanel).getByRole('button', { name: '创建 Skill' }));
+    expect(screen.getByRole('form', { name: '创建 Skill 表单' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '取消创建 Skill' }));
 
     const noMatch = state({ query: 'missing', visibleSkills: [] });
     view.rerender(<SkillsLibraryView state={noMatch} />);
@@ -133,6 +287,74 @@ describe('SkillsLibraryView', () => {
     if (!noMatchPanel) throw new Error('Expected no-match panel');
     fireEvent.click(within(noMatchPanel).getByRole('button', { name: '清除筛选' }));
     expect(noMatch.clearFilters).toHaveBeenCalledOnce();
+    fireEvent.click(within(noMatchPanel).getByRole('button', { name: '创建 Skill' }));
+    expect(screen.getByRole('form', { name: '创建 Skill 表单' })).toBeInTheDocument();
+    expect(noMatch.clearCreateError).toHaveBeenCalledOnce();
+  });
+
+  it('binds and unbinds the selected Skill through revisioned Stage mutations', async () => {
+    const stageSnapshot = projectStageWorkflowSnapshot(
+      '/mock/workspace',
+      createStageWorkflowFixture(),
+      createProviderModelSettingsFixture(),
+      fixture.snapshot,
+    );
+    const onRefresh = vi.fn();
+    const onMutate = vi.fn().mockResolvedValue(true);
+    const release = skill('release-notes');
+    const view = render(<SkillsLibraryView
+      state={state({
+        selectedSkillId: release.id,
+        selectedSkill: release,
+        preview: previewState(preview(release.id)),
+      })}
+      stageBinding={{
+        snapshot: stageSnapshot,
+        loading: false,
+        mutationPending: false,
+        error: null,
+        onRefresh,
+        onMutate,
+      }}
+    />);
+    const section = screen.getByRole('region', { name: '当前工作空间 Stage 绑定' });
+    fireEvent.click(within(section).getByRole('button', { name: '刷新 Stage 绑定' }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+    fireEvent.click(within(section).getByRole('checkbox', { name: /Design/ }));
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'update-stage',
+      workspacePath: '/mock/workspace',
+      stageId: 'design',
+      expectedRevision: 1,
+      expectedSkillCatalogRevision: fixture.snapshot.catalogRevision,
+      skillIds: ['release-notes'],
+    })));
+
+    const planning = skill('planning-compass');
+    view.rerender(<SkillsLibraryView
+      state={state({
+        selectedSkillId: planning.id,
+        selectedSkill: planning,
+        preview: previewState(preview(planning.id)),
+      })}
+      stageBinding={{
+        snapshot: stageSnapshot,
+        loading: false,
+        mutationPending: false,
+        error: null,
+        onRefresh,
+        onMutate,
+      }}
+    />);
+    const reboundSection = screen.getByRole('region', { name: '当前工作空间 Stage 绑定' });
+    const research = within(reboundSection).getByRole('checkbox', { name: /Research/ });
+    expect(research).toBeChecked();
+    fireEvent.click(research);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'update-stage',
+      stageId: 'research',
+      skillIds: [],
+    })));
   });
 
   it('renders import pending/failure/success and per-target pending without duplicate actions', () => {
@@ -225,6 +447,14 @@ function state(overrides: Partial<SkillLibraryState> = {}): SkillLibraryState {
     importPending: false,
     importError: null,
     importRetryAvailable: false,
+    createPending: false,
+    createError: null,
+    createRetryAvailable: false,
+    validationReports: {},
+    packageArtifacts: {},
+    selectedValidationReport: null,
+    selectedPackageArtifact: null,
+    libraryMutationVersion: 0,
     successMessage: null,
     setQuery: vi.fn(),
     setSourceFilter: vi.fn(),
@@ -239,6 +469,15 @@ function state(overrides: Partial<SkillLibraryState> = {}): SkillLibraryState {
     importFromDirectory: vi.fn().mockResolvedValue(true),
     retryImport: vi.fn().mockResolvedValue(true),
     clearImportError: vi.fn(),
+    createSkill: vi.fn().mockResolvedValue(true),
+    retryCreate: vi.fn().mockResolvedValue(true),
+    clearCreateError: vi.fn(),
+    validateSkill: vi.fn().mockResolvedValue(true),
+    retryValidation: vi.fn().mockResolvedValue(true),
+    packageSkill: vi.fn().mockResolvedValue(true),
+    retryPackage: vi.fn().mockResolvedValue(true),
+    deleteSkill: vi.fn().mockResolvedValue(true),
+    retryDelete: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -257,4 +496,16 @@ function preview(id: string) {
 
 function previewState(data: SkillLibraryPreview | null) {
   return { data, loading: false, error: null, showingRetainedData: false };
+}
+
+function operationFailure(
+  failedAction: 'validate' | 'package' | 'delete',
+  error: string,
+) {
+  return {
+    pendingAction: null,
+    failedAction,
+    error,
+    retryAvailable: true,
+  } as const;
 }

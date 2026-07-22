@@ -456,6 +456,7 @@ export function AppShell({ services }: { services: AppServices }) {
     services.platform.directory,
     activeView === 'skills' && activeSkillsSection === 'library',
     clawHubState.libraryMutationVersion,
+    services.platform.confirm,
   );
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -1195,7 +1196,9 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [activeView, refreshAgentSettings, refreshProviderSettings, settingsSection]);
 
   useEffect(() => {
-    if (activeView !== 'settings' || settingsSection !== 'stages') return;
+    const stageSurfaceActive = (activeView === 'settings' && settingsSection === 'stages')
+      || (activeView === 'skills' && activeSkillsSection === 'library');
+    if (!stageSurfaceActive) return;
     if (activeWorkspace?.status === 'available') {
       stageWorkflowWorkspacePathRef.current = activeWorkspace.path;
       stageWorkflowController.setActiveWorkspace(activeWorkspace.path);
@@ -1207,11 +1210,13 @@ export function AppShell({ services }: { services: AppServices }) {
     }
   }, [
     activeView,
+    activeSkillsSection,
     activeWorkspace?.path,
     activeWorkspace?.status,
     cancelStageWorkflowWork,
     refreshStageWorkflow,
     settingsSection,
+    skillLibraryState.libraryMutationVersion,
     stageWorkflowController,
   ]);
 
@@ -3357,6 +3362,14 @@ export function AppShell({ services }: { services: AppServices }) {
               onSectionChange={setActiveSkillsSection}
               libraryState={skillLibraryState}
               clawHubState={clawHubState}
+              stageBinding={{
+                snapshot: stageWorkflowSnapshot,
+                loading: stageWorkflowLoading,
+                mutationPending: stageWorkflowMutationPending,
+                error: stageWorkflowError ?? stageWorkflowMutationError,
+                onRefresh: () => void refreshStageWorkflow(),
+                onMutate: mutateStageWorkflow,
+              }}
             />
           </div>
 

@@ -55,6 +55,10 @@ fireEvent.click(action);
 - The first viewport resembles the Agent workspace shell, not a debug dashboard.
 - Browser-only previews may show Tauri IPC as unavailable; validate IPC-backed status inside the Tauri window.
 - Final real-browser evidence must come from the current worktree. After a branch switch or long-lived HMR session, assert a task-specific current DOM/module marker; if it is absent, start a fresh Vite process on another port before recording interactions, metrics, or screenshots.
+- For every required browser viewport, record and assert `window.innerWidth` and
+  `window.innerHeight` against the target dimensions alongside document/body
+  geometry. A screenshot filename or launcher option alone is not viewport
+  evidence.
 
 ## Anti-Patterns
 

@@ -11,6 +11,7 @@ import {
   projectStageWorkflowSnapshot,
 } from '../../domain/stageWorkflow';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
+import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
 import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
 import { StageWorkflowView, type StageWorkflowViewProps } from './StageWorkflowView';
 
@@ -73,8 +74,10 @@ describe('StageWorkflowView', () => {
       stageId: 'design',
       label: 'Architecture design',
       preferredModelId: 'gpt-5-codex',
+      skillIds: [],
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     })));
 
     fireEvent.click(screen.getByLabelText('启用'));
@@ -91,6 +94,41 @@ describe('StageWorkflowView', () => {
         required: false,
       }));
     });
+  });
+
+  it('edits Skill bindings in catalog order and preserves bound counts and health metadata', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    render(<StageWorkflowView {...props({ onMutate })} />);
+
+    const researchSelection = screen.getByRole('button', { name: '选择 Stage Research' });
+    expect(within(researchSelection).getByText('1 个 Skill')).toBeInTheDocument();
+    fireEvent.click(researchSelection);
+    const form = screen.getByRole('form', { name: 'Stage 设置表单' });
+    const planning = await within(form).findByRole('checkbox', { name: /Planning Compass/ });
+    const workspaceMap = within(form).getByRole('checkbox', { name: /Workspace Map/ });
+    expect(planning).toBeChecked();
+    expect(workspaceMap).not.toBeChecked();
+
+    const releaseNotes = within(form).getByRole('checkbox', { name: /Release Notes/ });
+    const releaseRow = releaseNotes.closest('label');
+    if (!releaseRow) throw new Error('Expected Release Notes binding row');
+    expect(within(releaseRow).getByText('已停用')).toBeInTheDocument();
+    expect(within(releaseRow).getByText('needs-attention')).toBeInTheDocument();
+    const legacyAudit = within(form).getByRole('checkbox', { name: /Legacy Audit/ });
+    const legacyRow = legacyAudit.closest('label');
+    if (!legacyRow) throw new Error('Expected Legacy Audit binding row');
+    expect(within(legacyRow).getByText('已停用')).toBeInTheDocument();
+    expect(within(legacyRow).getByText('invalid')).toBeInTheDocument();
+
+    fireEvent.click(planning);
+    fireEvent.click(workspaceMap);
+    fireEvent.submit(form);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'update-stage',
+      stageId: 'research',
+      skillIds: ['workspace-map'],
+      expectedSkillCatalogRevision: 1,
+    })));
   });
 
   it('creates a Stage with local validation and removes with explicit confirmation', async () => {
@@ -117,10 +155,15 @@ describe('StageWorkflowView', () => {
     expect(onMutate).not.toHaveBeenCalled();
     fireEvent.change(within(createForm).getByLabelText('显示名称'), { target: { value: 'Release' } });
     fireEvent.change(within(createForm).getByLabelText('描述'), { target: { value: 'Prepare release evidence.' } });
+    fireEvent.click(within(createForm).getByRole('checkbox', { name: /Workspace Map/ }));
     fireEvent.submit(createForm);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'create-stage',
-      stage: expect.objectContaining({ id: 'release', label: 'Release' }),
+      stage: expect.objectContaining({
+        id: 'release',
+        label: 'Release',
+        skillIds: ['workspace-map'],
+      }),
     })));
 
     fireEvent.click(screen.getByRole('button', { name: '选择 Stage Audit' }));
@@ -149,6 +192,7 @@ describe('StageWorkflowView', () => {
       workspacePath: '/mock/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     }));
   });
 
@@ -163,6 +207,7 @@ describe('StageWorkflowView', () => {
       'C:\\very long workspace\\'.repeat(8).slice(0, -1),
       state,
       providers,
+      createSkillLibraryFixture().snapshot,
     );
     render(<StageWorkflowView {...props({ workspacePath: snapshot.workspacePath, snapshot })} />);
     const railSelection = screen.getByRole('button', { name: `选择 Stage ${state.stages[1].label}` });
@@ -228,6 +273,7 @@ describe('StageWorkflowView', () => {
     expect(screen.getByRole('button', { name: '下移 Stage Design' })).toBeDisabled();
     expect(screen.getByLabelText('启用')).toBeDisabled();
     expect(screen.getByLabelText('显示名称')).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Release Notes/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: '删除 Stage' })).toBeDisabled();
   });
 
@@ -252,6 +298,7 @@ function workflowSnapshot(
     '/mock/workspace',
     { ...createStageWorkflowFixture(), ...overrides },
     createProviderModelSettingsFixture(),
+    createSkillLibraryFixture().snapshot,
   );
 }
 

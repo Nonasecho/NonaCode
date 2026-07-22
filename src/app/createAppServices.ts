@@ -117,6 +117,7 @@ export function createAppServices(
   const workspaceFileStore = new MockWorkspaceFileStore();
   const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);
   const providerModelStore = new MockProviderModelStore(runtime);
+  const skillLibraryStore = new MockSkillLibraryStore();
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -160,11 +161,12 @@ export function createAppServices(
   );
   const agentSettingsStore = new MockAgentSettingsStore(providerModelStore);
   const agentSettingsService = new MockAgentSettingsService(runtime, agentSettingsStore);
-  const stageWorkflowStore = new MockStageWorkflowStore(providerModelStore);
+  const stageWorkflowStore = new MockStageWorkflowStore(providerModelStore, skillLibraryStore);
   const stageWorkflowService = new MockStageWorkflowService(
     runtime,
     stageWorkflowStore,
     providerModelStore,
+    skillLibraryStore,
   );
   const executionCoordinationService = new MockExecutionCoordinationService(
     runtime,
@@ -186,10 +188,10 @@ export function createAppServices(
     runtime,
     new MockMcpServerStore(() => mcpHubStore.read()),
   );
-  const skillLibraryStore = new MockSkillLibraryStore();
   const skillLibraryService: SkillLibraryService = new MockSkillLibraryService(
     runtime,
     skillLibraryStore,
+    stageWorkflowStore,
   );
   const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
 

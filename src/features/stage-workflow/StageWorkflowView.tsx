@@ -17,12 +17,14 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Sparkles,
   Trash2,
   Workflow,
   X,
 } from 'lucide-react';
 import type {
   RestoreStageWorkflowDefaultsInput,
+  StageSkillOption,
   StageDefinition,
   StageWorkflowMutationInput,
   StageWorkflowSnapshot,
@@ -435,6 +437,7 @@ function StageRailRow({
           <StatusChip tone={stage.enabled ? 'success' : 'muted'}>{stageAvailabilityLabel(stage.enabled)}</StatusChip>
           <StatusChip tone={stage.required ? 'warning' : 'muted'}>{stageRequirementLabel(stage.required)}</StatusChip>
           {stage.modelBindingStatus === 'fallback' ? <StatusChip tone="warning">Model 回退</StatusChip> : null}
+          {stage.skillIds.length > 0 ? <StatusChip tone="default">{stage.skillIds.length} 个 Skill</StatusChip> : null}
         </span>
       </button>
       <span className="flex flex-col justify-center gap-1">
@@ -491,6 +494,12 @@ function CreateStageForm({
         <Field label="显示名称"><input className="settings-input" value={draft.label} onChange={(event) => onChange({ ...draft, label: event.target.value })} disabled={busy} /></Field>
         <Field label="描述" className="sm:col-span-2"><textarea className="settings-input min-h-[96px] resize-y" value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} disabled={busy} /></Field>
         <Field label="首选 Model" className="sm:col-span-2"><ModelSelect snapshot={snapshot} value={draft.preferredModelId} onChange={(preferredModelId) => onChange({ ...draft, preferredModelId })} disabled={busy} /></Field>
+        <SkillBindingPicker
+          availableSkills={snapshot.availableSkills}
+          value={draft.skillIds}
+          onChange={(skillIds) => onChange({ ...draft, skillIds })}
+          disabled={busy}
+        />
       </div>
       <div className="flex flex-wrap gap-4 border-y border-slate-100 py-4">
         <Checkbox label="创建后启用" checked={draft.enabled} onChange={(enabled) => onChange({ ...draft, enabled })} disabled={busy} />
@@ -556,6 +565,12 @@ function StageDetail({
         <Field label="显示名称"><input className="settings-input" value={draft.label} onChange={(event) => onDraftChange({ ...draft, label: event.target.value })} disabled={busy} /></Field>
         <Field label="描述"><textarea className="settings-input min-h-[104px] resize-y" value={draft.description} onChange={(event) => onDraftChange({ ...draft, description: event.target.value })} disabled={busy} /></Field>
         <Field label="首选 Model"><ModelSelect snapshot={snapshot} value={draft.preferredModelId} onChange={(preferredModelId) => onDraftChange({ ...draft, preferredModelId })} disabled={busy} /></Field>
+        <SkillBindingPicker
+          availableSkills={stage.availableSkills}
+          value={draft.skillIds}
+          onChange={(skillIds) => onDraftChange({ ...draft, skillIds })}
+          disabled={busy}
+        />
         {error ? <p className="text-[11px] text-rose-600" role="alert">{error}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
           <div className="flex items-center gap-2">
@@ -586,6 +601,54 @@ function ModelSelect({
       {!selectedAvailable && value ? <option value={value}>{value}（当前不可用）</option> : null}
       {snapshot.availableModels.map((model) => <option key={model.id} value={model.id}>{model.label} · {model.providerId}</option>)}
     </select>
+  );
+}
+
+function SkillBindingPicker({
+  availableSkills,
+  value,
+  onChange,
+  disabled,
+}: {
+  availableSkills: readonly StageSkillOption[];
+  value: readonly string[];
+  onChange: (skillIds: string[]) => void;
+  disabled: boolean;
+}) {
+  const selected = new Set(value);
+  return (
+    <fieldset className="min-w-0 sm:col-span-2">
+      <legend className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600"><Sparkles size={13} className="text-sky-600" />绑定 Skill（配置预览）</legend>
+      <div className="rounded-[7px] border border-slate-200 bg-slate-50/70 p-2.5">
+        {availableSkills.length === 0 ? (
+          <p className="px-2 py-3 text-[10px] text-slate-500">当前 Skill catalog 为空；未绑定时 Stage 仍保持有效。</p>
+        ) : (
+          <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+            {availableSkills.map((skill) => (
+              <label key={skill.id} className="flex min-w-0 items-start gap-2 rounded-[6px] border border-slate-200 bg-white px-2.5 py-2 text-[10px] text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={selected.has(skill.id)}
+                  onChange={(event) => {
+                    const next = new Set(selected);
+                    if (event.target.checked) next.add(skill.id);
+                    else next.delete(skill.id);
+                    onChange(availableSkills.map((candidate) => candidate.id).filter((id) => next.has(id)));
+                  }}
+                  disabled={disabled}
+                />
+                <span className="min-w-0">
+                  <span className="block break-words text-[11px] font-medium text-slate-800">{skill.name}</span>
+                  <span className="mt-0.5 block break-all font-mono text-[9px] text-slate-400">{skill.id}</span>
+                  <span className="mt-1 flex flex-wrap gap-1"><StatusChip tone={skill.enabled ? 'success' : 'muted'}>{skill.enabled ? '已启用' : '已停用'}</StatusChip><StatusChip tone={skill.health === 'invalid' ? 'warning' : 'default'}>{skill.health}</StatusChip></span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className="mt-1.5 text-[10px] leading-4 text-slate-400">未绑定的 Skill 对工作空间内所有 Stage 全局可见；绑定后仅投影到所选 Stage。此处不会执行 Skill。</p>
+    </fieldset>
   );
 }
 

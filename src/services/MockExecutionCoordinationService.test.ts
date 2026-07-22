@@ -219,6 +219,7 @@ describe('MockExecutionCoordinationService', () => {
       workspacePath: '/workspace',
       expectedRevision: stageSnapshot.revision,
       expectedModelCatalogRevision: stageSnapshot.modelCatalogRevision,
+      expectedSkillCatalogRevision: stageSnapshot.skillCatalogRevision,
       stageId: 'audit',
       enabled: true,
     });
@@ -280,8 +281,10 @@ describe('MockExecutionCoordinationService', () => {
       action: 'update-stage', workspacePath: '/workspace',
       expectedRevision: stageSnapshot.revision,
       expectedModelCatalogRevision: stageSnapshot.modelCatalogRevision,
+      expectedSkillCatalogRevision: stageSnapshot.skillCatalogRevision,
       stageId: 'design', label: 'Design review', description: '',
       preferredModelId: 'claude-sonnet',
+      skillIds: [],
     });
     for (const service of [first, second]) {
       expect((await service.loadPolicy({ workspacePath: '/workspace' })).stages[0].stageLabel).toBe(

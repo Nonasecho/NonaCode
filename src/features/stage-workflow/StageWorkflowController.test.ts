@@ -3,6 +3,7 @@ import type { StageWorkflowService } from '../../contracts/StageWorkflowService'
 import type { StageWorkflowSnapshot } from '../../domain/stageWorkflow';
 import { projectStageWorkflowSnapshot } from '../../domain/stageWorkflow';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
+import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
 import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
 import { StageWorkflowController } from './StageWorkflowController';
 
@@ -11,6 +12,7 @@ function createSnapshot(workspacePath = '/workspace'): StageWorkflowSnapshot {
     workspacePath,
     createStageWorkflowFixture(),
     createProviderModelSettingsFixture(),
+    createSkillLibraryFixture().snapshot,
   );
 }
 
@@ -27,6 +29,7 @@ const removeAuditInput = {
   workspacePath: '/workspace',
   expectedRevision: 1,
   expectedModelCatalogRevision: 1,
+  expectedSkillCatalogRevision: 1,
   stageId: 'audit',
 } as const;
 
@@ -61,6 +64,7 @@ describe('StageWorkflowController', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     })).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 
@@ -144,21 +148,25 @@ describe('StageWorkflowController', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'design',
       label: 'Authored label',
       description: 'Authored description',
       preferredModelId: 'claude-sonnet',
+      skillIds: [],
     })).toBeNull();
     expect(controller.retriableRestore({
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     })).toEqual({
       operation: 'restore-defaults',
       input: {
         workspacePath: '/workspace',
         expectedRevision: 1,
         expectedModelCatalogRevision: 1,
+        expectedSkillCatalogRevision: 1,
       },
     });
   });

@@ -3,11 +3,14 @@ import {
   projectProviderModelComposerCatalog,
   providerModelSettingsSnapshotValidationError,
 } from './providerModelSettings';
+import type { SkillLibraryHealth, SkillLibrarySnapshot } from './skillLibrary';
+import { skillLibraryIdValidationError, skillLibrarySnapshotValidationError } from './skillLibrary';
 
 export type StageModelBindingStatus = 'available' | 'fallback';
 
 export interface StageWorkflowCapabilities {
   configuration: 'simulated';
+  skillBinding: 'simulated';
   execution: 'unavailable';
   persistence: 'session-only';
   scope: 'workspace';
@@ -28,6 +31,14 @@ export interface StageModelOption {
   description: string;
 }
 
+export interface StageSkillOption {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  health: SkillLibraryHealth;
+}
+
 export interface StoredStageDefinition {
   id: string;
   enabled: boolean;
@@ -35,11 +46,13 @@ export interface StoredStageDefinition {
   label: string;
   description: string;
   preferredModelId: string;
+  skillIds: string[];
 }
 
 export interface StageDefinition extends StoredStageDefinition {
   effectiveModelId: string;
   modelBindingStatus: StageModelBindingStatus;
+  availableSkills: StageSkillOption[];
 }
 
 export interface StageWorkflowState {
@@ -51,9 +64,11 @@ export interface StageWorkflowSnapshot {
   workspacePath: string;
   revision: number;
   modelCatalogRevision: number;
+  skillCatalogRevision: number;
   capabilities: StageWorkflowCapabilities;
   defaultModelId: string;
   availableModels: StageModelOption[];
+  availableSkills: StageSkillOption[];
   stages: StageDefinition[];
 }
 
@@ -65,6 +80,7 @@ interface StageWorkflowMutationBase {
   workspacePath: string;
   expectedRevision: number;
   expectedModelCatalogRevision: number;
+  expectedSkillCatalogRevision: number;
 }
 
 export interface CreateStageMutationInput extends StageWorkflowMutationBase {
@@ -78,6 +94,7 @@ export interface UpdateStageMutationInput extends StageWorkflowMutationBase {
   label: string;
   description: string;
   preferredModelId: string;
+  skillIds: string[];
 }
 
 export interface RemoveStageMutationInput extends StageWorkflowMutationBase {
@@ -128,15 +145,20 @@ export const MAX_STAGE_WORKFLOW_STAGES = 32;
 export const MAX_STAGE_ID_LENGTH = 64;
 export const MAX_STAGE_LABEL_LENGTH = 80;
 export const MAX_STAGE_DESCRIPTION_LENGTH = 320;
+export const MAX_STAGE_SKILL_BINDINGS = 100;
 
 const STAGE_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
 export function cloneStoredStageDefinition(stage: StoredStageDefinition): StoredStageDefinition {
-  return { ...stage };
+  return { ...stage, skillIds: [...stage.skillIds] };
 }
 
 export function cloneStageDefinition(stage: StageDefinition): StageDefinition {
-  return { ...stage };
+  return {
+    ...stage,
+    skillIds: [...stage.skillIds],
+    availableSkills: stage.availableSkills.map((skill) => ({ ...skill })),
+  };
 }
 
 export function cloneStageWorkflowState(state: StageWorkflowState): StageWorkflowState {
@@ -151,9 +173,11 @@ export function cloneStageWorkflowSnapshot(snapshot: StageWorkflowSnapshot): Sta
     workspacePath: snapshot.workspacePath,
     revision: snapshot.revision,
     modelCatalogRevision: snapshot.modelCatalogRevision,
+    skillCatalogRevision: snapshot.skillCatalogRevision,
     capabilities: { ...snapshot.capabilities },
     defaultModelId: snapshot.defaultModelId,
     availableModels: snapshot.availableModels.map((model) => ({ ...model })),
+    availableSkills: snapshot.availableSkills.map((skill) => ({ ...skill })),
     stages: snapshot.stages.map(cloneStageDefinition),
   };
 }
@@ -165,6 +189,7 @@ export function cloneStageWorkflowMutationInput(
     case 'create-stage':
       return { ...input, stage: cloneStoredStageDefinition(input.stage) };
     case 'update-stage':
+      return { ...input, skillIds: [...input.skillIds] };
     case 'remove-stage':
     case 'toggle-stage':
     case 'set-stage-required':
@@ -204,6 +229,7 @@ export function projectStageWorkflowSnapshot(
   workspacePath: string,
   state: StageWorkflowState,
   providerSnapshot: ProviderModelSettingsSnapshot,
+  skillSnapshot: SkillLibrarySnapshot,
 ): StageWorkflowSnapshot {
   const workspaceError = workspacePathValidationError(workspacePath);
   if (workspaceError) throw new Error(workspaceError);
@@ -211,27 +237,41 @@ export function projectStageWorkflowSnapshot(
   if (stateError) throw new Error(stateError);
   const providerError = providerModelSettingsSnapshotValidationError(providerSnapshot);
   if (providerError) throw new Error(providerError);
+  const skillError = skillLibrarySnapshotValidationError(skillSnapshot);
+  if (skillError) throw new Error(skillError);
 
   const catalog = projectProviderModelComposerCatalog(providerSnapshot);
   const availableIds = new Set(catalog.models.map((model) => model.id));
+  const availableSkills = skillSnapshot.skills.map(projectStageSkillOption);
+  const availableSkillIds = new Set(availableSkills.map((skill) => skill.id));
+  const boundSkillIds = new Set(state.stages.flatMap((stage) => stage.skillIds));
+  for (const skillId of boundSkillIds) {
+    if (!availableSkillIds.has(skillId)) throw new Error(`Bound Skill is unavailable: ${skillId}`);
+  }
   const snapshot: StageWorkflowSnapshot = {
     workspacePath,
     revision: state.revision,
     modelCatalogRevision: providerSnapshot.revision,
+    skillCatalogRevision: skillSnapshot.catalogRevision,
     capabilities: {
       configuration: 'simulated',
+      skillBinding: 'simulated',
       execution: 'unavailable',
       persistence: 'session-only',
       scope: 'workspace',
     },
     defaultModelId: catalog.defaultModelId,
     availableModels: catalog.models.map((model) => ({ ...model })),
+    availableSkills,
     stages: state.stages.map((stage) => {
       const preferredAvailable = availableIds.has(stage.preferredModelId);
       return {
         ...stage,
         effectiveModelId: preferredAvailable ? stage.preferredModelId : catalog.defaultModelId,
         modelBindingStatus: preferredAvailable ? 'available' : 'fallback',
+        availableSkills: availableSkills
+          .filter((skill) => !boundSkillIds.has(skill.id) || stage.skillIds.includes(skill.id))
+          .map((skill) => ({ ...skill })),
       };
     }),
   };
@@ -256,7 +296,8 @@ export function stageWorkflowMutationValidationError(value: unknown): string | n
       return stageIdValidationError(value.stageId)
         ?? requiredTextValidationError(value.label, MAX_STAGE_LABEL_LENGTH, 'Stage label')
         ?? optionalTextValidationError(value.description, MAX_STAGE_DESCRIPTION_LENGTH, 'Stage description')
-        ?? modelIdValidationError(value.preferredModelId);
+        ?? modelIdValidationError(value.preferredModelId)
+        ?? skillIdArrayValidationError(value.skillIds);
     case 'remove-stage':
       return stageIdValidationError(value.stageId);
     case 'toggle-stage':
@@ -291,7 +332,8 @@ export function stageDefinitionValidationError(value: unknown): string | null {
     ?? (typeof value.required === 'boolean' ? null : 'Stage required state must be boolean')
     ?? requiredTextValidationError(value.label, MAX_STAGE_LABEL_LENGTH, 'Stage label')
     ?? optionalTextValidationError(value.description, MAX_STAGE_DESCRIPTION_LENGTH, 'Stage description')
-    ?? modelIdValidationError(value.preferredModelId);
+    ?? modelIdValidationError(value.preferredModelId)
+    ?? skillIdArrayValidationError(value.skillIds);
 }
 
 export function stageWorkflowStateValidationError(value: unknown): string | null {
@@ -319,9 +361,13 @@ export function stageWorkflowSnapshotValidationError(value: unknown): string | n
   if (!isPositiveInteger(value.modelCatalogRevision)) {
     return 'Stage workflow Model catalog revision must be positive';
   }
+  if (!isPositiveInteger(value.skillCatalogRevision)) {
+    return 'Stage workflow Skill catalog revision must be positive';
+  }
   if (!isRecord(value.capabilities)) return 'Stage workflow capabilities must be an object';
   if (
     value.capabilities.configuration !== 'simulated'
+    || value.capabilities.skillBinding !== 'simulated'
     || value.capabilities.execution !== 'unavailable'
     || value.capabilities.persistence !== 'session-only'
     || value.capabilities.scope !== 'workspace'
@@ -344,6 +390,15 @@ export function stageWorkflowSnapshotValidationError(value: unknown): string | n
   if (!modelIds.has(value.defaultModelId as string)) {
     return 'Stage workflow default Model must be available';
   }
+  if (!Array.isArray(value.availableSkills)) return 'Stage workflow available Skills must be an array';
+  const skillIds = new Set<string>();
+  for (const skillValue of value.availableSkills) {
+    const skillError = stageSkillOptionValidationError(skillValue);
+    if (skillError) return skillError;
+    const skillId = (skillValue as StageSkillOption).id;
+    if (skillIds.has(skillId)) return 'Stage workflow Skill IDs must be unique';
+    skillIds.add(skillId);
+  }
   if (!Array.isArray(value.stages) || value.stages.length > MAX_STAGE_WORKFLOW_STAGES) {
     return 'Stage workflow Stage count is invalid';
   }
@@ -353,6 +408,7 @@ export function stageWorkflowSnapshotValidationError(value: unknown): string | n
       stageValue,
       modelIds,
       value.defaultModelId as string,
+      skillIds,
     );
     if (stageError) return stageError;
     const stageId = (stageValue as StageDefinition).id;
@@ -406,6 +462,7 @@ function projectedStageValidationError(
   value: unknown,
   availableModelIds: ReadonlySet<string>,
   defaultModelId: string,
+  availableSkillIds: ReadonlySet<string>,
 ): string | null {
   const storedError = stageDefinitionValidationError(value);
   if (storedError) return storedError;
@@ -426,7 +483,41 @@ function projectedStageValidationError(
   if (!availableModelIds.has(value.effectiveModelId as string)) {
     return 'Effective Stage Model must be available';
   }
+  if (!Array.isArray(value.availableSkills)) return 'Stage available Skills must be an array';
+  const projectedSkillIds = new Set<string>();
+  for (const skillValue of value.availableSkills) {
+    const skillError = stageSkillOptionValidationError(skillValue);
+    if (skillError) return skillError;
+    const skillId = (skillValue as StageSkillOption).id;
+    if (!availableSkillIds.has(skillId)) return 'Stage available Skill is outside the catalog';
+    if (projectedSkillIds.has(skillId)) return 'Stage available Skill IDs must be unique';
+    projectedSkillIds.add(skillId);
+  }
+  for (const skillId of value.skillIds as string[]) {
+    if (!projectedSkillIds.has(skillId)) return 'Bound Skill must be available to its Stage';
+  }
   return null;
+}
+
+function projectStageSkillOption(skill: SkillLibrarySnapshot['skills'][number]): StageSkillOption {
+  return {
+    id: skill.id,
+    name: skill.name,
+    description: skill.description,
+    enabled: skill.enabled,
+    health: skill.health,
+  };
+}
+
+function stageSkillOptionValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return 'Stage Skill option must be an object';
+  return skillLibraryIdValidationError(value.id, 'Stage Skill ID')
+    ?? requiredTextValidationError(value.name, 120, 'Stage Skill name')
+    ?? requiredTextValidationError(value.description, 600, 'Stage Skill description')
+    ?? (typeof value.enabled === 'boolean' ? null : 'Stage Skill enabled state must be boolean')
+    ?? (value.health === 'ready' || value.health === 'needs-attention' || value.health === 'invalid'
+      ? null
+      : 'Stage Skill health is invalid');
 }
 
 function modelOptionValidationError(value: unknown): string | null {
@@ -444,7 +535,24 @@ function mutationBaseValidationError(value: Record<string, unknown>): string | n
       : 'Stage workflow expected revision must be positive')
     ?? (isPositiveInteger(value.expectedModelCatalogRevision)
       ? null
-      : 'Stage Model catalog expected revision must be positive');
+      : 'Stage Model catalog expected revision must be positive')
+    ?? (isPositiveInteger(value.expectedSkillCatalogRevision)
+      ? null
+      : 'Stage Skill catalog expected revision must be positive');
+}
+
+function skillIdArrayValidationError(value: unknown): string | null {
+  if (!Array.isArray(value) || value.length > MAX_STAGE_SKILL_BINDINGS) {
+    return 'Stage Skill bindings must be a bounded array';
+  }
+  const ids = new Set<string>();
+  for (const skillId of value) {
+    const error = skillLibraryIdValidationError(skillId, 'Stage Skill ID');
+    if (error) return error;
+    if (ids.has(skillId as string)) return `Duplicate Stage Skill ID: ${String(skillId)}`;
+    ids.add(skillId as string);
+  }
+  return null;
 }
 
 function workspacePathValidationError(value: unknown): string | null {

@@ -17,6 +17,7 @@ export interface StageWorkflowDraft {
   label: string;
   description: string;
   preferredModelId: string;
+  skillIds: string[];
 }
 
 export function createEmptyStageWorkflowDraft(defaultModelId = ''): StageWorkflowDraft {
@@ -27,6 +28,7 @@ export function createEmptyStageWorkflowDraft(defaultModelId = ''): StageWorkflo
     label: '',
     description: '',
     preferredModelId: defaultModelId,
+    skillIds: [],
   };
 }
 
@@ -38,6 +40,7 @@ export function stageWorkflowDraftFromStage(stage: StageDefinition): StageWorkfl
     label: stage.label,
     description: stage.description,
     preferredModelId: stage.preferredModelId,
+    skillIds: [...stage.skillIds],
   };
 }
 
@@ -72,7 +75,27 @@ export function updateStageMutation(
     label: normalized.label,
     description: normalized.description,
     preferredModelId: normalized.preferredModelId,
+    skillIds: [...normalized.skillIds],
   };
+}
+
+export function updateStageSkillBindingMutation(
+  snapshot: StageWorkflowSnapshot,
+  stageId: string,
+  skillId: string,
+  bound: boolean,
+): UpdateStageMutationInput | null {
+  const stage = snapshot.stages.find((candidate) => candidate.id === stageId);
+  if (!stage) return null;
+  const selected = new Set(stage.skillIds);
+  if (bound) selected.add(skillId);
+  else selected.delete(skillId);
+  return updateStageMutation(snapshot, stage.id, {
+    ...stageWorkflowDraftFromStage(stage),
+    skillIds: snapshot.availableSkills
+      .map((candidate) => candidate.id)
+      .filter((candidateId) => selected.has(candidateId)),
+  });
 }
 
 export function removeStageMutation(
@@ -129,6 +152,7 @@ function normalizedStageWorkflowDraft(draft: StageWorkflowDraft): StageWorkflowD
     label: draft.label.trim(),
     description: draft.description.trim(),
     preferredModelId: draft.preferredModelId.trim(),
+    skillIds: [...draft.skillIds],
   };
 }
 
@@ -137,5 +161,6 @@ function revisionedStageWorkflowInput(snapshot: StageWorkflowSnapshot) {
     workspacePath: snapshot.workspacePath,
     expectedRevision: snapshot.revision,
     expectedModelCatalogRevision: snapshot.modelCatalogRevision,
+    expectedSkillCatalogRevision: snapshot.skillCatalogRevision,
   };
 }

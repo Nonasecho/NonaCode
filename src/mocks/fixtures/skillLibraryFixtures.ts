@@ -9,6 +9,7 @@ import {
   skillLibraryPreviewValidationError,
   skillLibrarySnapshotValidationError,
 } from '../../domain/skillLibrary';
+import { SKILL_VALIDATION_FIXTURE_WARNING_MARKER } from '../../domain/skillAuthoring';
 
 export interface SkillLibraryImportCandidate {
   key: string;
@@ -39,9 +40,10 @@ const fixture: SkillLibraryFixture = {
       filesystemAccess: 'disabled',
       packageExecution: 'disabled',
       networkAccess: 'disabled',
-      authoring: 'deferred',
-      validation: 'status-only',
-      stageBinding: 'deferred',
+      authoring: 'simulated',
+      validation: 'simulated',
+      packaging: 'simulated-artifact',
+      stageBinding: 'workspace-simulated',
       scope: 'application',
     },
     skills: [
@@ -189,7 +191,7 @@ const fixture: SkillLibraryFixture = {
       name: 'Release Notes',
       description: 'Builds a concise release summary from accepted work while keeping unresolved checks visible.',
       version: '0.9.2',
-      markdown: '# Release Notes\n\nSummarize user-visible changes, validation evidence, compatibility notes, and known constraints without hiding incomplete checks.',
+      markdown: `# Release Notes\n\nSummarize user-visible changes, validation evidence, compatibility notes, and known constraints without hiding incomplete checks.\n\n${SKILL_VALIDATION_FIXTURE_WARNING_MARKER}`,
     },
     {
       skillId: 'legacy-audit',

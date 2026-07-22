@@ -2,16 +2,20 @@
 
 ## 1. Scope / Trigger
 
-Use this contract for the K01 application-scoped Skill library domain/service
+Use this contract for the K01/K03 application-scoped Skill library domain/service
 port, deterministic Mock fixture/store/service, controller/hook, view, and
-AppShell composition. K01 owns library listing, text/source/enablement/health
-filtering, stored health display, simulated enable/disable, detached read-only
-preview, and simulated directory import for the current application session.
+AppShell composition. K01 owns listing, filters, stored health, simulated
+enablement, detached preview, and private directory import. K03 adds create-only
+authoring, active validation, revision-bound in-memory package artifacts,
+confirmed safe deletion, and Library controls over typed workspace Stage
+bindings.
 
-K01 does not own ClawHub browse/detail/install/update/conflicts (K02), Skill
-creation/editing/active validation/packaging/deletion/Stage binding (K03), Chat
-`$` references, context injection, real `SkillsManager`, filesystem mutation,
-package execution, persistence, network access, Tauri/Rust commands, or IPC.
+K02 remains the sibling ClawHub browse/detail/install/update/conflict owner.
+Stored Stage `skillIds` belong to A06/K03 Stage workflow state, not the global
+Skill record. This boundary still excludes editing an existing authored Skill,
+Chat `$` references/context injection, real `SkillsManager`, filesystem mutation,
+host package/archive execution, persistence, network access, Tauri/Rust commands,
+and IPC.
 
 ## 2. Signatures
 
@@ -66,19 +70,79 @@ interface SkillLibraryImportInput {
   sourcePath: string;
 }
 
+interface SkillLibraryCreateInput {
+  action: 'create';
+  expectedCatalogRevision: number;
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  tags: string[];
+  markdown: string;
+}
+
+interface SkillLibraryValidationInput {
+  action: 'validate';
+  skillId: string;
+  expectedSkillRevision: number;
+}
+
+interface SkillValidationReport {
+  skillId: string;
+  skillRevision: number;
+  status: 'valid' | 'warning' | 'invalid';
+  checkedAt: string;
+  diagnostics: Array<{
+    severity: 'warning' | 'error';
+    code: 'missing-heading' | 'missing-instructions' | 'fixture-warning' | 'fixture-invalid';
+    message: string;
+  }>;
+}
+
+interface SkillLibraryPackageInput {
+  action: 'package';
+  skillId: string;
+  expectedSkillRevision: number;
+  expectedPreviewRevision: number;
+}
+
+interface SkillPackageArtifact {
+  artifactId: string;
+  skillId: string;
+  skillRevision: number;
+  previewRevision: number;
+  name: string;
+  format: 'mock-skill-package';
+  entryCount: number;
+  byteCount: number;
+  checksum: string;
+  createdAt: string;
+}
+
+interface SkillLibraryDeleteInput {
+  action: 'delete';
+  skillId: string;
+  expectedCatalogRevision: number;
+  expectedSkillRevision: number;
+}
+
 interface SkillLibraryService {
   getCapabilities(): SkillLibraryCapabilities;
   load(): Promise<SkillLibrarySnapshot>;
   setEnablement(input: SkillLibraryEnablementInput): Promise<SkillLibraryEnablementResult>;
   loadPreview(input: SkillLibraryPreviewInput): Promise<SkillLibraryPreview>;
   importSkill(input: SkillLibraryImportInput): Promise<SkillLibraryImportResult>;
+  createSkill(input: SkillLibraryCreateInput): Promise<SkillLibraryCreateResult>;
+  validateSkill(input: SkillLibraryValidationInput): Promise<SkillLibraryValidationResult>;
+  packageSkill(input: SkillLibraryPackageInput): Promise<SkillPackageArtifact>;
+  deleteSkill(input: SkillLibraryDeleteInput): Promise<SkillLibraryDeleteResult>;
 }
 ```
 
 The capability literals are exactly Mock scenario, session-only persistence,
-simulated enablement/import, fixture preview, disabled filesystem/network/package
-execution, deferred authoring/Stage binding, status-only validation, and
-application scope.
+simulated enablement/import/authoring/validation, simulated-artifact packaging,
+fixture preview, workspace-simulated Stage binding, disabled filesystem/network/
+package execution, and application scope.
 
 ## 3. Contracts
 
@@ -91,8 +155,10 @@ application scope.
 - IDs/names/sort orders are unique. Collections and text are bounded. Always-on
   Skills are enabled; invalid Skills are disabled; ready health has no detail and
   non-ready health requires detail. Timestamps cannot precede installation.
-- `catalogRevision` changes only when membership changes. Enable/disable changes
-  only the target Skill `revision`; unrelated targets may mutate concurrently.
+- `catalogRevision` changes only when membership changes: K01 import, K02 new
+  install, or K03 create/delete. Enable/disable, K02 update/replacement, and K03
+  active validation change only the target Skill/preview revision. Packaging
+  changes neither canonical revision.
 - Search is trimmed/case-folded and matches name, description, version, and tags.
   Source, enablement, and health filters intersect without reordering canonical
   data. The filter option arrays and labels live in `skillLibrary.ts`.
@@ -102,9 +168,11 @@ application scope.
 ### Enablement and Preview Transactions
 
 `MockSkillLibraryStore` owns one lock per Skill plus one shared membership lock.
-K01 enablement and K02 update/replacement serialize on the same Skill ID. K01
-directory import and K02 new install serialize on membership. Different existing
-Skill IDs may still mutate concurrently.
+K01 enablement, K02 update/replacement, and K03 validation serialize on the same
+Skill ID. K01 directory import, K02 new install, and K03 create/delete serialize
+on membership; delete also rejects an active target operation. Packaging uses a
+versioned read capture and no lock. Different existing Skill IDs may still mutate
+concurrently.
 Enablement carries `expectedSkillRevision`, rejects missing/stale/duplicate/
 illegal targets atomically, increments the target revision once, updates its
 runtime timestamp, and advances the detached preview revision without changing
@@ -132,6 +200,38 @@ candidate/name/ID uniqueness before commit, creates its ID/timestamps only from
 `ScenarioRuntime`, starts disabled at Skill revision 1, and increments catalog
 revision once. It performs no directory read/write or package work.
 
+### Authoring, Validation, Packaging, and Deletion
+
+Create validates the complete bounded draft before logging or taking membership
+ownership. It rejects duplicate ID/name or stale catalog input atomically, then
+appends one `local`, `user-controlled`, disabled Skill at revision 1 plus its
+matching preview, increments catalog revision once, and selects it in the hook.
+Cancel/Escape makes no service call. A failed create retains only one detached
+draft for explicit retry in the current service epoch.
+
+Active validation deterministically inspects the typed Skill/Markdown projection;
+it does not parse or execute a real SKILL.md. The result carries one corresponding
+report and atomically advances Skill/preview revision plus health/check metadata.
+`invalid` disables a user-controlled Skill, `warning` maps to
+`needs-attention`, and `valid` maps to `ready`. Reports are retained by Skill ID
+only while `report.skillRevision` matches the current item.
+
+Packaging requires current ready Skill and preview revisions plus non-null
+Markdown. It returns a detached `mock-skill-package` artifact derived from those
+revisions and stores it only in session memory for inspection. The UI must say
+that no file, download, network, or package execution occurred. A later Skill or
+preview revision makes the artifact stale and removes it from the selected
+projection.
+
+Delete first awaits `ConfirmPort`. Cancellation emits no Skill service event.
+After confirmation, `MockSkillLibraryService` captures all initialized workspace
+Stage revisions and references through `StageSkillBindingInspector`; any reference
+blocks deletion with workspace/Stage records and no automatic unbind. The capture
+is reasserted after delay, so Stage mutation/reset races roll back the membership
+transaction. Successful deletion removes the user-controlled Skill, preview,
+report, and artifact atomically, increments catalog revision once, and chooses a
+stable next selection. Always-on/builtin protected targets are never deleted.
+
 Every structurally valid service invocation logs exactly one operation name:
 
 ```text
@@ -140,6 +240,10 @@ skillLibrary.enable
 skillLibrary.disable
 skillLibrary.preview
 skillLibrary.import
+skillLibrary.create
+skillLibrary.validate
+skillLibrary.package
+skillLibrary.delete
 ```
 
 Events contain no Skill identity/content/tag/path/error/fixture payload. Invalid
@@ -148,38 +252,45 @@ transactions from committing into the replacement fixture.
 
 ### Controller, Hook, View, and Composition
 
-`SkillLibraryController` owns independent load/preview/import epochs and one
-enablement epoch per Skill. Current malformed or non-corresponding output is
-`IPC_ERROR`; obsolete success and failure resolve `null`.
+`SkillLibraryController` owns independent load/preview/import/create epochs and
+one current enable/validate/package/delete operation per Skill, with deletion also
+participating in membership serialization. Current malformed or non-corresponding
+output is `IPC_ERROR`; obsolete success and failure resolve `null`.
 
-`useSkillLibraryState(service, directoryPort, active, externalRefreshVersion)`
-stays mounted at AppShell scope. Leaving the Library tab cancels visible reads and directory selection callbacks,
-but an accepted canonical enable/import may finish. Returning refreshes the
-store while retaining current filters/selection when valid. Service replacement
-cancels all epochs and immediately clears snapshot, selection, preview, filters,
-pending/errors/retries, transient path intent, and feedback.
+`useSkillLibraryState(service, directoryPort, active, externalRefreshVersion,
+confirmPort)` stays mounted at AppShell scope. Leaving the Library tab cancels
+visible reads, directory selection, and confirmation callbacks, but an accepted
+canonical mutation may finish. Returning refreshes the store while retaining
+current filters/selection when valid. Service replacement cancels all epochs and
+immediately clears snapshot, selection, preview, reports, artifacts, filters,
+pending/errors/retries, transient path/draft intent, version signal, and feedback.
 
 A non-blocked K02 mutation advances `externalRefreshVersion`. Active Library
 reloads immediately; inactive Library observes the shared store on activation.
 
-The hook keeps load, preview, import, and per-target operation states independent.
-A failed refresh retains a prior snapshot; a failed preview retains only matching
-selected data; enablement retry stores only target/action; import retry stores the
-path only in hook memory for the current service. Preview data is mirrored in a
-ref so loading callbacks do not depend on `preview.data` identity and cannot form
-a request effect loop.
+The hook keeps load, preview, import, create, and per-target operation states
+independent. A failed refresh retains a prior snapshot; failed preview/report/
+artifact data is retained only while revisions match. Enable/validate/package/
+delete retry stores only stable action/target intent; import path and create draft
+remain detached hook-only retry input for the current service. Preview data is
+mirrored in a ref so loading callbacks do not depend on `preview.data` identity
+and cannot form a request effect loop. Import/create/validation/delete advance
+`libraryMutationVersion`; packaging does not.
 
 `SkillsLibraryView` is a bounded responsive master/detail surface with typed
-filters, accessible list selection, stored-status copy, legal enablement action,
-read-only source preview, import/refresh, live feedback, and explicit loading,
-empty, no-match, retained-error, missing-preview, pending, failure, and retry
-states. Long dynamic content wraps or scrolls locally with no root horizontal
-overflow at 1440x900 or 1024x768.
+filters, accessible selection, stored-status copy, legal enablement, read-only
+preview/import, an inline create form, active report, simulated artifact metadata,
+confirmed deletion, and current-workspace Stage controls. Empty and filtered-empty
+states keep a create path. It renders independent loading, retained-error,
+missing-preview, pending, failure, retry, stale binding, and success states. Long
+dynamic content wraps or scrolls locally with no root horizontal overflow at
+1440x900 or 1024x768.
 
 `createAppServices` creates one fresh `MockSkillLibraryStore` per composition for
-Mock, Tauri, and mixed configurations, then injects it into both K01 and K02 Mock
-services. The library is independent of workspace and every other product store,
-but is the explicit canonical boundary shared with ClawHub.
+Mock, Tauri, and mixed configurations, injects it into K01/K03, K02, and A06, and
+injects the Stage store back into `MockSkillLibraryService` only as a read-only
+binding inspector. Skill membership remains application-scoped; Stage `skillIds`
+remain workspace-scoped. Neither service silently mutates the other's store.
 
 ## 4. Validation & Error Matrix
 
@@ -194,6 +305,12 @@ but is the explicit canonical boundary shared with ClawHub.
 | Unknown directory candidate | Generic `VALIDATION_ERROR` without path echo or service delay |
 | Directory cancellation | No Skill service call and no error |
 | Injected import failure | Roll back import lock, return sanitized path-free error, retain library, allow explicit retry |
+| Invalid/duplicate/stale create or another membership operation | `VALIDATION_ERROR`; no event for malformed input and no partial Skill/preview |
+| Validation target stale/busy or deterministic invalid content | Reject stale/busy input, or atomically publish invalid report/health and disable only a user-controlled target |
+| Package target invalid, stale, missing preview, or null Markdown | `VALIDATION_ERROR`/`NOT_FOUND`; no canonical revision change or artifact projection |
+| Delete confirmation canceled | No delete service call, event, error, or mutation |
+| Delete protected or bound target | `VALIDATION_ERROR`; references are shown and no automatic Stage cleanup occurs |
+| Stage mutation/reset during delayed delete | Binding capture mismatch; roll back delete and retain the complete Skill projection |
 | Reset or service replacement during delayed work | Generation/epoch mismatch suppresses stale commit or projection as applicable |
 | Selection/navigation changes during preview | Obsolete callback resolves `null`; current preview remains authoritative |
 
@@ -206,31 +323,40 @@ but is the explicit canonical boundary shared with ClawHub.
   reject a duplicate, navigate away/back, and keep unrelated services untouched.
 - Good: retain data after refresh/preview failure, explicitly retry, then replace
   the service and immediately clear all old projection and retry intent.
+- Good: create a disabled local Skill, validate it, inspect a session-only artifact,
+  bind it differently in two workspaces, unbind it deliberately, then confirm and
+  delete it without touching unrelated Skills or Stages.
 - Base: load seven ordered fixture Skills, keep always-on items enabled, render
-  a missing preview explicitly, and cancel the directory picker without error.
+  a missing preview/no validation report explicitly, cancel directory/create/
+  delete intent without error, and treat an unbound Skill as globally available.
 - Bad: put Skill arrays in JSX, infer legality from Chinese labels, persist or
-  echo a selected path, use ambient time/randomness/timers, run active validation,
-  add a fake Tauri command, or put K02/K03 controls inside `SkillsLibraryView`.
-  K02 belongs in the mounted sibling ClawHub panel.
+  echo a selected path, use ambient time/randomness/timers, treat a simulated
+  artifact as a file, delete without confirmation/binding capture, edit Stage
+  arrays in React, or add a fake Tauri command. K03 belongs in Library; K02 stays
+  in the mounted sibling ClawHub panel.
 
 ## 6. Tests Required
 
 - Domain/fixture/store tests assert bounds, invariants, catalogs/labels, filtering,
   clone detachment, catalog/per-Skill revisions, preview alignment, policy/health
   legality, per-target concurrency, import/registry membership serialization,
-  K02 update/replacement sharing the enablement lock, privacy/duplicates,
-  rollback, reset generation, and instance isolation.
+  K02 update/replacement and K03 validation sharing target locks, K03 create/delete
+  sharing membership, validation/artifact correspondence, binding capture ordering/
+  detachment/invalidation, privacy/duplicates, rollback, reset, and isolation.
 - Service tests assert one operation-only event per well-formed call, no event for
   malformed input, runtime IDs/timestamps/delay/failure, sanitized imports,
-  independent target operations, detached output, retry, and reset during delay.
+  independent target operations, bound deletion rejection, Stage mutation/reset
+  during delete, detached output, retry, and reset during delay.
 - Controller/hook tests assert correspondence, independent epochs, stale success/
   failure suppression, retained data, single preview request per selection,
-  directory cancellation, safe retries, navigation, and service replacement.
+  directory/create/delete cancellation, confirmation epochs, report/artifact
+  pruning, mutation signals, safe retries, navigation, and service replacement.
 - View/AppShell/composition tests assert every UI state, policies, accessible
   controls/live regions, long-content containment, Mock/Tauri/mixed injection,
-  expanded/collapsed navigation, state restoration/replacement, import privacy,
-  and unrelated-domain non-interference.
-- Run the focused K01 suite, `pnpm check:hardcoding`, `pnpm test --run`,
+  authoring keyboard flow, report/artifact metadata, deletion protection, Stage
+  bind/unbind/workspace isolation, canonical refresh in both directions, import
+  privacy, state replacement, and unrelated-domain non-interference.
+- Run the focused K01/K02/K03/A06 suite, `pnpm check:hardcoding`, `pnpm test --run`,
   `pnpm build`, `git diff --check`, task validation, Mock-backed Tauri debug
   build, and current-worktree browser checks at 1440x900 and 1024x768.
 
@@ -254,5 +380,23 @@ if (result && serviceEpochRef.current === serviceEpoch) {
   applySnapshot(mergeSkillLibraryImportResult(snapshotRef.current, result), result.skill.id);
   importRetryPathRef.current = null;
 }
+```
+
+Wrong: delete globally and silently strip workspace bindings.
+
+```typescript
+skillStore.delete(skillId);
+stageStore.removeSkillEverywhere(skillId);
+```
+
+Correct: capture the read-only Stage reference set, reject bound targets, and
+reassert the capture immediately before the canonical membership commit.
+
+```typescript
+const bindings = stageStore.captureSkillBindings(input.skillId);
+if (bindings.references.length > 0) throw boundSkillError(bindings.references);
+await runtime.delay(90);
+stageStore.assertSkillBindingCaptureCurrent(bindings);
+return skillStore.completeDelete(transaction);
 ```
 

@@ -8,6 +8,7 @@ import type {
 import {
   cloneStageWorkflowSnapshot,
   cloneStageWorkflowState,
+  cloneStoredStageDefinition,
   projectStageWorkflowSnapshot,
   stageWorkflowLoadInputValidationError,
   stageWorkflowMutationValidationError,
@@ -16,10 +17,13 @@ import {
   stageWorkflowStateValidationError,
 } from '../domain/stageWorkflow';
 import { projectProviderModelComposerCatalog } from '../domain/providerModelSettings';
+import { skillLibraryIdValidationError } from '../domain/skillLibrary';
 import { AppError } from '../shared/types';
 import { createStageWorkflowFixture } from './fixtures/stageWorkflowFixtures';
 import type { ProviderModelStoreCapture } from './MockProviderModelStore';
 import { MockProviderModelStore } from './MockProviderModelStore';
+import type { SkillLibraryStoreCapture } from './MockSkillLibraryStore';
+import { MockSkillLibraryStore } from './MockSkillLibraryStore';
 
 type StageWorkflowFixtureFactory = () => StageWorkflowState;
 
@@ -37,12 +41,31 @@ export interface StageIdentityCatalogCapture {
   stages: StageIdentityCatalogEntry[];
 }
 
+export interface StageSkillBindingReference {
+  workspacePath: string;
+  stageId: string;
+  stageLabel: string;
+}
+
+export interface StageSkillBindingCapture {
+  generation: number;
+  skillId: string;
+  workspaceRevisions: Array<{ workspacePath: string; revision: number }>;
+  references: StageSkillBindingReference[];
+}
+
+export interface StageSkillBindingInspector {
+  captureSkillBindings(skillId: string): StageSkillBindingCapture;
+  assertSkillBindingCaptureCurrent(capture: StageSkillBindingCapture): void;
+}
+
 export class MockStageWorkflowStore {
   private readonly states = new Map<string, StageWorkflowState>();
   private generation = 0;
 
   constructor(
     private readonly providerModelStore: MockProviderModelStore,
+    private readonly skillLibraryStore: MockSkillLibraryStore = new MockSkillLibraryStore(),
     private readonly fixtureFactory: StageWorkflowFixtureFactory = createStageWorkflowFixture,
   ) {}
 
@@ -91,26 +114,32 @@ export class MockStageWorkflowStore {
   read(
     workspacePath: string,
     providerCapture: ProviderModelStoreCapture = this.providerModelStore.captureVersionedSnapshot(),
+    skillCapture: SkillLibraryStoreCapture = this.skillLibraryStore.captureVersionedSnapshot(),
   ): StageWorkflowSnapshot {
     const inputError = stageWorkflowLoadInputValidationError({ workspacePath });
     if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
     this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
-    return this.project(workspacePath, this.stateFor(workspacePath), providerCapture);
+    this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
+    return this.project(workspacePath, this.stateFor(workspacePath), providerCapture, skillCapture);
   }
 
   mutate(
     input: StageWorkflowMutationInput,
     providerCapture: ProviderModelStoreCapture = this.providerModelStore.captureVersionedSnapshot(),
+    skillCapture: SkillLibraryStoreCapture = this.skillLibraryStore.captureVersionedSnapshot(),
   ): StageWorkflowSnapshot {
     const inputError = stageWorkflowMutationValidationError(input);
     if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
     this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
+    this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
     const current = this.stateFor(input.workspacePath);
     this.assertRevisions(
       current,
       input.expectedRevision,
       input.expectedModelCatalogRevision,
       providerCapture.revision,
+      input.expectedSkillCatalogRevision,
+      skillCapture.catalogRevision,
     );
 
     const next = cloneStageWorkflowState(current);
@@ -120,14 +149,17 @@ export class MockStageWorkflowStore {
           throw new AppError('VALIDATION_ERROR', 'Stage ID already exists in this workspace');
         }
         this.assertPreferredModelAvailable(input.stage.preferredModelId, providerCapture);
-        next.stages.push({ ...input.stage });
+        this.assertSkillsAvailable(input.stage.skillIds, skillCapture);
+        next.stages.push(cloneStoredStageDefinition(input.stage));
         break;
       case 'update-stage': {
         const stage = requireStage(next, input.stageId);
         this.assertPreferredModelAvailable(input.preferredModelId, providerCapture);
+        this.assertSkillsAvailable(input.skillIds, skillCapture);
         stage.label = input.label;
         stage.description = input.description;
         stage.preferredModelId = input.preferredModelId;
+        stage.skillIds = [...input.skillIds];
         break;
       }
       case 'remove-stage':
@@ -151,11 +183,13 @@ export class MockStageWorkflowStore {
     if (stateError) throw new AppError('VALIDATION_ERROR', stateError);
     if (statesEqual(next, current)) {
       this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
-      return this.project(input.workspacePath, current, providerCapture);
+      this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
+      return this.project(input.workspacePath, current, providerCapture, skillCapture);
     }
     next.revision = current.revision + 1;
-    const projected = this.project(input.workspacePath, next, providerCapture);
+    const projected = this.project(input.workspacePath, next, providerCapture, skillCapture);
     this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
+    this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
     this.states.set(input.workspacePath, cloneStageWorkflowState(next));
     return cloneStageWorkflowSnapshot(projected);
   }
@@ -163,25 +197,31 @@ export class MockStageWorkflowStore {
   restoreDefaults(
     input: RestoreStageWorkflowDefaultsInput,
     providerCapture: ProviderModelStoreCapture = this.providerModelStore.captureVersionedSnapshot(),
+    skillCapture: SkillLibraryStoreCapture = this.skillLibraryStore.captureVersionedSnapshot(),
   ): StageWorkflowSnapshot {
     const inputError = stageWorkflowRestoreDefaultsInputValidationError(input);
     if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
     this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
+    this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
     const current = this.stateFor(input.workspacePath);
     this.assertRevisions(
       current,
       input.expectedRevision,
       input.expectedModelCatalogRevision,
       providerCapture.revision,
+      input.expectedSkillCatalogRevision,
+      skillCapture.catalogRevision,
     );
     const restored = this.createFixtureState();
     if (stageArraysEqual(restored.stages, current.stages)) {
       this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
-      return this.project(input.workspacePath, current, providerCapture);
+      this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
+      return this.project(input.workspacePath, current, providerCapture, skillCapture);
     }
     restored.revision = current.revision + 1;
-    const projected = this.project(input.workspacePath, restored, providerCapture);
+    const projected = this.project(input.workspacePath, restored, providerCapture, skillCapture);
     this.providerModelStore.assertVersionedSnapshotCurrent(providerCapture);
+    this.skillLibraryStore.assertVersionedSnapshotCurrent(skillCapture);
     this.states.set(input.workspacePath, cloneStageWorkflowState(restored));
     return cloneStageWorkflowSnapshot(projected);
   }
@@ -210,8 +250,14 @@ export class MockStageWorkflowStore {
     workspacePath: string,
     state: StageWorkflowState,
     providerCapture: ProviderModelStoreCapture,
+    skillCapture: SkillLibraryStoreCapture,
   ): StageWorkflowSnapshot {
-    const snapshot = projectStageWorkflowSnapshot(workspacePath, state, providerCapture.snapshot);
+    const snapshot = projectStageWorkflowSnapshot(
+      workspacePath,
+      state,
+      providerCapture.snapshot,
+      skillCapture.snapshot,
+    );
     const validationError = stageWorkflowSnapshotValidationError(snapshot);
     if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
     return cloneStageWorkflowSnapshot(snapshot);
@@ -222,12 +268,17 @@ export class MockStageWorkflowStore {
     expectedRevision: number,
     expectedModelCatalogRevision: number,
     modelCatalogRevision: number,
+    expectedSkillCatalogRevision: number,
+    skillCatalogRevision: number,
   ): void {
     if (expectedRevision !== state.revision) {
       throw new AppError('VALIDATION_ERROR', 'Stage workflow revision is stale');
     }
     if (expectedModelCatalogRevision !== modelCatalogRevision) {
       throw new AppError('VALIDATION_ERROR', 'Stage Model catalog revision is stale');
+    }
+    if (expectedSkillCatalogRevision !== skillCatalogRevision) {
+      throw new AppError('VALIDATION_ERROR', 'Stage Skill catalog revision is stale');
     }
   }
 
@@ -238,6 +289,72 @@ export class MockStageWorkflowStore {
     const catalog = projectProviderModelComposerCatalog(providerCapture.snapshot);
     if (!catalog.models.some((model) => model.id === modelId)) {
       throw new AppError('VALIDATION_ERROR', 'Preferred Stage Model is unavailable');
+    }
+  }
+
+  captureSkillBindings(skillId: string): StageSkillBindingCapture {
+    const inputError = skillLibraryIdValidationError(skillId);
+    if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
+    const workspaceRevisions = [...this.states.entries()]
+      .map(([workspacePath, state]) => ({ workspacePath, revision: state.revision }))
+      .sort((left, right) => left.workspacePath.localeCompare(right.workspacePath));
+    const references = [...this.states.entries()]
+      .flatMap(([workspacePath, state]) => state.stages
+        .filter((stage) => stage.skillIds.includes(skillId))
+        .map((stage) => ({
+          workspacePath,
+          stageId: stage.id,
+          stageLabel: stage.label,
+        })))
+      .sort((left, right) => (
+        left.workspacePath.localeCompare(right.workspacePath)
+        || left.stageId.localeCompare(right.stageId)
+      ));
+    return {
+      generation: this.generation,
+      skillId,
+      workspaceRevisions,
+      references,
+    };
+  }
+
+  assertSkillBindingCaptureCurrent(capture: StageSkillBindingCapture): void {
+    const inputError = skillLibraryIdValidationError(capture.skillId);
+    if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
+    const current = this.captureSkillBindings(capture.skillId);
+    if (
+      capture.generation !== current.generation
+      || capture.workspaceRevisions.length !== current.workspaceRevisions.length
+      || capture.workspaceRevisions.some((entry, index) => {
+        const currentEntry = current.workspaceRevisions[index];
+        return !currentEntry
+          || entry.workspacePath !== currentEntry.workspacePath
+          || entry.revision !== currentEntry.revision;
+      })
+      || capture.references.length !== current.references.length
+      || capture.references.some((reference, index) => {
+        const currentReference = current.references[index];
+        return !currentReference
+          || reference.workspacePath !== currentReference.workspacePath
+          || reference.stageId !== currentReference.stageId
+          || reference.stageLabel !== currentReference.stageLabel;
+      })
+    ) {
+      throw new AppError('VALIDATION_ERROR', 'Stage Skill bindings changed during the operation');
+    }
+  }
+
+  getSkillLibraryStore(): MockSkillLibraryStore {
+    return this.skillLibraryStore;
+  }
+
+  private assertSkillsAvailable(
+    skillIds: readonly string[],
+    skillCapture: SkillLibraryStoreCapture,
+  ): void {
+    const available = new Set(skillCapture.snapshot.skills.map((skill) => skill.id));
+    if (skillIds.some((skillId) => !available.has(skillId))) {
+      throw new AppError('VALIDATION_ERROR', 'Bound Stage Skill is unavailable');
     }
   }
 
@@ -278,7 +395,9 @@ function stageEqual(left: StoredStageDefinition, right: StoredStageDefinition | 
     && left.required === right.required
     && left.label === right.label
     && left.description === right.description
-    && left.preferredModelId === right.preferredModelId;
+    && left.preferredModelId === right.preferredModelId
+    && left.skillIds.length === right.skillIds.length
+    && left.skillIds.every((skillId, index) => skillId === right.skillIds[index]);
 }
 
 function assertNever(value: never): never {

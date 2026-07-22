@@ -7,10 +7,22 @@ import type {
   SkillLibrarySnapshot,
   SkillLibrarySourceFilter,
 } from '../domain/skillLibrary';
+import type {
+  SkillLibraryCreateInput,
+  SkillValidationReport,
+  SkillPackageArtifact,
+} from '../domain/skillAuthoring';
+
+export type SkillLibraryTargetAction = SkillLibraryEnablementAction | 'validate' | 'package' | 'delete';
+
+export type SkillLibraryCreateDraft = Omit<
+  SkillLibraryCreateInput,
+  'action' | 'expectedCatalogRevision'
+>;
 
 export interface SkillLibraryTargetOperationState {
-  pendingAction: SkillLibraryEnablementAction | null;
-  failedAction: SkillLibraryEnablementAction | null;
+  pendingAction: SkillLibraryTargetAction | null;
+  failedAction: SkillLibraryTargetAction | null;
   error: string | null;
   retryAvailable: boolean;
 }
@@ -40,6 +52,14 @@ export interface SkillLibraryState {
   importPending: boolean;
   importError: string | null;
   importRetryAvailable: boolean;
+  createPending: boolean;
+  createError: string | null;
+  createRetryAvailable: boolean;
+  validationReports: Readonly<Record<string, SkillValidationReport>>;
+  packageArtifacts: Readonly<Record<string, SkillPackageArtifact>>;
+  selectedValidationReport: SkillValidationReport | null;
+  selectedPackageArtifact: SkillPackageArtifact | null;
+  libraryMutationVersion: number;
   successMessage: string | null;
   setQuery: (value: string) => void;
   setSourceFilter: (value: SkillLibrarySourceFilter) => void;
@@ -54,6 +74,15 @@ export interface SkillLibraryState {
   importFromDirectory: () => Promise<boolean>;
   retryImport: () => Promise<boolean>;
   clearImportError: () => void;
+  createSkill: (draft: SkillLibraryCreateDraft) => Promise<boolean>;
+  retryCreate: () => Promise<boolean>;
+  clearCreateError: () => void;
+  validateSkill: (skillId: string) => Promise<boolean>;
+  retryValidation: (skillId: string) => Promise<boolean>;
+  packageSkill: (skillId: string) => Promise<boolean>;
+  retryPackage: (skillId: string) => Promise<boolean>;
+  deleteSkill: (skillId: string) => Promise<boolean>;
+  retryDelete: (skillId: string) => Promise<boolean>;
 }
 
 export function createEmptySkillLibraryPreviewState(): SkillLibraryPreviewState {
@@ -61,12 +90,54 @@ export function createEmptySkillLibraryPreviewState(): SkillLibraryPreviewState 
 }
 
 export function createSkillLibraryTargetOperationState(
-  pendingAction: SkillLibraryEnablementAction | null,
-  failedAction: SkillLibraryEnablementAction | null,
+  pendingAction: SkillLibraryTargetAction | null,
+  failedAction: SkillLibraryTargetAction | null,
   error: string | null,
   retryAvailable: boolean,
 ): SkillLibraryTargetOperationState {
   return { pendingAction, failedAction, error, retryAvailable };
+}
+
+export interface SkillLibraryStateExtras {
+  createPending: boolean;
+  createError: string | null;
+  createRetryAvailable: boolean;
+  validationReports: Readonly<Record<string, SkillValidationReport>>;
+  packageArtifacts: Readonly<Record<string, SkillPackageArtifact>>;
+  selectedValidationReport: SkillValidationReport | null;
+  selectedPackageArtifact: SkillPackageArtifact | null;
+  libraryMutationVersion: number;
+  createSkill: (draft: SkillLibraryCreateDraft) => Promise<boolean>;
+  retryCreate: () => Promise<boolean>;
+  clearCreateError: () => void;
+  validateSkill: (skillId: string) => Promise<boolean>;
+  retryValidation: (skillId: string) => Promise<boolean>;
+  packageSkill: (skillId: string) => Promise<boolean>;
+  retryPackage: (skillId: string) => Promise<boolean>;
+  deleteSkill: (skillId: string) => Promise<boolean>;
+  retryDelete: (skillId: string) => Promise<boolean>;
+}
+
+export function createEmptySkillLibraryStateExtras(): SkillLibraryStateExtras {
+  return {
+    createPending: false,
+    createError: null,
+    createRetryAvailable: false,
+    validationReports: {},
+    packageArtifacts: {},
+    selectedValidationReport: null,
+    selectedPackageArtifact: null,
+    libraryMutationVersion: 0,
+    createSkill: async () => false,
+    retryCreate: async () => false,
+    clearCreateError: () => undefined,
+    validateSkill: async () => false,
+    retryValidation: async () => false,
+    packageSkill: async () => false,
+    retryPackage: async () => false,
+    deleteSkill: async () => false,
+    retryDelete: async () => false,
+  };
 }
 
 export function createSkillLibraryState(
@@ -101,6 +172,7 @@ export function createSkillLibraryState(
   importFromDirectory: () => Promise<boolean>,
   retryImport: () => Promise<boolean>,
   clearImportError: () => void,
+  extras: SkillLibraryStateExtras = createEmptySkillLibraryStateExtras(),
 ): SkillLibraryState {
   return {
     snapshot,
@@ -120,6 +192,14 @@ export function createSkillLibraryState(
     importPending,
     importError,
     importRetryAvailable,
+    createPending: extras.createPending,
+    createError: extras.createError,
+    createRetryAvailable: extras.createRetryAvailable,
+    validationReports: extras.validationReports,
+    packageArtifacts: extras.packageArtifacts,
+    selectedValidationReport: extras.selectedValidationReport,
+    selectedPackageArtifact: extras.selectedPackageArtifact,
+    libraryMutationVersion: extras.libraryMutationVersion,
     successMessage,
     setQuery,
     setSourceFilter,
@@ -134,5 +214,14 @@ export function createSkillLibraryState(
     importFromDirectory,
     retryImport,
     clearImportError,
+    createSkill: extras.createSkill,
+    retryCreate: extras.retryCreate,
+    clearCreateError: extras.clearCreateError,
+    validateSkill: extras.validateSkill,
+    retryValidation: extras.retryValidation,
+    packageSkill: extras.packageSkill,
+    retryPackage: extras.retryPackage,
+    deleteSkill: extras.deleteSkill,
+    retryDelete: extras.retryDelete,
   };
 }

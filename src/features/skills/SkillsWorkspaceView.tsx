@@ -3,7 +3,10 @@ import { LibraryBig, Store } from 'lucide-react';
 import { ClawHubView } from '../clawhub/ClawHubView';
 import type { ClawHubState } from '../clawhub/useClawHubState';
 import type { SkillLibraryState } from './useSkillLibraryState';
-import { SkillsLibraryView } from './SkillsLibraryView';
+import {
+  SkillsLibraryView,
+  type SkillLibraryStageBindingProps,
+} from './SkillsLibraryView';
 
 export type SkillsWorkspaceSection = 'library' | 'clawhub';
 
@@ -12,11 +15,13 @@ export function SkillsWorkspaceView({
   onSectionChange,
   libraryState,
   clawHubState,
+  stageBinding,
 }: {
   activeSection: SkillsWorkspaceSection;
   onSectionChange: (section: SkillsWorkspaceSection) => void;
   libraryState: SkillLibraryState;
   clawHubState: ClawHubState;
+  stageBinding?: SkillLibraryStageBindingProps;
 }) {
   const handleTabKey = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -61,7 +66,7 @@ export function SkillsWorkspaceView({
       </div>
 
       <div id="skills-library-panel" role="tabpanel" aria-labelledby="skills-library-tab" className={`${activeSection === 'library' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col`} hidden={activeSection !== 'library'}>
-        <SkillsLibraryView state={libraryState} />
+        <SkillsLibraryView state={libraryState} stageBinding={stageBinding} />
       </div>
       <div id="skills-clawhub-panel" role="tabpanel" aria-labelledby="skills-clawhub-tab" className={`${activeSection === 'clawhub' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col`} hidden={activeSection !== 'clawhub'}>
         <ClawHubView state={clawHubState} />

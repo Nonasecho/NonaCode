@@ -43,6 +43,7 @@ import { projectAgentSettingsSnapshot } from '../domain/agentSettings';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
 import type { StageWorkflowSnapshot } from '../domain/stageWorkflow';
 import { projectStageWorkflowSnapshot } from '../domain/stageWorkflow';
+import { createSkillLibraryFixture } from '../mocks/fixtures/skillLibraryFixtures';
 import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtures';
 import type { ExecutionPolicySnapshot } from '../domain/executionPolicy';
 import type { MessageBusSnapshot } from '../domain/messageBus';
@@ -183,6 +184,149 @@ describe('AppShell', () => {
     await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索 Skill' })).toHaveValue(''));
     fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
     expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled();
+  });
+
+  it('authors, validates, packages, and binds a Skill through the shared Stage workflow', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const createSkill = vi.spyOn(services.skillLibrary, 'createSkill');
+    const validateSkill = vi.spyOn(services.skillLibrary, 'validateSkill');
+    const packageSkill = vi.spyOn(services.skillLibrary, 'packageSkill');
+    const loadWorkflow = vi.spyOn(services.stageWorkflow, 'loadWorkflow');
+    const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    await screen.findByRole('button', { name: '查看 Planning Compass' });
+    await waitFor(() => expect(loadWorkflow).toHaveBeenCalled());
+    const initialStageReads = loadWorkflow.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
+    const authoring = screen.getByRole('form', { name: '创建 Skill 表单' });
+    fireEvent.change(within(authoring).getByLabelText('Canonical ID'), {
+      target: { value: 'review-guide' },
+    });
+    fireEvent.change(within(authoring).getByLabelText('名称'), {
+      target: { value: 'Review Guide' },
+    });
+    fireEvent.change(within(authoring).getByLabelText('描述'), {
+      target: { value: 'Reviews current changes against project contracts.' },
+    });
+    fireEvent.change(within(authoring).getByLabelText('标签（逗号分隔）'), {
+      target: { value: 'review, evidence' },
+    });
+    fireEvent.change(within(authoring).getByLabelText('SKILL.md Markdown'), {
+      target: { value: '# Review Guide\n\nReview the current evidence and report actionable findings.' },
+    });
+    fireEvent.submit(authoring);
+
+    expect(await screen.findByRole('heading', { name: 'Review Guide' })).toBeInTheDocument();
+    expect(createSkill).toHaveBeenCalledOnce();
+    await waitFor(() => expect(loadWorkflow.mock.calls.length).toBeGreaterThan(initialStageReads));
+    const readsAfterCreate = loadWorkflow.mock.calls.length;
+    const validate = screen.getByRole('button', { name: '主动验证' });
+    await waitFor(() => expect(validate).toBeEnabled());
+    fireEvent.click(validate);
+    expect(await screen.findByTestId('skill-validation-report')).toHaveTextContent('主动验证：通过');
+    expect(validateSkill).toHaveBeenCalledOnce();
+    await waitFor(() => expect(loadWorkflow.mock.calls.length).toBeGreaterThan(readsAfterCreate));
+
+    const packageButton = screen.getByRole('button', { name: '生成模拟包' });
+    await waitFor(() => expect(packageButton).toBeEnabled());
+    fireEvent.click(packageButton);
+    const artifact = await screen.findByTestId('skill-package-artifact');
+    expect(artifact).toHaveTextContent('仅当前会话');
+    expect(artifact).toHaveTextContent('未写入文件');
+    expect(packageSkill).toHaveBeenCalledOnce();
+
+    const binding = await screen.findByRole('region', { name: '当前工作空间 Stage 绑定' });
+    const designBinding = within(binding).getByRole('checkbox', { name: /Design/ });
+    await waitFor(() => expect(designBinding).toBeEnabled());
+    fireEvent.click(designBinding);
+    await waitFor(() => expect(mutateWorkflow).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'update-stage',
+      workspacePath: '/mock/workspace',
+      stageId: 'design',
+      skillIds: ['review-guide'],
+    })));
+    await waitFor(() => expect(within(binding).getByRole('checkbox', { name: /Design/ })).toBeChecked());
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
+    const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
+    const designStage = await within(stageSettings).findByRole('button', { name: '选择 Stage Design' });
+    expect(within(designStage).getByText('1 个 Skill')).toBeInTheDocument();
+    expect(within(stageSettings).getByRole('checkbox', { name: /Review Guide/ })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'posix-project：/home/user/projects/posix-project',
+    }));
+    await waitFor(() => expect(within(stageSettings).getByText(
+      '工作空间：/home/user/projects/posix-project',
+    )).toBeInTheDocument());
+    await waitFor(() => expect(
+      within(stageSettings).getByRole('checkbox', { name: /Review Guide/ }),
+    ).not.toBeChecked());
+    fireEvent.click(screen.getByRole('button', { name: 'Mock Project：/mock/workspace' }));
+    await waitFor(() => expect(
+      within(stageSettings).getByRole('checkbox', { name: /Review Guide/ }),
+    ).toBeChecked());
+  });
+
+  it('cancels Skill deletion, blocks bound deletion, and succeeds after explicit unbinding', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
+    services.platform.configure({ confirmResult: false });
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm');
+    const deleteSkill = vi.spyOn(services.skillLibrary, 'deleteSkill');
+    const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getAllByText('Skills')[0]);
+    fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
+    const deleteButton = await screen.findByRole('button', { name: '删除 Skill' });
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+    fireEvent.click(deleteButton);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(deleteSkill).not.toHaveBeenCalled();
+
+    services.platform.configure({ confirmResult: true });
+    const binding = await screen.findByRole('region', { name: '当前工作空间 Stage 绑定' });
+    const designBinding = within(binding).getByRole('checkbox', { name: /Design/ });
+    await waitFor(() => expect(designBinding).toBeEnabled());
+    fireEvent.click(designBinding);
+    await waitFor(() => expect(mutateWorkflow).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'update-stage',
+      stageId: 'design',
+      skillIds: ['release-notes'],
+    })));
+    await waitFor(() => expect(within(binding).getByRole('checkbox', { name: /Design/ })).toBeChecked());
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Skill' }));
+    await waitFor(() => expect(deleteSkill).toHaveBeenCalledTimes(1));
+    const boundError = await screen.findByText(/Skill is bound to Stage records/);
+    expect(boundError).toHaveTextContent('/mock/workspace / design (Design)');
+    expect(screen.getByRole('button', { name: '查看 Release Notes' })).toBeInTheDocument();
+
+    fireEvent.click(within(binding).getByRole('checkbox', { name: /Design/ }));
+    await waitFor(() => expect(within(binding).getByRole('checkbox', { name: /Design/ })).not.toBeChecked());
+    const errorAlert = boundError.closest('[role="alert"]');
+    if (!errorAlert) throw new Error('Expected bound deletion alert');
+    fireEvent.click(within(errorAlert as HTMLElement).getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(deleteSkill).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('已删除 Release Notes。')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '查看 Release Notes' })).not.toBeInTheDocument();
   });
 
   it('installs from ClawHub into the canonical Library and clears only replaced ClawHub state', async () => {
@@ -3273,6 +3417,7 @@ function createStageWorkflowSnapshot(workspacePath: string): StageWorkflowSnapsh
     workspacePath,
     createStageWorkflowFixture(),
     createProviderModelSettingsFixture(),
+    createSkillLibraryFixture().snapshot,
   );
 }
 

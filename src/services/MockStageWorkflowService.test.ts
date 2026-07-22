@@ -19,7 +19,12 @@ describe('MockStageWorkflowService', () => {
     const { service } = createService(runtime);
     const first = await service.loadWorkflow({ workspacePath: '/workspace' });
     first.stages[0].label = 'Changed';
-    expect((await service.loadWorkflow({ workspacePath: '/workspace' })).stages[0].label).toBe('Design');
+    first.stages[0].skillIds.push('changed');
+    first.stages[0].availableSkills[0].name = 'Changed';
+    const reloaded = await service.loadWorkflow({ workspacePath: '/workspace' });
+    expect(reloaded.stages[0].label).toBe('Design');
+    expect(reloaded.stages[0].skillIds).toEqual([]);
+    expect(reloaded.stages[0].availableSkills[0].name).not.toBe('Changed');
 
     const authoredLabel = 'Sensitive release label';
     await service.mutateWorkflow({
@@ -27,6 +32,7 @@ describe('MockStageWorkflowService', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stage: {
         id: 'release',
         enabled: true,
@@ -34,12 +40,14 @@ describe('MockStageWorkflowService', () => {
         label: authoredLabel,
         description: 'Sensitive release description',
         preferredModelId: 'claude-sonnet',
+        skillIds: [],
       },
     });
     await service.restoreDefaults({
       workspacePath: '/workspace',
       expectedRevision: 2,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     });
     expect(runtime.getEvents()).toEqual([
       'stageWorkflow.load',
@@ -61,6 +69,7 @@ describe('MockStageWorkflowService', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stage: {
         id: 'release',
         enabled: true,
@@ -68,6 +77,7 @@ describe('MockStageWorkflowService', () => {
         label: 'Original label',
         description: '',
         preferredModelId: 'claude-sonnet',
+        skillIds: [] as string[],
       },
     } as const;
     const pending = service.mutateWorkflow(input);
@@ -88,10 +98,12 @@ describe('MockStageWorkflowService', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'design',
       label: authored,
       description: '',
       preferredModelId: 'claude-sonnet',
+      skillIds: [],
     })).rejects.toThrow('save failed');
     expect(store.read('/workspace')).toMatchObject({ revision: 1 });
     expect(JSON.stringify(runtime.getEvents())).not.toContain(authored);
@@ -112,6 +124,7 @@ describe('MockStageWorkflowService', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'audit',
     });
     mutationFixture.service.reset();
@@ -129,6 +142,7 @@ describe('MockStageWorkflowService', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'audit',
     });
     changed.providerStore.mutate({
@@ -151,6 +165,24 @@ describe('MockStageWorkflowService', () => {
     await expect(pendingRead).rejects.toThrow('Provider Model catalog changed');
   });
 
+  it('rejects delayed work after a same-revision Skill catalog reset', async () => {
+    const runtime = new DeferredRuntime();
+    const fixture = createService(runtime);
+    const snapshot = fixture.store.read('/workspace');
+    const pendingMutation = fixture.service.mutateWorkflow({
+      action: 'remove-stage',
+      workspacePath: '/workspace',
+      expectedRevision: snapshot.revision,
+      expectedModelCatalogRevision: snapshot.modelCatalogRevision,
+      expectedSkillCatalogRevision: snapshot.skillCatalogRevision,
+      stageId: 'audit',
+    });
+    fixture.store.getSkillLibraryStore().reset();
+    runtime.resolveDelay();
+    await expect(pendingMutation).rejects.toThrow('Skill library catalog changed');
+    expect(fixture.store.read('/workspace').revision).toBe(snapshot.revision);
+  });
+
   it('keeps separate Stage services isolated while sharing one current Provider catalog', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();
@@ -170,6 +202,7 @@ describe('MockStageWorkflowService', () => {
       workspacePath: '/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'audit',
     });
     expect((await first.loadWorkflow({ workspacePath: '/workspace' })).stages).toHaveLength(3);

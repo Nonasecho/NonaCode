@@ -4,6 +4,12 @@ import {
   createSkillLibraryImportInput,
   createSkillLibraryPreviewInput,
 } from '../domain/skillLibrary';
+import {
+  createSkillLibraryCreateInput,
+  createSkillLibraryDeleteInput,
+  createSkillLibraryPackageInput,
+  createSkillLibraryValidationInput,
+} from '../domain/skillAuthoring';
 import { AppError, type AppErrorCode } from '../shared/types';
 import { MockSkillLibraryStore } from './MockSkillLibraryStore';
 import { createSkillLibraryRegistryMutationRequest } from './MockSkillLibraryStore';
@@ -175,6 +181,89 @@ describe('MockSkillLibraryStore', () => {
       createSkillLibraryEnablementInput('enable', 'dependency-ledger', 1),
       'enablement-after-registry',
     )).toMatchObject({ skillId: 'dependency-ledger' });
+  });
+
+  it('creates, validates, packages, and deletes one authored Skill atomically', () => {
+    const store = new MockSkillLibraryStore();
+    const create = createSkillLibraryCreateInput({
+      expectedCatalogRevision: 1,
+      id: 'review-guide',
+      name: 'Review Guide',
+      description: 'Reviews a focused change against current project contracts.',
+      version: '1.0.0',
+      tags: ['review', 'evidence'],
+      markdown: '# Review Guide\n\nReview current evidence and report only actionable findings.',
+    });
+    const createTransaction = store.beginCreate(create, 'create-review-guide');
+    const created = store.completeCreate(createTransaction, NOW);
+    expect(created).toMatchObject({
+      catalogRevision: 2,
+      skill: { id: 'review-guide', source: 'local', revision: 1, enabled: false },
+      preview: { skillId: 'review-guide', skillRevision: 1 },
+    });
+
+    const validationInput = createSkillLibraryValidationInput('review-guide', 1);
+    const validation = store.completeValidation(
+      store.beginValidation(validationInput, 'validate-review-guide'),
+      NOW,
+    );
+    expect(validation).toMatchObject({
+      catalogRevision: 2,
+      skill: { id: 'review-guide', revision: 2, health: 'ready' },
+      report: { status: 'valid', skillRevision: 2 },
+    });
+
+    const packageInput = createSkillLibraryPackageInput('review-guide', 2, 2);
+    const artifact = store.completePackage(
+      store.beginPackage(packageInput, 'package-review-guide'),
+      'skill-package-1',
+      NOW,
+    );
+    expect(artifact).toMatchObject({
+      artifactId: 'skill-package-1',
+      skillId: 'review-guide',
+      skillRevision: 2,
+      previewRevision: 2,
+    });
+    const detachedArtifact = store.readPackageArtifact('review-guide')!;
+    detachedArtifact.name = 'Changed';
+    expect(store.readPackageArtifact('review-guide')?.name).not.toBe('Changed');
+
+    const deleteInput = createSkillLibraryDeleteInput('review-guide', 2, 2);
+    const deleted = store.completeDelete(store.beginDelete(deleteInput, 'delete-review-guide'));
+    expect(deleted).toEqual({ catalogRevision: 3, removedSkillId: 'review-guide', removedSkillRevision: 2 });
+    expect(store.read().skills.some((skill) => skill.id === 'review-guide')).toBe(false);
+    expect(store.readValidationReport('review-guide')).toBeNull();
+    expect(store.readPackageArtifact('review-guide')).toBeNull();
+    expect(() => store.readPreview(createSkillLibraryPreviewInput('review-guide', 2))).toThrow('not found');
+  });
+
+  it('maps active validation markers and protects fixture Skills from packaging/deletion', () => {
+    const store = new MockSkillLibraryStore();
+    const warning = store.completeValidation(
+      store.beginValidation(createSkillLibraryValidationInput('release-notes', 1), 'validate-warning'),
+      NOW,
+    );
+    expect(warning).toMatchObject({
+      skill: { health: 'needs-attention', revision: 2 },
+      report: { status: 'warning' },
+    });
+    const invalid = store.completeValidation(
+      store.beginValidation(createSkillLibraryValidationInput('legacy-audit', 1), 'validate-invalid'),
+      NOW,
+    );
+    expect(invalid).toMatchObject({
+      skill: { health: 'invalid', enabled: false, revision: 2 },
+      report: { status: 'invalid' },
+    });
+    expectAppError(() => store.beginPackage(
+      createSkillLibraryPackageInput('planning-compass', 1, 1),
+      'package-protected',
+    ), 'VALIDATION_ERROR');
+    expectAppError(() => store.beginDelete(
+      createSkillLibraryDeleteInput('planning-compass', 1, 1),
+      'delete-protected',
+    ), 'VALIDATION_ERROR');
   });
 
   it('invalidates delayed transactions on reset and restores fixture state', () => {

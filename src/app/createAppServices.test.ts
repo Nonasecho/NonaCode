@@ -586,10 +586,12 @@ describe('createAppServices', () => {
       workspacePath,
       expectedRevision: stages.revision,
       expectedModelCatalogRevision: stages.modelCatalogRevision,
+      expectedSkillCatalogRevision: stages.skillCatalogRevision,
       stageId: 'coding',
       label: 'Implementation',
       description: 'Implement the approved scope and its focused tests.',
       preferredModelId: 'gpt-5-codex',
+      skillIds: [],
     });
     const projectedPolicy = await services.executionPolicy.loadPolicy({ workspacePath });
     expect(projectedPolicy.revision).toBe(initialPolicy.revision);

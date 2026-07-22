@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtures';
+import { createSkillLibraryFixture } from '../mocks/fixtures/skillLibraryFixtures';
 import {
   MAX_STAGE_DESCRIPTION_LENGTH,
   MAX_STAGE_WORKFLOW_STAGES,
@@ -17,7 +18,7 @@ describe('stageWorkflow domain', () => {
   it('projects the canonical Model catalog and returns detached four-Stage snapshots', () => {
     const state = createStageWorkflowFixture();
     const providers = createProviderModelSettingsFixture();
-    const snapshot = projectStageWorkflowSnapshot('/mock/workspace', state, providers);
+    const snapshot = projectSnapshot('/mock/workspace', state, providers);
 
     expect(snapshot.stages.map((stage) => stage.id)).toEqual([
       'design',
@@ -35,9 +36,11 @@ describe('stageWorkflow domain', () => {
       workspacePath: '/mock/workspace',
       revision: 1,
       modelCatalogRevision: 1,
+      skillCatalogRevision: 1,
       defaultModelId: 'claude-sonnet',
       capabilities: {
         configuration: 'simulated',
+        skillBinding: 'simulated',
         execution: 'unavailable',
         persistence: 'session-only',
         scope: 'workspace',
@@ -45,8 +48,17 @@ describe('stageWorkflow domain', () => {
     });
     snapshot.stages[0].label = 'Changed';
     snapshot.availableModels[0].label = 'Changed';
+    snapshot.availableSkills[0].name = 'Changed';
+    snapshot.stages[1].skillIds[0] = 'changed';
     expect(state.stages[0].label).toBe('Design');
     expect(providers.providers[0].models[0].label).toBe('Claude Sonnet');
+    expect(state.stages[1].skillIds).toEqual(['planning-compass']);
+    expect(snapshot.stages.find((stage) => stage.id === 'research')?.availableSkills.map((skill) => skill.id))
+      .toContain('planning-compass');
+    expect(snapshot.stages.find((stage) => stage.id === 'design')?.availableSkills.map((skill) => skill.id))
+      .not.toContain('planning-compass');
+    expect(snapshot.stages.find((stage) => stage.id === 'design')?.availableSkills.map((skill) => skill.id))
+      .toContain('workspace-map');
   });
 
   it('projects fallback and restores a preserved preferred Model without changing workflow state', () => {
@@ -54,7 +66,7 @@ describe('stageWorkflow domain', () => {
     const providers = createProviderModelSettingsFixture();
     providers.revision = 2;
     providers.providers.find((provider) => provider.id === 'openai')!.enabled = false;
-    const fallback = projectStageWorkflowSnapshot('/mock/workspace', state, providers);
+    const fallback = projectSnapshot('/mock/workspace', state, providers);
     expect(fallback.stages.find((stage) => stage.id === 'coding')).toMatchObject({
       preferredModelId: 'gpt-5-codex',
       effectiveModelId: 'claude-sonnet',
@@ -63,7 +75,7 @@ describe('stageWorkflow domain', () => {
 
     providers.revision = 3;
     providers.providers.find((provider) => provider.id === 'openai')!.enabled = true;
-    const restored = projectStageWorkflowSnapshot('/mock/workspace', state, providers);
+    const restored = projectSnapshot('/mock/workspace', state, providers);
     expect(restored.stages.find((stage) => stage.id === 'coding')).toMatchObject({
       preferredModelId: 'gpt-5-codex',
       effectiveModelId: 'gpt-5-codex',
@@ -74,7 +86,7 @@ describe('stageWorkflow domain', () => {
 
   it('accepts empty, all-disabled, and all-optional workflow configuration', () => {
     const providers = createProviderModelSettingsFixture();
-    const empty = projectStageWorkflowSnapshot(
+    const empty = projectSnapshot(
       '/empty',
       { revision: 1, stages: [] },
       providers,
@@ -83,7 +95,7 @@ describe('stageWorkflow domain', () => {
     expect(stageWorkflowConfigurationNotice(empty.stages)).toBeNull();
     const allDisabled = createStageWorkflowFixture();
     allDisabled.stages.forEach((stage) => { stage.enabled = false; });
-    const disabled = projectStageWorkflowSnapshot(
+    const disabled = projectSnapshot(
       '/disabled',
       allDisabled,
       providers,
@@ -95,7 +107,7 @@ describe('stageWorkflow domain', () => {
     });
     const allOptional = createStageWorkflowFixture();
     allOptional.stages.forEach((stage) => { stage.required = false; });
-    const optional = projectStageWorkflowSnapshot(
+    const optional = projectSnapshot(
       '/optional',
       allOptional,
       providers,
@@ -123,6 +135,7 @@ describe('stageWorkflow domain', () => {
         label: 'Stage',
         description: '',
         preferredModelId: 'claude-sonnet',
+        skillIds: [],
       })),
     })).toContain('count');
     expect(stageWorkflowMutationValidationError({
@@ -130,12 +143,14 @@ describe('stageWorkflow domain', () => {
       workspacePath: '/mock/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     })).toContain('action');
     expect(stageWorkflowMutationValidationError({
       action: 'reorder-stage',
       workspacePath: '/mock/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
       stageId: 'design',
       targetIndex: -1,
     })).toContain('index');
@@ -146,12 +161,20 @@ describe('stageWorkflow domain', () => {
       '/mock/workspace',
       createStageWorkflowFixture(),
       createProviderModelSettingsFixture(),
+      createSkillLibraryFixture().snapshot,
     );
     const clone = cloneStageWorkflowSnapshot(snapshot);
     clone.stages[0].label = 'Changed';
     clone.availableModels[0].label = 'Changed';
+    clone.availableSkills[0].name = 'Changed';
+    clone.stages[1].skillIds[0] = 'changed';
+    const stageSkillName = snapshot.stages[0].availableSkills[0].name;
+    clone.stages[0].availableSkills[0].name = 'Changed';
     expect(snapshot.stages[0].label).toBe('Design');
     expect(snapshot.availableModels[0].label).toBe('Claude Sonnet');
+    expect(snapshot.availableSkills[0].name).toBe('Planning Compass');
+    expect(snapshot.stages[1].skillIds).toEqual(['planning-compass']);
+    expect(snapshot.stages[0].availableSkills[0].name).toBe(stageSkillName);
 
     expect(stageWorkflowSnapshotValidationError({
       ...snapshot,
@@ -168,6 +191,7 @@ describe('stageWorkflow domain', () => {
       workspacePath: '/mock/workspace',
       expectedRevision: 1,
       expectedModelCatalogRevision: 1,
+      expectedSkillCatalogRevision: 1,
     };
     expect(cloneRetriableStageWorkflowMutation({
       action: 'create-stage',
@@ -179,6 +203,7 @@ describe('stageWorkflow domain', () => {
         label: 'Sensitive authored label',
         description: 'Sensitive authored description',
         preferredModelId: 'claude-sonnet',
+        skillIds: [],
       },
     })).toBeNull();
     expect(cloneRetriableStageWorkflowMutation({
@@ -188,6 +213,7 @@ describe('stageWorkflow domain', () => {
       label: 'Sensitive authored label',
       description: 'Sensitive authored description',
       preferredModelId: 'claude-sonnet',
+      skillIds: [],
     })).toBeNull();
     const retry = cloneRetriableStageWorkflowMutation({
       action: 'toggle-stage',
@@ -203,3 +229,16 @@ describe('stageWorkflow domain', () => {
     });
   });
 });
+
+function projectSnapshot(
+  workspacePath: string,
+  state: ReturnType<typeof createStageWorkflowFixture>,
+  providers: ReturnType<typeof createProviderModelSettingsFixture>,
+) {
+  return projectStageWorkflowSnapshot(
+    workspacePath,
+    state,
+    providers,
+    createSkillLibraryFixture().snapshot,
+  );
+}
