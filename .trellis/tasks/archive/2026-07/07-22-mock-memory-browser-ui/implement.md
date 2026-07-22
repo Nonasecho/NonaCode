@@ -95,7 +95,7 @@ logs under task research. Temporary harness/dependencies must be removed.
 
 ## 8. Delivery
 
-- [ ] Produce exactly one `feat(frontend): add mock memory browser` commit with
+- [x] Produce exactly one `feat(frontend): add mock memory browser` commit with
   `Task-Id: Y01`, fast-forward merge to `master`, rerun post-merge regression,
   archive separately, update continuation to 36/43 and 7 remaining with Y02
   next, record the journal separately, push, and delete the merged feature
