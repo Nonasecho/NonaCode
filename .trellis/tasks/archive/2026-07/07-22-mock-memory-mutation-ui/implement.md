@@ -68,9 +68,9 @@
 
 - [x] Run an independent read-only implementation review and verify only cited findings in the main session.
 - [x] Apply the PRD acceptance matrix to code/tests/browser evidence.
-- [ ] Produce exactly one feature commit: `feat(frontend): add mock memory mutation flows` with trailer `Task-Id: Y02`.
-- [ ] Fast-forward merge to clean `master`, rerun post-merge full tests/build/diff validation, and archive the task in a separate task commit.
-- [ ] Update the parent continuation handoff from 36/43 to 37/43 with Y03 next, record the developer journal separately, push `master`, and delete the feature branch.
+- [x] Produce exactly one feature commit: `feat(frontend): add mock memory mutation flows` with trailer `Task-Id: Y02`.
+- [x] Fast-forward merge to clean `master`, rerun post-merge full tests/build/diff validation, and archive the task in a separate task commit.
+- [x] Update the parent continuation handoff from 36/43 to 37/43 with Y03 next, record the developer journal separately, push `master`, and delete the feature branch.
 
 ## Expected Files
 

@@ -53,4 +53,3 @@ Hook/AppShell tests; no browser-only configuration backdoor was added.
 - `memory-mutation-1024x768.png`
   - SHA-256: `da2f963fbc831d895202530575fa633c19fe8132feadeb13db5b411f95811a5d`
 - `browser-verification.json`
-

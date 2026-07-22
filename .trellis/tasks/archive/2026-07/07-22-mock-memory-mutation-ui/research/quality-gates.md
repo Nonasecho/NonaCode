@@ -24,6 +24,18 @@ Date: 2026-07-22
 | `python ./.trellis/scripts/task.py validate 07-22-mock-memory-mutation-ui` | Passed; optional inline manifests absent and skipped |
 | `git diff --check` | Passed; Git reported only configured LF-to-CRLF working-copy notices |
 
+## Post-Merge Verification
+
+| Command | Result |
+|---|---|
+| `pnpm test --run` | Passed: 154 files, 1021 tests |
+| `pnpm build` | Passed: hardcoding, both TypeScript projects, and Vite production build; 4342 modules transformed |
+| `git diff --check 65135f1` | Passed for the final net Y02 diff against the preceding `master` commit |
+
+The first commit-range diff check exposed one trailing blank line in each of two
+new evidence documents. Both were removed before the task archive commit; no
+product code changed after the feature commit.
+
 ## Findings Resolved During Check
 
 - Removed three new hardcoding-guard findings without adding baseline entries.
@@ -36,4 +48,3 @@ Date: 2026-07-22
 
 - Vite reports chunks larger than 500 kB after minification.
 - Tauri warns that bundle identifier `com.nonacode.app` ends with `.app`.
-
