@@ -130,7 +130,12 @@ Added deterministic user-only history search with conversation filtering, cursor
 
 ### Main Changes
 
-- Detailed change bullets were not supplied; see the summary above.
+- Added the typed Memory domain, fixtures/store/service/controller/hook, and
+  read-only master/detail product surface.
+- Integrated Memory with AppServices, AppShell, expanded/collapsed Sidebar
+  navigation, workspace replacement, and same-workspace state restoration.
+- Added the executable Memory browser spec plus persisted browser screenshots,
+  exact geometry, review notes, and quality-gate logs.
 
 ### Git Commits
 
@@ -140,7 +145,10 @@ Added deterministic user-only history search with conversation filtering, cursor
 
 ### Testing
 
-- Validation was not recorded for this session.
+- Focused Memory: 7 files / 42 tests passed; AppShell Memory integration passed.
+- Full regression: 152 files / 990 tests passed before and after ff-only merge.
+- Hardcoding, both TypeScript configs, production build, task/diff validation,
+  Tauri debug no-bundle, and fresh Chrome at 1440x900 and 1024x768 passed.
 
 ### Status
 
@@ -148,7 +156,7 @@ Added deterministic user-only history search with conversation filtering, cursor
 
 ### Next Steps
 
-- None - task complete
+- Continue with Y02 Mock Memory mutation UI from clean `master`.
 
 
 ## Session 5: C03 Mock rich chat transcript
@@ -871,6 +879,39 @@ Completed K03 Mock Skill authoring, validation, simulated packaging, deletion pr
 | Hash | Message |
 |------|---------|
 | `bde347e37cb9fb0bc117dbdbfe4a1fe05c47cc8f` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 27: Complete Y01 Mock Memory browser
+
+**Date**: 2026-07-22
+**Task**: Complete Y01 Mock Memory browser
+**Branch**: `master`
+
+### Summary
+
+Delivered the read-only workspace-aware Mock Memory browser with deterministic list/search/filter/pagination/detail/relations, passed focused/full/build/Tauri/fresh-Chrome gates, fast-forward merged and archived Y01, and advanced the 43-task roadmap to Y02.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6205b5f33ff1a9a6b7173c5ca0b181936cf39707` | (see git log) |
 
 ### Testing
 
