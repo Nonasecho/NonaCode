@@ -1,7 +1,7 @@
 # Frontend Mock Roadmap Continuation Handoff
 
 > Prepared: 2026-07-23
-> Resume point: after N01 completion, fast-forward merge, and archive; N02 is the next child
+> Resume point: after N02 completion, fast-forward merge, and archive; S01 is the next child
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
@@ -149,17 +149,37 @@
   application errors.
 - The post-merge full regression passed 172 files / 1115 tests, and the
   production build passed.
+- N02 `Mock Cron logs/results/failures/prompt handoff` is complete and
+  fast-forward merged to `master`.
+- N02 feature commit:
+  `433ff70c2749896cad84e7091ec20795bf9ab6fa`.
+- N02 archive commit:
+  `f0f834064281138fcd677d61d0d72faa82137c4b`.
+- N02 archive:
+  `.trellis/tasks/archive/2026-07/07-23-mock-cron-log-ui/`.
+- N02 final gates passed: focused 6 files / 36 tests, full 176 files / 1143
+  tests, hardcoding 1 baseline / 0 new / 0 stale, both existing TypeScript
+  configurations, production build with 4368 transformed modules, Mock-backed
+  Tauri debug no-bundle, task validation, `git diff --check`, and fresh Chrome
+  151 at exact 1440x900 and 1024x768 viewports. Browser evidence covered Bash
+  success/finite consumption, HTTP failure/retry, Prompt handoff/navigation,
+  bounded logs/results, zero root horizontal overflow, zero overlapping or
+  unnamed controls, and zero application errors. The planned
+  `tsconfig.tauri.json` command remains unavailable because that file is absent
+  from the repository; the default and node TypeScript checks passed.
+- The post-merge full regression passed 176 files / 1143 tests, and the
+  production build passed.
 - This document is now the authoritative persisted continuation count after
-  N01.
+  N02. The next `/goal` child is S01.
 - Trellis parent child progress is internal artifact progress; it is not the
   approved 43-task roadmap denominator.
-- The session-end push publishes the N01 feature, archive, continuation, and
+- The session-end push publishes the N02 feature, archive, continuation, and
   journal commits together. A continuation machine should verify that
-  `origin/master` contains the N01 hashes above before starting N02.
+  `origin/master` contains the N02 hashes above before starting S01.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After N01, 39 are complete and 4 remain.
+The approved scope is 43 atomic tasks. After N02, 40 are complete and 3 remain.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -172,18 +192,17 @@ The approved scope is 43 atomic tasks. After N01, 39 are complete and 4 remain.
 | MCP | M01-M02 | 2 |
 | Skills | K01-K03 | 3 |
 | Memory | Y01-Y03 | 3 |
-| Cron | N01 | 1 |
-| Total |  | 39 |
+| Cron | N01, N02 | 2 |
+| Total |  | 40 |
 
 `T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
 part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
 Remote WebUI, remote workspace, or reconnect placeholders.
 
-## Remaining 4 Tasks
+## Remaining 3 Tasks
 
 | ID | Deliverable | Branch | Depends |
 |---|---|---|---|
-| N02 | Mock Cron logs/results/failures/prompt handoff | `feat/mock-cron-log-ui` | N01, C01 |
 | S01 | Mock theme/language/general/about/app update settings | `feat/mock-app-settings-ui` | F05, F06 |
 | S02 | Mock System Tools and Hooks settings | `feat/mock-system-tools-hooks-ui` | F03, F06, C06 |
 | I01 | Final public-surface coverage/hardcoding/desktop acceptance | `test/frontend-mock-surface-acceptance` | All included feature tasks |
@@ -193,14 +212,13 @@ Remote WebUI, remote workspace, or reconnect placeholders.
 Use this conservative sequence to minimize shared AppShell/Settings churn:
 
 ```text
-N02
 S01 -> S02
 I01
 ```
 
-The dependency-ready roots are N02, S01, and S02. The persisted recommendation
-and next `/goal` child is N02. Create and activate it through the
-normal Trellis lifecycle before implementation.
+The dependency-ready roots are S01 and S02. The persisted recommendation and
+next `/goal` child is S01. Create and activate it through the normal Trellis
+lifecycle before implementation.
 
 For every remaining child, retain the roadmap discipline: one independently
 testable task, latest clean `master`, one final feature commit, `git merge
