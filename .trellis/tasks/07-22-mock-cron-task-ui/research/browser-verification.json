@@ -1,0 +1,251 @@
+{
+  "task": "N01",
+  "marker": "cron-task-view",
+  "appUrl": "http://127.0.0.1:4201/",
+  "browser": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "browserVersion": "151.0.7922.48",
+  "generatedAt": "2026-07-23T01:33:56.661Z",
+  "coverageBoundary": "Mock-only session state; no scheduler, host, network, model, logs, results, prompt handoff, persistence, Tauri Cron command, or recovery claim.",
+  "results": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "sidebar": "collapsed",
+      "screenshotFile": "cron-task-1440x900.png",
+      "screenshotSha256": "f1c0609f41fa3b48d49574b8b408b5d691fb1cc403971e8d175451d00fbc2660",
+      "interactions": {
+        "settingsKeyboardEntry": true,
+        "focusTransition": {
+          "before": "settings-tab-providers",
+          "key": "End",
+          "after": "settings-tab-cron",
+          "selected": "true"
+        },
+        "seededKindsAndStatesRendered": true,
+        "invalidDraftRetained": true,
+        "bashCreatedFiniteAndEnabled": true,
+        "httpCreatedUnlimitedThenDeleted": true,
+        "promptCreatedThenEditedUnlimited": true,
+        "enableDisableRoundTrip": true,
+        "exhaustedEnableBlocked": true,
+        "navigationRetainedState": true
+      },
+      "finalTaskCount": 5,
+      "confirmationBoundary": "MockPlatformPort accepted the delete confirmation; cancellation and correspondence are covered by Hook/AppShell tests.",
+      "dialogs": [],
+      "geometry": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "document": {
+          "clientWidth": 1440,
+          "scrollWidth": 1440,
+          "clientHeight": 900,
+          "scrollHeight": 900
+        },
+        "body": {
+          "clientWidth": 1440,
+          "scrollWidth": 1440,
+          "clientHeight": 900,
+          "scrollHeight": 900
+        },
+        "root": {
+          "clientWidth": 1440,
+          "scrollWidth": 1440,
+          "clientHeight": 900,
+          "scrollHeight": 900
+        },
+        "horizontalOverflow": {
+          "document": 0,
+          "body": 0,
+          "root": 0
+        },
+        "rects": {
+          "sidebar": {
+            "x": 0,
+            "y": 0,
+            "width": 72,
+            "height": 900,
+            "right": 72,
+            "bottom": 900
+          },
+          "appHeader": {
+            "x": 72,
+            "y": 0,
+            "width": 1368,
+            "height": 84,
+            "right": 1440,
+            "bottom": 84
+          },
+          "cronPanel": {
+            "x": 72,
+            "y": 132,
+            "width": 1368,
+            "height": 768,
+            "right": 1440,
+            "bottom": 900
+          },
+          "cron": {
+            "x": 72,
+            "y": 132,
+            "width": 1368,
+            "height": 768,
+            "right": 1440,
+            "bottom": 900
+          },
+          "cronHeader": {
+            "x": 72,
+            "y": 132,
+            "width": 1368,
+            "height": 81,
+            "right": 1440,
+            "bottom": 213
+          },
+          "taskList": {
+            "x": 72,
+            "y": 213,
+            "width": 346.55,
+            "height": 687,
+            "right": 418.55,
+            "bottom": 900
+          }
+        },
+        "overlaps": [],
+        "unnamedControls": [],
+        "overflowingButtons": []
+      },
+      "errors": {
+        "console": [],
+        "page": [],
+        "request": [],
+        "http": []
+      },
+      "ignoredBrowserNoise": [
+        "Chrome favicon 404 is excluded from HTTP errors if requested."
+      ]
+    },
+    {
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "sidebar": "expanded",
+      "screenshotFile": "cron-task-1024x768.png",
+      "screenshotSha256": "621ff33eb564da6bf23fbdd3cd9e1f26fa9456b6f412245a9d7a94cffaa3cf3d",
+      "interactions": {
+        "settingsKeyboardEntry": true,
+        "focusTransition": {
+          "before": "settings-tab-providers",
+          "key": "End",
+          "after": "settings-tab-cron",
+          "selected": "true"
+        },
+        "seededKindsAndStatesRendered": true,
+        "invalidDraftRetained": true,
+        "bashCreatedFiniteAndEnabled": true,
+        "httpCreatedUnlimitedThenDeleted": true,
+        "promptCreatedThenEditedUnlimited": true,
+        "enableDisableRoundTrip": true,
+        "exhaustedEnableBlocked": true,
+        "navigationRetainedState": true
+      },
+      "finalTaskCount": 5,
+      "confirmationBoundary": "MockPlatformPort accepted the delete confirmation; cancellation and correspondence are covered by Hook/AppShell tests.",
+      "dialogs": [],
+      "geometry": {
+        "viewport": {
+          "width": 1024,
+          "height": 768
+        },
+        "document": {
+          "clientWidth": 1024,
+          "scrollWidth": 1024,
+          "clientHeight": 768,
+          "scrollHeight": 768
+        },
+        "body": {
+          "clientWidth": 1024,
+          "scrollWidth": 1024,
+          "clientHeight": 768,
+          "scrollHeight": 768
+        },
+        "root": {
+          "clientWidth": 1024,
+          "scrollWidth": 1024,
+          "clientHeight": 768,
+          "scrollHeight": 768
+        },
+        "horizontalOverflow": {
+          "document": 0,
+          "body": 0,
+          "root": 0
+        },
+        "rects": {
+          "sidebar": {
+            "x": 0,
+            "y": 0,
+            "width": 272,
+            "height": 768,
+            "right": 272,
+            "bottom": 768
+          },
+          "appHeader": {
+            "x": 272,
+            "y": 0,
+            "width": 752,
+            "height": 84,
+            "right": 1024,
+            "bottom": 84
+          },
+          "cronPanel": {
+            "x": 272,
+            "y": 132,
+            "width": 752,
+            "height": 636,
+            "right": 1024,
+            "bottom": 768
+          },
+          "cron": {
+            "x": 272,
+            "y": 132,
+            "width": 752,
+            "height": 636,
+            "right": 1024,
+            "bottom": 768
+          },
+          "cronHeader": {
+            "x": 272,
+            "y": 132,
+            "width": 752,
+            "height": 81,
+            "right": 1024,
+            "bottom": 213
+          },
+          "taskList": {
+            "x": 272,
+            "y": 213,
+            "width": 230,
+            "height": 555,
+            "right": 502,
+            "bottom": 768
+          }
+        },
+        "overlaps": [],
+        "unnamedControls": [],
+        "overflowingButtons": []
+      },
+      "errors": {
+        "console": [],
+        "page": [],
+        "request": [],
+        "http": []
+      },
+      "ignoredBrowserNoise": [
+        "Chrome favicon 404 is excluded from HTTP errors if requested."
+      ]
+    }
+  ]
+}

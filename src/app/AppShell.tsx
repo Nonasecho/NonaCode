@@ -159,6 +159,8 @@ import { StageWorkflowView } from '../features/stage-workflow/StageWorkflowView'
 import { ExecutionCoordinationController } from '../features/execution-coordination/ExecutionCoordinationController';
 import { ExecutionCoordinationView } from '../features/execution-coordination/ExecutionCoordinationView';
 import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
+import { useCronTaskState } from '../features/cron/useCronTaskState';
+import { CronTaskView } from '../features/cron/CronTaskView';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { useTunnelState } from '../features/tunnel/useTunnelState';
@@ -452,6 +454,11 @@ export function AppShell({ services }: { services: AppServices }) {
     services.mcpServer,
     services.platform.confirm,
     activeView === 'mcp' && activeMcpSection === 'servers',
+  );
+  const cronTaskState = useCronTaskState(
+    services.cronTasks,
+    services.platform.confirm,
+    activeView === 'settings' && settingsSection === 'cron',
   );
   const clawHubState = useClawHubState(
     services.clawHub,
@@ -1195,7 +1202,7 @@ export function AppShell({ services }: { services: AppServices }) {
       cancelAgentSettingsWork();
     } else if (settingsSection === 'stages') {
       cancelStageWorkflowWork();
-    } else {
+    } else if (settingsSection === 'execution') {
       cancelExecutionCoordinationWork();
     }
     setSettingsSection(section);
@@ -3547,7 +3554,7 @@ export function AppShell({ services }: { services: AppServices }) {
                     onRetryMutation={retryStageWorkflowMutation}
                   />
                 </div>
-              ) : (
+              ) : settingsSection === 'execution' ? (
                 <div
                   id="settings-panel-execution"
                   role="tabpanel"
@@ -3585,7 +3592,16 @@ export function AppShell({ services }: { services: AppServices }) {
                     onRetryTodo={retryTodoMutation}
                   />
                 </div>
-              )}
+              ) : null}
+              <div
+                id="settings-panel-cron"
+                role="tabpanel"
+                aria-labelledby="settings-tab-cron"
+                className={`${settingsSection === 'cron' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}
+                hidden={settingsSection !== 'cron'}
+              >
+                <CronTaskView state={cronTaskState} />
+              </div>
             </div>
           ) : activeView === 'files' ? (
             <WorkspaceFilesView

@@ -1,0 +1,48 @@
+{
+  "id": "mock-cron-task-ui",
+  "name": "mock-cron-task-ui",
+  "title": "Mock Cron bash/http/prompt CRUD enable and remaining runs",
+  "description": "Add deterministic Mock Cron task CRUD, bash/http/prompt configuration, enablement, and finite or unlimited remaining-run management through a typed Settings surface.",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-cron-task-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-22",
+  "completedAt": null,
+  "branch": "feat/mock-cron-task-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/cronTask.ts",
+    "src/contracts/CronTaskService.ts",
+    "src/mocks/MockCronTaskStore.ts",
+    "src/mocks/fixtures/cronTaskFixtures.ts",
+    "src/services/MockCronTaskService.ts",
+    "src/features/cron/",
+    "src/domain/settingsNavigation.ts",
+    "src/app/createAppServices.ts",
+    "src/app/AppShell.tsx"
+  ],
+  "notes": "N01 remains frontend Mock-first, application-scoped, and session-only. It adds task configuration and management without real scheduling or execution; logs, results, failures, remaining-run consumption, and prompt handoff belong to N02.",
+  "meta": {
+    "roadmap_id": "N01",
+    "depends_on": [
+      "F02",
+      "F06"
+    ],
+    "unlocks": [
+      "N02"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock cron task management",
+    "required_trailer": "Task-Id: N01"
+  }
+}

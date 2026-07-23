@@ -33,6 +33,7 @@ import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
+import { MockCronTaskService } from '../services/MockCronTaskService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -43,6 +44,7 @@ import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { createClawHubMutationInput } from '../domain/clawHub';
 import { createMemoryBrowseInput, createMemoryCreateInput, createMemoryReadInput } from '../domain/memory';
+import { createCronTaskCreateInput, type CronTaskDraft } from '../domain/cronTask';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -102,6 +104,7 @@ describe('createAppServices', () => {
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
+    expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -151,6 +154,7 @@ describe('createAppServices', () => {
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
+    expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -178,7 +182,41 @@ describe('createAppServices', () => {
     expect(services.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
+    expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('creates one fresh application-scoped Cron store per composition', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const first = createAppServices(config, runtime);
+    const second = createAppServices(config, runtime);
+    const firstInitial = await first.cronTasks.load();
+    const secondInitial = await second.cronTasks.load();
+    const draft: CronTaskDraft = {
+      name: 'Composition-only Cron task',
+      description: null,
+      cronExpression: '15 * * * *',
+      remainingRuns: 2,
+      action: { kind: 'bash', script: 'printf composition', workingDirectory: null },
+    };
+
+    await first.cronTasks.create(createCronTaskCreateInput(firstInitial.catalogRevision, draft, false));
+    await expect(first.cronTasks.load()).resolves.toMatchObject({
+      catalogRevision: firstInitial.catalogRevision + 1,
+      tasks: expect.arrayContaining([expect.objectContaining({ name: draft.name })]),
+    });
+    await expect(second.cronTasks.load()).resolves.toEqual(secondInitial);
+
+    first.cronTasks.reset();
+    await expect(first.cronTasks.load()).resolves.toEqual(firstInitial);
+    await expect(second.cronTasks.load()).resolves.toEqual(secondInitial);
+    expect(runtime.getEvents()).toContain('cronTask.create');
   });
 
   it('shares one canonical Memory store across browse, mutation, and Organizer per composition', async () => {

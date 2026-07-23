@@ -48,9 +48,11 @@ import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtu
 import type { ExecutionPolicySnapshot } from '../domain/executionPolicy';
 import type { MessageBusSnapshot } from '../domain/messageBus';
 import type { TodoSnapshot } from '../domain/todo';
+import type { CronTaskSnapshot } from '../domain/cronTask';
 import { tunnelCapabilities, type TunnelWorkspaceSnapshot } from '../domain/tunnel';
 import type { TunnelService } from '../contracts/TunnelService';
 import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
+import { createCronTaskFixture } from '../mocks/fixtures/cronTaskFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -1415,6 +1417,7 @@ describe('AppShell', () => {
     const loadPolicy = vi.spyOn(services.executionPolicy, 'loadPolicy');
     const loadMessages = vi.spyOn(services.messageBus, 'loadMessages');
     const loadTodos = vi.spyOn(services.todo, 'loadTodos');
+    const loadCron = vi.spyOn(services.cronTasks, 'load');
     render(<AppShell services={services} />);
 
     const draft = 'draft survives Agent settings navigation';
@@ -1430,6 +1433,7 @@ describe('AppShell', () => {
     expect(loadPolicy).not.toHaveBeenCalled();
     expect(loadMessages).not.toHaveBeenCalled();
     expect(loadTodos).not.toHaveBeenCalled();
+    expect(loadCron).not.toHaveBeenCalled();
     expect(screen.getByRole('tab', { name: 'Provider 与 Model' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
 
@@ -1439,6 +1443,14 @@ describe('AppShell', () => {
     expect(loadPolicy).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    const cronPanel = await screen.findByRole('tabpanel', { name: 'Cron 任务' });
+    expect(await within(cronPanel).findByRole('heading', { name: 'Cron 任务' })).toBeInTheDocument();
+    expect(within(cronPanel).getByText('Workspace health check')).toBeInTheDocument();
+    expect(loadCron).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(cronPanel).getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(loadCron).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
@@ -1458,16 +1470,157 @@ describe('AppShell', () => {
     expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    await waitFor(() => expect(loadCron).toHaveBeenCalledTimes(3));
+
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     expect(await screen.findByRole('textbox', { name: '消息内容' })).toHaveValue(draft);
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('region', { name: '执行与协作设置' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: 'Cron 任务' })).toBeInTheDocument();
     expect(loadStages).toHaveBeenCalledTimes(1);
     expect(loadAgents).toHaveBeenCalledTimes(1);
     expect(loadProviders).toHaveBeenCalledTimes(1);
-    expect(loadPolicy).toHaveBeenCalledTimes(2);
-    expect(loadMessages).toHaveBeenCalledTimes(2);
-    expect(loadTodos).toHaveBeenCalledTimes(2);
+    expect(loadPolicy).toHaveBeenCalledTimes(1);
+    expect(loadMessages).toHaveBeenCalledTimes(1);
+    expect(loadTodos).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(loadCron).toHaveBeenCalledTimes(4));
+  });
+
+  it('drops late Cron load success and failure after tab and navigation replacement', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    let resolveFirst!: (snapshot: CronTaskSnapshot) => void;
+    let rejectSecond!: (reason: Error) => void;
+    const first = new Promise<CronTaskSnapshot>((resolve) => { resolveFirst = resolve; });
+    const second = new Promise<CronTaskSnapshot>((_, reject) => { rejectSecond = reject; });
+    services.cronTasks.load = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => second);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    expect(await screen.findByText('正在加载 Cron 任务')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    await act(async () => {
+      resolveFirst(createCronTaskFixture());
+      await first;
+    });
+    expect(screen.queryByRole('tabpanel', { name: 'Cron 任务' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    expect(await screen.findByText('正在加载 Cron 任务')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await act(async () => {
+      rejectSecond(new Error('late Cron load failure with private prompt'));
+      await second.catch(() => undefined);
+    });
+    expect(screen.queryByText('late Cron load failure with private prompt')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('retains Cron drafts across Settings tabs and clears them on service replacement', async () => {
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices(config, runtime);
+    const replacement = createAppServices(config, runtime);
+    const replacementLoad = vi.spyOn(replacement.cronTasks, 'load');
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    const cronPanel = await screen.findByRole('tabpanel', { name: 'Cron 任务' });
+    fireEvent.click(within(cronPanel).getByRole('button', { name: '新建任务' }));
+    const form = within(cronPanel).getByRole('form', { name: '新建 Cron 任务' });
+    fireEvent.change(within(form).getByLabelText('任务名称'), { target: { value: 'Draft survives tab switch' } });
+    fireEvent.change(within(form).getByLabelText('Bash 脚本'), { target: { value: 'printf private draft' } });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Provider 与 Model' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    expect(within(screen.getByRole('tabpanel', { name: 'Cron 任务' })).getByDisplayValue('Draft survives tab switch'))
+      .toBeInTheDocument();
+
+    rerender(<AppShell services={{ ...services, cronTasks: replacement.cronTasks }} />);
+    await waitFor(() => expect(replacementLoad).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('form', { name: '新建 Cron 任务' })).not.toBeInTheDocument());
+    expect(screen.getByText('Workspace health check')).toBeInTheDocument();
+  });
+
+  it('runs Cron CRUD and enablement through Settings without touching unrelated services', async () => {
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices(config, runtime);
+    const createCron = vi.spyOn(services.cronTasks, 'create');
+    const updateCron = vi.spyOn(services.cronTasks, 'update');
+    const enableCron = vi.spyOn(services.cronTasks, 'enable');
+    const disableCron = vi.spyOn(services.cronTasks, 'disable');
+    const deleteCron = vi.spyOn(services.cronTasks, 'delete');
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm');
+    const unrelatedMutations = [
+      vi.spyOn(services.pipeline, 'create'),
+      vi.spyOn(services.chatComposer, 'sendMessage'),
+      vi.spyOn(services.providerModelSettings, 'mutateSettings'),
+      vi.spyOn(services.agentCatalog, 'mutateCatalog'),
+      vi.spyOn(services.stageWorkflow, 'mutateWorkflow'),
+      vi.spyOn(services.mcpHub, 'install'),
+      vi.spyOn(services.skillLibrary, 'setEnablement'),
+    ];
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    const cronPanel = await screen.findByRole('tabpanel', { name: 'Cron 任务' });
+    fireEvent.click(within(cronPanel).getByRole('button', { name: '新建任务' }));
+    const form = within(cronPanel).getByRole('form', { name: '新建 Cron 任务' });
+    fireEvent.change(within(form).getByLabelText('任务名称'), { target: { value: 'AppShell Cron task' } });
+    fireEvent.click(within(form).getByRole('radio', { name: /Prompt/ }));
+    fireEvent.change(within(form).getByLabelText('Prompt'), { target: { value: 'private prompt stays in task state' } });
+    fireEvent.click(within(form).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createCron).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('heading', { name: 'AppShell Cron task' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await screen.findByRole('textbox', { name: '消息内容' });
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    const restoredPanel = await screen.findByRole('tabpanel', { name: 'Cron 任务' });
+    await waitFor(() => expect(within(restoredPanel).getByRole('heading', { name: 'AppShell Cron task' })).toBeInTheDocument());
+
+    fireEvent.click(within(restoredPanel).getByRole('button', { name: '编辑 Cron 任务' }));
+    const editForm = within(restoredPanel).getByRole('form', { name: '编辑 Cron 任务' });
+    fireEvent.change(within(editForm).getByLabelText('任务名称'), { target: { value: 'Renamed AppShell Cron task' } });
+    fireEvent.click(within(editForm).getByRole('button', { name: '保存更改' }));
+    await waitFor(() => expect(updateCron).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('heading', { name: 'Renamed AppShell Cron task' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '启用 Cron 任务' }));
+    await waitFor(() => expect(enableCron).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: '停用 Cron 任务' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '停用 Cron 任务' }));
+    await waitFor(() => expect(disableCron).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: '启用 Cron 任务' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Cron 任务' }));
+    await waitFor(() => expect(deleteCron).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('当前 Mock 会话'));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Renamed AppShell Cron task' })).not.toBeInTheDocument());
+    for (const mutation of unrelatedMutations) expect(mutation).not.toHaveBeenCalled();
   });
 
   it('isolates an Agent catalog error from the Provider tab and retries only the Agent read', async () => {

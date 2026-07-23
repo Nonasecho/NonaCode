@@ -32,6 +32,7 @@ import type { ClawHubService } from '../contracts/ClawHubService';
 import type { MemoryBrowserService } from '../contracts/MemoryBrowserService';
 import type { MemoryMutationService } from '../contracts/MemoryMutationService';
 import type { MemoryOrganizerService } from '../contracts/MemoryOrganizerService';
+import type { CronTaskService } from '../contracts/CronTaskService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -66,6 +67,7 @@ import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
+import { MockCronTaskService } from '../services/MockCronTaskService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -80,6 +82,7 @@ import { MockMcpHubStore } from '../mocks/MockMcpHubStore';
 import { MockMcpServerStore } from '../mocks/MockMcpServerStore';
 import { MockSkillLibraryStore } from '../mocks/MockSkillLibraryStore';
 import { MockMemoryStore } from '../mocks/MockMemoryStore';
+import { MockCronTaskStore } from '../mocks/MockCronTaskStore';
 
 export interface AppServices {
   health: HealthService;
@@ -115,6 +118,7 @@ export interface AppServices {
   memoryBrowser: MemoryBrowserService;
   memoryMutation: MemoryMutationService;
   memoryOrganizer: MemoryOrganizerService;
+  cronTasks: CronTaskService;
   platform: PlatformPort;
 }
 
@@ -129,6 +133,7 @@ export function createAppServices(
   const providerModelStore = new MockProviderModelStore(runtime);
   const skillLibraryStore = new MockSkillLibraryStore();
   const memoryStore = new MockMemoryStore();
+  const cronTaskStore = new MockCronTaskStore(runtime);
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -218,6 +223,7 @@ export function createAppServices(
     memoryStore,
     providerModelStore,
   );
+  const cronTaskService: CronTaskService = new MockCronTaskService(runtime, cronTaskStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -257,6 +263,7 @@ export function createAppServices(
     memoryBrowser: memoryBrowserService,
     memoryMutation: memoryMutationService,
     memoryOrganizer: memoryOrganizerService,
+    cronTasks: cronTaskService,
     platform: platformPort,
   };
 }

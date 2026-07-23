@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Bot, ListChecks, ServerCog, Workflow } from 'lucide-react';
+import { Bot, CalendarClock, ListChecks, ServerCog, Workflow } from 'lucide-react';
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
@@ -16,6 +16,7 @@ export function SettingsSectionTabs({
   const agentTabRef = useRef<HTMLButtonElement>(null);
   const stageTabRef = useRef<HTMLButtonElement>(null);
   const executionTabRef = useRef<HTMLButtonElement>(null);
+  const cronTabRef = useRef<HTMLButtonElement>(null);
 
   function selectFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, section: SettingsSection) {
     let nextSection: SettingsSection | null = null;
@@ -28,7 +29,7 @@ export function SettingsSectionTabs({
     } else if (event.key === 'Home') {
       nextSection = 'providers';
     } else if (event.key === 'End') {
-      nextSection = 'execution';
+      nextSection = 'cron';
     }
     if (!nextSection) return;
     event.preventDefault();
@@ -39,13 +40,15 @@ export function SettingsSectionTabs({
         ? agentTabRef
         : nextSection === 'stages'
           ? stageTabRef
-          : executionTabRef;
+          : nextSection === 'execution'
+            ? executionTabRef
+            : cronTabRef;
     nextRef.current?.focus();
   }
 
   return (
-    <div className="flex h-12 shrink-0 items-center border-b border-slate-200 bg-white px-6">
-      <div className="flex h-9 items-center gap-1 rounded-[8px] bg-slate-100 p-1" role="tablist" aria-label="设置类别">
+    <div className="flex h-12 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-6">
+      <div className="flex h-9 min-w-max items-center gap-1 rounded-[8px] bg-slate-100 p-1" role="tablist" aria-label="设置类别">
         <button
           type="button"
           role="tab"
@@ -105,6 +108,21 @@ export function SettingsSectionTabs({
         >
           <ListChecks size={14} />
           执行与协作
+        </button>
+        <button
+          type="button"
+          role="tab"
+          ref={cronTabRef}
+          id="settings-tab-cron"
+          aria-selected={activeSection === 'cron'}
+          aria-controls="settings-panel-cron"
+          tabIndex={activeSection === 'cron' ? 0 : -1}
+          className={tabClass(activeSection === 'cron')}
+          onClick={() => onChange('cron')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'cron')}
+        >
+          <CalendarClock size={14} />
+          Cron 任务
         </button>
       </div>
     </div>

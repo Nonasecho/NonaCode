@@ -58,7 +58,8 @@
     "07-21-mock-skill-authoring-ui",
     "07-22-mock-memory-browser-ui",
     "07-22-mock-memory-mutation-ui",
-    "07-22-mock-memory-organizer-ui"
+    "07-22-mock-memory-organizer-ui",
+    "07-22-mock-cron-task-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

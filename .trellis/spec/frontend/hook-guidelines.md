@@ -14,6 +14,7 @@
 - `src/features/clawhub/useClawHubState.ts` owns the application-scoped K02 catalog/detail/mutation projection. It delegates independent browse/detail and per-entry mutation epochs to `ClawHubController` while the injected K01 store remains the only installed-Skill owner.
 - `src/features/memory/useMemoryBrowserState.ts` owns the workspace-aware Y01/Y02 list/detail/mutation projection. It delegates browse/read correspondence to `MemoryBrowserController`, mutation correspondence to `MemoryMutationController`, and delete confirmation to `ConfirmPort`; separately injected read/write services share one canonical `MockMemoryStore`.
 - `src/features/memory/useMemoryOrganizerState.ts` owns Y03 settings drafts, live Models, quota, filtered history/report selection, decision selection, mutation/retry/feedback, and both clear workflows. It delegates correspondence and epochs to `MemoryOrganizerController`, destructive confirmation to `ConfirmPort`, and canonical Browse reconciliation to an AppShell callback over the same store.
+- `src/features/cron/useCronTaskState.ts` owns the application-scoped N01 snapshot/selection, active-only load, catalog create state, per-task mutation/error/retry state, feedback, confirmation correspondence, and `draftResetVersion`. It delegates epochs and output validation to `CronTaskController` while `MockCronTaskStore` remains canonical and authored create/edit drafts remain component-local.
 
 ## Rules
 
@@ -41,6 +42,8 @@
 - Create/update retain no generic retry input because their authored content remains in the mounted dialog. Accept/delete retain an exact descriptor only for non-`AppError` runtime exceptions or `NETWORK_ERROR | IPC_ERROR | UNKNOWN_ERROR`; validation, stale revision, and not-found failures do not. Clear exact retry when service/workspace/projection changes or its captured revisions no longer match.
 - Mount `useMemoryOrganizerState` beside the Browser hook and keep both modes mounted. Temporary mode/view navigation preserves same-workspace settings/history/report selection; workspace or Organizer-service replacement clears projections, pending state, exact retry, and authored settings through `draftResetVersion` before loading the replacement.
 - Organizer settings/run/apply retries retain only detached revision-bound descriptors for recoverable errors. Confirmation cancel starts no service work. Apply/Memory-clear success refreshes quota/history and signals Browser reconciliation; a later read failure must never replay the committed mutation.
+- Mount `useCronTaskState` once at AppShell scope and activate it only for `settings/cron`. Temporary navigation cancels visible callbacks but preserves accepted canonical session state; service replacement clears the detached projection, selection, pending/error/retry/feedback state, invalidates all epochs, and increments `draftResetVersion` before loading the replacement.
+- Keep Cron create state and per-task target state independent. One target permits only one update/delete/enable/disable flight while unrelated task IDs remain interactive. Retain no authored create/update draft in generic retry; only delete/enable/disable may retain an exact revision-bound descriptor. Delete confirmation must recheck service, projection, task, and revision correspondence before calling the service.
 
 ## Anti-Patterns
 
