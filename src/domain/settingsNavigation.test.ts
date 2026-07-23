@@ -10,6 +10,7 @@ describe('settings navigation', () => {
       'stages',
       'execution',
       'cron',
+      'app',
     ]);
   });
 });

@@ -20,6 +20,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Skills is an application-scoped Mock workspace with a canonical K01/K03 library and sibling K02 ClawHub catalog. K03 adds simulated authoring, active validation, in-memory package artifacts, confirmed deletion, and a typed bridge to workspace Stage bindings. All remain session-only with no filesystem/network/host package execution or persistence.
 - Memory is a workspace-aware Mock browser, mutation, and Organizer surface over one canonical global plus project store. Y01 owns deterministic browse/read, Y02 adds ordinary mutations through a separate port, and Y03 adds settings, dynamic quota, deterministic run/history/review/apply, history clear, and canonical Memory clear through `MemoryOrganizerService`; storage, persistence, Tauri, and IPC remain absent.
 - Cron is an application-scoped Mock Settings surface for five-field UTC bash/http/prompt task configuration, finite/unlimited remaining runs, revisioned CRUD, enablement, and N02 session-only run history. N01/N02 register no timer and perform no host/network/model execution; N02 simulates bounded logs/results/failures, finite-run consumption, retry, and Prompt handoff through Conversation Catalog + Chat Composer without assistant streaming or persistence.
+- Application Settings is an application-scoped Mock Settings surface over one canonical store and separate settings/update ports. S01 adds revisioned theme/language/general preferences, immutable about metadata, deterministic update check/download, root document projection, and no OS/network/persistence/install boundary.
 
 ## Guidelines Index
 
@@ -41,6 +42,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [Memory Browser Contract](./memory-browser-contract.md) | Workspace-aware browse/read plus separate Mock mutation port, revisions, conflict traces, retries, and stale-result handling | Active |
 | [Memory Organizer Contract](./memory-organizer-contract.md) | Separate Mock Organizer port, live Model projection, settings, quota, runs/history, atomic apply, clears, reset, and mounted UI state | Active |
 | [Cron Task and Run Management Contract](./cron-task-contract.md) | Application-scoped UTC task configuration plus deterministic Mock run history/retry/handoff, revisions, privacy, Settings integration, and no-host-execution boundary | Active |
+| [Application Settings and Update Contract](./app-settings-contract.md) | Application-scoped theme/language/general/about plus deterministic Mock update flow, independent revisions, lifecycle locks, document projection, and no-host boundary | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |
@@ -73,6 +75,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - Read `memory-browser-contract.md` before changing Y01/Y02 Memory DTOs, browse/mutation fixtures/store/services/controllers/hook/view, relationship visibility, pagination, Sidebar routing, or shared Memory composition.
 - Read `memory-organizer-contract.md` before changing Organizer DTOs/presentation, Model projection, shared store transactions, Organizer service/controller/hook/view, Memory workspace tabs, quota/run/apply/clear behavior, or reset wiring.
 - Read `cron-task-contract.md` before changing Cron DTOs/parser/forms/presentation, fixtures/store/service/controller/hook/view, Settings integration, target revisions, remaining runs, or the N01/N02 execution boundary.
+- Read `app-settings-contract.md` before changing application setting/update DTOs, fixtures/store/services/controller/hook/view, root theme/language projection, Settings App routing, retry state, or the S01 no-host boundary.
 - Type Tauri IPC responses locally or in a feature-local type module before calling `invoke<T>()`.
 - Read `pipeline-ledger-contract.md` before changing Pipeline Ledger contracts, adapters, or UI controllers.
 - Read `pipeline-list-detail-contract.md` before changing Pipeline capability metadata, Mock Pipeline fixtures, selected detail state, or Stage timeline rendering.

@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Bot, CalendarClock, ListChecks, ServerCog, Workflow } from 'lucide-react';
+import { Bot, CalendarClock, ListChecks, ServerCog, Settings2, Workflow } from 'lucide-react';
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
@@ -17,6 +17,7 @@ export function SettingsSectionTabs({
   const stageTabRef = useRef<HTMLButtonElement>(null);
   const executionTabRef = useRef<HTMLButtonElement>(null);
   const cronTabRef = useRef<HTMLButtonElement>(null);
+  const appTabRef = useRef<HTMLButtonElement>(null);
 
   function selectFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, section: SettingsSection) {
     let nextSection: SettingsSection | null = null;
@@ -29,7 +30,7 @@ export function SettingsSectionTabs({
     } else if (event.key === 'Home') {
       nextSection = 'providers';
     } else if (event.key === 'End') {
-      nextSection = 'cron';
+      nextSection = 'app';
     }
     if (!nextSection) return;
     event.preventDefault();
@@ -42,7 +43,9 @@ export function SettingsSectionTabs({
           ? stageTabRef
           : nextSection === 'execution'
             ? executionTabRef
-            : cronTabRef;
+            : nextSection === 'cron'
+              ? cronTabRef
+              : appTabRef;
     nextRef.current?.focus();
   }
 
@@ -123,6 +126,21 @@ export function SettingsSectionTabs({
         >
           <CalendarClock size={14} />
           Cron 任务
+        </button>
+        <button
+          type="button"
+          role="tab"
+          ref={appTabRef}
+          id="settings-tab-app"
+          aria-selected={activeSection === 'app'}
+          aria-controls="settings-panel-app"
+          tabIndex={activeSection === 'app' ? 0 : -1}
+          className={tabClass(activeSection === 'app')}
+          onClick={() => onChange('app')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'app')}
+        >
+          <Settings2 size={14} />
+          应用
         </button>
       </div>
     </div>

@@ -84,6 +84,9 @@ function renderAppShellWithServices() {
 describe('AppShell', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
+    delete document.documentElement.dataset.appTheme;
+    document.documentElement.style.colorScheme = '';
+    document.documentElement.lang = 'en';
     const nativeGetComputedStyle = window.getComputedStyle.bind(window);
     vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudoElement) => {
       // jsdom 29 does not expose inline style for MathML, while Testing Library
@@ -1418,6 +1421,11 @@ describe('AppShell', () => {
     const loadMessages = vi.spyOn(services.messageBus, 'loadMessages');
     const loadTodos = vi.spyOn(services.todo, 'loadTodos');
     const loadCron = vi.spyOn(services.cronTasks, 'load');
+    const loadAppSettings = vi.spyOn(services.appSettings, 'loadSettings');
+    const loadAppUpdate = vi.spyOn(services.appUpdates, 'loadUpdate');
+    const mutateAppSettings = vi.spyOn(services.appSettings, 'mutateSettings');
+    const checkAppUpdate = vi.spyOn(services.appUpdates, 'checkForUpdates');
+    const downloadAppUpdate = vi.spyOn(services.appUpdates, 'downloadUpdate');
     render(<AppShell services={services} />);
 
     const draft = 'draft survives Agent settings navigation';
@@ -1434,6 +1442,8 @@ describe('AppShell', () => {
     expect(loadMessages).not.toHaveBeenCalled();
     expect(loadTodos).not.toHaveBeenCalled();
     expect(loadCron).not.toHaveBeenCalled();
+    expect(loadAppSettings).not.toHaveBeenCalled();
+    expect(loadAppUpdate).not.toHaveBeenCalled();
     expect(screen.getByRole('tab', { name: 'Provider 与 Model' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
 
@@ -1452,6 +1462,36 @@ describe('AppShell', () => {
     fireEvent.click(within(cronPanel).getByRole('button', { name: '刷新' }));
     await waitFor(() => expect(loadCron).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: '应用' }));
+    const appSettings = await screen.findByRole('region', { name: '应用设置' });
+    expect(await within(appSettings).findByText('Mock Settings Refresh')).toBeInTheDocument();
+    expect(loadAppSettings).toHaveBeenCalledTimes(1);
+    expect(loadAppUpdate).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(appSettings).getByRole('radio', { name: /^深色/ }));
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-app-theme', 'dark'));
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+    expect(mutateAppSettings).toHaveBeenCalledWith({
+      action: 'set-theme',
+      theme: 'dark',
+      expectedRevision: 1,
+    });
+    fireEvent.change(within(appSettings).getByLabelText('语言'), {
+      target: { value: 'en-US' },
+    });
+    await waitFor(() => expect(document.documentElement.lang).toBe('en-US'));
+    expect(mutateAppSettings).toHaveBeenCalledWith({
+      action: 'set-language',
+      language: 'en-US',
+      expectedRevision: 2,
+    });
+    fireEvent.click(within(appSettings).getByRole('button', { name: '检查更新' }));
+    await waitFor(() => expect(checkAppUpdate).toHaveBeenCalledTimes(1));
+    const downloadUpdateButton = within(appSettings).getByRole('button', { name: '下载 Mock 更新' });
+    await waitFor(() => expect(downloadUpdateButton).toBeEnabled());
+    fireEvent.click(downloadUpdateButton);
+    await waitFor(() => expect(downloadAppUpdate).toHaveBeenCalledTimes(1));
+    expect(await within(appSettings).findByText('更新已准备好')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
     expect(await screen.findByRole('region', { name: 'Stage 与工作流设置' })).toBeInTheDocument();
@@ -1483,6 +1523,8 @@ describe('AppShell', () => {
     expect(loadPolicy).toHaveBeenCalledTimes(1);
     expect(loadMessages).toHaveBeenCalledTimes(1);
     expect(loadTodos).toHaveBeenCalledTimes(1);
+    expect(loadAppSettings).toHaveBeenCalledTimes(1);
+    expect(loadAppUpdate).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(loadCron).toHaveBeenCalledTimes(4));
   });
 

@@ -162,6 +162,8 @@ import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 import { useCronTaskState } from '../features/cron/useCronTaskState';
 import { useCronRunState } from '../features/cron/useCronRunState';
 import { CronTaskView } from '../features/cron/CronTaskView';
+import { useAppSettingsState } from '../features/app-settings/useAppSettingsState';
+import { AppSettingsView } from '../features/app-settings/AppSettingsView';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { useTunnelState } from '../features/tunnel/useTunnelState';
@@ -469,6 +471,12 @@ export function AppShell({ services }: { services: AppServices }) {
     activeConversationId,
     (snapshot) => cronTaskState.reconcileSnapshot?.(snapshot),
   );
+  const appSettingsState = useAppSettingsState(
+    services.appSettings,
+    services.appUpdates,
+    activeView === 'settings' && settingsSection === 'app',
+  );
+  const cancelAppSettingsWork = appSettingsState.cancelVisibleWork;
   const cronRunHandoffReceipt = cronRunState.handoffReceipt;
   const clearCronRunHandoffReceipt = cronRunState.clearHandoffReceipt;
   const clawHubState = useClawHubState(
@@ -497,6 +505,23 @@ export function AppShell({ services }: { services: AppServices }) {
     services.platform.confirm,
     () => { void memoryBrowserState.refresh(); },
   );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const theme = appSettingsState.settingsSnapshot?.effectiveTheme;
+    const language = appSettingsState.settingsSnapshot?.language;
+    if (theme) {
+      root.dataset.appTheme = theme;
+      root.style.colorScheme = theme;
+    } else {
+      delete root.dataset.appTheme;
+      root.style.colorScheme = '';
+    }
+    root.lang = language ?? 'en';
+  }, [
+    appSettingsState.settingsSnapshot?.effectiveTheme,
+    appSettingsState.settingsSnapshot?.language,
+  ]);
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
     setProviderSettingsSnapshot(snapshot);
@@ -1215,9 +1240,12 @@ export function AppShell({ services }: { services: AppServices }) {
       cancelStageWorkflowWork();
     } else if (settingsSection === 'execution') {
       cancelExecutionCoordinationWork();
+    } else if (settingsSection === 'app') {
+      cancelAppSettingsWork();
     }
     setSettingsSection(section);
   }, [
+    cancelAppSettingsWork,
     cancelAgentSettingsWork,
     cancelExecutionCoordinationWork,
     cancelProviderSettingsWork,
@@ -3249,6 +3277,7 @@ export function AppShell({ services }: { services: AppServices }) {
       cancelAgentSettingsWork();
       cancelStageWorkflowWork();
       cancelExecutionCoordinationWork();
+      cancelAppSettingsWork();
     }
     setActiveView(view);
     if (view !== 'workbench') {
@@ -3256,7 +3285,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setHistorySearchOpen(false);
       setLocatedHistorySegment(null);
     }
-  }, [activeView, cancelAgentSettingsWork, cancelExecutionCoordinationWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
+  }, [activeView, cancelAgentSettingsWork, cancelAppSettingsWork, cancelExecutionCoordinationWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
 
   useEffect(() => {
     const receipt = cronRunHandoffReceipt;
@@ -3644,6 +3673,18 @@ export function AppShell({ services }: { services: AppServices }) {
                 hidden={settingsSection !== 'cron'}
               >
                 <CronTaskView state={cronTaskState} runState={cronRunState} />
+              </div>
+              <div
+                id="settings-panel-app"
+                role="tabpanel"
+                aria-labelledby="settings-tab-app"
+                className={[
+                  settingsSection === 'app' ? 'flex' : 'hidden',
+                  'min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+                ].join(' ')}
+                hidden={settingsSection !== 'app'}
+              >
+                <AppSettingsView state={appSettingsState} />
               </div>
             </div>
           ) : activeView === 'files' ? (

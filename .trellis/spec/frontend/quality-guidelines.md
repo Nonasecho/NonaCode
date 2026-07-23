@@ -60,6 +60,10 @@ fireEvent.click(action);
   `window.innerHeight` against the target dimensions alongside document/body
   geometry. A screenshot filename or launcher option alone is not viewport
   evidence.
+- Application Settings browser evidence must use the S01 worktree marker and
+  exercise keyboard tab entry, theme/language/general mutation, update
+  check/download, dark projection across another Settings section, exact viewport
+  geometry, local control bounds, and application error channels.
 - Memory Organizer browser evidence must exercise mounted Browse/Organizer state,
   settings, quota, Run Now, history filtering, decision apply, Memory clear, and
   history clear. Record root overflow, ancestor-clipped control overlap, accessible

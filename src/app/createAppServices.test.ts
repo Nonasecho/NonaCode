@@ -35,6 +35,8 @@ import { MockMemoryMutationService } from '../services/MockMemoryMutationService
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { MockCronTaskService } from '../services/MockCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
+import { MockAppSettingsService } from '../services/MockAppSettingsService';
+import { MockAppUpdateService } from '../services/MockAppUpdateService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -108,6 +110,8 @@ describe('createAppServices', () => {
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
+    expect(services.appSettings).toBeInstanceOf(MockAppSettingsService);
+    expect(services.appUpdates).toBeInstanceOf(MockAppUpdateService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -159,6 +163,8 @@ describe('createAppServices', () => {
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
+    expect(services.appSettings).toBeInstanceOf(MockAppSettingsService);
+    expect(services.appUpdates).toBeInstanceOf(MockAppUpdateService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });

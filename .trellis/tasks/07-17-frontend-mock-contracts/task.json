@@ -60,7 +60,8 @@
     "07-22-mock-memory-mutation-ui",
     "07-22-mock-memory-organizer-ui",
     "07-22-mock-cron-task-ui",
-    "07-23-mock-cron-log-ui"
+    "07-23-mock-cron-log-ui",
+    "07-23-mock-app-settings-ui"
   ],
   "parent": "07-16-multi-model-agent-app",
   "relatedFiles": [

@@ -1,0 +1,47 @@
+{
+  "id": "mock-app-settings-ui",
+  "name": "mock-app-settings-ui",
+  "title": "Mock App Settings and Updates",
+  "description": "Add deterministic Mock theme, language, general, about, version, and application update settings without host or network side effects.",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-app-settings-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-23",
+  "completedAt": null,
+  "branch": "feat/mock-app-settings-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/appSettings.ts",
+    "src/contracts/AppSettingsService.ts",
+    "src/contracts/AppUpdateService.ts",
+    "src/mocks/MockAppSettingsStore.ts",
+    "src/services/MockAppSettingsService.ts",
+    "src/services/MockAppUpdateService.ts",
+    "src/features/app-settings/"
+  ],
+  "notes": "S01 remains Mock/session-only. Theme changes the current document marker only; language/general settings and update check/download do not touch the host, network, persistence, or install boundary.",
+  "meta": {
+    "roadmap_id": "S01",
+    "depends_on": [
+      "F05",
+      "F06"
+    ],
+    "unlocks": [
+      "S02",
+      "I01"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock app settings and updates",
+    "required_trailer": "Task-Id: S01"
+  }
+}

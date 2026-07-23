@@ -34,6 +34,8 @@ import type { MemoryMutationService } from '../contracts/MemoryMutationService';
 import type { MemoryOrganizerService } from '../contracts/MemoryOrganizerService';
 import type { CronTaskService } from '../contracts/CronTaskService';
 import type { CronRunService } from '../contracts/CronRunService';
+import type { AppSettingsService } from '../contracts/AppSettingsService';
+import type { AppUpdateService } from '../contracts/AppUpdateService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -70,6 +72,8 @@ import { MockMemoryMutationService } from '../services/MockMemoryMutationService
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { MockCronTaskService } from '../services/MockCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
+import { MockAppSettingsService } from '../services/MockAppSettingsService';
+import { MockAppUpdateService } from '../services/MockAppUpdateService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -85,6 +89,7 @@ import { MockMcpServerStore } from '../mocks/MockMcpServerStore';
 import { MockSkillLibraryStore } from '../mocks/MockSkillLibraryStore';
 import { MockMemoryStore } from '../mocks/MockMemoryStore';
 import { MockCronTaskStore } from '../mocks/MockCronTaskStore';
+import { MockAppSettingsStore } from '../mocks/MockAppSettingsStore';
 
 export interface AppServices {
   health: HealthService;
@@ -122,6 +127,8 @@ export interface AppServices {
   memoryOrganizer: MemoryOrganizerService;
   cronTasks: CronTaskService;
   cronRuns: CronRunService;
+  appSettings: AppSettingsService;
+  appUpdates: AppUpdateService;
   platform: PlatformPort;
 }
 
@@ -137,6 +144,7 @@ export function createAppServices(
   const skillLibraryStore = new MockSkillLibraryStore();
   const memoryStore = new MockMemoryStore();
   const cronTaskStore = new MockCronTaskStore(runtime);
+  const appSettingsStore = new MockAppSettingsStore(runtime);
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -233,6 +241,14 @@ export function createAppServices(
     conversationCatalogService,
     chatComposerService,
   );
+  const appSettingsService: AppSettingsService = new MockAppSettingsService(
+    runtime,
+    appSettingsStore,
+  );
+  const appUpdateService: AppUpdateService = new MockAppUpdateService(
+    runtime,
+    appSettingsStore,
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -274,6 +290,8 @@ export function createAppServices(
     memoryOrganizer: memoryOrganizerService,
     cronTasks: cronTaskService,
     cronRuns: cronRunService,
+    appSettings: appSettingsService,
+    appUpdates: appUpdateService,
     platform: platformPort,
   };
 }
