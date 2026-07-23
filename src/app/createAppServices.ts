@@ -33,6 +33,7 @@ import type { MemoryBrowserService } from '../contracts/MemoryBrowserService';
 import type { MemoryMutationService } from '../contracts/MemoryMutationService';
 import type { MemoryOrganizerService } from '../contracts/MemoryOrganizerService';
 import type { CronTaskService } from '../contracts/CronTaskService';
+import type { CronRunService } from '../contracts/CronRunService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -68,6 +69,7 @@ import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { MockCronTaskService } from '../services/MockCronTaskService';
+import { MockCronRunService } from '../services/MockCronRunService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -119,6 +121,7 @@ export interface AppServices {
   memoryMutation: MemoryMutationService;
   memoryOrganizer: MemoryOrganizerService;
   cronTasks: CronTaskService;
+  cronRuns: CronRunService;
   platform: PlatformPort;
 }
 
@@ -224,6 +227,12 @@ export function createAppServices(
     providerModelStore,
   );
   const cronTaskService: CronTaskService = new MockCronTaskService(runtime, cronTaskStore);
+  const cronRunService: CronRunService = new MockCronRunService(
+    runtime,
+    cronTaskStore,
+    conversationCatalogService,
+    chatComposerService,
+  );
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -264,6 +273,7 @@ export function createAppServices(
     memoryMutation: memoryMutationService,
     memoryOrganizer: memoryOrganizerService,
     cronTasks: cronTaskService,
+    cronRuns: cronRunService,
     platform: platformPort,
   };
 }

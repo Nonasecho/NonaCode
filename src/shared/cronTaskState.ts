@@ -31,6 +31,7 @@ export interface CronTaskState {
   deleteTask(taskId: string): Promise<boolean>;
   setTaskEnabled(taskId: string, enabled: boolean): Promise<boolean>;
   retryTaskOperation(taskId: string): Promise<boolean>;
+  reconcileSnapshot?(snapshot: CronTaskSnapshot): void;
   clearLoadError(): void;
   clearCreateError(): void;
   clearTaskError(taskId: string): void;

@@ -1,0 +1,46 @@
+{
+  "id": "mock-cron-log-ui",
+  "name": "mock-cron-log-ui",
+  "title": "Mock Cron logs results failures and prompt handoff",
+  "description": "Add deterministic Mock Cron run history, bounded results and failures, retry, finite-run consumption, and Prompt handoff into the Workbench.",
+  "status": "in_progress",
+  "dev_type": "frontend",
+  "scope": "mock-cron-log-ui",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-23",
+  "completedAt": null,
+  "branch": "feat/mock-cron-log-ui",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    "src/domain/cronRun.ts",
+    "src/domain/cronRunPresentation.ts",
+    "src/contracts/CronRunService.ts",
+    "src/mocks/MockCronTaskStore.ts",
+    "src/mocks/fixtures/cronRunFixtures.ts",
+    "src/services/MockCronRunService.ts",
+    "src/features/cron/"
+  ],
+  "notes": "N02 extends N01 without real scheduling or execution. Logs/results/prompt handoff are simulated; host, network, and model execution remain disabled.",
+  "meta": {
+    "roadmap_id": "N02",
+    "depends_on": [
+      "N01",
+      "C01"
+    ],
+    "unlocks": [
+      "S01"
+    ],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "feat(frontend): add mock cron logs and handoff",
+    "required_trailer": "Task-Id: N02"
+  }
+}

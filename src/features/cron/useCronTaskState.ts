@@ -118,6 +118,15 @@ export function useCronTaskState(
     setSelectedTaskId(taskId);
   }, []);
 
+  const reconcileSnapshot = useCallback((next: CronTaskSnapshot) => {
+    if (!activeRef.current) return;
+    controller.cancelLoad();
+    loadTokenRef.current = null;
+    setLoading(false);
+    commitSnapshot(next);
+    setShowingRetainedData(false);
+  }, [commitSnapshot, controller]);
+
   const createTask = useCallback(async (draft: CronTaskDraft, enabled: boolean): Promise<boolean> => {
     const current = snapshotRef.current;
     if (!activeRef.current || !current || membershipPendingRef.current || createTokenRef.current) return false;
@@ -364,6 +373,7 @@ export function useCronTaskState(
     deleteTask,
     setTaskEnabled,
     retryTaskOperation,
+    reconcileSnapshot,
     clearLoadError: () => setLoadError(null),
     clearCreateError: () => setCreateError(null),
     clearTaskError,

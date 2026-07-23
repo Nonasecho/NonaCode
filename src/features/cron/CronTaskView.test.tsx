@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 
 import { CRON_TASK_CAPABILITIES, type CronTaskDraft } from '../../domain/cronTask';
+import { createCronRunFixture } from '../../mocks/fixtures/cronRunFixtures';
 import { createCronTaskFixture } from '../../mocks/fixtures/cronTaskFixtures';
+import type { CronRunState } from '../../shared/cronRunState';
 import type { CronTaskState } from '../../shared/cronTaskState';
 import { CronTaskView } from './CronTaskView';
 
@@ -106,6 +108,87 @@ describe('CronTaskView', () => {
     expect(state.deleteTask).toHaveBeenCalledWith('cron-workspace-check');
   });
 
+  it('runs the selected task, filters history, and renders bounded results and logs', () => {
+    const state = cronState();
+    const runState = cronRunState();
+    render(<CronTaskView state={state} runState={runState} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '模拟运行 Cron 任务' }));
+    expect(runState.runTask).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'cron-workspace-check' }),
+      state.snapshot?.catalogRevision,
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: '运行状态筛选' }), {
+      target: { value: 'failed' },
+    });
+    expect(runState.setStatusFilter).toHaveBeenCalledWith('failed');
+    expect(screen.getByText('Mock Bash action completed in 18 ms.')).toBeInTheDocument();
+    expect(screen.getByText(/Mock Bash action completed without host execution/)).toBeInTheDocument();
+    expect(screen.getByText(/cron-run-bash-1/)).toHaveClass('break-all');
+  });
+
+  it('routes failed retry and successful Prompt handoff through run state', () => {
+    const fixture = createCronTaskFixture();
+    const http = fixture.tasks.find((task) => task.id === 'cron-http-summary');
+    if (!http) throw new Error('Expected HTTP task');
+    http.enabled = true;
+    http.nextRunAt = '2026-07-18T09:15:00.000Z';
+    const httpState = cronState({ snapshot: fixture, selectedTaskId: http.id });
+    const httpRuns = cronRunState();
+    const { rerender } = render(<CronTaskView state={httpState} runState={httpRuns} />);
+    fireEvent.click(screen.getByRole('button', { name: '重试运行' }));
+    expect(httpRuns.retryRun).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'cron-run-http-1', status: 'failed' }),
+      expect.objectContaining({ id: http.id }),
+      fixture.catalogRevision,
+    );
+    expect(screen.getByText(/without contacting the configured endpoint/)).toBeInTheDocument();
+
+    const promptState = cronState({ selectedTaskId: 'cron-prompt-review' });
+    const promptRuns = cronRunState();
+    rerender(<CronTaskView state={promptState} runState={promptRuns} />);
+    fireEvent.click(screen.getByRole('button', { name: '发送到工作台' }));
+    expect(promptRuns.handoffRun).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'cron-run-prompt-1', status: 'succeeded' }),
+    );
+  });
+
+  it('covers run loading, retained error, empty, pending, and scoped operation errors', () => {
+    const state = cronState();
+    const loading = cronRunState({ snapshot: null, loading: true });
+    const { rerender } = render(<CronTaskView state={state} runState={loading} />);
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('正在加载运行历史');
+
+    const retained = cronRunState({
+      loadError: 'Cron 运行历史暂时无法读取',
+      showingRetainedData: true,
+      operations: {
+        'cron-workspace-check': {
+          pendingAction: 'run',
+          error: null,
+          retryAvailable: false,
+        },
+      },
+    });
+    rerender(<CronTaskView state={state} runState={retained} />);
+    expect(screen.getByText(/当前显示上次成功的运行历史/)).toBeInTheDocument();
+    expect(screen.getByText('正在模拟运行')).toBeInTheDocument();
+
+    const failed = cronRunState({
+      operations: {
+        'cron-workspace-check': {
+          pendingAction: null,
+          error: 'Cron 运行服务暂时不可用，请重试',
+          retryAvailable: false,
+        },
+      },
+    });
+    rerender(<CronTaskView state={state} runState={failed} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Cron 运行服务暂时不可用');
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '关闭' }));
+    expect(failed.clearOperation).toHaveBeenCalledWith('cron-workspace-check');
+  });
+
   it('covers loading, no-data error, empty, retained error, exhausted, and long-content states', () => {
     const { rerender } = render(<CronTaskView state={cronState({ snapshot: null, loading: false })} />);
     expect(screen.getByRole('status')).toHaveTextContent('正在加载 Cron 任务');
@@ -166,6 +249,28 @@ function cronState(overrides: Partial<CronTaskState> = {}): CronTaskState {
     clearCreateError: vi.fn(),
     clearTaskError: vi.fn(),
     clearFeedback: vi.fn(),
+    ...overrides,
+  };
+}
+
+function cronRunState(overrides: Partial<CronRunState> = {}): CronRunState {
+  return {
+    snapshot: createCronRunFixture(),
+    statusFilter: null,
+    loading: false,
+    loadError: null,
+    showingRetainedData: false,
+    operations: {},
+    feedback: null,
+    handoffReceipt: null,
+    refresh: vi.fn().mockResolvedValue(true),
+    setStatusFilter: vi.fn(),
+    runTask: vi.fn().mockResolvedValue(true),
+    retryRun: vi.fn().mockResolvedValue(true),
+    handoffRun: vi.fn().mockResolvedValue(true),
+    clearOperation: vi.fn(),
+    clearFeedback: vi.fn(),
+    clearHandoffReceipt: vi.fn(),
     ...overrides,
   };
 }

@@ -33,9 +33,9 @@ export interface CronTaskCapabilities {
   hostExecution: 'disabled';
   networkAccess: 'disabled';
   modelExecution: 'disabled';
-  logs: 'deferred';
-  results: 'deferred';
-  promptHandoff: 'deferred';
+  logs: 'simulated';
+  results: 'simulated';
+  promptHandoff: 'simulated';
 }
 
 export interface CronBashAction {
@@ -150,9 +150,9 @@ export const CRON_TASK_CAPABILITIES: CronTaskCapabilities = Object.freeze({
   hostExecution: 'disabled',
   networkAccess: 'disabled',
   modelExecution: 'disabled',
-  logs: 'deferred',
-  results: 'deferred',
-  promptHandoff: 'deferred',
+  logs: 'simulated',
+  results: 'simulated',
+  promptHandoff: 'simulated',
 });
 
 export function normalizeCronExpression(value: string): string {

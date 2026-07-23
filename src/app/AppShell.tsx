@@ -160,6 +160,7 @@ import { ExecutionCoordinationController } from '../features/execution-coordinat
 import { ExecutionCoordinationView } from '../features/execution-coordination/ExecutionCoordinationView';
 import { SettingsSectionTabs } from '../features/settings/SettingsSectionTabs';
 import { useCronTaskState } from '../features/cron/useCronTaskState';
+import { useCronRunState } from '../features/cron/useCronRunState';
 import { CronTaskView } from '../features/cron/CronTaskView';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
@@ -326,6 +327,7 @@ export function AppShell({ services }: { services: AppServices }) {
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
+  const cronHandoffProcessingRef = useRef<string | null>(null);
   const selectedPipelineIdRef = useRef<string | null>(null);
   const selectedFilePathRef = useRef<string | null>(null);
   const workspaceOperationRef = useRef(false);
@@ -460,6 +462,15 @@ export function AppShell({ services }: { services: AppServices }) {
     services.platform.confirm,
     activeView === 'settings' && settingsSection === 'cron',
   );
+  const cronRunState = useCronRunState(
+    services.cronRuns,
+    activeView === 'settings' && settingsSection === 'cron',
+    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
+    activeConversationId,
+    (snapshot) => cronTaskState.reconcileSnapshot?.(snapshot),
+  );
+  const cronRunHandoffReceipt = cronRunState.handoffReceipt;
+  const clearCronRunHandoffReceipt = cronRunState.clearHandoffReceipt;
   const clawHubState = useClawHubState(
     services.clawHub,
     services.platform.confirm,
@@ -3247,6 +3258,38 @@ export function AppShell({ services }: { services: AppServices }) {
     }
   }, [activeView, cancelAgentSettingsWork, cancelExecutionCoordinationWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
 
+  useEffect(() => {
+    const receipt = cronRunHandoffReceipt;
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!receipt || !workspacePath || receipt.workspacePath !== workspacePath) {
+      if (receipt && receipt.workspacePath !== workspacePath) {
+        cronHandoffProcessingRef.current = null;
+        clearCronRunHandoffReceipt();
+      }
+      return;
+    }
+    const receiptKey = `${receipt.run.id}:${receipt.messageId}`;
+    if (cronHandoffProcessingRef.current === receiptKey) return;
+    cronHandoffProcessingRef.current = receiptKey;
+    void (async () => {
+      try {
+        setLocatedHistorySegment(null);
+        navigateToView('workbench');
+        setActiveConversationId(receipt.conversationId);
+        await refreshConversations(workspacePath);
+        if (activeWorkspacePathRef.current === workspacePath) {
+          setActiveConversationId(receipt.conversationId);
+          setTranscriptRefreshVersion((version) => version + 1);
+        }
+      } finally {
+        if (cronHandoffProcessingRef.current === receiptKey) {
+          cronHandoffProcessingRef.current = null;
+          clearCronRunHandoffReceipt();
+        }
+      }
+    })();
+  }, [clearCronRunHandoffReceipt, cronRunHandoffReceipt, navigateToView, refreshConversations]);
+
   const toggleHeaderSearch = useCallback(() => {
     if (activeView !== 'workbench') navigateToView('workbench');
     toggleHistorySearch();
@@ -3600,7 +3643,7 @@ export function AppShell({ services }: { services: AppServices }) {
                 className={`${settingsSection === 'cron' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}
                 hidden={settingsSection !== 'cron'}
               >
-                <CronTaskView state={cronTaskState} />
+                <CronTaskView state={cronTaskState} runState={cronRunState} />
               </div>
             </div>
           ) : activeView === 'files' ? (

@@ -19,7 +19,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 - MCP Hub and MCP Server management are application-scoped Mock session surfaces. Hub owns deterministic discovery and simulated installation; Servers own explicit CRUD, lifecycle, checks, diagnostics, and tool discovery. Neither performs host/network work or persistence.
 - Skills is an application-scoped Mock workspace with a canonical K01/K03 library and sibling K02 ClawHub catalog. K03 adds simulated authoring, active validation, in-memory package artifacts, confirmed deletion, and a typed bridge to workspace Stage bindings. All remain session-only with no filesystem/network/host package execution or persistence.
 - Memory is a workspace-aware Mock browser, mutation, and Organizer surface over one canonical global plus project store. Y01 owns deterministic browse/read, Y02 adds ordinary mutations through a separate port, and Y03 adds settings, dynamic quota, deterministic run/history/review/apply, history clear, and canonical Memory clear through `MemoryOrganizerService`; storage, persistence, Tauri, and IPC remain absent.
-- Cron is an application-scoped Mock Settings surface for five-field UTC bash/http/prompt task configuration, finite/unlimited remaining runs, revisioned CRUD, and enablement. N01 registers no timer and performs no host/network/model execution; logs, results, failures, remaining-run consumption, and prompt handoff remain deferred to N02.
+- Cron is an application-scoped Mock Settings surface for five-field UTC bash/http/prompt task configuration, finite/unlimited remaining runs, revisioned CRUD, enablement, and N02 session-only run history. N01/N02 register no timer and perform no host/network/model execution; N02 simulates bounded logs/results/failures, finite-run consumption, retry, and Prompt handoff through Conversation Catalog + Chat Composer without assistant streaming or persistence.
 
 ## Guidelines Index
 
@@ -40,7 +40,7 @@ The product frontend now exists under `src/` as a React 19 + TypeScript + Vite a
 | [ClawHub Contract](./clawhub-contract.md) | Application-scoped catalog/detail/install/update/conflict flows over the canonical Skill library | Active |
 | [Memory Browser Contract](./memory-browser-contract.md) | Workspace-aware browse/read plus separate Mock mutation port, revisions, conflict traces, retries, and stale-result handling | Active |
 | [Memory Organizer Contract](./memory-organizer-contract.md) | Separate Mock Organizer port, live Model projection, settings, quota, runs/history, atomic apply, clears, reset, and mounted UI state | Active |
-| [Cron Task Management Contract](./cron-task-contract.md) | Application-scoped five-field UTC task configuration, target revisions, CRUD/enablement, privacy, Settings integration, and no-execution boundary | Active |
+| [Cron Task and Run Management Contract](./cron-task-contract.md) | Application-scoped UTC task configuration plus deterministic Mock run history/retry/handoff, revisions, privacy, Settings integration, and no-host-execution boundary | Active |
 | [Pipeline Ledger Contract](./pipeline-ledger-contract.md) | Typed ledger commands, mapping, workflow, and race handling | Active |
 | [Pipeline List and Detail Contract](./pipeline-list-detail-contract.md) | Adapter capability, Mock fixtures, selection races, and Stage timeline | Active |
 | [Pipeline Lifecycle Contract](./pipeline-lifecycle-contract.md) | Mock review/reject/retry/complete/apply state, atomic projections, and no-write Apply boundary | Active |

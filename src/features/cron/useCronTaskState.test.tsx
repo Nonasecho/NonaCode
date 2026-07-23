@@ -173,9 +173,9 @@ describe('useCronTaskState', () => {
         hostExecution: 'disabled',
         networkAccess: 'disabled',
         modelExecution: 'disabled',
-        logs: 'deferred',
-        results: 'deferred',
-        promptHandoff: 'deferred',
+        logs: 'simulated',
+        results: 'simulated',
+        promptHandoff: 'simulated',
       },
       tasks: [],
     })));

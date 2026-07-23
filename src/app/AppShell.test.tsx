@@ -1623,6 +1623,37 @@ describe('AppShell', () => {
     for (const mutation of unrelatedMutations) expect(mutation).not.toHaveBeenCalled();
   });
 
+  it('hands a successful Prompt run into the Workbench without starting assistant streaming', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const handoff = vi.spyOn(services.cronRuns, 'handoff');
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Cron 任务' }));
+    const cronPanel = await screen.findByRole('tabpanel', { name: 'Cron 任务' });
+    fireEvent.click(within(cronPanel).getByRole('button', { name: /Review prompt handoff/ }));
+    const handoffButton = await within(cronPanel).findByRole('button', { name: '发送到工作台' });
+    await waitFor(() => expect(handoffButton).toBeEnabled());
+    fireEvent.click(handoffButton);
+
+    await waitFor(() => expect(handoff).toHaveBeenCalledTimes(1));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(startResponse).not.toHaveBeenCalled();
+    expect(await screen.findByRole('textbox', { name: '消息内容' })).toBeInTheDocument();
+    expect(sendMessage.mock.calls[0][0].content)
+      .toBe('Review the current workspace changes and summarize unresolved risks.');
+    await waitFor(() => expect(handoff).toHaveBeenCalledTimes(1));
+  });
+
   it('isolates an Agent catalog error from the Provider tab and retries only the Agent read', async () => {
     const services = createAppServices({
       dataSource: 'mock',

@@ -6,6 +6,7 @@ import {
   createCronTaskUpdateInput,
   type CronTaskDraft,
 } from '../domain/cronTask';
+import { createCronRunInput, createCronRunRetryInput } from '../domain/cronRun';
 import { AppError } from '../shared/types';
 import { MockCronTaskStore } from './MockCronTaskStore';
 import { ScenarioRuntime } from './scenarioRuntime';
@@ -162,5 +163,145 @@ describe('MockCronTaskStore', () => {
       expect(cause).toBeInstanceOf(AppError);
       expect(cause).toMatchObject({ code: 'NOT_FOUND' });
     }
+  });
+
+  it('commits a run and finite remaining-run consumption atomically', () => {
+    const runtime = new ScenarioRuntime();
+    const store = new MockCronTaskStore(runtime);
+    const task = store.read().tasks.find((candidate) => candidate.id === 'cron-workspace-check');
+    if (!task) throw new Error('Expected Bash task');
+    const input = createCronRunInput(task, 1);
+    const transaction = store.beginRun(input, 'run-operation-1', 'cron-run-new-1', NOW);
+    const result = store.completeRun(transaction, NOW, 18);
+    const updated = result.taskSnapshot.tasks.find((candidate) => candidate.id === task.id);
+    expect(result.run).toMatchObject({ status: 'succeeded', taskId: task.id, attempt: 2 });
+    expect(updated).toMatchObject({ remainingRuns: 5, revision: 2, enabled: true });
+    expect(result.history.historyRevision).toBe(2);
+    expect(store.readRuns().runs[0].id).toBe('cron-run-new-1');
+  });
+
+  it('commits the final simulated failure, auto-disables the task, and rejects exhausted retry', () => {
+    const runtime = new ScenarioRuntime();
+    const store = new MockCronTaskStore(runtime);
+    const bash = store.read().tasks.find((candidate) => candidate.id === 'cron-workspace-check');
+    if (!bash) throw new Error('Expected Bash task');
+    const updated = store.completeUpdate(
+      store.beginUpdate(createCronTaskUpdateInput(bash, 1, {
+        name: bash.name,
+        description: bash.description,
+        cronExpression: bash.cronExpression,
+        remainingRuns: 1,
+        action: {
+          kind: 'http',
+          method: 'POST',
+          url: 'https://fixtures.invalid/final',
+          headers: [],
+          body: null,
+        },
+      }), 'prepare-final-run'),
+      NOW,
+      new Date(runtime.now()),
+    );
+    const runnable = updated.snapshot.tasks.find((candidate) => candidate.id === bash.id);
+    if (!runnable) throw new Error('Expected prepared task');
+    const failed = store.completeRun(
+      store.beginRun(createCronRunInput(runnable, 1), 'final-run', 'cron-run-final', NOW),
+      NOW,
+      24,
+    );
+    const exhausted = failed.taskSnapshot.tasks.find((candidate) => candidate.id === bash.id);
+    expect(failed.run.status).toBe('failed');
+    expect(exhausted).toMatchObject({ remainingRuns: 0, enabled: false, nextRunAt: null, revision: 3 });
+    if (!exhausted) throw new Error('Expected exhausted task');
+    const historyBefore = store.readRuns();
+    expect(() => store.beginRun(
+      createCronRunRetryInput(exhausted, 1, failed.run.id),
+      'exhausted-retry',
+      'cron-run-exhausted-retry',
+      NOW,
+    )).toThrow('disabled');
+    expect(store.readRuns()).toEqual(historyBefore);
+  });
+
+  it('records simulated HTTP failure, retries by relation, and rolls back infrastructure failures', () => {
+    const runtime = new ScenarioRuntime();
+    const store = new MockCronTaskStore(runtime);
+    const http = store.read().tasks.find((candidate) => candidate.id === 'cron-http-summary');
+    if (!http) throw new Error('Expected HTTP task');
+    const enabled = store.completeEnablement(
+      store.beginEnablement(createCronTaskTargetInput('enable', http, 1), 'enable-http'),
+      NOW,
+      new Date(runtime.now()),
+    ).snapshot.tasks.find((candidate) => candidate.id === http.id);
+    if (!enabled) throw new Error('Expected enabled HTTP task');
+    const firstInput = createCronRunInput(enabled, 1);
+    const first = store.completeRun(store.beginRun(firstInput, 'run-http', 'cron-run-http-2', NOW), NOW, 24);
+    expect(first.run).toMatchObject({ status: 'failed', failure: { retryable: true } });
+    const retryInput = createCronRunRetryInput(
+      first.taskSnapshot.tasks.find((candidate) => candidate.id === enabled.id)!,
+      1,
+      first.run.id,
+    );
+    const retried = store.completeRun(store.beginRun(retryInput, 'retry-http', 'cron-run-http-3', NOW), NOW, 24);
+    expect(retried.run).toMatchObject({ trigger: 'retry', retryOf: first.run.id, status: 'failed', attempt: 3 });
+
+    const current = store.read().tasks.find((candidate) => candidate.id === enabled.id)!;
+    const pending = store.beginRun(createCronRunInput(current, 1), 'run-http-failure', 'cron-run-http-4', NOW);
+    runtime.injectError('unused', new Error('not used'));
+    store.rollbackRun(pending);
+    expect(store.readRuns().runs.some((run) => run.id === 'cron-run-http-4')).toBe(false);
+    expect(store.read().tasks.find((candidate) => candidate.id === enabled.id)?.remainingRuns).toBeNull();
+  });
+
+  it('marks the Prompt fixture as handed off exactly once', () => {
+    const store = new MockCronTaskStore(new ScenarioRuntime());
+    const transaction = store.beginHandoff({
+      action: 'handoff',
+      runId: 'cron-run-prompt-1',
+      expectedHistoryRevision: 1,
+      workspacePath: '/mock/workspace',
+      conversationId: null,
+    }, 'handoff-1');
+    const result = store.completeHandoff(transaction, {
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-architecture',
+      messageId: 'message-user-1',
+      acceptedAt: NOW,
+    });
+    expect(result.run.handoff).toMatchObject({ conversationId: 'conversation-architecture' });
+    expect(() => store.beginHandoff({
+      action: 'handoff',
+      runId: 'cron-run-prompt-1',
+      expectedHistoryRevision: 2,
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-architecture',
+    }, 'handoff-2')).toThrow('already handed off');
+  });
+
+  it('rejects a handoff when history changes while the external composition is pending', () => {
+    const store = new MockCronTaskStore(new ScenarioRuntime());
+    const handoff = store.beginHandoff({
+      action: 'handoff',
+      runId: 'cron-run-prompt-1',
+      expectedHistoryRevision: 1,
+      workspacePath: '/mock/workspace',
+      conversationId: null,
+    }, 'handoff-stale');
+    const task = store.read().tasks.find((candidate) => candidate.id === 'cron-workspace-check');
+    if (!task) throw new Error('Expected Bash task');
+    store.completeRun(
+      store.beginRun(createCronRunInput(task, 1), 'parallel-run', 'cron-run-parallel', NOW),
+      NOW,
+      18,
+    );
+
+    expect(() => store.completeHandoff(handoff, {
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-architecture',
+      messageId: 'message-user-stale',
+      acceptedAt: NOW,
+    })).toThrow('history revision is stale');
+    store.rollbackHandoff(handoff);
+    expect(store.readRuns().runs.find((run) => run.id === 'cron-run-prompt-1')?.handoff).toBeNull();
   });
 });

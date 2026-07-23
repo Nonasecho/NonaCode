@@ -34,6 +34,7 @@ import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { MockCronTaskService } from '../services/MockCronTaskService';
+import { MockCronRunService } from '../services/MockCronRunService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -45,6 +46,7 @@ import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { createClawHubMutationInput } from '../domain/clawHub';
 import { createMemoryBrowseInput, createMemoryCreateInput, createMemoryReadInput } from '../domain/memory';
 import { createCronTaskCreateInput, type CronTaskDraft } from '../domain/cronTask';
+import { createCronRunHandoffInput, createCronRunInput } from '../domain/cronRun';
 
 describe('createAppServices', () => {
   let originalTauri: unknown;
@@ -105,6 +107,7 @@ describe('createAppServices', () => {
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
+    expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -155,6 +158,7 @@ describe('createAppServices', () => {
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
+    expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -183,6 +187,7 @@ describe('createAppServices', () => {
     expect(services.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
+    expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
@@ -217,6 +222,48 @@ describe('createAppServices', () => {
     await expect(first.cronTasks.load()).resolves.toEqual(firstInitial);
     await expect(second.cronTasks.load()).resolves.toEqual(secondInitial);
     expect(runtime.getEvents()).toContain('cronTask.create');
+  });
+
+  it('shares Cron task consumption and Prompt handoff with the canonical Chat source without streaming', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const taskSnapshot = await services.cronTasks.load();
+    const bash = taskSnapshot.tasks.find((task) => task.id === 'cron-workspace-check');
+    if (!bash) throw new Error('Expected Bash task');
+
+    const run = await services.cronRuns.run(createCronRunInput(bash, taskSnapshot.catalogRevision));
+    await expect(services.cronTasks.load()).resolves.toMatchObject({
+      tasks: expect.arrayContaining([
+        expect.objectContaining({ id: bash.id, revision: 2, remainingRuns: 5 }),
+      ]),
+    });
+
+    const handoff = await services.cronRuns.handoff(createCronRunHandoffInput(
+      'cron-run-prompt-1',
+      run.history.historyRevision,
+      '/mock/workspace',
+      'conversation-architecture',
+    ));
+    const transcript = await services.chatTranscript.listMessages(chatTranscriptInput(
+      handoff.workspacePath,
+      handoff.conversationId,
+      null,
+      50,
+    ));
+    expect(transcript.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: handoff.messageId,
+        role: 'user',
+        content: 'Review the current workspace changes and summarize unresolved risks.',
+      }),
+    ]));
+    expect(startResponse).not.toHaveBeenCalled();
   });
 
   it('shares one canonical Memory store across browse, mutation, and Organizer per composition', async () => {
