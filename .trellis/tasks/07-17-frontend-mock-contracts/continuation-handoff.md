@@ -1,7 +1,7 @@
 # Frontend Mock Roadmap Continuation Handoff
 
 > Prepared: 2026-07-23
-> Resume point: after N02 completion, fast-forward merge, and archive; S01 is the next child
+> Resume point: after S01 completion, fast-forward merge, and archive; S02 is the next child
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
@@ -169,17 +169,38 @@
   from the repository; the default and node TypeScript checks passed.
 - The post-merge full regression passed 176 files / 1143 tests, and the
   production build passed.
+- S01 `Mock theme/language/general/about/app update settings` is complete and
+  fast-forward merged to `master`.
+- S01 feature commit:
+  `9c0648e1d08dab15d8d2468c69664f26b75dfa6a`.
+- S01 archive commit:
+  `7f7c4d57a6897a4decce9ff2ac0392afdf3d0628`.
+- S01 archive:
+  `.trellis/tasks/archive/2026-07/07-23-mock-app-settings-ui/`.
+- S01 final gates passed: affected 12 files / 154 tests, full 184 files / 1180
+  tests, hardcoding 1 baseline / 0 new / 0 stale, both existing TypeScript
+  configurations, production build with 4376 transformed modules, Mock-backed
+  Tauri debug no-bundle, task validation, `git diff --check`, and fresh Chrome
+  151 at exact 1440x900 and 1024x768 viewports. Browser evidence covered
+  keyboard App-tab entry, theme/language/general changes, deterministic update
+  check/download, navigation retention, dark projection across Cron, zero root
+  horizontal overflow, zero overlapping/unnamed/overflowing controls, and zero
+  application errors. The planned `tsconfig.tauri.json` command remains
+  unavailable because that file is absent; the default and node TypeScript
+  checks passed.
+- The post-merge full regression passed 184 files / 1180 tests, and the
+  production build passed.
 - This document is now the authoritative persisted continuation count after
-  N02. The next `/goal` child is S01.
+  S01. The next `/goal` child is S02.
 - Trellis parent child progress is internal artifact progress; it is not the
   approved 43-task roadmap denominator.
-- The session-end push publishes the N02 feature, archive, continuation, and
+- The session-end push publishes the S01 feature, archive, continuation, and
   journal commits together. A continuation machine should verify that
-  `origin/master` contains the N02 hashes above before starting S01.
+  `origin/master` contains the S01 hashes above before starting S02.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After N02, 40 are complete and 3 remain.
+The approved scope is 43 atomic tasks. After S01, 41 are complete and 2 remain.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -193,17 +214,17 @@ The approved scope is 43 atomic tasks. After N02, 40 are complete and 3 remain.
 | Skills | K01-K03 | 3 |
 | Memory | Y01-Y03 | 3 |
 | Cron | N01, N02 | 2 |
-| Total |  | 40 |
+| Application settings | S01 | 1 |
+| Total |  | 41 |
 
 `T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
 part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
 Remote WebUI, remote workspace, or reconnect placeholders.
 
-## Remaining 3 Tasks
+## Remaining 2 Tasks
 
 | ID | Deliverable | Branch | Depends |
 |---|---|---|---|
-| S01 | Mock theme/language/general/about/app update settings | `feat/mock-app-settings-ui` | F05, F06 |
 | S02 | Mock System Tools and Hooks settings | `feat/mock-system-tools-hooks-ui` | F03, F06, C06 |
 | I01 | Final public-surface coverage/hardcoding/desktop acceptance | `test/frontend-mock-surface-acceptance` | All included feature tasks |
 
@@ -212,12 +233,11 @@ Remote WebUI, remote workspace, or reconnect placeholders.
 Use this conservative sequence to minimize shared AppShell/Settings churn:
 
 ```text
-S01 -> S02
-I01
+S02 -> I01
 ```
 
-The dependency-ready roots are S01 and S02. The persisted recommendation and
-next `/goal` child is S01. Create and activate it through the normal Trellis
+The dependency-ready root is S02. The persisted recommendation and next
+`/goal` child is S02. Create and activate it through the normal Trellis
 lifecycle before implementation.
 
 For every remaining child, retain the roadmap discipline: one independently
