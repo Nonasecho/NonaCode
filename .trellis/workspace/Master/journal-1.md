@@ -1087,3 +1087,53 @@ Completed and ff-only merged N02 with deterministic Cron run history, finite-run
 ### Next Steps
 
 - None - task complete
+
+
+## Session 32: Complete S01 mock app settings and updates
+
+**Date**: 2026-07-23
+**Task**: Complete S01 mock app settings and updates
+**Branch**: `master`
+
+### Summary
+
+Completed and ff-only merged S01 with deterministic Mock application settings and update flows, passed full quality and browser gates, archived the task, and advanced the authoritative 43-task roadmap to 41/43 with S02 next.
+
+### Main Changes
+
+- Added typed application settings/update contracts, one canonical session Mock
+  store, deterministic services, optimistic revisions, validation, and safe
+  retry/cancellation behavior without OS, network, persistence, or install work.
+- Added the App Settings tab, theme/language/general controls, about/version and
+  update states, root theme/language projection, shared service composition,
+  responsive dark styling, and AppShell integration.
+- Added executable frontend contract guidance plus reproducible Chrome evidence,
+  then fast-forward merged feature commit `9c0648e`, archived S01 in `7f7c4d5`,
+  and advanced the authoritative continuation to 41/43.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9c0648e1d08dab15d8d2468c69664f26b75dfa6a` | (see git log) |
+
+### Testing
+
+- Affected S01 suite passed 12 files / 154 tests; full Vitest passed 184 files /
+  1180 tests before and after merge.
+- Hardcoding, both existing TypeScript projects, production build (4376
+  modules), Mock-backed Tauri debug no-bundle, task validation, and
+  `git diff --check` passed. The planned `tsconfig.tauri.json` is absent from the
+  repository and its literal command reports TS5058.
+- Fresh Chrome 151 passed at exact 1440x900 and 1024x768 with keyboard App-tab
+  entry, settings/update workflows, navigation retention, zero root overflow,
+  zero overlapping/unnamed/overflowing controls, and zero application errors.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Continue with S02 `Mock System Tools and Hooks settings`, then complete I01
+  final public-surface and desktop acceptance.
