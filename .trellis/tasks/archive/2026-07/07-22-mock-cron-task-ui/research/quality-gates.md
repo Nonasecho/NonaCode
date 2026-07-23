@@ -28,6 +28,12 @@ Vite emitted its existing large-chunk advisory; it is a warning only and did not
 fail the build. The Tauri bundle identifier advisory is likewise pre-existing and
 non-blocking.
 
+## Post-Merge Verification
+
+- Full post-merge regression: **172 files / 1115 tests passed**.
+- `pnpm build`: passed; Vite production bundle generated successfully.
+- Feature commit diff hygiene: passed; `git diff --check` reported no errors.
+
 ## Browser Gate
 
 Fresh Chrome evidence for both required viewports is recorded in
