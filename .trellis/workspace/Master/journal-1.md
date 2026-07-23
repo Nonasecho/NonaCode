@@ -1021,3 +1021,36 @@ Delivered deterministic Mock Memory Organizer settings, quota, manual run/histor
 
 - Pause after Y03. N01 `Mock Cron bash/http/prompt CRUD/enable/remaining runs` is
   the next roadmap child and has not been created or started.
+
+
+## Session 30: Complete N01 Mock Cron task management
+
+**Date**: 2026-07-23
+**Task**: Complete N01 Mock Cron task management
+**Branch**: `master`
+
+### Summary
+
+Completed N01 Mock Cron bash/http/prompt task management, including typed session-only catalog CRUD, enablement, finite/unlimited remaining-run configuration, revisioned Mock services, Settings integration, and responsive browser-verified states. Focused Cron suite passed 13 files / 155 tests; post-merge full suite passed 172 files / 1115 tests; hardcoding, both TypeScript projects, production build (4361 modules), Mock-backed Tauri debug no-bundle, task validation, git diff --check, and Chrome 151 at 1440x900 and 1024x768 passed. Archived N01, advanced the canonical roadmap to 39/43 complete with N02 next, and paused before starting N02.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `432cbb3d91a75eaba0c4a6567fce9fab5e10a7fe` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
