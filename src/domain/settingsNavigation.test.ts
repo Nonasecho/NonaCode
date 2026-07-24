@@ -11,6 +11,7 @@ describe('settings navigation', () => {
       'execution',
       'cron',
       'app',
+      'tools',
     ]);
   });
 });

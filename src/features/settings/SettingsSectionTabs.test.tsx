@@ -13,6 +13,7 @@ describe('SettingsSectionTabs', () => {
     const executionTab = screen.getByRole('tab', { name: '执行与协作' });
     const cronTab = screen.getByRole('tab', { name: 'Cron 任务' });
     const appTab = screen.getByRole('tab', { name: '应用' });
+    const toolsTab = screen.getByRole('tab', { name: '工具与 Hooks' });
 
     expect(providerTab).toHaveAttribute('aria-selected', 'true');
     expect(providerTab).toHaveAttribute('aria-controls', 'settings-panel-providers');
@@ -24,6 +25,8 @@ describe('SettingsSectionTabs', () => {
     expect(cronTab).toHaveAttribute('tabindex', '-1');
     expect(appTab).toHaveAttribute('aria-controls', 'settings-panel-app');
     expect(appTab).toHaveAttribute('tabindex', '-1');
+    expect(toolsTab).toHaveAttribute('aria-controls', 'settings-panel-tools');
+    expect(toolsTab).toHaveAttribute('tabindex', '-1');
 
     fireEvent.keyDown(providerTab, { key: 'ArrowRight' });
     expect(agentTab).toHaveAttribute('aria-selected', 'true');
@@ -46,10 +49,18 @@ describe('SettingsSectionTabs', () => {
     expect(appTab).toHaveFocus();
 
     fireEvent.keyDown(appTab, { key: 'ArrowRight' });
+    expect(toolsTab).toHaveAttribute('aria-selected', 'true');
+    expect(toolsTab).toHaveFocus();
+
+    fireEvent.keyDown(toolsTab, { key: 'ArrowRight' });
     expect(providerTab).toHaveAttribute('aria-selected', 'true');
     expect(providerTab).toHaveFocus();
 
     fireEvent.keyDown(providerTab, { key: 'ArrowLeft' });
+    expect(toolsTab).toHaveAttribute('aria-selected', 'true');
+    expect(toolsTab).toHaveFocus();
+
+    fireEvent.keyDown(toolsTab, { key: 'ArrowLeft' });
     expect(appTab).toHaveAttribute('aria-selected', 'true');
     expect(appTab).toHaveFocus();
 
@@ -66,8 +77,8 @@ describe('SettingsSectionTabs', () => {
     expect(providerTab).toHaveFocus();
 
     fireEvent.keyDown(providerTab, { key: 'End' });
-    expect(appTab).toHaveAttribute('aria-selected', 'true');
-    expect(appTab).toHaveFocus();
+    expect(toolsTab).toHaveAttribute('aria-selected', 'true');
+    expect(toolsTab).toHaveFocus();
 
     fireEvent.click(agentTab);
     expect(agentTab).toHaveAttribute('aria-selected', 'true');
@@ -77,6 +88,9 @@ describe('SettingsSectionTabs', () => {
 
     fireEvent.click(appTab);
     expect(appTab).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(toolsTab);
+    expect(toolsTab).toHaveAttribute('aria-selected', 'true');
   });
 });
 

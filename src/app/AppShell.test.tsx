@@ -53,6 +53,10 @@ import { tunnelCapabilities, type TunnelWorkspaceSnapshot } from '../domain/tunn
 import type { TunnelService } from '../contracts/TunnelService';
 import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 import { createCronTaskFixture } from '../mocks/fixtures/cronTaskFixtures';
+import type { HookSnapshot, SystemToolSettingsSnapshot } from '../domain/systemTools';
+import {
+  createSystemToolSettingsFixture,
+} from '../mocks/fixtures/systemToolsFixtures';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -1527,6 +1531,251 @@ describe('AppShell', () => {
     expect(loadAppUpdate).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(loadCron).toHaveBeenCalledTimes(4));
   });
+
+  it('lazy-loads System Tools and Hooks, preserves canonical policy, and confirms reset', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const loadSystemTools = vi.spyOn(services.systemToolSettings, 'load');
+    const loadHooks = vi.spyOn(services.hooks, 'load');
+    const setPermission = vi.spyOn(services.systemToolSettings, 'setPermission');
+    const confirm = vi.spyOn(services.platform.confirm, 'confirm');
+    render(<AppShell services={services} />);
+
+    const draft = 'draft survives System Tools settings navigation';
+    const composer = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: draft } });
+    expect(loadSystemTools).not.toHaveBeenCalled();
+    expect(loadHooks).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    expect(loadSystemTools).not.toHaveBeenCalled();
+    expect(loadHooks).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '工具与 Hooks' }));
+
+    let toolsPanel = await screen.findByRole('tabpanel', { name: '工具与 Hooks' });
+    let systemToolsView = within(toolsPanel).getByTestId('system-tools-view');
+    expect(systemToolsView).toHaveAttribute('data-system-tools-version', 's02');
+    const permission = await within(systemToolsView).findByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    });
+    await waitFor(() => expect(loadSystemTools).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(loadHooks).toHaveBeenCalledTimes(1));
+    fireEvent.change(permission, { target: { value: 'allow-always' } });
+    await waitFor(() => expect(setPermission).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(permission).toHaveValue('allow-always'));
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    expect(await screen.findByRole('textbox', { name: '消息内容' })).toHaveValue(draft);
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    toolsPanel = await screen.findByRole('tabpanel', { name: '工具与 Hooks' });
+    systemToolsView = within(toolsPanel).getByTestId('system-tools-view');
+    await waitFor(() => expect(loadSystemTools).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(loadHooks).toHaveBeenCalledTimes(2));
+    expect(within(systemToolsView).getByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    })).toHaveValue('allow-always');
+
+    fireEvent.click(within(systemToolsView).getByRole('button', { name: '恢复系统工具默认值' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(within(systemToolsView).getByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    })).toHaveValue('ask'));
+  });
+
+  it('keeps System Tools and Hooks read failures, retained data, and retries independent', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    }, runtime);
+    const originalSystemToolsLoad = services.systemToolSettings.load.bind(services.systemToolSettings);
+    services.systemToolSettings.load = vi.fn()
+      .mockRejectedValueOnce(new Error('private system-tool read payload'))
+      .mockImplementation(originalSystemToolsLoad);
+    const hooksLoad = vi.spyOn(services.hooks, 'load');
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '工具与 Hooks' }));
+    const toolsPanel = await screen.findByRole('tabpanel', { name: '工具与 Hooks' });
+    const systemToolsView = within(toolsPanel).getByTestId('system-tools-view');
+
+    expect(await within(systemToolsView).findByText('无法读取系统工具权限')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('private system-tool read payload');
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: 'Hooks' }));
+    expect(await within(systemToolsView).findByRole('checkbox', { name: '启用 助手响应后' })).toBeEnabled();
+
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: '工具权限' }));
+    fireEvent.click(within(systemToolsView).getByRole('button', { name: '重试系统工具读取' }));
+    expect(await within(systemToolsView).findByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    })).toBeEnabled();
+
+    hooksLoad.mockRejectedValueOnce(new Error('private Hook read payload'));
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: 'Hooks' }));
+    fireEvent.click(within(systemToolsView).getByRole('button', { name: '刷新 Hooks 配置' }));
+    expect(await within(systemToolsView).findByText(/无法读取 Hooks 配置.*保留上次结果/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('private Hook read payload');
+    expect(within(systemToolsView).getByRole('checkbox', { name: '启用 助手响应后' })).toBeEnabled();
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: '工具权限' }));
+    expect(within(systemToolsView).getByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    })).toBeEnabled();
+
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: 'Hooks' }));
+    fireEvent.click(within(systemToolsView).getByRole('button', { name: '重试 Hooks 读取' }));
+    await waitFor(() => expect(hooksLoad).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(within(systemToolsView).queryByText(/无法读取 Hooks 配置/))
+      .not.toBeInTheDocument());
+  });
+
+  it('clears System Tools transient state and ignores old-service results after replacement', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const services = createAppServices(config, runtime);
+    const replacement = createAppServices(config, runtime);
+    const replacementToolsLoad = vi.spyOn(replacement.systemToolSettings, 'load');
+    const replacementHooksLoad = vi.spyOn(replacement.hooks, 'load');
+    const { rerender } = render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '工具与 Hooks' }));
+    const toolsPanel = await screen.findByRole('tabpanel', { name: '工具与 Hooks' });
+    const systemToolsView = within(toolsPanel).getByTestId('system-tools-view');
+    const permission = await within(systemToolsView).findByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    });
+    services.systemToolSettings.setPermission = vi.fn().mockRejectedValueOnce(new Error('old mutation failure'));
+    fireEvent.change(permission, { target: { value: 'deny' } });
+    expect(await within(systemToolsView).findByRole('button', { name: '重试系统工具变更' }))
+      .toBeInTheDocument();
+
+    let resolveOldTools!: (snapshot: SystemToolSettingsSnapshot) => void;
+    let rejectOldHooks!: (cause: Error) => void;
+    const oldTools = new Promise<SystemToolSettingsSnapshot>((resolve) => { resolveOldTools = resolve; });
+    const oldHooks = new Promise<HookSnapshot>((_, reject) => { rejectOldHooks = reject; });
+    services.systemToolSettings.load = vi.fn().mockImplementationOnce(() => oldTools);
+    services.hooks.load = vi.fn().mockImplementationOnce(() => oldHooks);
+    fireEvent.click(within(systemToolsView).getByRole('button', { name: '刷新系统工具权限' }));
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: 'Hooks' }));
+    fireEvent.click(within(systemToolsView).getByRole('button', { name: '刷新 Hooks 配置' }));
+
+    rerender(<AppShell services={{
+      ...services,
+      systemToolSettings: replacement.systemToolSettings,
+      hooks: replacement.hooks,
+    }} />);
+    await waitFor(() => expect(replacementToolsLoad).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(replacementHooksLoad).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(within(systemToolsView).getByRole('tab', { name: '工具权限' }))
+      .toHaveAttribute('aria-selected', 'true'));
+    expect(within(systemToolsView).queryByRole('button', { name: '重试系统工具变更' }))
+      .not.toBeInTheDocument();
+    expect(await within(systemToolsView).findByText('工具 revision 1')).toBeInTheDocument();
+
+    const lateTools = createSystemToolSettingsFixture();
+    lateTools.revision = 41;
+    await act(async () => {
+      resolveOldTools(lateTools);
+      rejectOldHooks(new Error('late old Hook failure'));
+      await Promise.allSettled([oldTools, oldHooks]);
+      await Promise.resolve();
+    });
+    expect(within(systemToolsView).getByText('工具 revision 1')).toBeInTheDocument();
+    expect(within(systemToolsView).getByText('Hooks revision 1')).toBeInTheDocument();
+    expect(within(systemToolsView).queryByText(/无法读取/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('late old Hook failure');
+  });
+
+  it('does not let S02 policy or Hook changes affect C06, Composer, or the turn queue', async () => {
+    const { services } = renderAppShellWithServices();
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
+    const stopResponse = vi.spyOn(services.chatStreaming, 'stopResponse');
+    const decideToolCall = vi.spyOn(services.chatToolApproval, 'decideToolCall');
+    const queueMutations = [
+      vi.spyOn(services.chatTurnQueue, 'enqueue'),
+      vi.spyOn(services.chatTurnQueue, 'remove'),
+      vi.spyOn(services.chatTurnQueue, 'pause'),
+      vi.spyOn(services.chatTurnQueue, 'resume'),
+      vi.spyOn(services.chatTurnQueue, 'claimNext'),
+      vi.spyOn(services.chatTurnQueue, 'complete'),
+      vi.spyOn(services.chatTurnQueue, 'block'),
+    ];
+    const setPermission = vi.spyOn(services.systemToolSettings, 'setPermission');
+    const setHookEnabled = vi.spyOn(services.hooks, 'setEnabled');
+    const composer = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: CHAT_TOOL_APPROVAL_PROMPT_FIXTURE } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByRole('button', {
+      name: '批准工具调用 检查工作区状态',
+    }, { timeout: 3_000 })).toBeInTheDocument();
+
+    fireEvent.change(composer, { target: { value: 'S02 queued turn remains canonical' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
+    expect(await screen.findByText('S02 queued turn remains canonical')).toBeInTheDocument();
+    const unsentDraft = 'unsent draft survives S02 settings';
+    const currentComposer = screen.getByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(currentComposer).toBeEnabled());
+    fireEvent.change(currentComposer, { target: { value: unsentDraft } });
+    expect(currentComposer).toHaveValue(unsentDraft);
+    const scope = { workspacePath: '/mock/workspace', conversationId: 'conversation-architecture' };
+    const queueBefore = await services.chatTurnQueue.list(scope);
+    sendMessage.mockClear();
+    startResponse.mockClear();
+    stopResponse.mockClear();
+    decideToolCall.mockClear();
+    queueMutations.forEach((spy) => spy.mockClear());
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    fireEvent.click(screen.getByRole('tab', { name: '工具与 Hooks' }));
+    const toolsPanel = await screen.findByRole('tabpanel', { name: '工具与 Hooks' });
+    const systemToolsView = within(toolsPanel).getByTestId('system-tools-view');
+    const permission = await within(systemToolsView).findByRole('combobox', {
+      name: '系统工具权限 文件读取',
+    });
+    fireEvent.change(permission, { target: { value: 'deny' } });
+    await waitFor(() => expect(setPermission).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(systemToolsView).getByRole('tab', { name: 'Hooks' }));
+    fireEvent.click(await within(systemToolsView).findByRole('checkbox', { name: '启用 助手响应后' }));
+    await waitFor(() => expect(setHookEnabled).toHaveBeenCalledTimes(1));
+
+    const queueAfter = await services.chatTurnQueue.list(scope);
+    expect(queueAfter).toEqual(queueBefore);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(startResponse).not.toHaveBeenCalled();
+    expect(stopResponse).not.toHaveBeenCalled();
+    expect(decideToolCall).not.toHaveBeenCalled();
+    queueMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    expect(await screen.findByRole('button', {
+      name: '批准工具调用 检查工作区状态',
+    }, { timeout: 3_000 })).toBeInTheDocument();
+    expect(screen.getByText('S02 queued turn remains canonical')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '消息内容' })).toHaveValue(unsentDraft);
+    fireEvent.click(screen.getByRole('button', { name: '停止响应' }));
+    await waitFor(() => expect(stopResponse).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    await stopResponse.mock.results[0].value;
+  }, 15_000);
 
   it('drops late Cron load success and failure after tab and navigation replacement', async () => {
     const services = createAppServices({

@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Bot, CalendarClock, ListChecks, ServerCog, Settings2, Workflow } from 'lucide-react';
+import { Bot, CalendarClock, ListChecks, ServerCog, Settings2, Workflow, Wrench } from 'lucide-react';
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
@@ -18,6 +18,7 @@ export function SettingsSectionTabs({
   const executionTabRef = useRef<HTMLButtonElement>(null);
   const cronTabRef = useRef<HTMLButtonElement>(null);
   const appTabRef = useRef<HTMLButtonElement>(null);
+  const toolsTabRef = useRef<HTMLButtonElement>(null);
 
   function selectFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, section: SettingsSection) {
     let nextSection: SettingsSection | null = null;
@@ -30,7 +31,7 @@ export function SettingsSectionTabs({
     } else if (event.key === 'Home') {
       nextSection = 'providers';
     } else if (event.key === 'End') {
-      nextSection = 'app';
+      nextSection = 'tools';
     }
     if (!nextSection) return;
     event.preventDefault();
@@ -45,7 +46,9 @@ export function SettingsSectionTabs({
             ? executionTabRef
             : nextSection === 'cron'
               ? cronTabRef
-              : appTabRef;
+              : nextSection === 'app'
+                ? appTabRef
+                : toolsTabRef;
     nextRef.current?.focus();
   }
 
@@ -141,6 +144,21 @@ export function SettingsSectionTabs({
         >
           <Settings2 size={14} />
           应用
+        </button>
+        <button
+          type="button"
+          role="tab"
+          ref={toolsTabRef}
+          id="settings-tab-tools"
+          aria-selected={activeSection === 'tools'}
+          aria-controls="settings-panel-tools"
+          tabIndex={activeSection === 'tools' ? 0 : -1}
+          className={tabClass(activeSection === 'tools')}
+          onClick={() => onChange('tools')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'tools')}
+        >
+          <Wrench size={14} />
+          工具与 Hooks
         </button>
       </div>
     </div>

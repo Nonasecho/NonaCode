@@ -164,6 +164,8 @@ import { useCronRunState } from '../features/cron/useCronRunState';
 import { CronTaskView } from '../features/cron/CronTaskView';
 import { useAppSettingsState } from '../features/app-settings/useAppSettingsState';
 import { AppSettingsView } from '../features/app-settings/AppSettingsView';
+import { useSystemToolsState } from '../features/system-tools/useSystemToolsState';
+import { SystemToolsView } from '../features/system-tools/SystemToolsView';
 import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { useTunnelState } from '../features/tunnel/useTunnelState';
@@ -477,6 +479,13 @@ export function AppShell({ services }: { services: AppServices }) {
     activeView === 'settings' && settingsSection === 'app',
   );
   const cancelAppSettingsWork = appSettingsState.cancelVisibleWork;
+  const systemToolsState = useSystemToolsState(
+    services.systemToolSettings,
+    services.hooks,
+    services.platform.confirm,
+    activeView === 'settings' && settingsSection === 'tools',
+  );
+  const cancelSystemToolsWork = systemToolsState.cancelVisibleWork;
   const cronRunHandoffReceipt = cronRunState.handoffReceipt;
   const clearCronRunHandoffReceipt = cronRunState.clearHandoffReceipt;
   const clawHubState = useClawHubState(
@@ -1242,6 +1251,8 @@ export function AppShell({ services }: { services: AppServices }) {
       cancelExecutionCoordinationWork();
     } else if (settingsSection === 'app') {
       cancelAppSettingsWork();
+    } else if (settingsSection === 'tools') {
+      cancelSystemToolsWork();
     }
     setSettingsSection(section);
   }, [
@@ -1250,6 +1261,7 @@ export function AppShell({ services }: { services: AppServices }) {
     cancelExecutionCoordinationWork,
     cancelProviderSettingsWork,
     cancelStageWorkflowWork,
+    cancelSystemToolsWork,
     settingsSection,
   ]);
 
@@ -3278,6 +3290,7 @@ export function AppShell({ services }: { services: AppServices }) {
       cancelStageWorkflowWork();
       cancelExecutionCoordinationWork();
       cancelAppSettingsWork();
+      cancelSystemToolsWork();
     }
     setActiveView(view);
     if (view !== 'workbench') {
@@ -3285,7 +3298,7 @@ export function AppShell({ services }: { services: AppServices }) {
       setHistorySearchOpen(false);
       setLocatedHistorySegment(null);
     }
-  }, [activeView, cancelAgentSettingsWork, cancelAppSettingsWork, cancelExecutionCoordinationWork, cancelProviderSettingsWork, cancelStageWorkflowWork, historySearchController]);
+  }, [activeView, cancelAgentSettingsWork, cancelAppSettingsWork, cancelExecutionCoordinationWork, cancelProviderSettingsWork, cancelStageWorkflowWork, cancelSystemToolsWork, historySearchController]);
 
   useEffect(() => {
     const receipt = cronRunHandoffReceipt;
@@ -3685,6 +3698,18 @@ export function AppShell({ services }: { services: AppServices }) {
                 hidden={settingsSection !== 'app'}
               >
                 <AppSettingsView state={appSettingsState} />
+              </div>
+              <div
+                id="settings-panel-tools"
+                role="tabpanel"
+                aria-labelledby="settings-tab-tools"
+                className={[
+                  settingsSection === 'tools' ? 'flex' : 'hidden',
+                  'min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+                ].join(' ')}
+                hidden={settingsSection !== 'tools'}
+              >
+                <SystemToolsView state={systemToolsState} />
               </div>
             </div>
           ) : activeView === 'files' ? (

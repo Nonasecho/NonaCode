@@ -36,6 +36,8 @@ import type { CronTaskService } from '../contracts/CronTaskService';
 import type { CronRunService } from '../contracts/CronRunService';
 import type { AppSettingsService } from '../contracts/AppSettingsService';
 import type { AppUpdateService } from '../contracts/AppUpdateService';
+import type { SystemToolSettingsService } from '../contracts/SystemToolSettingsService';
+import type { HookService } from '../contracts/HookService';
 import type { RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -74,6 +76,8 @@ import { MockCronTaskService } from '../services/MockCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
 import { MockAppSettingsService } from '../services/MockAppSettingsService';
 import { MockAppUpdateService } from '../services/MockAppUpdateService';
+import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
+import { MockHookService } from '../services/MockHookService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -90,6 +94,7 @@ import { MockSkillLibraryStore } from '../mocks/MockSkillLibraryStore';
 import { MockMemoryStore } from '../mocks/MockMemoryStore';
 import { MockCronTaskStore } from '../mocks/MockCronTaskStore';
 import { MockAppSettingsStore } from '../mocks/MockAppSettingsStore';
+import { MockSystemToolsStore } from '../mocks/MockSystemToolsStore';
 
 export interface AppServices {
   health: HealthService;
@@ -129,6 +134,8 @@ export interface AppServices {
   cronRuns: CronRunService;
   appSettings: AppSettingsService;
   appUpdates: AppUpdateService;
+  systemToolSettings: SystemToolSettingsService;
+  hooks: HookService;
   platform: PlatformPort;
 }
 
@@ -145,6 +152,7 @@ export function createAppServices(
   const memoryStore = new MockMemoryStore();
   const cronTaskStore = new MockCronTaskStore(runtime);
   const appSettingsStore = new MockAppSettingsStore(runtime);
+  const systemToolsStore = new MockSystemToolsStore();
 
   const healthService: HealthService = isMock(config.features.health)
     ? new MockHealthService(runtime)
@@ -249,6 +257,11 @@ export function createAppServices(
     runtime,
     appSettingsStore,
   );
+  const systemToolSettingsService: SystemToolSettingsService = new MockSystemToolSettingsService(
+    runtime,
+    systemToolsStore,
+  );
+  const hookService: HookService = new MockHookService(runtime, systemToolsStore);
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()
@@ -292,6 +305,8 @@ export function createAppServices(
     cronRuns: cronRunService,
     appSettings: appSettingsService,
     appUpdates: appUpdateService,
+    systemToolSettings: systemToolSettingsService,
+    hooks: hookService,
     platform: platformPort,
   };
 }

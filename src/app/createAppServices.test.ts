@@ -37,6 +37,8 @@ import { MockCronTaskService } from '../services/MockCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
 import { MockAppSettingsService } from '../services/MockAppSettingsService';
 import { MockAppUpdateService } from '../services/MockAppUpdateService';
+import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
+import { MockHookService } from '../services/MockHookService';
 import { chatComposerScopeInput, sendChatMessageInput } from '../domain/chatComposer';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
@@ -112,6 +114,8 @@ describe('createAppServices', () => {
     expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
     expect(services.appSettings).toBeInstanceOf(MockAppSettingsService);
     expect(services.appUpdates).toBeInstanceOf(MockAppUpdateService);
+    expect(services.systemToolSettings).toBeInstanceOf(MockSystemToolSettingsService);
+    expect(services.hooks).toBeInstanceOf(MockHookService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
@@ -165,6 +169,8 @@ describe('createAppServices', () => {
     expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
     expect(services.appSettings).toBeInstanceOf(MockAppSettingsService);
     expect(services.appUpdates).toBeInstanceOf(MockAppUpdateService);
+    expect(services.systemToolSettings).toBeInstanceOf(MockSystemToolSettingsService);
+    expect(services.hooks).toBeInstanceOf(MockHookService);
     expect(services.capability).toBeInstanceOf(MockCapabilityService);
     expect(services.platform).toBeInstanceOf(TauriPlatformPort);
   });
@@ -194,7 +200,53 @@ describe('createAppServices', () => {
     expect(services.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.cronRuns).toBeInstanceOf(MockCronRunService);
+    expect(services.systemToolSettings).toBeInstanceOf(MockSystemToolSettingsService);
+    expect(services.hooks).toBeInstanceOf(MockHookService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('keeps system-tool and Hook revisions independent in each application composition', async () => {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const config = {
+      dataSource: 'mock' as const,
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const },
+      platform: 'mock' as const,
+    };
+    const services = createAppServices(config, runtime);
+    const replacement = createAppServices(config, runtime);
+    const initialTools = await services.systemToolSettings.load();
+    const initialHooks = await services.hooks.load();
+
+    const changedTools = await services.systemToolSettings.setPermission({
+      action: 'set-permission',
+      toolId: 'filesystem.read',
+      permission: 'deny',
+      expectedRevision: initialTools.revision,
+    });
+    expect(changedTools.revision).toBe(2);
+    await expect(services.hooks.load()).resolves.toEqual(initialHooks);
+
+    const changedHooks = await services.hooks.setEnabled({
+      action: 'set-enabled',
+      hookId: 'after-assistant-response',
+      enabled: true,
+      expectedRevision: initialHooks.revision,
+    });
+    expect(changedHooks.revision).toBe(2);
+    await expect(services.systemToolSettings.load()).resolves.toEqual(changedTools);
+    await expect(replacement.systemToolSettings.load()).resolves.toEqual(initialTools);
+    await expect(replacement.hooks.load()).resolves.toEqual(initialHooks);
+    expect(runtime.getEvents()).toEqual([
+      'systemTools.load',
+      'hooks.load',
+      'systemTools.setPermission',
+      'hooks.load',
+      'hooks.setEnabled',
+      'systemTools.load',
+      'systemTools.load',
+      'hooks.load',
+    ]);
   });
 
   it('creates one fresh application-scoped Cron store per composition', async () => {
