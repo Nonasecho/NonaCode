@@ -1,8 +1,8 @@
 # Frontend Mock Roadmap Continuation Handoff
 
 > Prepared: 2026-07-24
-> Resume point: after S02 completion, fast-forward merge, and archive; I01 is the
-> next and final child
+> Resume point: after I01 completion — all 43 approved atomic tasks are
+> complete and fast-forward merged to `master`; the roadmap is closed.
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
@@ -212,16 +212,32 @@
   production build passed.
 - This document is now the authoritative persisted continuation count after
   S02. The next and final `/goal` child is I01.
+- I01 `Final public-surface coverage, hardcoding, and desktop acceptance` is
+  complete and fast-forward merged to `master`. The roadmap is closed.
+- I01 verification commit:
+  `8d641034b2eb990633f28935160aba5598870364`.
+- I01 archive: `.trellis/tasks/archive/2026-07/07-24-frontend-mock-surface-acceptance/`.
+- I01 final gates passed: coverage matrix mapping every public capability
+  domain to its typed contract, deterministic Mock service, view/settings
+  surface, and owning task(s) with `T04`/`R01`/`R02` marked user-excluded;
+  hardcoding 1 baseline / 0 new / 0 stale; both existing TypeScript
+  configurations; full Vitest 192 files / 1211 tests; production build;
+  Mock-backed Tauri debug no-bundle; task validation; `git diff --check`; and
+  fresh system Chrome 151 at exact 1440x900 and 1024x768 sweeping all six
+  primary Sidebar views and all seven Settings sections with zero root
+  horizontal overflow and zero application errors.
+- The post-merge full regression passed 192 files / 1211 tests, and the
+  production build passed.
 - Trellis parent child progress is internal artifact progress; it is not the
   approved 43-task roadmap denominator.
-- The session-end push publishes the S02 feature, archive, continuation, and
-  journal commits together. A continuation machine should verify that
-  `origin/master` contains the S02 hashes above before starting I01.
+- The session-end push publishes the I01 verification, archive, continuation,
+  and journal commits together. The 43-task Mock-first frontend roadmap is
+  complete.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After S02, 42 are complete and 1
-remains.
+The approved scope is 43 atomic tasks. All 43 are complete; the roadmap is
+closed.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -236,29 +252,25 @@ remains.
 | Memory | Y01-Y03 | 3 |
 | Cron | N01, N02 | 2 |
 | Application settings | S01, S02 | 2 |
-| Total |  | 42 |
+| Acceptance | I01 | 1 |
+| Total |  | 43 |
 
 `T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
 part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
 Remote WebUI, remote workspace, or reconnect placeholders.
 
-## Remaining 1 Task
+## Remaining Tasks
 
-| ID | Deliverable | Branch | Depends |
-|---|---|---|---|
-| I01 | Final public-surface coverage/hardcoding/desktop acceptance | `test/frontend-mock-surface-acceptance` | All included feature tasks |
+None. All 43 approved atomic tasks are complete and fast-forward merged to
+`master`.
 
 ## Recommended Order
 
 ```text
-I01
+(roadmap closed)
 ```
 
-The dependency-ready root is I01. The persisted recommendation and next
-`/goal` child is I01. Create and activate it through the normal Trellis
-lifecycle before implementation.
-
-For every remaining child, retain the roadmap discipline: one independently
-testable task, latest clean `master`, one final feature commit, `git merge
---ff-only`, post-merge regression, archive commit, continuation update, and
-separate journal commit.
+No further `/goal` child is recommended. The Mock-first frontend roadmap is
+complete. The next program of work is to replace the deterministic Mock
+adapters with real Tauri/Rust adapters behind the existing typed ports, task
+by task, without changing the UI.
