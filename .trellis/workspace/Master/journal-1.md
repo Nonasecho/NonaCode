@@ -1199,3 +1199,64 @@ roadmap to 42/43 with I01 as the final remaining child.
 
 - Complete I01 final public-surface coverage, hardcoding, and desktop
   acceptance as the final remaining roadmap child.
+
+
+## Session 34: Complete I01 final public-surface acceptance
+
+**Date**: 2026-07-24
+**Task**: Complete I01 final public-surface acceptance
+**Branch**: `master`
+
+### Summary
+
+Completed the final roadmap child I01 — a verification-only acceptance that
+recorded the canonical capability coverage matrix, re-ran the no-hardcoding
+gate and the complete cross-functional quality suite, and captured
+full-surface desktop geometry evidence. All 43 approved atomic tasks are now
+complete and fast-forward merged to `master`; the Mock-first frontend roadmap
+is closed.
+
+### Main Changes
+
+- Recorded `coverage-matrix.md` mapping every LiveAgent-referenced public
+  capability domain to its NonaCode typed contract, deterministic Mock
+  service, view/settings surface, and owning task(s), with `T04`/`R01`/`R02`
+  marked user-excluded.
+- Re-ran the cross-functional suite: hardcoding 1 baseline / 0 new / 0 stale,
+  both TypeScript configurations, full Vitest 192 files / 1211 tests,
+  production build, Mock-backed Tauri debug no-bundle, task validation, and
+  `git diff --check`.
+- Added a full-surface browser verification that sweeps all six primary
+  Sidebar views and all seven Settings sections at exact 1440x900 and
+  1024x768 with zero root horizontal overflow and zero application errors.
+- Fast-forward merged verification commit `8d64103`, archived I01, and
+  advanced the authoritative continuation to 43/43 complete.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8d641034b2eb990633f28935160aba5598870364` | (see git log) |
+
+### Testing
+
+- Full Vitest passed 192 files / 1211 tests before and after the ff-only
+  merge (low-concurrency full run; a known load-sensitive C07 compaction
+  assertion in `AppShell.test.tsx` passed on focused rerun and under
+  `--no-file-parallelism`, matching the documented flake pattern).
+- Hardcoding, both TypeScript projects, production build, Mock-backed Tauri
+  debug no-bundle, task validation, and `git diff --check` passed.
+- Fresh system Chrome 151 passed at exact 1440x900 and 1024x768 across six
+  primary views and seven Settings sections with zero root horizontal
+  overflow, zero application errors, and passing Settings tablist
+  `End`/`Home` roving plus navigation retention.
+
+### Status
+
+[OK] **Completed — roadmap closed**
+
+### Next Steps
+
+- The Mock-first frontend roadmap is complete. The next program of work is
+  to replace the deterministic Mock adapters with real Tauri/Rust adapters
+  behind the existing typed ports, task by task, without changing the UI.
