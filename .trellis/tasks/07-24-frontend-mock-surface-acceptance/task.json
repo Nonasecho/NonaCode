@@ -1,0 +1,39 @@
+{
+  "id": "frontend-mock-surface-acceptance",
+  "name": "frontend-mock-surface-acceptance",
+  "title": "Final public-surface coverage, hardcoding, and desktop acceptance",
+  "description": "Cross-functional acceptance of the complete Mock product surface: capability coverage matrix, no-hardcoding gate, and desktop integration verification. No implementation; defects return to their feature task.",
+  "status": "in_progress",
+  "dev_type": "test",
+  "scope": "frontend-product-surface",
+  "package": "frontend",
+  "priority": "P2",
+  "creator": "Master",
+  "assignee": "Master",
+  "createdAt": "2026-07-24",
+  "completedAt": null,
+  "branch": "test/frontend-mock-surface-acceptance",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-17-frontend-mock-contracts",
+  "relatedFiles": [
+    ".trellis/tasks/07-17-frontend-mock-contracts/liveagent-capability-inventory.md",
+    ".trellis/tasks/07-17-frontend-mock-contracts/mock-first-task-roadmap.md",
+    "src/app/createAppServices.ts",
+    "src/contracts",
+    "src/features"
+  ],
+  "notes": "I01 is verification-only. It records the capability coverage matrix, re-runs the no-hardcoding gate, the full Vitest suite, both TypeScript checks, the production build, the Mock-backed Tauri debug no-bundle, task validation, and fresh-browser desktop geometry across the complete surface. No business implementation is added here; any defect found is filed back to its feature task/branch rather than patched in this integration commit.",
+  "meta": {
+    "roadmap_id": "I01",
+    "depends_on": "all-feature-tasks",
+    "unlocks": [],
+    "merge_mode": "squash-to-one-then-ff",
+    "final_commit_message": "test(frontend): verify complete mock product surface",
+    "required_trailer": "Task-Id: I01"
+  }
+}
