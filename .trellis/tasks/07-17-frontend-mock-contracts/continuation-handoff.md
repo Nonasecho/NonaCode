@@ -1,7 +1,8 @@
 # Frontend Mock Roadmap Continuation Handoff
 
-> Prepared: 2026-07-23
-> Resume point: after S01 completion, fast-forward merge, and archive; S02 is the next child
+> Prepared: 2026-07-24
+> Resume point: after S02 completion, fast-forward merge, and archive; I01 is the
+> next and final child
 > Canonical roadmap: `mock-first-task-roadmap.md`
 
 ## Current State
@@ -190,17 +191,37 @@
   checks passed.
 - The post-merge full regression passed 184 files / 1180 tests, and the
   production build passed.
+- S02 `Mock System Tools and Hooks settings` is complete and fast-forward
+  merged to `master`.
+- S02 feature commit:
+  `03f07f5ae1c5ccb28dcf75b1a4af3b343d2656b3`.
+- S02 archive commit: (recorded in git log after the chore(task) commit).
+- S02 archive:
+  `.trellis/tasks/archive/2026-07/07-24-mock-system-tools-hooks-ui/`.
+- S02 final gates passed: affected 11 files / 147 tests, full 192 files / 1211
+  tests, hardcoding 1 baseline / 0 new / 0 stale, both existing TypeScript
+  configurations, production build, Mock-backed Tauri debug no-bundle, task
+  validation, `git diff --check`, and fresh system Chrome 151 at exact
+  1440x900 and 1024x768 viewports. Browser evidence covered the S02 marker,
+  both independent snapshots, the Mock/session-only/no-execution boundary,
+  permission and Hook mutations across revisions, local-tab keyboard
+  navigation, reset/restore, navigation retention, zero root horizontal
+  overflow, zero overlapping/unnamed/overflowing controls, and zero
+  application errors.
+- The post-merge full regression passed 192 files / 1211 tests, and the
+  production build passed.
 - This document is now the authoritative persisted continuation count after
-  S01. The next `/goal` child is S02.
+  S02. The next and final `/goal` child is I01.
 - Trellis parent child progress is internal artifact progress; it is not the
   approved 43-task roadmap denominator.
-- The session-end push publishes the S01 feature, archive, continuation, and
+- The session-end push publishes the S02 feature, archive, continuation, and
   journal commits together. A continuation machine should verify that
-  `origin/master` contains the S01 hashes above before starting S02.
+  `origin/master` contains the S02 hashes above before starting I01.
 
 ## Canonical Progress
 
-The approved scope is 43 atomic tasks. After S01, 41 are complete and 2 remain.
+The approved scope is 43 atomic tasks. After S02, 42 are complete and 1
+remains.
 
 | Group | Completed IDs | Count |
 |---|---|---:|
@@ -214,30 +235,27 @@ The approved scope is 43 atomic tasks. After S01, 41 are complete and 2 remain.
 | Skills | K01-K03 | 3 |
 | Memory | Y01-Y03 | 3 |
 | Cron | N01, N02 | 2 |
-| Application settings | S01 | 1 |
-| Total |  | 41 |
+| Application settings | S01, S02 | 2 |
+| Total |  | 42 |
 
 `T04`, `R01`, and `R02` remain permanently excluded by the user. They are not
 part of the 43-task denominator and must not be recreated as SSH/SFTP, Gateway,
 Remote WebUI, remote workspace, or reconnect placeholders.
 
-## Remaining 2 Tasks
+## Remaining 1 Task
 
 | ID | Deliverable | Branch | Depends |
 |---|---|---|---|
-| S02 | Mock System Tools and Hooks settings | `feat/mock-system-tools-hooks-ui` | F03, F06, C06 |
 | I01 | Final public-surface coverage/hardcoding/desktop acceptance | `test/frontend-mock-surface-acceptance` | All included feature tasks |
 
 ## Recommended Order
 
-Use this conservative sequence to minimize shared AppShell/Settings churn:
-
 ```text
-S02 -> I01
+I01
 ```
 
-The dependency-ready root is S02. The persisted recommendation and next
-`/goal` child is S02. Create and activate it through the normal Trellis
+The dependency-ready root is I01. The persisted recommendation and next
+`/goal` child is I01. Create and activate it through the normal Trellis
 lifecycle before implementation.
 
 For every remaining child, retain the roadmap discipline: one independently
