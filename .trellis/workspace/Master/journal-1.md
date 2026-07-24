@@ -1137,3 +1137,65 @@ Completed and ff-only merged S01 with deterministic Mock application settings an
 
 - Continue with S02 `Mock System Tools and Hooks settings`, then complete I01
   final public-surface and desktop acceptance.
+
+
+## Session 33: Complete S02 mock system tools and hooks settings
+
+**Date**: 2026-07-24
+**Task**: Complete S02 mock system tools and hooks settings
+**Branch**: `master`
+
+### Summary
+
+Completed and ff-only merged S02 with a deterministic Mock catalog of
+system-tool permissions and lifecycle Hook toggles, passed full quality and
+browser gates, archived the task, and advanced the authoritative 43-task
+roadmap to 42/43 with I01 as the final remaining child.
+
+### Main Changes
+
+- Added typed system-tool and Hook domain contracts, a fixture-owned closed
+  catalog of five system tools and four lifecycle Hooks, exhaustive
+  ask/allow-always/deny permissions, optimistic revisions, detached cloning,
+  validation, and atomic stale/error rollback without host, network,
+  persistence, or execution side effects.
+- Added one canonical session `MockSystemToolsStore` shared by the
+  `MockSystemToolSettingsService` and `MockHookService` ports with independent
+  revisions and locks, deterministic operation-name-only runtime events, and
+  `createAppServices` composition.
+- Added the `SystemToolsController`, `useSystemToolsState`, and
+  `SystemToolsView` with four independent epochs, same-domain mutual
+  exclusion, safe content-free retry, cancellation, service-replacement reset,
+  the stable `tools` Settings tab, two local sub-tabs, reset confirmation, and
+  bounded responsive styling.
+- Added reproducible Chrome evidence, then fast-forward merged feature commit
+  `03f07f5`, archived S02, and advanced the authoritative continuation to
+  42/43.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `03f07f5ae1c5ccb28dcf75b1a4af3b343d2656b3` | (see git log) |
+
+### Testing
+
+- Affected S02 suite passed 11 files / 147 tests; full Vitest passed 192 files
+  / 1211 tests before and after merge.
+- Hardcoding 1 baseline / 0 new / 0 stale, both existing TypeScript projects,
+  production build, Mock-backed Tauri debug no-bundle, task validation, and
+  `git diff --check` passed.
+- Fresh system Chrome 151 passed at exact 1440x900 and 1024x768 with the S02
+  marker, both independent snapshots, permission and Hook mutations across
+  revisions, local-tab keyboard navigation, reset/restore, navigation
+  retention, zero root horizontal overflow, zero overlapping/unnamed/
+  overflowing controls, and zero application errors.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Complete I01 final public-surface coverage, hardcoding, and desktop
+  acceptance as the final remaining roadmap child.
