@@ -1,97 +1,125 @@
 # State Management
 
-## Current Pattern
+> How state is managed in NonaCode.
 
-- State is local React component state in `src/app/AppShell.tsx` and feature components/controllers.
-- `health` stores the latest `health_check` response.
-- `error` stores a displayable command error string.
-- `activeWorkspacePath` stores the selected workspace; `activeWorkspace` is derived from the static workspace catalog.
-- `pipelines`, `pipelinesLoading`, and `pipelineError` store the selected workspace's `query_active_pipelines` result for the Pipeline Dock surface.
-- `selectedPipelineId`, `pipelineDetailOpen`, `pipelineDetail`, `pipelineDetailLoading`, and `pipelineDetailError` project the selected read-only Pipeline detail. `PipelineController` owns independent list/detail epochs and adapter capability metadata.
-- `pipelineLifecycle`, lifecycle loading/error, mutation pending/error, and the retained retry input project only the selected Pipeline. `PipelineController` owns independent lifecycle read/mutation epochs; `MockPipelineService` remains canonical.
-- `composerDrafts` stores unsent text by `(workspacePath, conversationId)` scope; `ChatComposer` separately caches validated cwd/model/mode/attachments by the same domain scope key.
-- `transcriptRefreshVersion` invalidates the active C03 read after C04 accepts a user message.
-- `liveAssistantMessage`, `responseActive`, `responseStopping`, `assistantActionMessageId`, `toolActionCallId`, and `chatStreamingError` coordinate only the current C05/C06 scope. Streaming/tool controllers own independent epochs; the shared Mock message store remains canonical.
-- `queueSnapshot`, `queueActionItemId`, and `queueResumePending` project only the active scope. `MockChatTurnQueueService` owns canonical FIFO/paused state, while `queueDrainScopesRef` prevents more than one drain flight per scope.
-- `chatContextState` and `chatContextActionPending` project only the active scope. `MockChatContextService` owns generation/checkpoints/pending state, `ChatContextController` owns list/action/follow epochs, and `contextCompactionScopesRef` keeps one compaction flight per scope.
-- `responseActive` may remain true internally through the terminal-to-context transition so queue drain cannot race. `assistantResponseActive` is derived from the live message and is the value passed to the composer for queue/stop rendering.
-- `toolDockSnapshot` is session-local AppShell presentation state. It preserves open order, active surface, collapse, and width across workbench/view and workspace changes, but is never persisted or copied into domain stores.
-- `terminalSnapshot` and `jobsSnapshot` project independent revisions from one workspace-scoped session-memory Mock store. `useTerminalJobsState` owns separate loading/error/mutation/selection state and derives the current running-job Dock badge from the validated Job snapshot.
-- `tunnelSnapshot` projects one current Tunnel revision from a workspace-scoped session-memory Mock store. `useTunnelState` owns independent loading/error/mutation state and derives the Dock badge from a validated active snapshot.
-- MCP query/category intent, the detached complete browse result, retained-data flag, installing entry ID, action retry ID, errors, and success feedback are application-scoped session state. `useMcpHubState` stays mounted above AppView routing while one injected `MockMcpHubStore` remains canonical.
-- MCP Server snapshot/selection, retained load state, catalog create state, per-Server pending/error/safe retry, delete confirmation, selected tools, source intent, success feedback, and `draftResetVersion` are application-scoped session state. `useMcpServerState` stays mounted above AppView routing while one injected `MockMcpServerStore` remains canonical.
-- Skill library snapshot/selection/filters, retained load and preview state, per-Skill enable/validate/package/delete pending/error/retry, create pending/error/detached draft retry, import pending/error/path retry, revision-corresponding validation reports/package artifacts, `libraryMutationVersion`, and success feedback are application-scoped session state. `useSkillLibraryState` stays mounted above AppView routing while one injected `MockSkillLibraryStore` remains canonical.
-- ClawHub query/sort, browse result, selection/detail, target version, conflict policy, per-entry operation/retry, feedback, and `libraryMutationVersion` are application-scoped session state. `useClawHubState` stays mounted beside K01 and projects the same canonical Skill store without owning installed membership.
-- Memory draft/committed query, scope/type filters, detached page, append loading, retained browse retry, selection/detail, mutation pending/error/success, exact content-free retry, and `draftResetVersion` are AppShell-mounted workspace-aware session state. The mounted view owns create/edit drafts; the shared Mock store owns membership, revisions, review state, visibility, matching, ordering, pagination, and relation truth.
-- Organizer Model options, settings/draft, quota, filtered history, selected report/decisions, retained read state, mutation pending/error/success, exact retry, and `draftResetVersion` are a sibling AppShell-mounted state tree. The same Mock store owns Organizer settings/history/locks and atomic entry/report transactions; the Provider store owns Model availability.
-- Cron task snapshot/selection, retained task load state, catalog create state, per-task pending/error/exact retry, task feedback, and `draftResetVersion` are application-scoped AppShell-mounted session state. N02 adds a sibling run snapshot/filter, retained history load state, per-task/per-run pending/error, content-free retry descriptors, run feedback, and handoff receipt. The mounted view owns authored create/edit fields; one `MockCronTaskStore` owns task/run membership, catalog/task/history revisions, locks, schedule projection, remaining-run consumption, and reset generation.
-- Application settings and update snapshots are sibling application-scoped projections with independent revisions, reads, errors, pending actions, and safe retry descriptors. One `MockAppSettingsStore` owns both canonical domains; `useAppSettingsState` stays mounted above Settings-section selection, and AppShell derives only the root theme/language marker from its validated settings snapshot.
-- `creatingPipeline` belongs only to the Pipeline Dock surface workflow; Chat composer send state is feature-local and must not create a Pipeline.
-- `fileTreeSnapshot`, `selectedFilePath`, `fileTreeLoading`, `fileTreeMutation`, and `fileTreeError` project only the active Files workspace. `FileTreeController` owns independent read/mutation epochs.
-- `workspaceDocument`, load/save/error state, and `workspaceDocumentDrafts` project the selected file. `WorkspaceDocumentController` owns independent load/save epochs; `MockWorkspaceFileStore` is canonical for both trees and documents.
-- `gitRepository`, `gitHistory`, `gitTarget`, `gitSelectedChangeId`, `gitDiff`, and `gitReview` project the active Git inspection scope. `WorkspaceGitController` owns independent repository/history/diff/review epochs; AppShell request tokens keep replaced loading flags isolated.
-- `providerSettingsSnapshot`, read/mutation/import pending/error state, a non-secret mutation retry input, and `composerConfigurationVersion` project the A04 settings scope. `ProviderModelSettingsController` owns independent read/mutation/preview/apply epochs, while one injected `MockProviderModelStore` remains canonical for settings, Composer, Turn Queue, and Streaming.
-- `settingsSection`, `agentSettingsSnapshot`, Agent read/mutation/delegation pending/error state, content-free mutation retry input, and the latest simulated receipt project A05. `AgentSettingsController` owns independent epochs; the injected Agent store consumes the same canonical `MockProviderModelStore`.
-- `stageWorkflowSnapshot`, Stage read/mutation pending/error state, and a content-free retry operation project only the active workspace in A06/K03. `StageWorkflowController` owns independent epochs; the injected Stage store consumes the same canonical `MockProviderModelStore` and `MockSkillLibraryStore`, while stored `skillIds` remain workspace/Stage-owned.
-- `executionPolicySnapshot`, `messageBusSnapshot`, and `todoSnapshot` have separate read/mutation pending/error/retry state for A07. `ExecutionCoordinationController` owns six independent epochs while one Mock store consumes the canonical A05 Agent and A06 Stage identity captures.
-- There is no global store or server-state cache.
+---
 
-## Rules
+## Overview
 
-- Prefer local state until state is shared across multiple screens or workflows.
-- Route Tool Dock initialize/reconcile, activate, open, close, move, collapse, and resize through the pure domain reducer. Workspace and view changes must not reset it, and catalog reconciliation must not reopen a user-closed surface.
-- Workspace/service replacement must clear old Terminal sessions, Jobs, selections, errors, and pending state immediately and invalidate four controller epochs. Returning to a workspace reloads its canonical session-memory state; obsolete callbacks cannot leak into the active scope.
-- Terminal mutations never change the Job revision or object graph, and Job mutations never change Terminal. Selection is preserved only while its stable ID exists in the returned complete snapshot.
-- Tunnel mutations replace only the current workspace Tunnel record. A late Tunnel result may commit canonically in its original workspace, but read/mutation epochs prevent it from entering a replacement workspace or service projection.
-- Keep Terminal input and Job command drafts component-local after failure. Only successful service acceptance clears authored text within the same scope; workspace replacement clears the draft before the new scope is editable. Content-free actions retry against the latest optimistic revision.
-- Keep the Tunnel local-port draft component-local after failure. Only successful create clears it; workspace replacement clears it before the new scope is editable. Stop retries use the latest validated optimistic revision and stable Tunnel ID.
-- MCP state is independent of workspace and every other product domain. Temporary navigation away preserves the current projection and does not cancel an accepted installation; service replacement clears filters/data/pending/error/retry/feedback and invalidates both controller epochs.
-- Browse failure after a successful MCP result retains that result and marks it retained. One pending install projects only its entry as `installing`, disables all Install actions, commits exactly one new revision on success, and restores `available` without a revision change on a current failure.
-- MCP Server state is independent of Hub mutations, workspace, and Chat. Catalog membership uses its own revision; existing-target work uses independent Server revisions and per-ID epochs. A same-target operation is locked while unrelated Servers may proceed.
-- Keep Server create/edit fields, including transient sensitive values, component-local. Mounted Hub/Servers and temporary AppView switches preserve them; only accepted submit, explicit cancel, incompatible selection, or Server-service replacement clears them. A replacement also clears projection/selection/source intent/tools/pending/errors and suppresses stale callbacks.
-- A lifecycle/configuration change invalidates health and may make hook-local tools stale. `tools/list` never changes canonical Server or Chat state. Delete confirmation cancellation starts no service operation.
-- Skill catalog revision changes on K01 import, K03 create/delete, or a new K02 install. K01 enablement, K02 update/replacement, and K03 active validation change only the target Skill/preview revision; K03 packaging changes neither and stores only a revision-bound in-memory artifact. Keep the selected directory path out of canonical state and rendering, retain it only for explicit retry within the current service, and clear it on any newer import intent or service replacement.
-- Leaving ClawHub cancels visible reads but not an accepted mutation. A non-blocked completion advances the Library refresh signal even while inactive; service replacement clears only the replaced projection and stale callbacks.
-- Leaving Memory cancels visible callbacks but preserves same-workspace Browser and Organizer trees plus mounted drafts. An accepted service mutation may still commit canonically. Workspace or any of the three Memory service identities changing clears incompatible state immediately, invalidates its controllers, removes exact retry, and advances the relevant `draftResetVersion` before replacement load.
-- Create/delete/Organizer membership batches and Memory clear change the store-wide catalog revision; update/accept change target revisions only. Successful ordinary mutations and Organizer apply/clear reconcile through `MemoryBrowserService`. If reconciliation fails, retain canonical success and expose read retry only. Application scenario reset replaces all three injected Memory services while resetting the shared store exactly once; resetting the runtime helper alone is not observable React state.
-- Keep IPC response data typed and immutable from the rendering perspective.
-- Cron create/delete membership changes advance `catalogRevision`; update/enable/disable advance only the target task revision. Accepted N02 run/retry transactions append one detached history record, advance `historyRevision`, and consume one finite remaining run atomically; the final run disables the task and clears `nextRunAt`. Temporary Settings navigation preserves canonical state and component drafts, while task/run service replacement clears incompatible projection and drafts. No Cron path registers a timer or performs host/network/model execution; Prompt handoff uses Catalog + Composer and never Streaming.
-- Application setting mutations advance only the settings revision; update check/download advance only the update revision. Same-domain reads and writes are mutually locked, while settings and update remain independent. Temporary navigation preserves accepted state; service replacement clears both old projections and resets the root document marker until a replacement settings snapshot validates. No S01 state is persisted or projected into unrelated feature stores.
-- Workspace selection must drive both the `query_active_pipelines` filter and the `cwd` used by new pipeline creation.
-- Workspace changes clear Pipeline selection/detail and invalidate both list and detail requests. Rapid detail selection uses a detail-only epoch, so it cannot invalidate or be validated by an unrelated list refresh.
-- Workspace or selected-Pipeline changes also clear visible lifecycle/mutation/retry state and invalidate lifecycle read/mutation epochs. A stale canonical Mock completion may finish in its old scope, but cannot update the new UI scope.
-- Closing or collapsing the Pipeline detail surface keeps the selected ID and detached detail. A current list refresh preserves them only while the selected summary remains present; removal or list failure clears them together.
-- Closing/collapsing also preserves the detached lifecycle. A current lifecycle mutation result replaces the matching list summary, selected detail, and lifecycle together; a current failure keeps the prior projection and exact input for explicit retry.
-- Apply confirmation is part of the pending lifecycle action. Cancellation calls no service; selection/workspace replacement invalidates an outstanding confirmation token so it cannot start a stale mutation.
-- Conversation/workspace selection must derive the active composer draft/context key. A late request from another key must not clear or refresh the active scope.
-- Workspace/conversation changes must update the streaming controller scope and clear only the current live/action projection. Background Mock runs may finish canonically, but their late callback/error must not enter the newly active scope.
-- Workspace/conversation changes must also update tool/queue controller scope, reload canonical queue and active tool state, and follow an active run. If the run becomes terminal between lookup and follow subscription, use the canonical terminal fallback rather than retaining an active UI projection.
-- Mark a response active before awaiting its first update. Derive stop availability from an active assistant snapshot and keep stop/retry pending state separate so repeated actions cannot race.
-- A queued drain marks the scope active before claim/send, survives stale UI epochs canonically, and releases its per-scope guard only after terminal/block/no-head completion. Explicit stop pauses the queue before requesting response stop.
-- A non-stop terminal calls context refresh/automatic compaction before releasing the transition lock or claiming another queue item. A stopped terminal refreshes context only. Resume with pending context compacts before publishing the unpaused queue snapshot.
-- Context loading, automatic pending, compacting, or failed state blocks direct composer/queue drain while keeping context details/retry accessible. Scope return reloads canonical context and follows an existing compaction flight, but it must not implicitly retry a failed checkpoint; only explicit queue resume or the visible retry action may do so.
-- Derive display-only values in render unless the computation becomes expensive or repeated.
-- Workspace changes clear visible file snapshot/selection/error immediately and invalidate both file epochs. Files view entry reloads canonical data; a current refresh preserves selection only while its path still exists.
-- UI-only file expansion/form state stays in `WorkspaceFilesView` and must never mutate a `FileTreeSnapshot`. Mutation results atomically replace snapshot and next selection.
-- Document drafts are keyed by `(workspacePath, nodeId)` and retain `content` plus `baseRevision`. Rename preserves the key; delete/refresh prune absent IDs; save success replaces document/tree together and removes the draft; failure keeps it.
-- Clear the visible document before loading a new selected file. Directories do not call the document service. Saving locks workspace/file selection and tree mutations so a committed current save cannot be discarded by a scope change.
-- Workspace changes immediately clear every visible Git projection and invalidate Git requests. Entering or refreshing Git reloads the shared saved store; branch/target/change selection clears stale detail before starting the next request.
-- Git working-tree targets use repository generation; commit targets use full hash. Viewed progress is target-scoped session memory. Selecting another file reloads target review state because selected-change replacement invalidates the review epoch.
-- Navigating away from Git preserves its detached state, Files selection, and stable-node document drafts. Returning to Git performs a canonical refresh without applying unsaved drafts or mutating the inspected branch.
-- Entering settings performs a canonical read only for the remembered active section. Switching sections cancels the section being left and clears its transient pending/error/retry/receipt state; leaving settings cancels Provider, Agent, Stage, and execution-coordination controllers. Late success or failure must not update another section/view or notification boundary.
-- Only non-credential Provider mutations may be retained for explicit retry. `set-credential` remains local to the password input and must never enter AppShell retry state.
-- A successful settings mutation/import replaces the complete snapshot and updates `composerConfigurationVersion`. Composer reload reconciles unavailable cached Models to the canonical default without clearing the AppShell-owned scoped draft.
-- Agent mutations replace one complete detached snapshot. A04 catalog changes appear on the next Agent refresh as fallback/restored effective bindings without changing the Agent preference or revision.
-- Generic Agent retry retains only content-free toggle/remove/default inputs. Template/route authored fields and delegation task summaries remain component-local; delegation has no AppShell retry input or run state.
-- Workspace changes immediately cancel Stage work, clear the old Stage projection, set the controller scope, and load the new workspace only while Settings/Stages or Skills/Library is visible. A late old-workspace result cannot alter loading, data, error, retry, bindings, or notifications for the new workspace.
-- Stage mutations replace one complete detached snapshot. A04 Model and K01/K02/K03 Skill catalog changes appear on the next Stage refresh; Model fallback does not change authored preference/revision, while Skill membership/health is reprojected against the captured Skill catalog revision.
-- Generic Stage retry retains only content-free toggle/required/reorder/remove operations or restore-defaults. Create/update labels and descriptions remain component-local and require explicit resubmission.
-- Entering `settings/execution` loads Policy, Message Bus, and Todo concurrently with independent tokens. Workspace replacement cancels and clears all three old projections, changes controller scope, and reloads them only while this section remains active.
-- Generic A07 retry retains only Policy restore-defaults and Todo status/remove inputs. Policy path drafts, Message bodies, and Todo create/edit text remain mounted in `ExecutionCoordinationView` and require explicit resubmission.
-- The shared Provider/Model store is an injected Mock domain owner, not a generic frontend global-state library. React always consumes detached snapshots/projections.
-- Add a shared state library only with a source-backed need and update this spec in the same task.
+**No external state library.** No Zustand, Redux, Jotai, Recoil, MobX, Valtio. No `createContext` Provider, no `useReducer`. State is managed exclusively with React primitives: `useState`, `useRef`, `useMemo`, `useCallback`, `useEffect`. The entire app is composed in a single root component that builds services and passes them as props:
 
-## Anti-Patterns
+```ts
+// src/App.tsx:5-9
+export default function App() {
+  const config = createDefaultRuntimeConfig();
+  const services = createAppServices(config);
+  return <AppShell services={services} />;
+}
+```
 
-- Do not add Redux, Zustand, React Query, SWR, or similar tooling preemptively.
-- Do not persist product UI state in arbitrary JSON files.
+There is **no URL state / no router** — no `react-router`, no `useSearchParams`, no `useNavigate`. Navigation is plain `useState<AppView>` in `AppShell` (`src/app/AppShell.tsx:191, 206` — `type AppView = 'workbench' | 'memory' | 'files' | 'git' | 'settings' | 'skills' | 'mcp'`).
+
+---
+
+## State Categories
+
+Four tiers are clearly separated:
+
+### 1. Domain state — pure TS modules (`src/domain/`)
+Pure functions, no React, no singletons. Export types, validators, cloners, normalizers (e.g. `cronTaskFromDraft`, `cloneCronTaskSnapshot`). Reusable by tests, services, controllers, hooks, presentations.
+
+### 2. Service-held state — mock stores (`src/services/`, `src/mocks/`)
+- **Mock implementations** (`MockCronTaskService` at `services/MockCronTaskService.ts:28-33`) hold a `Mock*Store` + `ScenarioRuntimeLike`; the store mutates in-memory. Services are stateful classes.
+- **Tauri implementations** (`services/TauriWorkspaceService.ts:11-42`) are stateless IPC wrappers that just `invoke<T>()` and map.
+- Services return **Promises** (`Promise<CronTaskSnapshot>`, etc.), never observables. There is no streaming/observable pattern for shared state.
+
+### 3. View state — React hooks (`src/features/<feature>/use*State.ts`)
+The ONLY place React state actually lives. Each feature owns a hook. NOT Context-wrapped — `AppShell` calls all hooks directly and passes results down as props (`app/AppShell.tsx:446-516`).
+
+### 4. Controllers — the hidden fourth tier (`src/features/<feature>/*Controller.ts`)
+Plain classes held by `useMemo` in `AppShell`/hooks. They own cancellation epochs but **NOT domain state** (`features/cron/CronTaskController.ts:26-32`):
+
+```ts
+export class CronTaskController {
+  private globalEpoch = 0;
+  private loadEpoch = 0;
+  private readonly taskEpochs = new Map<string, number>();
+  constructor(private readonly service: CronTaskService) {}
+}
+```
+
+They validate service results with domain validators and re-throw `AppError` (`CronTaskController.ts:64-66`).
+
+---
+
+## The `shared/*State.ts` Pattern
+
+These are **plain TypeScript interface/type declarations only** — they do NOT hold state and export no implementations. They define the **view-model contract** for a feature: the fields + action callbacks a View needs. (`shared/cronTaskState.ts:16-39`):
+
+```ts
+export interface CronTaskState {
+  snapshot: CronTaskSnapshot | null;
+  selectedTaskId: string | null;
+  loading: boolean;
+  loadError: string | null;
+  showingRetainedData: boolean;
+  targetOperations: Readonly<Record<string, CronTaskTargetOperationState>>;
+  refresh(): Promise<boolean>;
+  selectTask(taskId: string): void;
+  createTask(draft: CronTaskDraft, enabled: boolean): Promise<boolean>;
+  reconcileSnapshot?(snapshot: CronTaskSnapshot): void;  // optional — cross-hook coupling
+}
+```
+
+A few also export **pure factory helpers** for sub-state records (frozen constants + small constructor functions):
+
+```ts
+// shared/cronTaskState.ts:41-55
+export const EMPTY_CRON_TASK_TARGET_OPERATION: CronTaskTargetOperationState = Object.freeze({
+  pendingAction: null, failedAction: null, error: null, retryAvailable: false,
+});
+export function createCronTaskTargetOperationState(...): CronTaskTargetOperationState { ... }
+```
+
+`shared/tunnelState.ts:18-42` has a `createTunnelState(...)` factory returning the whole state object — just a bag-of-fields constructor, not a reducer.
+
+---
+
+## Server / Async State
+
+Every async operation follows the **token + epoch + try/finally** pattern for cancellation (canonical example: `features/cron/useCronTaskState.ts:85-112`). `Symbol` tokens guard against stale promise resolutions; a monotonically increasing `projectionEpochRef` guards against full reset. Retriable mutations stash a clone of the input in a ref (`retryInputsRef`) for later replay. The same shape repeats across `useAppSettingsState`, `useTunnelState`, `useMemoryBrowserState`, and inline `AppShell` handlers.
+
+> See [hook-guidelines](./hook-guidelines.md) for the full idiom.
+
+---
+
+## Derived / Presentation State (pure functions)
+
+`src/domain/*Presentation.ts` modules export **pure functions** from domain entities to view models (label + tone). They also own readonly option catalogs (`CRON_TASK_KIND_OPTIONS`, `PIPELINE_STATUS_CATALOG`). Called inline inside render — not memoized into state. (`domain/cronTaskPresentation.ts:46-51`):
+
+```ts
+export function cronTaskStatusPresentation(task: Pick<CronTask, 'enabled' | 'remainingRuns'>): CronTaskStatusPresentation {
+  if (task.remainingRuns === 0) return { label: '已耗尽', tone: 'warning' };
+  return task.enabled ? { label: '已启用', tone: 'success' } : { label: '已停用', tone: 'neutral' };
+}
+```
+
+`cronTaskPresentation.test.ts` confirms the pure-function contract.
+
+---
+
+## When Something Becomes "shared" vs Local
+
+- **`shared/*State.ts`** = the cross-cutting **view-model contract** for a feature (what fields + actions a view needs). Always an interface, imported by the hook, consumed by the view.
+- **`domain/*.ts`** = pure logic/validation/cloning reusable by tests, services, controllers, hooks, and presentations.
+- **`features/*/use*State.ts`** = the React implementation of a `shared/*State.ts` contract. Local to a feature.
+- **`app/AppShell.tsx`** = the only place that composes multiple feature hooks; holds cross-feature wiring (e.g. `cronRunState` → `cronTaskState.reconcileSnapshot` callback at `AppShell.tsx:469-475`).
+
+---
+
+## Common Mistakes
+
+- **AppShell is a god-component** — ~3853 lines, ~150 `useState` calls, every feature's state plumbed by hand. No Context means every state update re-renders the whole tree. When adding a feature, prefer extracting a `use*State` hook over inlining in `AppShell`.
+- **Hand-rolled cancellation is verbose and easy to get wrong** — the token/epoch dance repeats dozens of times instead of being abstracted. When adding a new async action, copy the idiom from `useCronTaskState.ts:85-112` verbatim rather than inventing a variant.
+- **`reconcileSnapshot?`** is optional on `CronTaskState` (`shared/cronTaskState.ts:34`) — a leaky abstraction for cross-feature coupling. Callers must null-check (`AppShell.tsx:474` uses `?.`).
+- **`String(cause)` for errors** in the hook layer can leak raw error text; sanitize at the boundary via `AppError` checks (`useCronTaskState.ts:403-409`, `useAppSettingsState.ts`). `useAppSettingsState.test.tsx:147-153` asserts the error string does NOT contain `'private payload'`.

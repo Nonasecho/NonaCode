@@ -1,56 +1,170 @@
 # Hook Guidelines
 
-## Current Pattern
+> How hooks are used in NonaCode.
 
-- React built-in hooks are used in `src/App.tsx`.
-- `useEffect` performs the initial `health_check` IPC call.
-- `useState` holds loading result and error state.
-- `src/features/tool-dock/useToolDockState.ts` owns session-local Tool Dock presentation state. It reconciles validated catalog arrival and delegates every transition to the pure domain reducer; it performs no I/O or persistence.
-- `src/features/terminal-jobs/useTerminalJobsState.ts` owns the workspace-scoped T02 projection over separate Terminal and Background Job ports. It delegates scope/race validation to a four-epoch controller while the shared Mock store remains canonical.
-- `src/features/tunnel/useTunnelState.ts` owns the workspace-scoped T03 projection over `TunnelService`. It delegates independent read/mutation epochs to `TunnelController` while `MockTunnelStore` remains canonical.
-- `src/features/mcp-hub/useMcpHubState.ts` owns the application-scoped M01 catalog projection. It delegates browse/install epochs and result correspondence to `McpHubController` while `MockMcpHubStore` remains canonical.
-- `src/features/mcp-management/useMcpServerState.ts` owns the application-scoped M02 Server projection. It delegates load/catalog/per-Server epochs and result correspondence to `McpServerController` while `MockMcpServerStore` remains canonical.
-- `src/features/skills/useSkillLibraryState.ts` owns the application-scoped K01/K03 library projection. It delegates load/preview/import/create/validate/package/delete and per-Skill epochs to `SkillLibraryController` while `MockSkillLibraryStore` remains canonical, import paths remain transient hook-only retry input, and deletion confirmation uses `ConfirmPort` before any service event.
-- `src/features/clawhub/useClawHubState.ts` owns the application-scoped K02 catalog/detail/mutation projection. It delegates independent browse/detail and per-entry mutation epochs to `ClawHubController` while the injected K01 store remains the only installed-Skill owner.
-- `src/features/memory/useMemoryBrowserState.ts` owns the workspace-aware Y01/Y02 list/detail/mutation projection. It delegates browse/read correspondence to `MemoryBrowserController`, mutation correspondence to `MemoryMutationController`, and delete confirmation to `ConfirmPort`; separately injected read/write services share one canonical `MockMemoryStore`.
-- `src/features/memory/useMemoryOrganizerState.ts` owns Y03 settings drafts, live Models, quota, filtered history/report selection, decision selection, mutation/retry/feedback, and both clear workflows. It delegates correspondence and epochs to `MemoryOrganizerController`, destructive confirmation to `ConfirmPort`, and canonical Browse reconciliation to an AppShell callback over the same store.
-- `src/features/cron/useCronTaskState.ts` owns the application-scoped N01 snapshot/selection, active-only load, catalog create state, per-task mutation/error/retry state, feedback, confirmation correspondence, and `draftResetVersion`. It delegates epochs and output validation to `CronTaskController` while `MockCronTaskStore` remains canonical and authored create/edit drafts remain component-local.
-- `src/features/cron/useCronRunState.ts` owns the N02 application-scoped run snapshot/filter, active-only history load, retained refresh error, per-task/per-run operation state, feedback, content-free retry correspondence, and Prompt handoff receipt. It delegates run validation/epochs to `CronRunController` over the same `MockCronTaskStore`; it never retains authored scripts, URLs, headers, bodies, Prompts, paths, or conversation content in generic retry/error state.
-- `src/features/app-settings/useAppSettingsState.ts` owns the S01 application-scoped settings/update projection over separate ports and one shared Mock store. It delegates five independent epochs to `AppSettingsController`, keeps both domains independently usable, and projects only validated effective theme/language values to AppShell.
+---
 
-## Rules
+## Overview
 
-- Keep IPC side effects inside `useEffect` or a future feature hook.
-- Type `invoke<T>()` with the expected response shape.
-- Store command errors as displayable strings at the component boundary.
-- Extract a custom hook only when the same IPC/state pattern repeats.
-- Keep presentation hooks such as `useToolDockState` feature-local, typed, and free of service calls when their state is purely synchronous UI state.
-- Mount `useTerminalJobsState` above Dock surface selection so closing, reordering, or switching surfaces does not reset canonical session-memory state.
-- On workspace/service replacement, clear old Terminal and Job projection immediately, cancel all four epochs, then load both domains independently. A late success or failure must not update the replacement scope.
-- Keep Terminal and Job read/mutation pending and errors independent. Keep authored Terminal input and Job commands in their components; the hook retains no command text for generic retry.
-- Components clear authored drafts on `workspacePath` replacement. Enable create/start/mutations only after a complete snapshot exists, and keep same-domain refresh and mutation controls mutually locked.
-- Mount `useTunnelState` above Dock surface selection. On workspace/service replacement, clear the old Tunnel snapshot and pending/error projection immediately, cancel both epochs, and load the replacement scope.
-- Keep Tunnel read/mutation pending and errors independent. Derive the active badge from the validated snapshot, retain no authored port in the hook, and require a complete current snapshot before create or stop.
-- Mount `useMcpHubState` once at AppShell scope and pass whether MCP is active. Leaving MCP cancels only browse projection and preserves query/category/result/install state; returning refreshes canonical data. Service replacement cancels both epochs and immediately clears every old projection before loading the replacement.
-- Keep browse and install pending/error/retry state independent. Retain a successful result on a current browse failure, project one selected entry as `installing`, lock every Install action while pending, roll current failures back to `available`, and retry only the stable failed entry ID.
-- Mount `useMcpServerState` once at AppShell scope beside the Hub hook and pass whether the Servers section is active. Leaving the section cancels visible callbacks while mounted panels preserve authored drafts; returning reloads canonical state. Service replacement cancels every epoch, clears old projection/selection/intent/pending/errors/retry/tools, and advances `draftResetVersion`.
-- Keep catalog create state and per-Server operation state independent. Different Server IDs may be pending concurrently, but one target is locked. Retain successful data on refresh failure, retain prior tools as stale when appropriate, and keep secret-bearing create/update drafts out of hook retry state.
-- Mount both Skills hooks once at AppShell scope and pass the active subtab. Navigation cancels visible reads but not accepted canonical mutations. Pass `clawHubState.libraryMutationVersion` to the Library so active K01/K03 state reloads immediately after a non-blocked K02 completion.
-- Keep Skill load, preview, import, create, and per-target enable/validate/package/delete pending/error/retry state independent. Retain detached authored create input only for the current service, retain validation reports and artifacts only while their Skill/revisions correspond, and confirm every delete intent before constructing its mutation input. Mirror retained preview data in a ref rather than making the preview loader depend on `preview.data`, which would retrigger the selection effect after every successful preview object replacement.
-- Increment `libraryMutationVersion` after import, create, validation, or delete so an active Stage projection captures current membership/health. Do not increment it for packaging. AppShell loads Stage state while either Settings/Stages or Skills/Library is active; a successful Stage mutation immediately replaces the Library binding projection.
-- Keep ClawHub browse, detail, and per-entry mutation/error/retry state independent. Retain only stable entry/action/version/policy retry intent, confirm overwrite before the service call, and clear projection/intent/library signal on service replacement.
-- Mount `useMemoryBrowserState` once at AppShell scope and keep the Memory view mounted/hidden across temporary navigation. Pass both service ports, the active available workspace, Memory-view activity, and `ConfirmPort`. Temporary navigation preserves query/page/selection/detail and component-local drafts; workspace or either service identity replacement clears projections, refs, pending/error/retry state, advances `draftResetVersion`, and then loads the replacement.
-- Keep browse, detail, and mutation errors independent. One global mutation token locks only conflicting writes; browsing remains available. Mutation success reconciles through the read port, and a failed reconciliation exposes browse retry without replaying the committed mutation.
-- Create/update retain no generic retry input because their authored content remains in the mounted dialog. Accept/delete retain an exact descriptor only for non-`AppError` runtime exceptions or `NETWORK_ERROR | IPC_ERROR | UNKNOWN_ERROR`; validation, stale revision, and not-found failures do not. Clear exact retry when service/workspace/projection changes or its captured revisions no longer match.
-- Mount `useMemoryOrganizerState` beside the Browser hook and keep both modes mounted. Temporary mode/view navigation preserves same-workspace settings/history/report selection; workspace or Organizer-service replacement clears projections, pending state, exact retry, and authored settings through `draftResetVersion` before loading the replacement.
-- Organizer settings/run/apply retries retain only detached revision-bound descriptors for recoverable errors. Confirmation cancel starts no service work. Apply/Memory-clear success refreshes quota/history and signals Browser reconciliation; a later read failure must never replay the committed mutation.
-- Mount `useCronTaskState` once at AppShell scope and activate it only for `settings/cron`. Temporary navigation cancels visible callbacks but preserves accepted canonical session state; service replacement clears the detached projection, selection, pending/error/retry/feedback state, invalidates all epochs, and increments `draftResetVersion` before loading the replacement.
-- Keep Cron create state and per-task target state independent. One target permits only one update/delete/enable/disable flight while unrelated task IDs remain interactive. Retain no authored create/update draft in generic retry; only delete/enable/disable may retain an exact revision-bound descriptor. Delete confirmation must recheck service, projection, task, and revision correspondence before calling the service.
-- Mount `useCronRunState` beside the task hook and activate it only for `settings/cron`. Temporary navigation cancels visible callbacks while accepted run/retry/handoff work may finish canonically; service, workspace, or conversation replacement clears incompatible run projection, operations, feedback, and receipt. Keep load/filter, task-run, per-run retry, and handoff pending/error state independent. A run retry retains only task/run IDs and current revisions; failed Prompt handoff leaves the run eligible and never starts assistant streaming.
-- Mount `useAppSettingsState` once at AppShell scope and activate it only for `settings/app`. Temporary navigation cancels visible callbacks but preserves detached snapshots and canonical session state. Replacing either service clears both projections, pending/error/retry/feedback state, invalidates every epoch, and loads the replacement domains independently.
-- Keep settings read/mutation and update read/action locks mutually exclusive within their own domain, including retained-error retry buttons. Do not couple settings and update locks: a failed settings read must still allow update read/check/download. Generic retry retains only detached revision-bound setting mutations or `{ action, expectedRevision }` update descriptors and clears when the current revision changes.
+Custom hooks follow a **`use*State` suffix** naming and implement the **Controller + View + `use*State` triad**. Hooks are the ONLY place React state lives; they instantiate a plain `*Controller` class (held by `useMemo`), hold all React state, and return a single **state + actions object** typed by a `shared/*State.ts` interface. There is no React Query/SWR — data fetching is `controller.load()` inside `useCallback` actions triggered from `useEffect`. The load-bearing idiom is a **token + epoch cancellation pattern** repeated in every async action.
 
-## Anti-Patterns
+Hooks are NOT Context-wrapped — `app/AppShell.tsx` calls each hook directly and passes results down as props.
 
-- Do not apply these React hook rules to `.codex/hooks/` Python host hooks.
-- Do not create generic data-fetching hooks before multiple commands share the pattern.
+---
+
+## Custom Hook Patterns
+
+### The Controller + View + `use*State` triad
+
+Three layers per feature:
+
+1. **`*Controller.ts`** — plain class wrapping a service contract. Owns cancellation epochs and validation, returns detached/cloned domain snapshots. No React. (`features/cron/CronTaskController.ts:26-32`):
+
+```ts
+export class CronTaskController {
+  private globalEpoch = 0;
+  private loadEpoch = 0;
+  private readonly taskEpochs = new Map<string, number>();
+  constructor(private readonly service: CronTaskService) {}
+  cancelLoad(): void { this.loadEpoch += 1; }
+  async load(): Promise<CronTaskSnapshot | null> { ... }
+}
+```
+
+2. **`use*State.ts`** — the hook. Instantiates the controller via `useMemo`, holds all state, exposes a state+actions object. The ONLY controller consumer. (`features/cron/useCronTaskState.ts:26-43`):
+
+```ts
+export function useCronTaskState(service, confirmPort, active): CronTaskState {
+  const controller = useMemo(() => new CronTaskController(service), [service]);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [snapshot, setSnapshot] = useState<CronTaskSnapshot | null>(null);
+  ...
+}
+```
+
+3. **`*View.tsx`** — pure presentational component consuming the `*State` object as a single prop (`features/cron/CronTaskView.tsx:56-61`). The View calls actions directly off the state object: `onClick={() => void state.refresh()}`.
+
+### Return shape: state + actions object (NOT a tuple)
+
+Every hook returns a single object literal combining state fields and action functions. The return type is a named interface defined in `src/shared/*State.ts` (`shared/cronTaskState.ts:16-39` declares both fields like `snapshot`, `loading`, `targetOperations` and methods like `refresh(): Promise<boolean>`, `reconcileSnapshot?(...)`).
+
+`features/cron/useCronTaskState.ts:358-382` returns `{ snapshot, selectedTaskId, loading, ..., refresh, selectTask, createTask, updateTask, deleteTask, ... }`. `features/app-settings/useAppSettingsState.ts:359-388` returns `{ settingsSnapshot, updateSnapshot, settingsLoading, ..., refreshSettings, mutateSettings, setTheme, ... }`.
+
+**Exception**: `features/tool-dock/useToolDockState.ts:16-34` is the minimal variant — no Controller class, no service, no epochs. It returns a `{ snapshot, dispatch }` pair over a `ToolDockSurfaceCatalog` (a pure reducer). It declares its own `ToolDockStateController` interface inline (`:11-14`).
+
+---
+
+## Data Fetching
+
+**No React Query, no SWR, no `useSWR`/`useQuery`.** Fetching calls `controller.load()` (or `controller.listMessages(...)`, `controller.browse(...)`) inside `useCallback` async actions, triggered from `useEffect`:
+
+```ts
+// features/cron/useCronTaskState.ts:349-356
+useEffect(() => {
+  if (!active) { cancelVisibleWork(); return; }
+  void refresh();
+  return cancelVisibleWork;
+}, [active, cancelVisibleWork, refresh]);
+```
+
+Services return **Promises** (`Promise<CronTaskSnapshot>`, etc.), never observables. There is no streaming/observable pattern for shared state; live chat updates flow callback-style through Controllers. (A `Subscription` type exists in `shared/types.ts:74-76` but is not used for shared state.)
+
+### Async actions — the token + epoch cancellation idiom (LOAD-BEARING)
+
+Every async action follows the same skeleton. This is the most important and most repeated pattern (`features/cron/useCronTaskState.ts:85-112`):
+
+```ts
+const refresh = useCallback(async (): Promise<boolean> => {
+  if (!activeRef.current) return false;
+  const token = Symbol('cron-task-load');
+  const epoch = projectionEpochRef.current;
+  loadTokenRef.current = token;
+  setLoading(true);
+  try {
+    const next = await controller.load();
+    if (!next || loadTokenRef.current !== token
+      || projectionEpochRef.current !== epoch || !activeRef.current) {
+      return false;
+    }
+    commitSnapshot(next);
+    return true;
+  } catch (cause) {
+    if (loadTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
+      setLoadError(cronTaskDisplayError(cause, 'load'));
+      setShowingRetainedData(snapshotRef.current !== null);
+    }
+    return false;
+  } finally {
+    if (loadTokenRef.current === token) { loadTokenRef.current = null; setLoading(false); }
+  }
+}, [commitSnapshot, controller]);
+```
+
+Elements: (a) `Symbol(...)` token stored in a ref; (b) numeric epoch ref bumped on reset/cancel; (c) guard at the top to reject concurrent work; (d) re-check token+epoch+active after each `await`; (e) only mutate state if still current; (f) `finally` clears the token. Replicated in `useAppSettingsState.ts:96-124, 126-154, 156-198`, `useSkillLibraryState.ts:162-192`, `useMemoryBrowserState.ts:214-254, 256-317`, and ~10 inline blocks in `app/AppShell.tsx:541-562, 691-714, 806-836, 941-971, 1062-1092, 1135-1165`.
+
+### `useRef` mirrors
+
+Each piece of state read inside an async callback has a parallel ref, updated synchronously in the render body (`activeRef.current = active` at `useCronTaskState.ts:33`) or inside setters. `useAppSettingsState.ts:41-52` declares `activeRef`, `servicesRef`, `projectionEpochRef`, `settingsSnapshotRef`, `loadTokenRef`, `mutationTokenRef`, `retryRef`. `useMemoryBrowserState.ts:120-136` is the most extreme (~17 refs). Forgetting a ref update produces stale reads inside async callbacks — tests exist precisely to catch this (`useAppSettingsState.test.tsx:219-245`, `ChatTranscriptPanel.test.tsx:148-188`).
+
+### Retained-data + retry pattern
+
+Hooks keep the last successful snapshot visible when a refresh fails (`showingRetainedData`), and stash a "retry input" to replay the mutation: `useCronTaskState.ts:181` (`retryInputsRef` Map), `:281-296` `retryTaskOperation` re-runs stored input if revisions still match. `useAppSettingsState.ts:184-188` (`settingsRetryRef`), `:223-232` `retrySettingsMutation`. `useMemoryBrowserState.ts:132-136` (`browseRetryRef`, `mutationRetryRef`).
+
+---
+
+## Effect Usage Patterns
+
+- **Scope-guard effects** (dominant): on `active` or `workspacePath` change, reset all state, bump an epoch, fire `refresh()`, return `cancelAll()` cleanup. `useCronTaskState.ts:324-356`, `useSkillLibraryState.ts:737-798`, `useMemoryBrowserState.ts:642-717`.
+- **Service-identity replacement effects**: when the `service` prop reference changes, hard-reset everything. `useAppSettingsState.ts:331-341` checks `servicesRef.current.settingsService !== settingsService`, then nulls refs and cancels. Same in `useCronTaskState.ts:324-347` (`serviceIdentityRef`/`serviceEpochRef`).
+- **External refresh/version prop effects**: `useSkillLibraryState.ts:800-804` watches `externalRefreshVersion`; `features/chat/ChatTranscriptPanel.tsx:91-95` watches `refreshVersion`.
+- **DOM-measurement effects** with `ResizeObserver` + `requestAnimationFrame` (the only DOM-touching effects): `features/chat/ChatTranscriptPanel.tsx:118-136` (ResizeObserver on content), `:97-116` (rAF auto-scroll).
+- **Theme apply effect** at the shell: `app/AppShell.tsx:518-533` writes `dataset.appTheme`/`style.colorScheme`/`lang` on `<html>`.
+
+---
+
+## Memoization
+
+- **`useMemo`** for derived/computed values and controller construction — never for JSX wrapping:
+  - Controllers: `useCronTaskState.ts:31`, `useAppSettingsState.ts:37-40`, `useSkillLibraryState.ts:60`, `useMemoryBrowserState.ts:92-96`, and ~20 controllers in `app/AppShell.tsx:368-439` — all `useMemo(() => new XController(service), [service])`.
+  - Derived selection: `useSkillLibraryState.ts:806-809` (`selectedSkill`), `:831-833` (`visibleSkills`); `features/chat/ChatTranscriptPanel.tsx:57-60` (`displayMessages`); `features/chat-composer/ChatComposer.tsx:174-181`.
+  - Cheap computed flags (e.g. `canSend`, `queueMode`) are plain consts, not memoized (`features/chat-composer/ChatComposer.tsx:227-233`).
+
+- **`useCallback`** wraps **every** action exposed from a hook. `useCronTaskState.ts:85-382` — `refresh`, `selectTask`, `reconcileSnapshot`, `createTask`, `runTargetOperation`, `updateTask`, `setTaskEnabled`, `deleteTask`, `retryTaskOperation`, `clearTaskError`, `cancelVisibleWork` are all `useCallback` with hand-maintained dependency arrays. `useAppSettingsState.ts:70-329` has 11 `useCallback` actions. Actions must be referentially stable so View `onClick` props don't churn.
+
+---
+
+## Naming Conventions
+
+- Hook files: `use*State.ts` (camelCase) — `useAppSettingsState`, `useCronTaskState`, `useSkillLibraryState`, `useToolDockState`, `useMemoryBrowserState`, `useTerminalJobsState`, `useTunnelState`, `useMcpHubState`, `useMcpServerState`, `useSystemToolsState`, `useClawHubState`, `useMemoryOrganizerState`, `useCronRunState`.
+- The hook file `import type`s the matching `*State` interface from `src/shared/*State.ts` (e.g. `useCronTaskState.ts:22` imports `CronTaskState`).
+
+---
+
+## How Hooks Are Tested
+
+Two styles, both via `@testing-library/react` + `vitest`:
+
+1. **`renderHook` for pure state hooks** (`features/app-settings/useAppSettingsState.test.tsx:22-25`):
+
+```ts
+const { result, rerender } = renderHook(
+  ({ active }) => useAppSettingsState(services.settings, services.updates, active),
+  { initialProps: { active: false } },
+);
+await waitFor(() => expect(result.current.settingsSnapshot).not.toBeNull());
+await act(async () => { expect(await result.current.setTheme('dark')).toBe(true); });
+rerender({ active: true });
+```
+
+2. **`render(<View>)` for the triad** (`features/chat/ChatTranscriptPanel.test.tsx:30-47`) — constructs a real `ChatTranscriptController` with a mocked `ChatTranscriptService` (plain object with `vi.fn()` methods), renders the panel, and asserts via role/label queries. Mocks under `src/mocks/` are **real service implementations**, not just stubs — `ScenarioRuntime` lets tests `injectError('appSettings.mutate', ...)` and `clearError(...)` to simulate infra failures and retries, confirming the retry pattern is a first-class tested behavior.
+
+---
+
+## Common Mistakes
+
+- **Ref/state dual-bookkeeping is manual and error-prone.** Each hook must write `activeRef.current = active` in the render body and keep `*Ref.current = ...` in sync inside every setter. `useMemoryBrowserState.ts:141-159` has `applyPage`/`applyDetail`/`applySelection`/`setDraftQuery` helpers that exist solely to keep refs and state in lockstep. Forgetting one produces stale reads inside async callbacks.
+- **`cancelVisibleWork` must be exhaustive.** Every state field must be reset or it leaks across scope switches. `useCronTaskState.ts:306-322` and `useAppSettingsState.ts:307-329` carefully enumerate every `setX(null)`/`setX(false)`; a missed field causes stale projection on the next activation.
+- **`reconcileSnapshot?` optional method** on `shared/cronTaskState.ts:34` — the only optional method, because not every consumer wires cross-hook reconciliation. Callers must null-check (`AppShell.tsx:474` uses `?.`). Treat optionality as a smell; prefer wiring it.
+- **`useToolDockState` has no dedicated test** — the only `use*State` hook without a `.test.ts(x)` sibling. Coverage comes indirectly through `ToolDockView.test.tsx`. Add a dedicated test when extending it.
+- **Monolithic hooks.** `useSkillLibraryState.ts` is 901 lines, `useMemoryBrowserState.ts` 782, `useAppSettingsState.ts` 414, `useCronTaskState.ts` 421. `AppShell` inlines ~10 more controller+token+setState blocks (`AppShell.tsx:535-1240`) following the same idiom but NOT extracted into `use*State` hooks — a consistency gap. When adding stateful feature wiring, prefer extracting a `use*State` hook over inlining in `AppShell`.

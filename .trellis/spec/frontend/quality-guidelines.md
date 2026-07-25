@@ -1,81 +1,148 @@
-# Frontend Quality Guidelines
+# Quality Guidelines
+
+> Code quality standards for NonaCode frontend development.
+
+---
+
+## Overview
+
+Quality is enforced by three pillars: (1) a **custom AST-based hardcoding guard** that forbids hardcoded domain/business data from leaking into UI and mock-adapter layers; (2) **colocated test files** at every layer with a deterministic mock scenario runtime; (3) **strict TypeScript** (`tsc --noEmit`). The build runs all three before `vite build`.
+
+---
+
+## Required Patterns
+
+1. **Layered, contract-driven architecture** — dependencies flow one direction: `contracts → domain → services/adapters → features → app`. See [directory-structure](./directory-structure.md).
+2. **Colocated tests** — every `.ts`/`.tsx` source has a `*.test.ts`/`*.test.tsx` sibling in the same directory.
+3. **Feature triad** — `Controller.ts` + `View.tsx` + `use*State.ts`, each with a `.test` sibling.
+4. **Domain logic is pure** — no I/O, no React, lives in `src/domain/` with validators + cloners.
+5. **Service contracts** — every new service method is added to `contracts/<X>Service.ts` AND both `Mock*Service` and `Tauri*Service`.
+6. **Mock data from fixtures** — `mocks/fixtures/` + `ScenarioRuntime` for time/IDs/delays. No `Date.now()`/`Math.random()`/`setTimeout` in mock code.
+7. **Tauri access only** in `src/services/Tauri*.ts` or `src/adapters/tauri/`; IPC DTOs mapped to camelCase via `expect*` validators that throw `AppError('IPC_ERROR')`.
+8. **Capability flags** on every service snapshot declare execution model (`'simulated'`/`'unavailable'`/`'disabled'`) — verified by the contract test.
+9. **Errors** use `AppError` with typed codes; never leak private payloads into user-facing messages.
+10. **Commit message** follows `type(scope): description` (see `.gitmessage`).
+
+---
+
+## Forbidden Patterns
+
+Enforced by `scripts/frontend-hardcoding-guard.mjs` (custom AST lint using the `typescript` compiler API). Runs in the build (`package.json:9` — `pnpm check:hardcoding && tsc --noEmit && ... vite build`).
+
+### Tauri / IPC boundary
+
+- **`tauri-import-outside-platform-boundary`** — `@tauri-apps/*` imports only allowed in `src/services/Tauri*.ts` or `src/{platform,adapters}/tauri/**`. Rejected in `.tsx`, `src/components/`, `src/features/`. (Guard `:99`)
+- **`invoke-call-in-ui`** — UI must not call `invoke()` directly (incl. `window.__TAURI__.core.invoke` and `globalThis.__TAURI__['invoke']`). UI calls typed feature APIs instead. (Guard `:432-434`)
+- **`direct-browser-platform-call`** — `window.confirm/prompt/alert` forbidden in UI; must use an injectable `PlatformPort`.
+- **`ipc-dto-import-in-ui`** — UI must not import IPC DTO modules.
+- **`ipc-shaped-field-in-ui`** — `snake_case` identifiers accessed in UI source must be mapped to camelCase first. Covers property access, destructuring, binding elements, property assignments. (Guard `:334, 474-487`)
+
+### Business data in UI
+
+- **`business-collection-in-ui`** — Array/object literals in `src/features/`, `src/components/`, `src/App.tsx`, or any `.tsx` with a "business shape" (object literals with keys like `{providerId, modelId}`, `{id, role, content}`, `{id, label/title}`, `{name, path, kind}`, OR context name containing a domain token like `workspace`/`pipeline`/`cron`/`tool`/`memory`). Business data must come from typed catalogs or scenario fixtures. Visual-only token maps (Tailwind classes, CSS vars) are exempted via `isVisualTokenString` (Guard `:228-236`) and `isReactHookDependencyArray` (`:195-213`). (Guard `:466-472`)
+- **`business-object-in-mock`** — Mock adapters (`Mock*Service.ts`) must load business objects from typed fixtures, not inline them. Fixtures in `src/mocks/fixtures/` and `src/mocks/scenarios/` are exempt.
+- **`action-prompt-literal-in-ui`** — Action prompts (≥12 chars) passed to `onCreateTask`/`createPipelineFromPrompt` must come from a typed quick-action catalog.
+- **`workflow-mapping-in-ui`** — `case` clauses or binary comparisons against workflow values (`created/dispatched/running/completed/failed/cancelled/intake/design/coding/review`) belong in typed status/stage catalogs, not UI switch statements.
+
+### Network / paths / identifiers in UI
+
+- **`network-literal-in-ui`** / **`network-context-literal-in-ui`** / **`network-config-literal`** — URLs, `localhost/127.0.0.1/0.0.0.0`, and `host/port/url` context literals forbidden in UI; config files must have a single config source. Numeric `port` in `vite.config.ts` is flagged.
+- **`absolute-path-in-ui`** — workspace/file paths (`D:\…`, `/home/…`, `/Users/…`, `/workspace/…`) and `cwd/workspacePath/directory/filePath/path` context literals forbidden in UI; must come from feature context or fixtures.
+- **`fixed-branch-in-ui`** — `master/main/develop/development` literals or any `branch` context literal forbidden in UI.
+- **`device-identifier-in-ui`** — MAC addresses and `WV####` watermarks forbidden in UI.
+
+### Mock runtime determinism
+
+- **`nondeterministic-mock-runtime`** — in mock adapters/fixtures/scenarios, `Date.now()`, `new Date()` (no args), `Math.random`, `crypto.randomUUID`, `performance.now`, `setTimeout`, `setInterval` are forbidden; time/IDs/delays must come from `ScenarioRuntime`. (Guard `:445-464`)
+
+---
+
+## How the Baseline Works
+
+`scripts/frontend-hardcoding-baseline.json` is a versioned allowlist of accepted findings that **cannot be removed without an owner task**. Each entry requires `rule`, `file`, `ownerTask`, `removalCondition`, and `matches: [{fingerprint, occurrence}]`. The guard computes a sha256-derived 16-char `fingerprint` per match (`:42`) and an `occurrence` counter, then `evaluateFindings` (`:610`) reports:
+
+- **`newFindings`** — not in baseline → **fail**.
+- **`staleEntries`** — baseline entry no longer found → **also fail** (the baseline can only shrink).
+
+So removing a baselined violation without cleaning it from the baseline is a failure. The single current entry (`:4-15`) is a `network-config-literal` in `src-tauri/tauri.conf.json` owned by task F05. `--print-baseline` regenerates a suggested baseline with `ownerTask`/`removalCondition` auto-assigned via `suggestedOwner` (`:583-596`).
+
+---
 
 ## Required Commands
 
-Run from the repository root:
+From `package.json:6-13`:
 
-```powershell
-pnpm install
-pnpm check:hardcoding
-pnpm test --run
-pnpm build
-```
+| Command | Purpose |
+|---------|---------|
+| `pnpm check:hardcoding` | Run the AST hardcoding guard (`node scripts/frontend-hardcoding-guard.mjs`) |
+| `pnpm build` | `pnpm check:hardcoding && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && vite build` |
+| `pnpm test` | `vitest` (watch mode; CI uses `pnpm test --run` per `.gitmessage`) |
+| `pnpm dev` / `pnpm preview` / `pnpm tauri` | Dev server / preview / Tauri build |
 
-- `pnpm check:hardcoding` rejects new business hardcoding and stale baseline entries.
-- `pnpm test --run` runs the Vitest suite once in CI-style mode.
-- Vitest uses at most two workers so subprocess-backed guard tests and the large
-  AppShell integration suite retain their deterministic five-second test budget
-  under full-suite load.
-- `pnpm build` runs the hardcoding guard, type-checks application and Vite/Vitest config files, then runs the production Vite build.
+`vitest.config.ts:6-13` sets jsdom, setup file `src/test/setup.ts`, and `clearMocks/mockReset/restoreMocks: true`, `maxWorkers: 2`.
 
-## Test Harness
+---
 
-- Test runner: Vitest.
-- Component rendering: Testing Library for React.
-- DOM environment: jsdom.
-- Shared setup: `src/test/setup.ts`.
-- Tests live beside the feature or component as `*.test.ts` / `*.test.tsx`.
-- Tauri IPC and native plugins must be mocked at the module boundary in browser-only unit tests.
-- Time-dependent tests must use fake timers with an explicit fixed system time; restore real timers after every test.
-- Fixtures and asynchronous outcomes must be deterministic. Do not use random delays or wall-clock timestamps in assertions.
-- Organizer tests must cover reset/provider/workspace/service replacement during delayed settings/run/apply/clear work, and must assert both canonical rollback and stale UI suppression.
+## Testing Requirements
 
-### Async Interaction Tests
+### Conventions
 
-Finding UI produced by an async read or mutation proves only that the element rendered. Before firing the next action, wait for that specific control to leave its pending lock; otherwise a click on a still-disabled element is ignored and the test becomes order-dependent.
+- **Colocation** — `*.test.ts(x)` next to source (universal).
+- **Style** — `describe('<Unit>', () => { it('…', async () => { ... }) })`. Imports `{ describe, expect, it, vi }` from `vitest`; RTL for components: `{ render, screen, fireEvent, waitFor, within }` from `@testing-library/react`.
+- **AAA pattern** — Arrange (build fixture/stub), Act (call), Assert. Example `features/cron/CronTaskController.test.ts:17-31`: build `immediateRuntime()` + `MockCronTaskStore` + `CronTaskController`, call `load()`, assert length + detachment + revision.
+- **Fixtures** — `mocks/fixtures/<area>Fixtures.ts` exports `create<Area>Fixture(reference?)` returning a validated, detached snapshot. Fixture files have their own `.test.ts`. (`mocks/fixtures/cronTaskFixtures.ts:11-80`).
+- **Mock stores** — `Mock*Store` classes hold state, expose `read()` returning detached clones, and `begin*/complete*/rollback*` transaction methods. Tested directly.
+- **Scenario runtime** — `ScenarioRuntime` injects deterministic `now()`/`isoNow()`/`nextId(prefix)`/`delay()`/`injectError`/`clearError`/`logEvent`. Tests stub `delay` to resolve immediately (`CronTaskController.test.ts:122-126`). Contract test uses `vi.useFakeTimers()` + `vi.advanceTimersByTimeAsync` (`MockServices.contract.test.ts:18-26`).
+- **Hook tests** — `renderHook` with a `Harness` component capturing `use*State(...)` output into a `box.current` ref; `act()` for async mutations, `waitFor` for async resolution. (`features/cron/useCronTaskState.test.tsx:16-32, 197-205`).
+- **View tests** — build a `cronState(overrides)` factory with `vi.fn()` callbacks (`CronTaskView.test.tsx:228-254`), render `<CronTaskView state={state} />`, fire events, assert callbacks called with `expect.objectContaining(...)`. Use `rerender` to cover loading/empty/error/retained states in one `it`.
+- **Mapper tests** — feed snake_case payloads, assert camelCase output + `AppError('IPC_ERROR')` on invalid nested fields (`adapters/tauri/mappers/healthMapper.test.ts:58-70`).
 
-```typescript
-const action = await screen.findByRole('button', { name: 'Delete' });
-await waitFor(() => expect(action).toBeEnabled());
-fireEvent.click(action);
-```
+### What is tested at each layer
 
-## Package Manager Policy
+| Layer | File pattern | Covers |
+|-------|--------------|--------|
+| Domain unit | `domain/*.test.ts` | pure logic: validators, factories, cloners, projections |
+| Store unit | `mocks/Mock*Store.test.ts` | transaction semantics: revisions, staleness, exhaustion, rollback, atomic run+remaining-run, handoff idempotency |
+| Mock service | `services/Mock*.test.ts` | per-service behavior with the scenario runtime |
+| Service contract | `MockServices.contract.test.ts` | cross-cutting: camelCase output, NO snake_case wire fields, capability flags, error injection, sequential IDs, clean reset |
+| Controller | `features/*/Controller.test.ts` | cancellation epochs, detached results, IPC-error rejection on malformed output, cloned inputs, same-target replacement |
+| View render | `features/*.test.tsx` | form authoring, callback routing, loading/error/empty/retained states, a11y roles |
+| Hook state | `features/use*.test.tsx` | load gating by `active`, retained data on refresh error, retry semantics, draft reset on service replacement, confirmation cancellation |
+| Mapper | `adapters/tauri/mappers/*.test.ts` | snake_case→camelCase mapping + validation errors |
+| Hardcoding guard meta | `src/test/hardcoding-guard.test.ts` | spawns the guard against temp repos to verify each rule + baseline accept/stale/duplicate behavior |
 
-- `pnpm-workspace.yaml` is part of the project configuration.
-- `allowBuilds.esbuild: true` is required so Vite's esbuild dependency can run its install script under pnpm 11 supply-chain policy.
-- `pnpm-lock.yaml` must be committed with frontend dependency changes.
+> **AI reviewer false-positive rule** (from `.trellis/spec/guides/index.md:54-66`): Every CRITICAL/WARNING finding must be verified against the actual code before prioritizing. Budget ~35% false-positive rate. Common patterns: trust-boundary confusion (treating internal manifests as untrusted input), ignoring design comments, variable misreading, tautological tests ("delete the feature, does the test still pass?").
 
-## Review Checklist
+---
 
-- Vitest suite passes without a running Tauri backend.
-- TypeScript build passes.
-- Long paths and dynamic text wrap without overlapping adjacent content.
-- Loading and error states are visible for IPC calls.
-- UI remains an app surface rather than a landing page.
-- The first viewport resembles the Agent workspace shell, not a debug dashboard.
-- Browser-only previews may show Tauri IPC as unavailable; validate IPC-backed status inside the Tauri window.
-- Final real-browser evidence must come from the current worktree. After a branch switch or long-lived HMR session, assert a task-specific current DOM/module marker; if it is absent, start a fresh Vite process on another port before recording interactions, metrics, or screenshots.
-- For every required browser viewport, record and assert `window.innerWidth` and
-  `window.innerHeight` against the target dimensions alongside document/body
-  geometry. A screenshot filename or launcher option alone is not viewport
-  evidence.
-- Application Settings browser evidence must use the S01 worktree marker and
-  exercise keyboard tab entry, theme/language/general mutation, update
-  check/download, dark projection across another Settings section, exact viewport
-  geometry, local control bounds, and application error channels.
-- Memory Organizer browser evidence must exercise mounted Browse/Organizer state,
-  settings, quota, Run Now, history filtering, decision apply, Memory clear, and
-  history clear. Record root overflow, ancestor-clipped control overlap, accessible
-  control names, application error channels, screenshots, and hashes at 1440x900
-  and 1024x768.
+## Commit Conventions
 
-## Anti-Patterns
+`.gitmessage` — format `type(scope): description`.
 
-- Do not ignore pnpm build-script policy errors by switching package managers ad hoc.
-- Do not leave generated `dist/` artifacts tracked.
-- Do not claim test coverage for behavior that only has a static fixture and no assertion.
-- Do not let test-only mocks leak into production service composition.
-- Do not add directory-level hardcoding allowlists. Baseline entries must identify rule, file, exact fingerprint occurrence, owner task, and removal condition.
-- When removing a baselined violation, remove its stale baseline match in the same task.
-- New baseline matches require an explicit owner roadmap task and PRD justification; routine feature work may only keep or reduce the baseline.
+- **Types**: `feat | fix | test | docs | chore | refactor`
+- **Scopes** (optional): `frontend | backend | db | workspace | pipeline`
+- **Pre-commit checklist** (in Chinese):
+  - □ 功能完整且可独立测试 (feature complete and independently testable)
+  - □ 测试通过 (`pnpm test --run && pnpm build`)
+  - □ 无已知缺陷 (no known defects)
+  - □ 如在功能分支，允许多次提交 (multiple commits allowed on feature branches)
+  - □ 合入主分支前会压缩为单一提交 (squashed to single commit before merging to main)
+
+---
+
+## Code Review Checklist
+
+Inferred from guard + tests + guides — reviewers should check:
+
+1. Hardcoding guard passes (`pnpm check:hardcoding`): no new findings, no stale baseline entries.
+2. `tsc --noEmit` (and `-p tsconfig.node.json`) passes with `strict`.
+3. `pnpm test --run` passes; new code has colocated `.test.ts(x)` siblings.
+4. Domain logic is pure (no I/O, no React) and lives in `src/domain/` with validators + cloners.
+5. New service methods are added to the `contracts/<X>Service.ts` interface AND to both `Mock*Service` and `Tauri*Service`.
+6. Mock data comes from `mocks/fixtures/` and uses `ScenarioRuntime` for time/IDs/delays — no `Date.now()`/`Math.random()`/`setTimeout` in mock code.
+7. Tauri access only in `src/services/Tauri*.ts` or `src/adapters/tauri/`; IPC DTOs mapped to camelCase domain types via `expect*` validators that throw `AppError('IPC_ERROR')`.
+8. Feature module follows `Controller.ts` + `View.tsx` + `use*State.ts` with `.test` siblings.
+9. UI contains no business collections, branch/path/URL literals, or snake_case field access.
+10. Capability flags on every service snapshot declare execution model — verified by the contract test.
+11. Errors use `AppError` with typed codes and never leak private payloads into user-facing messages.
+12. Commit message follows `type(scope): description` and the pre-commit checklist in `.gitmessage`.
