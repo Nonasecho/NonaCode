@@ -101,11 +101,26 @@ export function PipelinePanel({
             </div>
           ) : pipelines.length > 0 ? (
             pipelines.map((pipeline) => (
-              <PipelineCard
+              <PipelineListItem
                 key={pipeline.pipelineId}
                 pipeline={pipeline}
+                capabilities={capabilities}
                 selected={pipeline.pipelineId === selectedPipelineId}
+                expanded={detailOpen && pipeline.pipelineId === selectedPipelineId}
+                detail={detail}
+                detailLoading={detailLoading}
+                detailError={detailError}
+                lifecycle={lifecycle}
+                lifecycleLoading={lifecycleLoading}
+                lifecycleError={lifecycleError}
+                lifecycleMutationPending={lifecycleMutationPending}
+                lifecycleMutationError={lifecycleMutationError}
                 onSelect={() => onSelectPipeline(pipeline.pipelineId)}
+                onCloseDetail={onCloseDetail}
+                onRetryDetail={onRetryDetail}
+                onRetryLifecycle={onRetryLifecycle}
+                onLifecycleAction={onLifecycleAction}
+                onRetryLifecycleMutation={onRetryLifecycleMutation}
               />
             ))
           ) : (
@@ -117,8 +132,63 @@ export function PipelinePanel({
           )}
         </div>
       </section>
+    </div>
+  );
+}
 
-      {detailOpen ? (
+function PipelineListItem({
+  pipeline,
+  capabilities,
+  selected,
+  expanded,
+  detail,
+  detailLoading,
+  detailError,
+  lifecycle,
+  lifecycleLoading,
+  lifecycleError,
+  lifecycleMutationPending,
+  lifecycleMutationError,
+  onSelect,
+  onCloseDetail,
+  onRetryDetail,
+  onRetryLifecycle,
+  onLifecycleAction,
+  onRetryLifecycleMutation,
+}: {
+  pipeline: PipelineSummary;
+  capabilities: PipelineCapabilities;
+  selected: boolean;
+  expanded: boolean;
+  detail: PipelineDetail | null;
+  detailLoading: boolean;
+  detailError: string | null;
+  lifecycle: PipelineLifecycleSnapshot | null;
+  lifecycleLoading: boolean;
+  lifecycleError: string | null;
+  lifecycleMutationPending: PipelineLifecycleAction | null;
+  lifecycleMutationError: string | null;
+  onSelect: () => void;
+  onCloseDetail: () => void;
+  onRetryDetail: () => void;
+  onRetryLifecycle: () => void;
+  onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
+  onRetryLifecycleMutation: () => void;
+}) {
+  return (
+    <div
+      className={[
+        'overflow-hidden rounded-[8px] border transition',
+        selected ? 'border-sky-300 shadow-sm' : 'border-slate-200',
+      ].join(' ')}
+    >
+      <PipelineCard
+        pipeline={pipeline}
+        selected={selected}
+        expanded={expanded}
+        onSelect={onSelect}
+      />
+      {expanded ? (
         <PipelineDetailPanel
           capabilities={capabilities}
           detail={detail}
@@ -143,10 +213,12 @@ export function PipelinePanel({
 function PipelineCard({
   pipeline,
   selected,
+  expanded,
   onSelect,
 }: {
   pipeline: PipelineSummary;
   selected: boolean;
+  expanded: boolean;
   onSelect: () => void;
 }) {
   const status = pipelineStatusPresentation(pipeline.pipelineStatus);
@@ -154,11 +226,13 @@ function PipelineCard({
   return (
     <button
       className={[
-        'w-full rounded-[8px] border px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300',
-        selected ? 'border-sky-300 bg-sky-50/70 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50',
+        'w-full px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300',
+        expanded ? 'rounded-t-[8px]' : 'rounded-[8px]',
+        selected ? 'bg-sky-50/70' : 'bg-white hover:bg-slate-50',
       ].join(' ')}
       onClick={onSelect}
       aria-pressed={selected}
+      aria-expanded={expanded}
       aria-label={`查看任务流水线 ${pipeline.taskSummary}`}
     >
       <span className="flex items-start gap-3">
@@ -222,7 +296,7 @@ function PipelineDetailPanel({
   const source = pipelineSourcePresentation(capabilities);
   return (
     <section
-      className="rounded-[10px] border border-slate-200 bg-slate-50/70 p-4"
+      className="border-t border-slate-200 bg-slate-50/70 p-4"
       aria-label="任务流水线详情"
     >
       <div className="flex items-start gap-3">

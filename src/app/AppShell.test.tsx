@@ -914,9 +914,15 @@ describe('AppShell', () => {
   it('preserves Tool Dock order, active surface, width, and collapse across view and workspace changes', async () => {
     renderAppShell();
 
-    const tools = await screen.findByRole('tab', { name: /工具/ });
-    fireEvent.click(tools);
-    fireEvent.click(screen.getByRole('button', { name: '左移工具标签' }));
+    await screen.findByRole('tab', { name: /流水线/ });
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const dockTablist = screen.getByRole('tablist', { name: '工具 Dock 标签' });
+    mockToolDockTabRects(dockTablist, [100, 100]);
+    const dockTabs = screen.getAllByRole('tab');
+    fireEvent.pointerDown(dockTabs[1], { pointerId: 1, button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(dockTabs[1], { pointerId: 1, clientX: 30, clientY: 20 });
+    fireEvent.pointerUp(dockTabs[1], { pointerId: 1 });
     const separator = screen.getByRole('separator', { name: '调整工具 Dock 宽度' });
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
     expect(separator).toHaveAttribute('aria-valuenow', '444');
@@ -931,15 +937,15 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     const dock = await screen.findByLabelText('工具 Dock');
-    const toolsRail = within(dock).getByRole('button', { name: '工具' });
-    expect(toolsRail).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(toolsRail);
+    const terminalRail = within(dock).getByRole('button', { name: 'Terminal' });
+    expect(terminalRail).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(terminalRail);
 
     expect(within(dock).getAllByRole('tab').map((tab) => tab.id)).toEqual([
-      'tool-dock-tab-tools',
+      'tool-dock-tab-terminal',
       'tool-dock-tab-pipelines',
     ]);
-    expect(within(dock).getByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dock).getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
     expect(within(dock).getByRole('separator', { name: '调整工具 Dock 宽度' })).toHaveAttribute(
       'aria-valuenow',
       '444',
@@ -953,10 +959,10 @@ describe('AppShell', () => {
       platform: 'mock',
     });
     services.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
-      revision: 3,
+      revision: 4,
       surfaces: toolDockSurfaceCatalogFixture.surfaces.map((surface) => ({
         ...surface,
-        label: surface.id === 'pipelines' ? '流水线 v3' : surface.label,
+        label: surface.id === 'pipelines' ? '流水线 v4' : surface.label,
       })),
     });
     const staleServices = createAppServices({
@@ -965,7 +971,7 @@ describe('AppShell', () => {
       platform: 'mock',
     });
     staleServices.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
-      revision: 2,
+      revision: 3,
       surfaces: toolDockSurfaceCatalogFixture.surfaces.map((surface) => ({
         ...surface,
         label: surface.id === 'pipelines' ? '过期流水线' : surface.label,
@@ -973,14 +979,14 @@ describe('AppShell', () => {
     });
 
     const { rerender } = render(<AppShell services={services} />);
-    expect(await screen.findByRole('tab', { name: /流水线 v3/ })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /流水线 v4/ })).toBeInTheDocument();
 
     rerender(<AppShell services={{ ...services, capability: staleServices.capability }} />);
     await waitFor(() => {
       expect(staleServices.capability.getToolDockSurfaceCatalog).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByRole('tab', { name: /流水线 v3/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /流水线 v4/ })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /过期流水线/ })).not.toBeInTheDocument();
   });
 
@@ -1037,22 +1043,6 @@ describe('AppShell', () => {
     act(() => resolveOld(oldSnapshot));
     await waitFor(() => expect(screen.getByText('https://local-tunnel.preview.invalid/replacement-tunnel')).toBeInTheDocument());
     expect(screen.queryByText('还没有模拟 Tunnel')).not.toBeInTheDocument();
-  });
-
-  it('launches existing Files and Git views from the Tools surface without losing Dock selection', async () => {
-    renderAppShell();
-
-    fireEvent.click(await screen.findByRole('tab', { name: /工具/ }));
-    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /打开文件/ }));
-    expect(await screen.findByRole('tree', { name: 'Mock Project 文件树' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
-    expect(await screen.findByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: /打开 Git 审查/ }));
-    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
-    expect(await screen.findByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('opens default-closed Terminal and Background Jobs without crossing unrelated mutation boundaries', async () => {
@@ -1213,17 +1203,23 @@ describe('AppShell', () => {
     await screen.findByRole('tab', { name: /流水线/ });
     mutationSpies.forEach((spy) => spy.mockClear());
 
-    fireEvent.click(screen.getByRole('tab', { name: /工具/ }));
-    fireEvent.click(screen.getByRole('button', { name: '左移工具标签' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const tablist = screen.getByRole('tablist', { name: '工具 Dock 标签' });
+    mockToolDockTabRects(tablist, [100, 100]);
+    const tabButtons = screen.getAllByRole('tab');
+    fireEvent.pointerDown(tabButtons[1], { pointerId: 1, button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(tabButtons[1], { pointerId: 1, clientX: 30, clientY: 20 });
+    fireEvent.pointerUp(tabButtons[1], { pointerId: 1 });
     fireEvent.keyDown(screen.getByRole('separator', { name: '调整工具 Dock 宽度' }), {
       key: 'ArrowLeft',
     });
     fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
     fireEvent.click(within(screen.getByLabelText('工具 Dock')).getByRole('button', {
-      name: '工具',
+      name: 'Terminal',
     }));
     fireEvent.click(screen.getByRole('button', { name: '关闭流水线标签' }));
-    fireEvent.click(screen.getByRole('button', { name: '关闭工具标签' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭Terminal标签' }));
     fireEvent.click(screen.getAllByRole('button', { name: '打开工具标签' })[0]);
     fireEvent.click(screen.getByRole('menuitem', { name: '流水线' }));
 
@@ -2867,6 +2863,7 @@ describe('AppShell', () => {
     fireEvent.click(within(detail).getByRole('button', { name: '关闭任务流水线详情' }));
     expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
     expect(pipelineButton).toHaveAttribute('aria-pressed', 'true');
+    expect(pipelineButton).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
     fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
@@ -2880,6 +2877,28 @@ describe('AppShell', () => {
       name: '查看任务流水线 校验工作空间切换竞态',
     })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.getByRole('region', { name: '任务流水线详情' })).toBeInTheDocument();
+  });
+
+  it('toggles the Pipeline detail closed on a second click and reopens it on the next', async () => {
+    renderAppShell();
+    const pipelineButton = await screen.findByRole('button', {
+      name: '查看任务流水线 校验工作空间切换竞态',
+    });
+
+    fireEvent.click(pipelineButton);
+    const detail = await screen.findByRole('region', { name: '任务流水线详情' });
+    await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
+    expect(pipelineButton).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(pipelineButton);
+    expect(screen.queryByRole('region', { name: '任务流水线详情' })).not.toBeInTheDocument();
+    expect(pipelineButton).toHaveAttribute('aria-pressed', 'true');
+    expect(pipelineButton).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(pipelineButton);
+    const reopened = await screen.findByRole('region', { name: '任务流水线详情' });
+    await waitFor(() => expect(within(reopened).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
+    expect(pipelineButton).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('clears Pipeline selection on workspace switch and loads the new workspace list', async () => {
@@ -4245,4 +4264,24 @@ function contextSources(historyTokens: number, checkpointActive: boolean) {
       ? 'included' as const
       : 'excluded' as const,
   }));
+}
+
+function mockToolDockTabRects(tablist: HTMLElement, widths: number[]) {
+  let left = 0;
+  Array.from(tablist.children).forEach((child, index) => {
+    const width = widths[index] ?? 100;
+    const currentLeft = left;
+    left += width;
+    vi.spyOn(child as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+      left: currentLeft,
+      right: currentLeft + width,
+      width,
+      top: 0,
+      bottom: 32,
+      height: 32,
+      x: currentLeft,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+  });
 }

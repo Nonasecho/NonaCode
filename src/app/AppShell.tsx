@@ -13,7 +13,7 @@ import {
   type PipelineLifecycleSnapshot,
   type PipelineSummary,
 } from '../domain/pipeline';
-import type { QuickAction, ToolAction } from '../domain/capability';
+import type { QuickAction } from '../domain/capability';
 import type { ToolDockSurfaceCatalog } from '../domain/toolDock';
 import {
   conversationListInput,
@@ -219,6 +219,8 @@ export function AppShell({ services }: { services: AppServices }) {
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null);
   const [pipelineDetailOpen, setPipelineDetailOpen] = useState(false);
+  const pipelineDetailOpenRef = useRef(false);
+  pipelineDetailOpenRef.current = pipelineDetailOpen;
   const [pipelineDetail, setPipelineDetail] = useState<PipelineDetail | null>(null);
   const [pipelineDetailLoading, setPipelineDetailLoading] = useState(false);
   const [pipelineDetailError, setPipelineDetailError] = useState<string | null>(null);
@@ -313,7 +315,6 @@ export function AppShell({ services }: { services: AppServices }) {
   const [chatStreamingError, setChatStreamingError] = useState<string | null>(null);
   const [creatingPipeline, setCreatingPipeline] = useState(false);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
-  const [toolActions, setToolActions] = useState<ToolAction[]>([]);
   const [toolDockCatalog, setToolDockCatalog] = useState<ToolDockSurfaceCatalog | null>(null);
   const toolDock = useToolDockState(toolDockCatalog);
   const [pipelineQuickPrompt, setPipelineQuickPrompt] = useState('');
@@ -1805,9 +1806,6 @@ export function AppShell({ services }: { services: AppServices }) {
     services.capability.getQuickActions().then((actions) => {
       if (current) setQuickActions(actions);
     }).catch(() => {});
-    services.capability.getToolActions().then((actions) => {
-      if (current) setToolActions(actions);
-    }).catch(() => {});
     services.capability.getToolDockSurfaceCatalog().then((catalog) => {
       if (current) {
         setToolDockCatalog((previous) => (
@@ -2136,6 +2134,11 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [clearPipelineLifecycleProjection, pipelineController]);
 
   const selectPipeline = useCallback((pipelineId: string) => {
+    // 单击已选中的任务且详情已展开时，再次单击折叠详情。
+    if (selectedPipelineIdRef.current === pipelineId && pipelineDetailOpenRef.current) {
+      setPipelineDetailOpen(false);
+      return;
+    }
     if (
       selectedPipelineIdRef.current === pipelineId &&
       pipelineDetail?.pipeline.pipelineId === pipelineId &&
@@ -3796,7 +3799,6 @@ export function AppShell({ services }: { services: AppServices }) {
             activeWorkspace={activeWorkspace}
             terminalJobsState={terminalJobsState}
             tunnelState={tunnelState}
-            toolActions={toolActions}
             onRefresh={() => activeWorkspace && void refreshPipelines(activeWorkspace.path)}
             onCreatePipeline={() => void createPipelineFromPrompt(pipelineQuickPrompt)}
             onSelectPipeline={selectPipeline}
@@ -3805,8 +3807,6 @@ export function AppShell({ services }: { services: AppServices }) {
             onRetryLifecycle={retryPipelineLifecycle}
             onLifecycleAction={mutatePipelineLifecycle}
             onRetryLifecycleMutation={retryPipelineLifecycleMutation}
-            onNavigateToFiles={() => navigateToView('files')}
-            onNavigateToGit={() => navigateToView('git')}
           />
         ) : null}
       </div>

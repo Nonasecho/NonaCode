@@ -24,10 +24,10 @@ describe('MockCapabilityService Tool Dock catalog', () => {
     await vi.advanceTimersByTimeAsync(30);
     const [catalog, actions] = await pending;
 
-    expect(catalog.revision).toBe(3);
-    expect(catalog.surfaces.map((surface) => surface.id)).toEqual(['pipelines', 'tools', 'terminal', 'jobs', 'tunnel']);
-    expect(catalog.surfaces.map((surface) => surface.kind)).toEqual(['pipeline', 'launcher', 'terminal', 'background-jobs', 'local-tunnel']);
-    expect(catalog.surfaces.slice(2).every((surface) => !surface.defaultOpen)).toBe(true);
+    expect(catalog.revision).toBe(4);
+    expect(catalog.surfaces.map((surface) => surface.id)).toEqual(['pipelines', 'terminal', 'jobs', 'tunnel']);
+    expect(catalog.surfaces.map((surface) => surface.kind)).toEqual(['pipeline', 'terminal', 'background-jobs', 'local-tunnel']);
+    expect(catalog.surfaces.slice(1).every((surface) => !surface.defaultOpen)).toBe(true);
     expect(actions.map((action) => [action.id, action.target])).toEqual([
       ['files', 'files'],
       ['git-review', 'git'],

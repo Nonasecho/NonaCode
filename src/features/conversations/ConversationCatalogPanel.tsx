@@ -151,7 +151,7 @@ export function ConversationCatalogPanel({
                   <div
                     key={conversation.id}
                     className={[
-                      'group relative flex min-h-[58px] items-center rounded-[8px] pr-1 transition focus-within:bg-white/80',
+                      'group relative flex items-center rounded-[8px] pr-1 transition focus-within:bg-white/80',
                       active ? 'bg-slate-200/80' : 'hover:bg-white/80',
                     ].join(' ')}
                     role="listitem"
@@ -190,13 +190,13 @@ export function ConversationCatalogPanel({
                     ) : (
                       <>
                         <button
-                          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left disabled:cursor-not-allowed"
+                          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left disabled:cursor-not-allowed"
                           onClick={() => onSelect(conversation)}
                           disabled={busy}
                           aria-pressed={active}
                           aria-label={`${conversation.title}${conversation.unreadCount ? `，${conversation.unreadCount} 条未读` : ''}`}
                         >
-                          <MessageSquareText className={['shrink-0', active ? 'text-sky-600' : 'text-slate-400'].join(' ')} size={16} />
+                          <MessageSquareText className={['shrink-0', active ? 'text-sky-600' : 'text-slate-400'].join(' ')} size={15} />
                           <span className="min-w-0 flex-1">
                             <span className="flex min-w-0 items-center gap-1.5">
                               <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800" title={conversation.title}>
@@ -209,9 +209,6 @@ export function ConversationCatalogPanel({
                                   {conversation.unreadCount}
                                 </span>
                               ) : null}
-                            </span>
-                            <span className="mt-0.5 block truncate text-[11px] text-slate-500" title={conversation.preview}>
-                              {conversation.preview}
                             </span>
                           </span>
                         </button>

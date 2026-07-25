@@ -55,7 +55,7 @@ export const toolActionFixture: ToolAction[] = [
 ];
 
 export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
-  revision: 3,
+  revision: 4,
   surfaces: [
     {
       id: 'pipelines',
@@ -68,22 +68,12 @@ export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
       defaultActive: true,
     },
     {
-      id: 'tools',
-      label: '工具',
-      description: '打开已就绪的工作空间工具',
-      icon: 'tools',
-      kind: 'launcher',
-      defaultOrder: 1,
-      defaultOpen: true,
-      defaultActive: false,
-    },
-    {
       id: 'terminal',
       label: 'Terminal',
       description: '管理当前工作空间的模拟 Terminal 会话',
       icon: 'terminal',
       kind: 'terminal',
-      defaultOrder: 2,
+      defaultOrder: 1,
       defaultOpen: false,
       defaultActive: false,
     },
@@ -93,7 +83,7 @@ export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
       description: '查看当前工作空间的模拟 Background Jobs',
       icon: 'jobs',
       kind: 'background-jobs',
-      defaultOrder: 3,
+      defaultOrder: 2,
       defaultOpen: false,
       defaultActive: false,
     },
@@ -103,7 +93,7 @@ export const toolDockSurfaceCatalogFixture: ToolDockSurfaceCatalog = {
       description: '检查当前工作空间的模拟 Local Tunnel',
       icon: 'tunnel',
       kind: 'local-tunnel',
-      defaultOrder: 4,
+      defaultOrder: 3,
       defaultOpen: false,
       defaultActive: false,
     },

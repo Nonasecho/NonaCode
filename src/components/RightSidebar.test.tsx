@@ -5,10 +5,7 @@ import {
   createEmptyToolDockSnapshot,
   createToolDockSnapshot,
 } from '../domain/toolDock';
-import {
-  toolActionFixture,
-  toolDockSurfaceCatalogFixture,
-} from '../mocks/fixtures/capabilityFixtures';
+import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 import { RightSidebar } from './RightSidebar';
 import type { TerminalJobsState } from '../shared/terminalJobsState';
 import { createTerminalJobsFixture } from '../mocks/fixtures/terminalJobsFixtures';
@@ -25,31 +22,6 @@ describe('RightSidebar Tool Dock adapter', () => {
     expect(dock).toHaveClass('w-[420px]');
     expect(within(dock).getByRole('heading', { name: '任务流水线' })).toBeInTheDocument();
     expect(within(dock).queryByRole('tablist')).not.toBeInTheDocument();
-  });
-
-  it('adapts the approved Tools launchers to AppShell navigation callbacks', () => {
-    const onNavigateToFiles = vi.fn();
-    const onNavigateToGit = vi.fn();
-    renderRightSidebar({
-      dockCatalog: toolDockSurfaceCatalogFixture,
-      dockSnapshot: {
-        ...createToolDockSnapshot(toolDockSurfaceCatalogFixture),
-        activeSurfaceId: 'tools',
-      },
-      onNavigateToFiles,
-      onNavigateToGit,
-    });
-
-    expect(screen.getByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
-    const panel = screen.getByRole('tabpanel');
-    const launchers = within(panel).getAllByRole('button');
-    expect(launchers).toHaveLength(2);
-    fireEvent.click(within(panel).getByRole('button', { name: /打开文件/ }));
-    fireEvent.click(within(panel).getByRole('button', { name: /打开 Git 审查/ }));
-
-    expect(onNavigateToFiles).toHaveBeenCalledOnce();
-    expect(onNavigateToGit).toHaveBeenCalledOnce();
-    expect(panel).not.toHaveTextContent(/Terminal|Tunnel|SSH|Gateway|Remote|Background/i);
   });
 
   it('adapts Terminal and Background Jobs surfaces and projects the running badge', () => {
@@ -188,7 +160,6 @@ function renderRightSidebar(
     },
     terminalJobsState: terminalJobsStateFixture(),
     tunnelState: tunnelStateFixture(),
-    toolActions: toolActionFixture,
     onRefresh: vi.fn(),
     onCreatePipeline: vi.fn(),
     onSelectPipeline: vi.fn(),
@@ -197,8 +168,6 @@ function renderRightSidebar(
     onRetryLifecycle: vi.fn(),
     onLifecycleAction: vi.fn(),
     onRetryLifecycleMutation: vi.fn(),
-    onNavigateToFiles: vi.fn(),
-    onNavigateToGit: vi.fn(),
     ...overrides,
   };
   return render(<RightSidebar {...props} />);

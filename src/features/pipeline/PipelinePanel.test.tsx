@@ -261,14 +261,46 @@ describe('PipelinePanel', () => {
     expect(screen.queryByRole('button', { name: '记录 Mock Apply' })).not.toBeInTheDocument();
   });
 
+  it('expands the detail inline below the selected card and pushes following cards down', () => {
+    const firstId = mockPipelines[0].pipelineId;
+    const firstDetail = mockDetails.find(
+      (item) => item.pipeline.pipelineId === firstId,
+    ) as PipelineDetail;
+    renderPanel({
+      selectedPipelineId: firstId,
+      detailOpen: true,
+      detail: firstDetail,
+    });
+
+    const detailRegion = screen.getByRole('region', { name: '任务流水线详情' });
+    const firstCard = screen.getByRole('button', { name: `查看任务流水线 ${mockPipelines[0].taskSummary}` });
+    const secondCard = screen.getByRole('button', { name: `查看任务流水线 ${mockPipelines[1].taskSummary}` });
+
+    // 详情直接渲染在被点击卡片内部（内联扩展），而不是列表之外的独立面板
+    expect(firstCard).toHaveAttribute('aria-expanded', 'true');
+    expect(secondCard).toHaveAttribute('aria-expanded', 'false');
+    expect(firstCard.compareDocumentPosition(detailRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(detailRegion.compareDocumentPosition(secondCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 其他任务卡片仍然在文档流中，随详情展开向下移动
+    expect(secondCard).toBeVisible();
+  });
+
   it('keeps detail loading, error retry, close, and empty actions independently accessible', () => {
-    const loading = renderPanel({ detailOpen: true, detailLoading: true });
+    const loading = renderPanel({
+      selectedPipelineId: mockPipelines[0].pipelineId,
+      detailOpen: true,
+      detailLoading: true,
+    });
     expect(screen.getByRole('status', { name: '正在加载任务流水线详情' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭任务流水线详情' }));
     expect(loading.props.onCloseDetail).toHaveBeenCalledTimes(1);
     loading.unmount();
 
-    const failed = renderPanel({ detailOpen: true, detailError: 'detail failed' });
+    const failed = renderPanel({
+      selectedPipelineId: mockPipelines[0].pipelineId,
+      detailOpen: true,
+      detailError: 'detail failed',
+    });
     expect(screen.getByRole('alert')).toHaveTextContent('detail failed');
     fireEvent.click(screen.getByRole('button', { name: '重试任务详情' }));
     expect(failed.props.onRetryDetail).toHaveBeenCalledTimes(1);

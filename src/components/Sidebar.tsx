@@ -2,6 +2,7 @@ import type { HealthStatus } from '../domain/health';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
 import type { ConversationSummary } from '../domain/conversation';
 import type { AppView } from '../app/AppShell';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ConversationCatalogPanel } from '../features/conversations/ConversationCatalogPanel';
 import {
   BookOpen,
@@ -19,6 +20,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { RailButton, SectionTitle, SidebarButton } from './common';
+
+const SIDEBAR_SPLIT_MIN_PERCENT = 20;
+const SIDEBAR_SPLIT_MAX_PERCENT = 80;
+const SIDEBAR_SPLIT_KEYBOARD_STEP = 5;
+
+function clampSidebarSplitPercent(value: number): number {
+  return Math.min(SIDEBAR_SPLIT_MAX_PERCENT, Math.max(SIDEBAR_SPLIT_MIN_PERCENT, Math.round(value)));
+}
 
 export function Sidebar({
   collapsed,
@@ -87,6 +96,51 @@ export function Sidebar({
   onConversationTogglePinned: (conversation: ConversationSummary) => void;
   onConversationToggleShared: (conversation: ConversationSummary) => void;
 }) {
+  const [splitPercent, setSplitPercent] = useState(50);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const splitDragStateRef = useRef<{ pointerId: number } | null>(null);
+
+  function updateSplitFromClientY(clientY: number) {
+    const container = splitContainerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    setSplitPercent(clampSidebarSplitPercent(((clientY - rect.top) / rect.height) * 100));
+  }
+
+  function handleSplitPointerDown(event: PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    splitDragStateRef.current = { pointerId: event.pointerId };
+    updateSplitFromClientY(event.clientY);
+  }
+
+  function handleSplitPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (splitDragStateRef.current?.pointerId !== event.pointerId) return;
+    updateSplitFromClientY(event.clientY);
+  }
+
+  function handleSplitPointerEnd(event: PointerEvent<HTMLDivElement>) {
+    if (splitDragStateRef.current?.pointerId !== event.pointerId) return;
+    splitDragStateRef.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  }
+
+  function handleSplitKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    let next: number | null = null;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = splitPercent - SIDEBAR_SPLIT_KEYBOARD_STEP;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = splitPercent + SIDEBAR_SPLIT_KEYBOARD_STEP;
+    if (event.key === 'Home') next = SIDEBAR_SPLIT_MIN_PERCENT;
+    if (event.key === 'End') next = SIDEBAR_SPLIT_MAX_PERCENT;
+    if (next === null) return;
+    event.preventDefault();
+    setSplitPercent(clampSidebarSplitPercent(next));
+  }
+
+  useEffect(() => () => {
+    splitDragStateRef.current = null;
+  }, []);
+
   if (collapsed) {
     return (
       <aside className="flex h-full w-[72px] shrink-0 flex-col items-center border-r border-slate-200 bg-[#f2f4f8] py-4">
@@ -133,8 +187,11 @@ export function Sidebar({
         <SidebarButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
       </nav>
 
-      <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-4">
-        <div className="flex min-h-0 flex-1 flex-col">
+      <div ref={splitContainerRef} className="mt-4 flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-3">
+        <div
+          className="flex min-h-0 flex-col"
+          style={{ flexBasis: `${splitPercent}%` }}
+        >
           <SectionTitle
             label="工作空间"
             count={workspaces.length}
@@ -148,13 +205,13 @@ export function Sidebar({
               {error}
             </div>
           ) : null}
-          <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
+          <div className="mt-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-1">
             {loading ? (
-              <div className="flex h-20 items-center justify-center text-slate-400">
+              <div className="flex h-16 items-center justify-center text-slate-400">
                 <Loader2 className="animate-spin" size={17} />
               </div>
             ) : workspaces.length === 0 ? (
-              <div className="px-3 py-4 text-[12px] text-slate-500">暂无工作空间</div>
+              <div className="px-3 py-3 text-[12px] text-slate-500">暂无工作空间</div>
             ) : (
               workspaces.map((workspace) => {
                 const isActive = workspace.path === activeWorkspace?.path;
@@ -165,12 +222,12 @@ export function Sidebar({
                   <div
                     key={workspace.id}
                     className={[
-                      'group flex min-h-[54px] items-center rounded-[8px] pr-1 transition focus-within:bg-white/80',
+                      'group flex items-center rounded-[8px] pr-1 transition focus-within:bg-white/80',
                       isActive ? 'bg-slate-200/80' : 'hover:bg-white/80',
                     ].join(' ')}
                   >
                     <button
-                      className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left disabled:cursor-not-allowed"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-1.5 text-left disabled:cursor-not-allowed"
                       onClick={() => onWorkspaceSelect(workspace)}
                       disabled={isMissing || interactionDisabled}
                       aria-pressed={isActive}
@@ -178,40 +235,37 @@ export function Sidebar({
                       title={isMissing ? `目录不可用：${workspace.path}` : workspace.path}
                     >
                       {isMutating ? (
-                        <Loader2 className="shrink-0 animate-spin text-slate-500" size={17} />
+                        <Loader2 className="shrink-0 animate-spin text-slate-500" size={16} />
                       ) : isMissing ? (
-                        <TriangleAlert className="shrink-0 text-amber-500" size={17} />
+                        <TriangleAlert className="shrink-0 text-amber-500" size={16} />
                       ) : (
                         <Folder
-                          size={17}
+                          size={16}
                           className={[
                             'shrink-0',
                             isActive ? 'text-orange-500' : 'text-slate-500 group-hover:text-slate-700',
                           ].join(' ')}
                         />
                       )}
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2">
-                          <span className="truncate text-[14px] font-medium text-slate-800">{workspace.name}</span>
-                          {workspace.kind === 'history' ? (
-                            <span className="shrink-0 text-[10px] text-slate-400">历史</span>
-                          ) : null}
-                          {isMissing ? (
-                            <span className="shrink-0 text-[10px] font-medium text-amber-600">缺失</span>
-                          ) : null}
-                        </span>
-                        <span className="block truncate text-[12px] text-slate-500">{workspace.path}</span>
+                      <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <span className="truncate text-[13px] font-medium text-slate-800">{workspace.name}</span>
+                        {workspace.kind === 'history' ? (
+                          <span className="shrink-0 text-[10px] text-slate-400">历史</span>
+                        ) : null}
+                        {isMissing ? (
+                          <span className="shrink-0 text-[10px] font-medium text-amber-600">缺失</span>
+                        ) : null}
                       </span>
                     </button>
                     {workspace.kind !== 'default' ? (
                       <button
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => onWorkspaceRemove(workspace)}
                         disabled={interactionDisabled}
                         title="从列表移除"
                         aria-label={`从列表移除 ${workspace.name}`}
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={14} />
                       </button>
                     ) : null}
                   </div>
@@ -220,6 +274,25 @@ export function Sidebar({
             )}
           </div>
         </div>
+
+        <div
+          role="separator"
+          aria-label="调整工作空间与会话高度"
+          aria-orientation="horizontal"
+          aria-valuemin={SIDEBAR_SPLIT_MIN_PERCENT}
+          aria-valuemax={SIDEBAR_SPLIT_MAX_PERCENT}
+          aria-valuenow={splitPercent}
+          tabIndex={0}
+          className="group relative h-3 shrink-0 cursor-row-resize touch-none outline-none"
+          onPointerDown={handleSplitPointerDown}
+          onPointerMove={handleSplitPointerMove}
+          onPointerUp={handleSplitPointerEnd}
+          onPointerCancel={handleSplitPointerEnd}
+          onKeyDown={handleSplitKeyDown}
+        >
+          <div className="absolute inset-x-8 top-1/2 h-1 -translate-y-1/2 rounded-full bg-slate-300/70 transition group-hover:bg-slate-400 group-focus-visible:bg-sky-400" />
+        </div>
+
         <ConversationCatalogPanel
           conversations={conversations}
           total={conversationTotal}

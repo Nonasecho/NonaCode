@@ -3,14 +3,11 @@ import {
   useMemo,
   useRef,
   useState,
-  type DragEvent,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   ListChecks,
   ListTodo,
   PanelRightClose,
@@ -49,6 +46,16 @@ interface ResizeOrigin {
   width: number;
 }
 
+interface TabDragState {
+  surfaceId: ToolDockSurfaceId;
+  pointerId: number;
+  startClientX: number;
+  dragging: boolean;
+  currentIndex: number;
+}
+
+const TAB_DRAG_THRESHOLD_PX = 5;
+
 export function ToolDockView({
   catalog,
   snapshot,
@@ -59,12 +66,15 @@ export function ToolDockView({
   const [openerVisible, setOpenerVisible] = useState(false);
   const [maximumWidth, setMaximumWidth] = useState(() => toolDockMaximumWidth(currentViewportWidth()));
   const [resizeOrigin, setResizeOrigin] = useState<ResizeOrigin | null>(null);
+  const [draggingSurfaceId, setDraggingSurfaceId] = useState<ToolDockSurfaceId | null>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const firstMenuItemRef = useRef<HTMLButtonElement>(null);
+  const tablistRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<ToolDockSurfaceId, HTMLButtonElement>());
   const focusAfterChangeRef = useRef<ToolDockSurfaceId | null>(null);
   const focusOpenerAfterChangeRef = useRef(false);
-  const draggedSurfaceRef = useRef<ToolDockSurfaceId | null>(null);
+  const tabDragStateRef = useRef<TabDragState | null>(null);
+  const suppressTabClickRef = useRef(false);
 
   const surfacesById = useMemo(
     () => new Map((catalog?.surfaces ?? []).map((surface) => [surface.id, surface])),
@@ -134,6 +144,15 @@ export function ToolDockView({
   function activateFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, surfaceId: ToolDockSurfaceId) {
     const currentIndex = snapshot.openSurfaceIds.indexOf(surfaceId);
     if (currentIndex < 0) return;
+    // Ctrl/Cmd + 方向键：移动标签位置（拖拽的键盘等价操作）
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      const targetIndex = currentIndex + offset;
+      if (targetIndex < 0 || targetIndex >= snapshot.openSurfaceIds.length) return;
+      event.preventDefault();
+      moveSurface(surfaceId, targetIndex);
+      return;
+    }
     let nextIndex: number | null = null;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const offset = event.key === 'ArrowRight' ? 1 : -1;
@@ -170,18 +189,67 @@ export function ToolDockView({
     openerRef.current?.focus();
   }
 
-  function handleDragStart(event: DragEvent<HTMLDivElement>, surfaceId: ToolDockSurfaceId) {
-    draggedSurfaceRef.current = surfaceId;
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', surfaceId);
+  function tabDropIndex(clientX: number): number {
+    const list = tablistRef.current;
+    if (!list) return tabDragStateRef.current?.currentIndex ?? 0;
+    const groups = Array.from(list.children) as HTMLElement[];
+    for (let index = 0; index < groups.length; index += 1) {
+      const rect = groups[index].getBoundingClientRect();
+      if (clientX < rect.left + rect.width / 2) return index;
+    }
+    return Math.max(0, groups.length - 1);
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>, targetId: ToolDockSurfaceId) {
-    event.preventDefault();
-    const sourceId = draggedSurfaceRef.current;
-    draggedSurfaceRef.current = null;
-    if (!sourceId || sourceId === targetId) return;
-    moveSurface(sourceId, snapshot.openSurfaceIds.indexOf(targetId));
+  function handleTabPointerDown(event: PointerEvent<HTMLButtonElement>, surfaceId: ToolDockSurfaceId) {
+    if (event.button !== 0 || snapshot.openSurfaceIds.length < 2) return;
+    tabDragStateRef.current = {
+      surfaceId,
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      dragging: false,
+      currentIndex: snapshot.openSurfaceIds.indexOf(surfaceId),
+    };
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // jsdom 等环境不支持 pointer capture 时忽略
+    }
+  }
+
+  function handleTabPointerMove(event: PointerEvent<HTMLButtonElement>) {
+    const drag = tabDragStateRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.dragging) {
+      if (Math.abs(event.clientX - drag.startClientX) < TAB_DRAG_THRESHOLD_PX) return;
+      drag.dragging = true;
+      setDraggingSurfaceId(drag.surfaceId);
+    }
+    const targetIndex = tabDropIndex(event.clientX);
+    if (targetIndex !== drag.currentIndex) {
+      drag.currentIndex = targetIndex;
+      moveSurface(drag.surfaceId, targetIndex);
+    }
+  }
+
+  function handleTabPointerEnd(event: PointerEvent<HTMLButtonElement>) {
+    const drag = tabDragStateRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.dragging) suppressTabClickRef.current = true;
+    tabDragStateRef.current = null;
+    setDraggingSurfaceId(null);
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // jsdom 等环境不支持 pointer capture 时忽略
+    }
+  }
+
+  function handleTabClick(surfaceId: ToolDockSurfaceId) {
+    if (suppressTabClickRef.current) {
+      suppressTabClickRef.current = false;
+      return;
+    }
+    onAction({ type: 'activate', surfaceId });
   }
 
   function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -333,11 +401,12 @@ export function ToolDockView({
         </button>
 
         <div
+          ref={tablistRef}
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
           role="tablist"
           aria-label="工具 Dock 标签"
         >
-          {openSurfaces.map((surface, index) => {
+          {openSurfaces.map((surface) => {
             const active = snapshot.activeSurfaceId === surface.id;
             return (
               <div
@@ -345,12 +414,8 @@ export function ToolDockView({
                 className={[
                   'flex h-8 shrink-0 items-center rounded-[7px] border',
                   active ? 'border-slate-300 bg-slate-100' : 'border-transparent bg-white',
+                  draggingSurfaceId === surface.id ? 'opacity-70' : '',
                 ].join(' ')}
-                draggable
-                onDragStart={(event) => handleDragStart(event, surface.id)}
-                onDragEnd={() => { draggedSurfaceRef.current = null; }}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => handleDrop(event, surface.id)}
               >
                 <button
                   ref={(node) => {
@@ -363,8 +428,12 @@ export function ToolDockView({
                   aria-controls={toolDockPanelId(surface.id)}
                   aria-selected={active}
                   tabIndex={active ? 0 : -1}
-                  className="flex h-full max-w-28 items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300"
-                  onClick={() => onAction({ type: 'activate', surfaceId: surface.id })}
+                  className="flex h-full max-w-28 cursor-grab touch-none select-none items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 active:cursor-grabbing"
+                  onPointerDown={(event) => handleTabPointerDown(event, surface.id)}
+                  onPointerMove={handleTabPointerMove}
+                  onPointerUp={handleTabPointerEnd}
+                  onPointerCancel={handleTabPointerEnd}
+                  onClick={() => handleTabClick(surface.id)}
                   onKeyDown={(event) => activateFromKeyboard(event, surface.id)}
                 >
                   <ToolDockIcon icon={surface.icon} size={14} />
@@ -374,26 +443,6 @@ export function ToolDockView({
                       {compactBadge(badges[surface.id])}
                     </span>
                   ) : null}
-                </button>
-                <button
-                  type="button"
-                  className="flex h-6 w-5 items-center justify-center text-slate-400 hover:text-slate-800 disabled:text-slate-200"
-                  aria-label={`左移${surface.label}标签`}
-                  title={`左移${surface.label}标签`}
-                  disabled={index === 0}
-                  onClick={() => moveSurface(surface.id, index - 1)}
-                >
-                  <ChevronLeft size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="flex h-6 w-5 items-center justify-center text-slate-400 hover:text-slate-800 disabled:text-slate-200"
-                  aria-label={`右移${surface.label}标签`}
-                  title={`右移${surface.label}标签`}
-                  disabled={index === openSurfaces.length - 1}
-                  onClick={() => moveSurface(surface.id, index + 1)}
-                >
-                  <ChevronRight size={12} />
                 </button>
                 <button
                   type="button"

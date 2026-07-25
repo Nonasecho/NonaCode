@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { toolDockSurfaceCatalogFixture } from '../../mocks/fixtures/capabilityFixtures';
 import type { ToolDockSurfaceId } from '../../domain/toolDock';
 import { ToolDockView, toolDockMaximumWidth } from './ToolDockView';
@@ -9,51 +9,60 @@ describe('ToolDockView', () => {
   it('exposes stable tab semantics and roving keyboard activation', async () => {
     render(<Harness />);
     const pipelines = await screen.findByRole('tab', { name: /流水线/ });
-    const tools = screen.getByRole('tab', { name: /工具/ });
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const terminal = await screen.findByRole('tab', { name: 'Terminal' });
+    fireEvent.click(pipelines);
 
     expect(pipelines).toHaveAttribute('aria-selected', 'true');
     expect(pipelines).toHaveAttribute('aria-controls', 'tool-dock-panel-pipelines');
     expect(pipelines).toHaveAttribute('tabindex', '0');
-    expect(tools).toHaveAttribute('tabindex', '-1');
+    expect(terminal).toHaveAttribute('tabindex', '-1');
     expect(document.getElementById('tool-dock-panel-pipelines')).toHaveAttribute(
       'aria-labelledby',
       'tool-dock-tab-pipelines',
     );
-    expect(document.getElementById('tool-dock-panel-tools')).toHaveAttribute('hidden');
+    expect(document.getElementById('tool-dock-panel-terminal')).toHaveAttribute('hidden');
 
     fireEvent.keyDown(pipelines, { key: 'ArrowRight' });
-    expect(tools).toHaveAttribute('aria-selected', 'true');
-    expect(tools).toHaveFocus();
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('tools content');
+    expect(terminal).toHaveAttribute('aria-selected', 'true');
+    expect(terminal).toHaveFocus();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('terminal content');
     expect(document.getElementById('tool-dock-panel-pipelines')).toHaveAttribute('hidden');
 
-    fireEvent.keyDown(tools, { key: 'ArrowRight' });
+    fireEvent.keyDown(terminal, { key: 'ArrowRight' });
     expect(pipelines).toHaveFocus();
     fireEvent.keyDown(pipelines, { key: 'End' });
-    expect(tools).toHaveFocus();
-    fireEvent.keyDown(tools, { key: 'Home' });
+    expect(terminal).toHaveFocus();
+    fireEvent.keyDown(terminal, { key: 'Home' });
     expect(pipelines).toHaveFocus();
     fireEvent.keyDown(pipelines, { key: 'ArrowLeft' });
-    expect(tools).toHaveFocus();
+    expect(terminal).toHaveFocus();
   });
 
   it('activates a tab with the pointer', async () => {
     render(<Harness />);
-    const tools = await screen.findByRole('tab', { name: /工具/ });
-    fireEvent.click(tools);
-    expect(tools).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('tools content');
+    await screen.findByRole('tab', { name: /流水线/ });
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const terminal = await screen.findByRole('tab', { name: 'Terminal' });
+    fireEvent.click(terminal);
+    expect(terminal).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('terminal content');
   });
 
   it('closes with focus fallback, supports an empty Dock, and reopens from the menu', async () => {
     render(<Harness />);
     const pipelines = await screen.findByRole('tab', { name: /流水线/ });
-    fireEvent.click(screen.getByRole('button', { name: '关闭流水线标签' }));
-    const tools = screen.getByRole('tab', { name: /工具/ });
-    await waitFor(() => expect(tools).toHaveFocus());
-    expect(tools).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const terminal = await screen.findByRole('tab', { name: 'Terminal' });
 
-    fireEvent.click(screen.getByRole('button', { name: '关闭工具标签' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭流水线标签' }));
+    await waitFor(() => expect(terminal).toHaveFocus());
+    expect(terminal).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭Terminal标签' }));
     expect(screen.getByText('没有打开的工具')).toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
 
@@ -61,48 +70,93 @@ describe('ToolDockView', () => {
     await waitFor(() => expect(openers[0]).toHaveFocus());
     fireEvent.click(openers[0]);
     const menu = screen.getByRole('menu', { name: '可打开的工具标签' });
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(5);
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(4);
     fireEvent.click(within(menu).getByRole('menuitem', { name: '流水线' }));
     expect(await screen.findByRole('tab', { name: /流水线/ })).toHaveAttribute('aria-selected', 'true');
     expect(pipelines).not.toBeInTheDocument();
   });
 
-  it('reorders through explicit commands and pointer drag without changing selection', async () => {
+  it('reorders by dragging tabs without changing selection', async () => {
     render(<Harness />);
-    await screen.findByRole('tab', { name: /流水线/ });
-    fireEvent.click(screen.getByRole('button', { name: '右移流水线标签' }));
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['工具', '流水线3']);
+    const pipelines = await screen.findByRole('tab', { name: /流水线/ });
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    await screen.findByRole('tab', { name: 'Terminal' });
+    fireEvent.click(pipelines);
+
+    // 不再提供左右移动按钮，仅保留拖拽排序
+    expect(screen.queryByRole('button', { name: /移动.*标签/ })).not.toBeInTheDocument();
+
+    // 拖拽 Terminal（index 1）到 流水线（index 0）之前
+    let tablist = screen.getByRole('tablist', { name: '工具 Dock 标签' });
+    expect(tablist.children).toHaveLength(2);
+    mockTablistRects(tablist, [100, 100]);
+
+    const terminal = screen.getByRole('tab', { name: 'Terminal' });
+    fireEvent.pointerDown(terminal, { pointerId: 1, button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(terminal, { pointerId: 1, clientX: 30, clientY: 20 });
+    fireEvent.pointerUp(terminal, { pointerId: 1 });
+
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Terminal', '流水线3']);
     expect(screen.getByRole('tab', { name: /流水线/ })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(screen.getByRole('tab', { name: /流水线/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveFocus());
 
-    fireEvent.click(screen.getByRole('button', { name: '左移流水线标签' }));
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['流水线3', '工具']);
-    await waitFor(() => expect(screen.getByRole('tab', { name: /流水线/ })).toHaveFocus());
+    // 拖拽结束的 click 不应触发选中切换
+    fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
+    expect(screen.getByRole('tab', { name: /流水线/ })).toHaveAttribute('aria-selected', 'true');
+    // 之后的正常点击仍然生效
+    fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
+    expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: /流水线/ }));
 
-    const groups = screen.getByRole('tablist', { name: '工具 Dock 标签' }).children;
-    const dataTransfer = createDataTransfer();
-    fireEvent.dragStart(groups[0], { dataTransfer });
-    fireEvent.dragOver(groups[1], { dataTransfer });
-    fireEvent.drop(groups[1], { dataTransfer });
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['工具', '流水线3']);
+    // 再拖回原位
+    tablist = screen.getByRole('tablist', { name: '工具 Dock 标签' });
+    mockTablistRects(tablist, [100, 100]);
+    const pipelinesTab = screen.getByRole('tab', { name: /流水线/ });
+    fireEvent.pointerDown(pipelinesTab, { pointerId: 2, button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(pipelinesTab, { pointerId: 2, clientX: 30, clientY: 20 });
+    fireEvent.pointerUp(pipelinesTab, { pointerId: 2 });
+
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['流水线3', 'Terminal']);
     expect(screen.getByRole('tab', { name: /流水线/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(screen.getByRole('tab', { name: /流水线/ })).toHaveFocus());
   });
 
+  it('reorders tabs from the keyboard with Ctrl+Arrow keys', async () => {
+    render(<Harness />);
+    await screen.findByRole('tab', { name: /流水线/ });
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const terminal = await screen.findByRole('tab', { name: 'Terminal' });
+
+    fireEvent.keyDown(terminal, { key: 'ArrowLeft', ctrlKey: true });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Terminal', '流水线3']);
+
+    // 到达边界后为 no-op
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Terminal' }), { key: 'ArrowLeft', ctrlKey: true });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Terminal', '流水线3']);
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Terminal' }), { key: 'ArrowRight', ctrlKey: true });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['流水线3', 'Terminal']);
+  });
+
   it('preserves active tab and width through collapse and rail restore', async () => {
     render(<Harness />);
-    const tools = await screen.findByRole('tab', { name: /工具/ });
-    fireEvent.click(tools);
+    await screen.findByRole('tab', { name: /流水线/ });
+    fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    const terminal = await screen.findByRole('tab', { name: 'Terminal' });
+    fireEvent.click(terminal);
     const separator = screen.getByRole('separator', { name: '调整工具 Dock 宽度' });
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
     expect(separator).toHaveAttribute('aria-valuenow', '444');
 
     fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
     expect(screen.queryByRole('tablist', { name: '工具 Dock 标签' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '工具' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
 
-    expect(await screen.findByRole('tab', { name: /工具/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('separator', { name: '调整工具 Dock 宽度' })).toHaveAttribute(
       'aria-valuenow',
       '444',
@@ -134,20 +188,18 @@ describe('ToolDockView', () => {
   it('keeps the closed-surface opener reachable while collapsed', async () => {
     render(<Harness />);
     await screen.findByRole('tab', { name: /流水线/ });
-    fireEvent.click(screen.getByRole('button', { name: '关闭工具标签' }));
     fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
 
     const opener = screen.getByRole('button', { name: '打开工具标签' });
     expect(opener).toBeEnabled();
     fireEvent.click(opener);
-    fireEvent.click(screen.getByRole('menuitem', { name: '工具' }));
-    expect(screen.getByRole('button', { name: '工具' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('dismisses the closed-surface menu with Escape and restores opener focus', async () => {
     render(<Harness />);
     await screen.findByRole('tab', { name: /流水线/ });
-    fireEvent.click(screen.getByRole('button', { name: '关闭工具标签' }));
     const opener = screen.getByRole('button', { name: '打开工具标签' });
     fireEvent.click(opener);
     const menu = screen.getByRole('menu', { name: '可打开的工具标签' });
@@ -188,20 +240,22 @@ function Harness() {
   );
 }
 
-function createDataTransfer(): DataTransfer {
-  const values = new Map<string, string>();
-  return {
-    dropEffect: 'none',
-    effectAllowed: 'all',
-    files: [] as unknown as FileList,
-    items: [] as unknown as DataTransferItemList,
-    types: [],
-    clearData: (format?: string) => {
-      if (format) values.delete(format);
-      else values.clear();
-    },
-    getData: (format: string) => values.get(format) ?? '',
-    setData: (format: string, data: string) => { values.set(format, data); },
-    setDragImage: () => {},
-  };
+function mockTablistRects(tablist: HTMLElement, widths: number[]) {
+  let left = 0;
+  Array.from(tablist.children).forEach((child, index) => {
+    const width = widths[index] ?? 100;
+    const currentLeft = left;
+    left += width;
+    vi.spyOn(child as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+      left: currentLeft,
+      right: currentLeft + width,
+      width,
+      top: 0,
+      bottom: 32,
+      height: 32,
+      x: currentLeft,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+  });
 }

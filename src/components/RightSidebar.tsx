@@ -5,7 +5,6 @@ import type {
   PipelineLifecycleSnapshot,
   PipelineSummary,
 } from '../domain/pipeline';
-import type { ToolAction } from '../domain/capability';
 import type {
   ToolDockAction,
   ToolDockSnapshot,
@@ -13,7 +12,7 @@ import type {
   ToolDockSurfaceId,
 } from '../domain/toolDock';
 import type { Workspace } from '../domain/workspace';
-import { FolderOpen, Loader2, Plus, RefreshCw, Wrench } from 'lucide-react';
+import { Loader2, Plus, RefreshCw } from 'lucide-react';
 import { PipelinePanel } from '../features/pipeline/PipelinePanel';
 import { BackgroundJobsDockSurface } from '../features/terminal-jobs/BackgroundJobsDockSurface';
 import { TerminalDockSurface } from '../features/terminal-jobs/TerminalDockSurface';
@@ -22,7 +21,6 @@ import { TunnelDockSurface } from '../features/tunnel/TunnelDockSurface';
 import type { TunnelState } from '../features/tunnel/useTunnelState';
 import { ToolDockView } from '../features/tool-dock/ToolDockView';
 import { createToolDockBadges } from '../shared/toolDockBadges';
-import { ToolActionButton } from './common';
 
 export function RightSidebar({
   dockCatalog,
@@ -47,7 +45,6 @@ export function RightSidebar({
   activeWorkspace,
   terminalJobsState,
   tunnelState,
-  toolActions,
   onRefresh,
   onCreatePipeline,
   onSelectPipeline,
@@ -56,8 +53,6 @@ export function RightSidebar({
   onRetryLifecycle,
   onLifecycleAction,
   onRetryLifecycleMutation,
-  onNavigateToFiles,
-  onNavigateToGit,
 }: {
   dockCatalog: ToolDockSurfaceCatalog | null;
   dockSnapshot: ToolDockSnapshot;
@@ -81,7 +76,6 @@ export function RightSidebar({
   activeWorkspace: Workspace | null;
   terminalJobsState: TerminalJobsState;
   tunnelState: TunnelState;
-  toolActions: ToolAction[];
   onRefresh: () => void;
   onCreatePipeline: () => void;
   onSelectPipeline: (pipelineId: string) => void;
@@ -90,8 +84,6 @@ export function RightSidebar({
   onRetryLifecycle: () => void;
   onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
   onRetryLifecycleMutation: () => void;
-  onNavigateToFiles: () => void;
-  onNavigateToGit: () => void;
 }) {
   function renderSurface(surfaceId: ToolDockSurfaceId) {
     switch (surfaceId) {
@@ -125,21 +117,16 @@ export function RightSidebar({
             onRetryLifecycleMutation={onRetryLifecycleMutation}
           />
         );
-      case 'tools':
-        return (
-          <ToolLauncherSurface
-            activeWorkspace={activeWorkspace}
-            toolActions={toolActions}
-            onNavigateToFiles={onNavigateToFiles}
-            onNavigateToGit={onNavigateToGit}
-          />
-        );
       case 'terminal':
         return <TerminalDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
       case 'jobs':
         return <BackgroundJobsDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
       case 'tunnel':
         return <TunnelDockSurface workspace={activeWorkspace} state={tunnelState} />;
+      case 'tools':
+        // The legacy Tools launcher surface was removed from the Dock catalog;
+        // its entries live in the left sidebar. Render nothing if encountered.
+        return null;
       default:
         return assertNever(surfaceId);
     }
@@ -202,11 +189,8 @@ function PipelineDockSurface({
   | 'dockCatalog'
   | 'dockSnapshot'
   | 'onDockAction'
-  | 'toolActions'
   | 'terminalJobsState'
   | 'tunnelState'
-  | 'onNavigateToFiles'
-  | 'onNavigateToGit'
 >) {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -267,66 +251,6 @@ function PipelineDockSurface({
           creatingPipeline={creatingPipeline}
           creationDisabled={creationDisabled}
         />
-      </div>
-    </div>
-  );
-}
-
-function ToolLauncherSurface({
-  activeWorkspace,
-  toolActions,
-  onNavigateToFiles,
-  onNavigateToGit,
-}: {
-  activeWorkspace: Workspace | null;
-  toolActions: ToolAction[];
-  onNavigateToFiles: () => void;
-  onNavigateToGit: () => void;
-}) {
-  function handleToolAction(action: ToolAction) {
-    switch (action.target) {
-      case 'files':
-        onNavigateToFiles();
-        return;
-      case 'git':
-        onNavigateToGit();
-        return;
-      default:
-        assertNever(action.target);
-    }
-  }
-
-  return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-100 px-5">
-        <Wrench size={17} className="text-slate-600" />
-        <div className="min-w-0">
-          <h2 className="truncate text-[14px] font-semibold text-slate-900">工具</h2>
-          <p className="truncate text-[11px] text-slate-500" title={activeWorkspace?.path}>
-            {activeWorkspace?.name ?? '当前工作空间'}
-          </p>
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-[12px] font-semibold text-slate-700">已就绪</h3>
-          <span className="text-[11px] text-slate-400">{toolActions.length}</span>
-        </div>
-        <div className="space-y-2">
-          {toolActions.map((tool) => (
-            <ToolActionButton
-              key={tool.id}
-              tool={tool}
-              onClick={() => handleToolAction(tool)}
-            />
-          ))}
-        </div>
-        {toolActions.length === 0 ? (
-          <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center text-slate-400">
-            <FolderOpen size={22} />
-            <p className="text-[12px]">暂无可用工具</p>
-          </div>
-        ) : null}
       </div>
     </div>
   );

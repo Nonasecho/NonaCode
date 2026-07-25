@@ -29,11 +29,11 @@ const catalog: ToolDockSurfaceCatalog = {
       defaultActive: true,
     },
     {
-      id: 'tools',
-      label: '工具',
-      description: '打开工作区工具',
-      icon: 'tools',
-      kind: 'launcher',
+      id: 'terminal',
+      label: 'Terminal',
+      description: '管理模拟 Terminal 会话',
+      icon: 'terminal',
+      kind: 'terminal',
       defaultOrder: 1,
       defaultOpen: true,
       defaultActive: false,
@@ -89,7 +89,7 @@ describe('Tool Dock domain', () => {
 
     expect(snapshot).toEqual({
       catalogRevision: 1,
-      openSurfaceIds: ['pipelines', 'tools'],
+      openSurfaceIds: ['pipelines', 'terminal'],
       activeSurfaceId: 'pipelines',
       collapsed: false,
       width: TOOL_DOCK_DEFAULT_WIDTH,
@@ -104,30 +104,30 @@ describe('Tool Dock domain', () => {
   it('closes with next and previous fallback, empties, and reopens', () => {
     let snapshot = createToolDockSnapshot(catalog);
     snapshot = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'pipelines' }, catalog);
-    expect(snapshot.openSurfaceIds).toEqual(['tools']);
-    expect(snapshot.activeSurfaceId).toBe('tools');
+    expect(snapshot.openSurfaceIds).toEqual(['terminal']);
+    expect(snapshot.activeSurfaceId).toBe('terminal');
 
     snapshot = reduceToolDockSnapshot(snapshot, { type: 'open', surfaceId: 'pipelines' }, catalog);
-    expect(snapshot.openSurfaceIds).toEqual(['tools', 'pipelines']);
+    expect(snapshot.openSurfaceIds).toEqual(['terminal', 'pipelines']);
     expect(snapshot.activeSurfaceId).toBe('pipelines');
 
     snapshot = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'pipelines' }, catalog);
-    expect(snapshot.openSurfaceIds).toEqual(['tools']);
-    expect(snapshot.activeSurfaceId).toBe('tools');
+    expect(snapshot.openSurfaceIds).toEqual(['terminal']);
+    expect(snapshot.activeSurfaceId).toBe('terminal');
 
-    snapshot = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'tools' }, catalog);
+    snapshot = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'terminal' }, catalog);
     expect(snapshot.openSurfaceIds).toEqual([]);
     expect(snapshot.activeSurfaceId).toBeNull();
 
-    snapshot = reduceToolDockSnapshot(snapshot, { type: 'open', surfaceId: 'tools' }, catalog);
-    expect(snapshot.openSurfaceIds).toEqual(['tools']);
-    expect(snapshot.activeSurfaceId).toBe('tools');
+    snapshot = reduceToolDockSnapshot(snapshot, { type: 'open', surfaceId: 'terminal' }, catalog);
+    expect(snapshot.openSurfaceIds).toEqual(['terminal']);
+    expect(snapshot.activeSurfaceId).toBe('terminal');
   });
 
   it('validates complete snapshot invariants and catalog membership', () => {
     const snapshot = createToolDockSnapshot(catalog);
     expect(toolDockSnapshotValidationError(snapshot, catalog)).toBeNull();
-    expect(toolDockSnapshotValidationError({ ...snapshot, openSurfaceIds: ['tools', 'tools'] }, catalog)).toBe(
+    expect(toolDockSnapshotValidationError({ ...snapshot, openSurfaceIds: ['terminal', 'terminal'] }, catalog)).toBe(
       'Tool Dock open surfaces must be unique',
     );
     expect(toolDockSnapshotValidationError({ ...snapshot, activeSurfaceId: null }, catalog)).toBe(
@@ -137,24 +137,24 @@ describe('Tool Dock domain', () => {
       'Tool Dock active surface ID is invalid',
     );
     expect(toolDockSnapshotValidationError(
-      { ...snapshot, openSurfaceIds: ['tools'], activeSurfaceId: 'tools' },
+      { ...snapshot, openSurfaceIds: ['terminal'], activeSurfaceId: 'terminal' },
       { ...catalog, surfaces: [catalog.surfaces[0]] },
     )).toBe('Tool Dock snapshot contains an unavailable surface');
   });
 
   it('moves tabs without changing active identity', () => {
-    const activeTools = reduceToolDockSnapshot(
+    const activeTerminal = reduceToolDockSnapshot(
       createToolDockSnapshot(catalog),
-      { type: 'activate', surfaceId: 'tools' },
+      { type: 'activate', surfaceId: 'terminal' },
       catalog,
     );
     const moved = reduceToolDockSnapshot(
-      activeTools,
-      { type: 'move', surfaceId: 'tools', toIndex: 0 },
+      activeTerminal,
+      { type: 'move', surfaceId: 'terminal', toIndex: 0 },
       catalog,
     );
-    expect(moved.openSurfaceIds).toEqual(['tools', 'pipelines']);
-    expect(moved.activeSurfaceId).toBe('tools');
+    expect(moved.openSurfaceIds).toEqual(['terminal', 'pipelines']);
+    expect(moved.activeSurfaceId).toBe('terminal');
   });
 
   it('returns the same object for semantic no-ops', () => {
@@ -164,11 +164,11 @@ describe('Tool Dock domain', () => {
     expect(reduceToolDockSnapshot(snapshot, { type: 'activate', surfaceId: unknownSurface }, catalog)).toBe(snapshot);
     expect(reduceToolDockSnapshot(snapshot, { type: 'open', surfaceId: 'pipelines' }, catalog)).toBe(snapshot);
     expect(reduceToolDockSnapshot(snapshot, { type: 'open', surfaceId: unknownSurface }, catalog)).toBe(snapshot);
-    expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: 'tools', toIndex: 1 }, catalog)).toBe(snapshot);
+    expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: 'terminal', toIndex: 1 }, catalog)).toBe(snapshot);
     expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: unknownSurface, toIndex: 0 }, catalog)).toBe(snapshot);
     expect(reduceToolDockSnapshot(snapshot, { type: 'set-collapsed', collapsed: false }, catalog)).toBe(snapshot);
-    const closed = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'tools' }, catalog);
-    expect(reduceToolDockSnapshot(closed, { type: 'close', surfaceId: 'tools' }, catalog)).toBe(closed);
+    const closed = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'terminal' }, catalog);
+    expect(reduceToolDockSnapshot(closed, { type: 'close', surfaceId: 'terminal' }, catalog)).toBe(closed);
     expect(reduceToolDockSnapshot(closed, { type: 'close', surfaceId: unknownSurface }, catalog)).toBe(closed);
   });
 
@@ -178,7 +178,7 @@ describe('Tool Dock domain', () => {
     snapshot = reduceToolDockSnapshot(snapshot, { type: 'set-width', width: 999 }, catalog);
     expect(snapshot.collapsed).toBe(true);
     expect(snapshot.width).toBe(TOOL_DOCK_MAX_WIDTH);
-    expect(snapshot.openSurfaceIds).toEqual(['pipelines', 'tools']);
+    expect(snapshot.openSurfaceIds).toEqual(['pipelines', 'terminal']);
 
     snapshot = reduceToolDockSnapshot(
       snapshot,
@@ -193,13 +193,13 @@ describe('Tool Dock domain', () => {
   it('ignores non-finite width and invalid moves atomically', () => {
     const snapshot = createToolDockSnapshot(catalog);
     expect(reduceToolDockSnapshot(snapshot, { type: 'set-width', width: Number.NaN }, catalog)).toBe(snapshot);
-    expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: 'tools', toIndex: -1 }, catalog)).toBe(snapshot);
-    expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: 'tools', toIndex: 2 }, catalog)).toBe(snapshot);
+    expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: 'terminal', toIndex: -1 }, catalog)).toBe(snapshot);
+    expect(reduceToolDockSnapshot(snapshot, { type: 'move', surfaceId: 'terminal', toIndex: 2 }, catalog)).toBe(snapshot);
   });
 
   it('reconciles catalog revisions without reopening user-closed surfaces', () => {
     let snapshot = createToolDockSnapshot(catalog);
-    snapshot = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'tools' }, catalog);
+    snapshot = reduceToolDockSnapshot(snapshot, { type: 'close', surfaceId: 'terminal' }, catalog);
     const nextCatalog = { ...catalog, revision: 2 };
     const reconciled = reconcileToolDockSnapshot(snapshot, nextCatalog);
     expect(reconciled.catalogRevision).toBe(2);
@@ -207,28 +207,18 @@ describe('Tool Dock domain', () => {
     expect(reconciled.activeSurfaceId).toBe('pipelines');
   });
 
-  it('keeps revision-3 Terminal, Jobs, and Tunnel surfaces default closed during migration', () => {
-    const revisionThree: ToolDockSurfaceCatalog = {
-      revision: 3,
+  it('keeps revision-4 Jobs and Tunnel surfaces default closed during migration', () => {
+    const revisionFour: ToolDockSurfaceCatalog = {
+      revision: 4,
       surfaces: [
         ...catalog.surfaces,
-        {
-          id: 'terminal',
-          label: 'Terminal',
-          description: '模拟 Terminal 会话',
-          icon: 'terminal',
-          kind: 'terminal',
-          defaultOrder: 2,
-          defaultOpen: false,
-          defaultActive: false,
-        },
         {
           id: 'jobs',
           label: '后台任务',
           description: '模拟后台任务',
           icon: 'jobs',
           kind: 'background-jobs',
-          defaultOrder: 3,
+          defaultOrder: 2,
           defaultOpen: false,
           defaultActive: false,
         },
@@ -238,47 +228,47 @@ describe('Tool Dock domain', () => {
           description: '模拟 Local Tunnel',
           icon: 'tunnel',
           kind: 'local-tunnel',
-          defaultOrder: 4,
+          defaultOrder: 3,
           defaultOpen: false,
           defaultActive: false,
         },
       ],
     };
-    const migrated = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), revisionThree);
+    const migrated = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), revisionFour);
     expect(migrated).toMatchObject({
-      catalogRevision: 3,
-      openSurfaceIds: ['pipelines', 'tools'],
+      catalogRevision: 4,
+      openSurfaceIds: ['pipelines', 'terminal'],
       activeSurfaceId: 'pipelines',
     });
-    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'terminal' }, revisionThree)).toMatchObject({
-      openSurfaceIds: ['pipelines', 'tools', 'terminal'],
-      activeSurfaceId: 'terminal',
+    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'jobs' }, revisionFour)).toMatchObject({
+      openSurfaceIds: ['pipelines', 'terminal', 'jobs'],
+      activeSurfaceId: 'jobs',
     });
-    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'tunnel' }, revisionThree)).toMatchObject({
-      openSurfaceIds: ['pipelines', 'tools', 'tunnel'],
+    expect(reduceToolDockSnapshot(migrated, { type: 'open', surfaceId: 'tunnel' }, revisionFour)).toMatchObject({
+      openSurfaceIds: ['pipelines', 'terminal', 'tunnel'],
       activeSurfaceId: 'tunnel',
     });
 
-    const revisionTwo: ToolDockSurfaceCatalog = {
-      revision: 2,
-      surfaces: revisionThree.surfaces.filter((surface) => surface.id !== 'tunnel'),
+    const revisionThree: ToolDockSurfaceCatalog = {
+      revision: 3,
+      surfaces: revisionFour.surfaces.filter((surface) => surface.id !== 'tunnel'),
     };
-    const revisionTwoUserState = {
-      catalogRevision: 2,
+    const revisionThreeUserState = {
+      catalogRevision: 3,
       openSurfaceIds: ['jobs', 'pipelines', 'terminal'] as ToolDockSurfaceId[],
       activeSurfaceId: 'jobs' as const,
       collapsed: true,
       width: 512,
     };
-    expect(toolDockSnapshotValidationError(revisionTwoUserState, revisionTwo)).toBeNull();
-    expect(reconcileToolDockSnapshot(revisionTwoUserState, revisionThree)).toEqual({
-      ...revisionTwoUserState,
-      catalogRevision: 3,
+    expect(toolDockSnapshotValidationError(revisionThreeUserState, revisionThree)).toBeNull();
+    expect(reconcileToolDockSnapshot(revisionThreeUserState, revisionFour)).toEqual({
+      ...revisionThreeUserState,
+      catalogRevision: 4,
     });
   });
 
   it('removes unavailable surfaces and selects the first remaining open surface', () => {
-    const toolsOnlyCatalog: ToolDockSurfaceCatalog = {
+    const terminalOnlyCatalog: ToolDockSurfaceCatalog = {
       revision: 2,
       surfaces: [{
         ...catalog.surfaces[1],
@@ -286,9 +276,9 @@ describe('Tool Dock domain', () => {
         defaultActive: true,
       }],
     };
-    const reconciled = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), toolsOnlyCatalog);
-    expect(reconciled.openSurfaceIds).toEqual(['tools']);
-    expect(reconciled.activeSurfaceId).toBe('tools');
+    const reconciled = reconcileToolDockSnapshot(createToolDockSnapshot(catalog), terminalOnlyCatalog);
+    expect(reconciled.openSurfaceIds).toEqual(['terminal']);
+    expect(reconciled.activeSurfaceId).toBe('terminal');
     expect(reconciled.catalogRevision).toBe(2);
   });
 
@@ -306,8 +296,8 @@ describe('Tool Dock domain', () => {
     );
     expect(initializedAndClosed).toMatchObject({
       catalogRevision: 1,
-      openSurfaceIds: ['tools'],
-      activeSurfaceId: 'tools',
+      openSurfaceIds: ['terminal'],
+      activeSurfaceId: 'terminal',
     });
 
     const current = createToolDockSnapshot({ ...catalog, revision: 2 });
