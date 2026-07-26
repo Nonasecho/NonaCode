@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "tauri": {
+    "capabilities": {
+      "default.json": {
+        "identifier": "default",
+        "windows": ["main"],
+        "permissions": ["core:default", "dialog:allow-open"]
+      }
+    },
+    "javascriptDependencies": [
+      "@tauri-apps/api",
+      "@tauri-apps/cli",
+      "@tauri-apps/plugin-dialog"
+    ],
+    "rustDependencies": [
+      "tauri",
+      "tauri-build",
+      "tauri-plugin-dialog"
+    ],
+    "runtimeFeatureKeys": ["health", "pipeline", "workspace"],
+    "compositionImports": [
+      "TauriHealthService",
+      "TauriPipelineService",
+      "TauriPlatformPort",
+      "TauriWorkspaceService"
+    ],
+    "forbiddenPermissionPrefixes": ["fs:", "shell:", "http:"],
+    "forbiddenPluginNames": [
+      "@tauri-apps/plugin-fs",
+      "@tauri-apps/plugin-http",
+      "@tauri-apps/plugin-shell",
+      "tauri-plugin-fs",
+      "tauri-plugin-http",
+      "tauri-plugin-shell"
+    ],
+    "csp": {
+      "expected": null,
+      "acceptedRisk": "SEC-CSP-NULL"
+    },
+    "permissionRisks": {
+      "core:default": "SEC-CORE-DEFAULT"
+    }
+  },
+  "acceptedRisks": {
+    "SEC-CSP-NULL": {
+      "ownerTask": "Task 10.5.1",
+      "reason": "Phase 0 (Task 0.8.1) completed compile-level and automated-test verification on 2026-07-26, but packaged-runtime smoke with an enforced CSP was not executed, so development and packaged asset policies remain unverified under a non-null CSP.",
+      "removalCondition": "The release gate (Task 10.5.1) must package the app, smoke-test explicit development and production CSP policies at packaged runtime, then remove null or reassign the risk with recorded evidence."
+    },
+    "SEC-CORE-DEFAULT": {
+      "ownerTask": "Task 10.5.1",
+      "reason": "Phase 0 (Task 0.8.1) completed compile-level and automated-test verification on 2026-07-26, but packaged-runtime smoke was not executed, so the minimum Tauri core permission set required by invoke and the main window remains unverified at packaged runtime.",
+      "removalCondition": "The release gate (Task 10.5.1) must inventory required core commands, package a narrower permission set, and pass a packaged desktop smoke covering the 14 registered commands with recorded evidence."
+    }
+  },
+  "serviceGates": {
+    "fileTree": {
+      "enabled": false,
+      "serviceSlots": ["fileTree", "workspaceDocument"],
+      "implementations": {
+        "fileTree": { "constructor": "MockFileTreeService", "module": "../services/MockFileTreeService" },
+        "workspaceDocument": { "constructor": "MockWorkspaceDocumentService", "module": "../services/MockWorkspaceDocumentService" }
+      },
+      "ownerTasks": ["Task 4.1.1"],
+      "prerequisites": ["active workspace scope", "canonical path and symlink policy", "atomic write and bounded document policy"],
+      "denialTests": ["rejects_outside_workspace", "rejects_traversal", "rejects_symlink_escape", "preserves_original_on_atomic_write_failure"]
+    },
+    "scm": {
+      "enabled": false,
+      "serviceSlots": ["scm", "gitReview"],
+      "implementations": {
+        "scm": { "constructor": "MockScmService", "module": "../services/MockScmService" },
+        "gitReview": { "constructor": "MockGitReviewService", "module": "../services/MockGitReviewService" }
+      },
+      "ownerTasks": ["Task 4.2.1", "Task 4.3.1"],
+      "prerequisites": ["repository and workspace containment", "read-only library or argv execution", "bounded output and cancellation"],
+      "denialTests": ["rejects_write_operation", "rejects_pathspec_injection", "bounds_large_repository_output", "rejects_stale_review_target"]
+    },
+    "terminal": {
+      "enabled": false,
+      "serviceSlots": ["terminal", "backgroundJobs"],
+      "implementations": {
+        "terminal": { "constructor": "MockTerminalJobsService", "module": "../services/MockTerminalJobsService" },
+        "backgroundJobs": { "constructor": "MockTerminalJobsService", "module": "../services/MockTerminalJobsService" }
+      },
+      "ownerTasks": ["Task 9.1.1"],
+      "prerequisites": ["process supervisor and shutdown cleanup", "ExecutionPolicy authorization", "canonical cwd and bounded env/output"],
+      "denialTests": ["rejects_shell_string_execution", "rejects_outside_cwd", "redacts_authored_env", "kills_children_on_shutdown"]
+    },
+    "tunnel": {
+      "enabled": false,
+      "serviceSlots": ["tunnel"],
+      "implementations": {
+        "tunnel": { "constructor": "MockTunnelService", "module": "../services/MockTunnelService" }
+      },
+      "ownerTasks": ["Task 9.2.1"],
+      "prerequisites": ["lifecycle cleanup", "ExecutionPolicy authorization", "bind scope and port ownership policy"],
+      "denialTests": ["rejects_public_bind_by_default", "rejects_port_collision", "rejects_network_policy_denial", "closes_listener_on_shutdown"]
+    },
+    "mcp": {
+      "enabled": false,
+      "serviceSlots": ["mcpHub", "mcpServer"],
+      "implementations": {
+        "mcpHub": { "constructor": "MockMcpHubService", "module": "../services/MockMcpHubService" },
+        "mcpServer": { "constructor": "MockMcpServerService", "module": "../services/MockMcpServerService" }
+      },
+      "ownerTasks": ["Task 8.1.1", "Task 8.2.1", "Task 8.2.2"],
+      "prerequisites": ["package staging and integrity policy", "process and network authorization", "secret boundary and lifecycle cleanup"],
+      "denialTests": ["rejects_package_traversal", "rejects_stdio_shell_launch", "rejects_private_or_redirected_url", "does_not_expose_env_or_headers"]
+    },
+    "hook": {
+      "enabled": false,
+      "serviceSlots": ["hooks", "systemToolSettings"],
+      "implementations": {
+        "hooks": { "constructor": "MockHookService", "module": "../services/MockHookService" },
+        "systemToolSettings": { "constructor": "MockSystemToolSettingsService", "module": "../services/MockSystemToolSettingsService" }
+      },
+      "ownerTasks": ["Task 9.3.1"],
+      "prerequisites": ["shared configuration aggregate", "ExecutionPolicy authorization", "contract-only enablement"],
+      "denialTests": ["rejects_script_fields", "rejects_execution_while_disabled", "rejects_stale_revision", "redacts_private_failure"]
+    }
+  }
+}

@@ -3,6 +3,9 @@ use tauri::State;
 
 use crate::{services::memory::store::MemoryLimits, AppState};
 
+use self::error::{CommandError, CommandResult};
+
+pub(crate) mod error;
 pub mod ledger;
 pub mod workspace;
 
@@ -26,27 +29,27 @@ pub struct HealthStatus {
 }
 
 #[tauri::command]
-pub fn health_check(state: State<'_, AppState>) -> Result<HealthStatus, String> {
+pub fn health_check(state: State<'_, AppState>) -> CommandResult<HealthStatus> {
     let chat_history_user_version = state
         .db
         .with_chat_history(query_user_version)
-        .map_err(|err| err.to_string())?;
+        .map_err(|error| CommandError::from_anyhow("health_check", error))?;
     let config_user_version = state
         .db
         .with_config(query_user_version)
-        .map_err(|err| err.to_string())?;
+        .map_err(|error| CommandError::from_anyhow("health_check", error))?;
     let memory_index_user_version = state
         .db
         .with_memory_index(query_user_version)
-        .map_err(|err| err.to_string())?;
+        .map_err(|error| CommandError::from_anyhow("health_check", error))?;
     let chat_history_table_count = state
         .db
         .with_chat_history(query_table_count)
-        .map_err(|err| err.to_string())?;
+        .map_err(|error| CommandError::from_anyhow("health_check", error))?;
     let memory_entry_count = state
         .db
         .with_memory_index(query_memory_entry_count)
-        .map_err(|err| err.to_string())?;
+        .map_err(|error| CommandError::from_anyhow("health_check", error))?;
 
     Ok(HealthStatus {
         app: "NonaCode",

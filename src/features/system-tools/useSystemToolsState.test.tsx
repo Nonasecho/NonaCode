@@ -10,6 +10,7 @@ import {
 import { ScenarioRuntime } from '../../mocks/scenarioRuntime';
 import { MockHookService } from '../../services/MockHookService';
 import { MockSystemToolSettingsService } from '../../services/MockSystemToolSettingsService';
+import { AppError } from '../../shared/types';
 import { useSystemToolsState } from './useSystemToolsState';
 
 describe('useSystemToolsState', () => {
@@ -56,6 +57,31 @@ describe('useSystemToolsState', () => {
     services.runtime.clearError('systemTools.setPermission');
     act(() => result.current.retrySystemToolsMutation());
     await waitFor(() => expect(result.current.systemToolsSnapshot?.revision).toBe(2));
+  });
+
+  it('falls back safely when a hostile AppError proxy throws while reading its code', async () => {
+    const services = createServices();
+    const hostileError = new Proxy(new AppError('VALIDATION_ERROR', 'private payload'), {
+      get(target, property, receiver) {
+        if (property === 'code') throw new Error('private proxy trap');
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    const { result } = renderHook(() => useSystemToolsState(
+      services.tools,
+      services.hooks,
+      services.confirm,
+      true,
+    ));
+    await waitFor(() => expect(result.current.systemToolsSnapshot).not.toBeNull());
+    services.runtime.injectError('systemTools.setPermission', hostileError);
+
+    await act(async () => {
+      expect(await result.current.setPermission('terminal.exec', 'deny')).toBe(false);
+    });
+
+    expect(result.current.systemToolsMutationError).toBe('无法保存系统工具权限');
+    expect(result.current.systemToolsMutationRetryAvailable).toBe(true);
   });
 
   it('requires reset confirmation and leaves canonical state untouched on cancellation', async () => {

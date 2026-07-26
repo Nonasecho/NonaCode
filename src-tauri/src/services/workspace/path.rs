@@ -3,7 +3,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
+
+use crate::services::error::ServiceError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspacePathIdentity {
@@ -14,14 +16,29 @@ pub struct WorkspacePathIdentity {
 
 pub fn validate_selected_directory(raw_path: &str) -> Result<WorkspacePathIdentity> {
     let raw_path = require_absolute_path(raw_path)?;
-    let metadata = fs::metadata(&raw_path).with_context(|| {
-        format!(
-            "workspace directory is not accessible: {}",
-            raw_path.display()
-        )
+    let metadata = fs::metadata(&raw_path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            ServiceError::not_found(
+                "workspace_directory",
+                format!(
+                    "workspace directory is not accessible: {}",
+                    raw_path.display()
+                ),
+            )
+            .into()
+        } else {
+            anyhow::Error::new(error).context(format!(
+                "workspace directory is not accessible: {}",
+                raw_path.display()
+            ))
+        }
     })?;
     if !metadata.is_dir() {
-        bail!("workspace path is not a directory: {}", raw_path.display());
+        return Err(ServiceError::validation(
+            "path",
+            format!("workspace path is not a directory: {}", raw_path.display()),
+        )
+        .into());
     }
 
     fs::read_dir(&raw_path)
@@ -56,12 +73,16 @@ pub fn workspace_path_key(raw_path: &str) -> Result<String> {
 fn require_absolute_path(raw_path: &str) -> Result<PathBuf> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
-        bail!("workspace path must not be empty");
+        return Err(ServiceError::validation("path", "workspace path must not be empty").into());
     }
 
     let path = PathBuf::from(trimmed);
     if !path.is_absolute() {
-        bail!("workspace path must be absolute: {trimmed}");
+        return Err(ServiceError::validation(
+            "path",
+            format!("workspace path must be absolute: {trimmed}"),
+        )
+        .into());
     }
     Ok(path)
 }
@@ -86,7 +107,7 @@ fn identity_from_path(path: &Path) -> Result<WorkspacePathIdentity> {
 fn normalize_display_path(path: &Path) -> Result<String> {
     let value = path
         .to_str()
-        .context("workspace path must be valid UTF-8")?;
+        .ok_or_else(|| ServiceError::validation("path", "workspace path must be valid UTF-8"))?;
 
     #[cfg(windows)]
     {
@@ -150,6 +171,7 @@ mod tests {
     use super::normalize_observed_path;
     #[cfg(windows)]
     use super::workspace_path_key;
+    use crate::services::error::ServiceError;
 
     #[cfg(windows)]
     #[test]
@@ -174,5 +196,9 @@ mod tests {
         let err = normalize_observed_path("relative/project")
             .expect_err("relative workspace path must fail");
         assert!(err.to_string().contains("absolute"));
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "path"
+        ));
     }
 }

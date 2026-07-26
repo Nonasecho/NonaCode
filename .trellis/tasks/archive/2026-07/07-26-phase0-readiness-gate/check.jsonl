@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Apply backend quality checklist to the audit deliverables."}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Verify risk disposition and any policy change follow the security-review rules."}
+{"file": ".trellis/tasks/07-26-phase0-readiness-gate/research/phase0-readiness-baseline.md", "reason": "Check report claims against the persisted baseline."}

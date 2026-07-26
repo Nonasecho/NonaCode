@@ -5,6 +5,8 @@ import {
   DEV_SERVER_URL,
   isTauriAvailable,
   createDefaultRuntimeConfig,
+  resolveEffectiveDataSource,
+  RUNTIME_FEATURE_KEYS,
   type RuntimeConfig,
 } from '../app/runtimeConfig';
 
@@ -104,6 +106,22 @@ describe('runtimeConfig', () => {
       expect(config.features.pipeline).toBe('tauri');
     });
 
+    it('should allow a single-key partial feature override with the rest defaulted', () => {
+      (window as any).__TAURI__ = {};
+
+      const config = createDefaultRuntimeConfig({ features: { pipeline: 'mock' } });
+
+      expect(config.features.pipeline).toBe('mock');
+      expect(config.features.workspace).toBe('tauri');
+      expect(config.features.health).toBe('tauri');
+    });
+
+    it('keeps RUNTIME_FEATURE_KEYS consistent with the generated features keys', () => {
+      const config = createDefaultRuntimeConfig();
+
+      expect(Object.keys(config.features).sort()).toEqual([...RUNTIME_FEATURE_KEYS].sort());
+    });
+
     it('should allow overriding platform independently', () => {
       (window as any).__TAURI__ = {};
 
@@ -127,6 +145,39 @@ describe('runtimeConfig', () => {
       };
 
       expect(config).toEqual(expected);
+    });
+  });
+
+  describe('resolveEffectiveDataSource', () => {
+    let originalTauri: unknown;
+
+    beforeEach(() => {
+      originalTauri = (window as any).__TAURI__;
+    });
+
+    afterEach(() => {
+      if (originalTauri !== undefined) {
+        (window as any).__TAURI__ = originalTauri;
+      } else {
+        delete (window as any).__TAURI__;
+      }
+    });
+
+    it('falls back to mock when tauri is requested without a Tauri runtime', () => {
+      delete (window as any).__TAURI__;
+      expect(resolveEffectiveDataSource('tauri')).toBe('mock');
+    });
+
+    it('keeps tauri when the Tauri runtime is available', () => {
+      (window as any).__TAURI__ = {};
+      expect(resolveEffectiveDataSource('tauri')).toBe('tauri');
+    });
+
+    it('keeps mock regardless of Tauri availability', () => {
+      delete (window as any).__TAURI__;
+      expect(resolveEffectiveDataSource('mock')).toBe('mock');
+      (window as any).__TAURI__ = {};
+      expect(resolveEffectiveDataSource('mock')).toBe('mock');
     });
   });
 });

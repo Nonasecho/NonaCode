@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::services::workspace::path::workspace_path_key;
+use crate::services::{error::ServiceError, workspace::path::workspace_path_key};
 
 const ACTIVE_PIPELINE_STATUSES: &[&str] = &["created", "dispatched", "running"];
 const TERMINAL_PIPELINE_STATUSES: &[&str] = &["completed", "failed", "cancelled"];
@@ -97,8 +97,12 @@ impl PipelineLedgerStore {
         let task_summary = require_non_empty("task_summary", task_summary)?;
         let stages_snapshot_json = normalize_optional(stages_snapshot_json);
         if let Some(json) = &stages_snapshot_json {
-            serde_json::from_str::<serde_json::Value>(json)
-                .context("stages_snapshot_json must be valid JSON")?;
+            serde_json::from_str::<serde_json::Value>(json).map_err(|_| {
+                ServiceError::validation(
+                    "stages_snapshot_json",
+                    "stages_snapshot_json must be valid JSON",
+                )
+            })?;
         }
 
         let pipeline_id = Uuid::new_v4().to_string();
@@ -204,7 +208,7 @@ impl PipelineLedgerStore {
         summary: Option<&str>,
     ) -> Result<()> {
         if entry_id <= 0 {
-            bail!("entry_id must be positive");
+            return Err(ServiceError::validation("entry_id", "entry_id must be positive").into());
         }
         let outcome = require_non_empty("outcome", outcome)?;
         ensure_allowed("outcome", outcome, FINISHED_STAGE_OUTCOMES)?;
@@ -223,7 +227,11 @@ impl PipelineLedgerStore {
             )
             .context("failed to update pipeline stage entry")?;
         if updated == 0 {
-            bail!("pipeline stage entry not found: {entry_id}");
+            return Err(ServiceError::not_found(
+                "pipeline_stage_entry",
+                format!("pipeline stage entry not found: {entry_id}"),
+            )
+            .into());
         }
         tx.commit()
             .context("failed to commit finish_stage_entry transaction")?;
@@ -253,7 +261,11 @@ impl PipelineLedgerStore {
             )
             .context("failed to update pipeline final status")?;
         if updated == 0 {
-            bail!("pipeline not found: {pipeline_id}");
+            return Err(ServiceError::not_found(
+                "pipeline",
+                format!("pipeline not found: {pipeline_id}"),
+            )
+            .into());
         }
         tx.commit()
             .context("failed to commit finish_pipeline transaction")?;
@@ -284,8 +296,11 @@ impl PipelineLedgerStore {
             )
             .optional()
             .context("failed to query latest retry target")?
-            .with_context(|| {
-                format!("pipeline stage entry not found: {pipeline_id} / {stage_id}")
+            .ok_or_else(|| {
+                ServiceError::not_found(
+                    "pipeline_stage_entry",
+                    format!("pipeline stage entry not found: {pipeline_id} / {stage_id}"),
+                )
             })?;
         tx.execute(
             "UPDATE pipeline_ledger_entry
@@ -405,7 +420,9 @@ impl PipelineLedgerStore {
             )
             .optional()
             .context("failed to query pipeline detail")?
-            .with_context(|| format!("pipeline not found: {pipeline_id}"))?;
+            .ok_or_else(|| {
+                ServiceError::not_found("pipeline", format!("pipeline not found: {pipeline_id}"))
+            })?;
 
         let mut stmt = conn
             .prepare(
@@ -430,10 +447,10 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339()
 }
 
-fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a str> {
+fn require_non_empty<'a>(field: &'static str, value: &'a str) -> Result<&'a str> {
     let value = value.trim();
     if value.is_empty() {
-        bail!("{field} cannot be empty");
+        return Err(ServiceError::validation(field, format!("{field} cannot be empty")).into());
     }
     Ok(value)
 }
@@ -449,12 +466,16 @@ fn normalize_optional(value: Option<&str>) -> Option<String> {
     })
 }
 
-fn ensure_allowed(field: &str, value: &str, allowed: &[&str]) -> Result<()> {
+fn ensure_allowed(field: &'static str, value: &str, allowed: &[&str]) -> Result<()> {
     if allowed.contains(&value) {
         return Ok(());
     }
 
-    bail!("{field} must be one of: {}", allowed.join(", "))
+    Err(ServiceError::validation(
+        field,
+        format!("{field} must be one of: {}", allowed.join(", ")),
+    )
+    .into())
 }
 
 fn ensure_active_pipeline_status(status: &str) -> Result<()> {
@@ -463,7 +484,11 @@ fn ensure_active_pipeline_status(status: &str) -> Result<()> {
         return Ok(());
     }
 
-    bail!("pipeline is already terminal: {status}")
+    Err(ServiceError::conflict(
+        "pipeline",
+        format!("pipeline is already terminal: {status}"),
+    )
+    .into())
 }
 
 fn query_pipeline_status(conn: &Connection, pipeline_id: &str) -> Result<String> {
@@ -474,7 +499,9 @@ fn query_pipeline_status(conn: &Connection, pipeline_id: &str) -> Result<String>
     )
     .optional()
     .context("failed to query pipeline status")?
-    .with_context(|| format!("pipeline not found: {pipeline_id}"))
+    .ok_or_else(|| {
+        ServiceError::not_found("pipeline", format!("pipeline not found: {pipeline_id}")).into()
+    })
 }
 
 fn read_pipeline_record(row: &Row<'_>) -> rusqlite::Result<PipelineRecord> {
@@ -536,7 +563,7 @@ mod tests {
     use rusqlite::Connection;
 
     use super::PipelineLedgerStore;
-    use crate::db::migrations::chat_history_migrations;
+    use crate::{db::migrations::chat_history_migrations, services::error::ServiceError};
 
     #[test]
     fn pipeline_lifecycle_round_trips() -> anyhow::Result<()> {
@@ -603,6 +630,10 @@ mod tests {
             .append_stage_entry(&mut conn, &pipeline_id, "coding", None, None, None)
             .expect_err("terminal pipeline must reject new stages");
         assert!(err.to_string().contains("already terminal"));
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Conflict { resource, .. }) if *resource == "pipeline"
+        ));
 
         Ok(())
     }
@@ -653,12 +684,52 @@ mod tests {
             .create_pipeline(&mut conn, &workspace, "", None)
             .expect_err("empty summary should fail");
         assert!(err.to_string().contains("task_summary"));
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "task_summary"
+        ));
 
         let pipeline_id = store.create_pipeline(&mut conn, &workspace, "Task", None)?;
         let err = store
             .finish_pipeline(&mut conn, &pipeline_id, "paused")
             .expect_err("unknown status should fail");
         assert!(err.to_string().contains("final_status must be one of"));
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "final_status"
+        ));
+
+        let err = store
+            .create_pipeline(&mut conn, &workspace, "Task", Some("not-json"))
+            .expect_err("invalid JSON should fail");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "stages_snapshot_json"
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn missing_ledger_resources_return_typed_errors() -> anyhow::Result<()> {
+        let mut conn = migrated_connection()?;
+        let store = PipelineLedgerStore::new(Path::new("chat-history.sqlite3"));
+
+        let pipeline_error = store
+            .start_pipeline(&mut conn, "missing-pipeline")
+            .expect_err("missing pipeline should fail");
+        assert!(matches!(
+            pipeline_error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "pipeline"
+        ));
+
+        let entry_error = store
+            .finish_stage_entry(&mut conn, 999, "completed", None)
+            .expect_err("missing stage entry should fail");
+        assert!(matches!(
+            entry_error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "pipeline_stage_entry"
+        ));
 
         Ok(())
     }

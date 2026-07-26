@@ -16,6 +16,22 @@ export const DEV_SERVER_HOST = '0.0.0.0';
 export const DEV_SERVER_PORT = 1420;
 export const DEV_SERVER_URL = `http://localhost:${DEV_SERVER_PORT}`;
 
+/**
+ * Feature key 单一真源
+ *
+ * 与 RuntimeConfig['features'] 的 keys 保持编译期双向一致：
+ * - 常量数组经 satisfies 校验每个元素都是 features 的 key（多键无法通过 tsc）
+ * - createDefaultRuntimeConfig 的 features 构造经 satisfies Record<RuntimeFeatureKey, DataSource>
+ *   要求覆盖全部 key（漏键无法通过 tsc）
+ */
+export const RUNTIME_FEATURE_KEYS = [
+  'health',
+  'pipeline',
+  'workspace',
+] as const satisfies readonly (keyof RuntimeConfig['features'])[];
+
+export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
+
 export interface RuntimeConfig {
   /**
    * 数据源选择
@@ -47,25 +63,52 @@ export function isTauriAvailable(): boolean {
 }
 
 /**
+ * 解析请求数据源在当前运行环境下的有效值
+ *
+ * 组合层回退守卫：请求 'tauri' 但 Tauri 运行时不可用时回退 'mock'，
+ * 保证浏览器环境不会实例化任何 Tauri adapter。
+ */
+export function resolveEffectiveDataSource(requested: DataSource): DataSource {
+  if (requested === 'tauri' && !isTauriAvailable()) {
+    return 'mock';
+  }
+  return requested;
+}
+
+/**
+ * 运行时配置覆盖
+ *
+ * features 支持 per-key partial 覆盖；未覆盖的 key 走集中默认策略。
+ */
+export interface RuntimeConfigOverrides {
+  dataSource?: DataSource;
+  features?: Partial<RuntimeConfig['features']>;
+  platform?: DataSource;
+}
+
+/**
  * 创建默认运行时配置
  *
  * 策略：
  * - Tauri 环境下默认使用 'tauri' 数据源
  * - 浏览器环境下默认使用 'mock' 数据源
- * - 支持显式覆盖（用于测试或开发）
+ * - 支持显式覆盖（用于测试或开发）；配置对象如实记录请求值，
+ *   环境不可用时的回退由 createAppServices 经 resolveEffectiveDataSource 兜底
  */
-export function createDefaultRuntimeConfig(overrides?: Partial<RuntimeConfig>): RuntimeConfig {
+export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): RuntimeConfig {
   const defaultSource: DataSource = isTauriAvailable() ? 'tauri' : 'mock';
   const effectiveSource = overrides?.dataSource ?? defaultSource;
   const platformSource = overrides?.platform ?? effectiveSource;
+  const featureSource = (key: RuntimeFeatureKey): DataSource =>
+    overrides?.features?.[key] ?? effectiveSource;
 
   return {
     dataSource: effectiveSource,
     features: {
-      workspace: overrides?.features?.workspace ?? effectiveSource,
-      pipeline: overrides?.features?.pipeline ?? effectiveSource,
-      health: overrides?.features?.health ?? effectiveSource,
-    },
+      workspace: featureSource('workspace'),
+      pipeline: featureSource('pipeline'),
+      health: featureSource('health'),
+    } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };
 }

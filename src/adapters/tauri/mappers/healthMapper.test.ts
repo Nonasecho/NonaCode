@@ -1,35 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AppError } from '../../../shared/types';
+import { expectIpcMapperError } from '../../../test/tauriMapperTestUtils';
+import { createHealthPayload } from '../../../test/tauriPayloadFixtures';
 import { mapHealthStatusIpc } from './healthMapper';
-
-const validHealthPayload = {
-  app: 'NonaCode',
-  data_dir: 'C:/data',
-  chat_history_db: 'ok',
-  config_db: 'ok',
-  memory_index_db: 'ok',
-  memory_root: 'C:/memory',
-  memory_global_dir: 'C:/memory/global',
-  memory_projects_dir: 'C:/memory/projects',
-  ledger_db: 'ok',
-  chat_history_user_version: 1,
-  config_user_version: 2,
-  memory_index_user_version: 3,
-  chat_history_table_count: 4,
-  memory_entry_count: 5,
-  memory_limits: {
-    max_body_bytes: 10,
-    max_daily_body_bytes: 20,
-    daily_near_limit_bytes: 18,
-    max_scope_entries: 30,
-    default_daily_retention_days: 40,
-    recent_days_limit: 7,
-  },
-};
 
 describe('mapHealthStatusIpc', () => {
   it('maps the complete snake_case payload to a camelCase domain model', () => {
-    expect(mapHealthStatusIpc(validHealthPayload)).toEqual({
+    expect(mapHealthStatusIpc(createHealthPayload())).toEqual({
       app: 'NonaCode',
       dataDir: 'C:/data',
       chatHistoryDb: 'ok',
@@ -55,17 +31,44 @@ describe('mapHealthStatusIpc', () => {
     });
   });
 
-  it('rejects missing and invalid nested fields as IPC errors', () => {
+  it('rejects invalid nested fields as IPC errors', () => {
+    const validHealthPayload = createHealthPayload();
     const invalidPayload = {
       ...validHealthPayload,
       memory_limits: { ...validHealthPayload.memory_limits, max_body_bytes: '10' },
     };
 
-    expect(() => mapHealthStatusIpc(invalidPayload)).toThrowError(AppError);
-    try {
-      mapHealthStatusIpc(invalidPayload);
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'IPC_ERROR' });
-    }
+    expectIpcMapperError(() => mapHealthStatusIpc(invalidPayload), {
+      context: { context: 'health_check.memory_limits', field: 'max_body_bytes' },
+    });
+  });
+
+  it.each([
+    [null, { context: 'health_check', field: 'payload' }],
+    [{ ...createHealthPayload(), memory_limits: [] }, { context: 'health_check.memory_limits', field: 'payload' }],
+    [{ ...createHealthPayload(), app: 42 }, { context: 'health_check', field: 'app' }],
+  ])('rejects malformed object and scalar shapes', (payload, context) => {
+    expectIpcMapperError(() => mapHealthStatusIpc(payload), { context });
+  });
+
+  it('rejects accessors and proxy traps as safe IPC errors', () => {
+    const accessorPayload = createHealthPayload();
+    Object.defineProperty(accessorPayload, 'app', {
+      get: () => {
+        throw new Error('getter must not run');
+      },
+    });
+    expectIpcMapperError(() => mapHealthStatusIpc(accessorPayload), {
+      context: { context: 'health_check', field: 'app', expected: 'a data property' },
+    });
+
+    const proxyPayload = new Proxy(createHealthPayload(), {
+      getPrototypeOf: () => {
+        throw new Error('proxy trap');
+      },
+    });
+    expectIpcMapperError(() => mapHealthStatusIpc(proxyPayload), {
+      context: { context: 'health_check', field: 'payload', expected: 'a readable plain object' },
+    });
   });
 });

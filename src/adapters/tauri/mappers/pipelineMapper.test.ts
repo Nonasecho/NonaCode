@@ -1,28 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { AppError } from '../../../shared/types';
+import { expectIpcMapperError } from '../../../test/tauriMapperTestUtils';
+import {
+  createPipelineDetailPayload,
+  createPipelineSummaryPayload,
+} from '../../../test/tauriPayloadFixtures';
 import { mapPipelineDetailIpc, mapPipelineSummaryIpc, mapPipelineSummaryListIpc } from './pipelineMapper';
-
-const validPipelinePayload = {
-  pipeline_id: 'pipeline-1',
-  cwd: 'D:/code/NonaCode',
-  task_summary: 'Map transport contracts',
-  pipeline_status: 'running',
-  stages_snapshot_json: null,
-  created_at: '2026-07-18T00:00:00.000Z',
-  finished_at: null,
-  last_stage_id: null,
-  last_model: null,
-  last_outcome: null,
-  last_started_at: null,
-  entry_count: 2,
-};
 
 describe('pipeline IPC mappers', () => {
   it('maps transport fields and omits transport-only JSON from the domain model', () => {
-    expect(mapPipelineSummaryIpc(validPipelinePayload)).toEqual({
+    expect(mapPipelineSummaryIpc(createPipelineSummaryPayload())).toEqual({
       pipelineId: 'pipeline-1',
       cwd: 'D:/code/NonaCode',
-      taskSummary: 'Map transport contracts',
+      taskSummary: 'Map contracts',
       pipelineStatus: 'running',
       createdAt: '2026-07-18T00:00:00.000Z',
       lastStageId: null,
@@ -31,52 +20,44 @@ describe('pipeline IPC mappers', () => {
   });
 
   it('maps lists and preserves nullable values', () => {
-    expect(mapPipelineSummaryListIpc([validPipelinePayload])).toEqual([
+    expect(mapPipelineSummaryListIpc([createPipelineSummaryPayload()])).toEqual([
       expect.objectContaining({ pipelineId: 'pipeline-1', lastStageId: null }),
     ]);
   });
 
   it('maps pipeline details and ledger entries', () => {
-    expect(mapPipelineDetailIpc({
-      pipeline: {
-        pipeline_id: 'pipeline-1',
-        cwd: 'D:/code/NonaCode',
-        task_summary: 'Map transport contracts',
-        pipeline_status: 'running',
-        stages_snapshot_json: null,
-        created_at: '2026-07-18T00:00:00.000Z',
-        finished_at: null,
-      },
-      entries: [{
-        id: 1,
-        pipeline_id: 'pipeline-1',
-        stage_id: 'intake',
-        subagent_run_id: null,
-        provider_id: null,
-        model: null,
-        started_at: '2026-07-18T00:00:01.000Z',
-        ended_at: null,
-        outcome: 'running',
-        summary: null,
-        retry_count: 0,
-      }],
-    })).toEqual({
+    expect(mapPipelineDetailIpc(createPipelineDetailPayload())).toEqual({
       pipeline: expect.objectContaining({ pipelineId: 'pipeline-1', pipelineStatus: 'running' }),
       entries: [expect.objectContaining({ stageId: 'intake', outcome: 'running', retryCount: 0 })],
     });
   });
 
   it.each([
-    [{ ...validPipelinePayload, entry_count: '2' }],
-    [{ ...validPipelinePayload, last_stage_id: 1 }],
-    [{ ...validPipelinePayload, stages_snapshot_json: false }],
-    [{ ...validPipelinePayload, pipeline_status: 'not-a-status' }],
-    [{ ...validPipelinePayload, pipeline_status: 'intake' }],
-  ])('rejects invalid field types', (payload) => {
-    expect(() => mapPipelineSummaryIpc(payload)).toThrowError(AppError);
+    [{ ...createPipelineSummaryPayload(), entry_count: '2' }, 'entry_count'],
+    [{ ...createPipelineSummaryPayload(), last_stage_id: 1 }, 'last_stage_id'],
+    [{ ...createPipelineSummaryPayload(), stages_snapshot_json: false }, 'stages_snapshot_json'],
+    [{ ...createPipelineSummaryPayload(), pipeline_status: 'not-a-status' }, 'pipeline_status'],
+    [{ ...createPipelineSummaryPayload(), pipeline_status: 'intake' }, 'pipeline_status'],
+  ])('rejects invalid field types', (payload, field) => {
+    expectIpcMapperError(() => mapPipelineSummaryIpc(payload), { context: { field } });
   });
 
   it('rejects a non-array query response', () => {
-    expect(() => mapPipelineSummaryListIpc(validPipelinePayload)).toThrowError(AppError);
+    expectIpcMapperError(() => mapPipelineSummaryListIpc(createPipelineSummaryPayload()), {
+      context: { context: 'query_active_pipelines', field: 'payload' },
+    });
+  });
+
+  it('rejects invalid detail entry arrays and nested outcomes', () => {
+    const invalidEntries = { ...createPipelineDetailPayload(), entries: {} };
+    expectIpcMapperError(() => mapPipelineDetailIpc(invalidEntries), {
+      context: { context: 'pipeline detail', field: 'entries' },
+    });
+
+    const invalidOutcome = createPipelineDetailPayload();
+    invalidOutcome.entries[0].outcome = 'pending';
+    expectIpcMapperError(() => mapPipelineDetailIpc(invalidOutcome), {
+      context: { context: 'pipeline ledger entry 0', field: 'outcome', value: 'pending' },
+    });
   });
 });

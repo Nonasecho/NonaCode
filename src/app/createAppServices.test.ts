@@ -205,6 +205,111 @@ describe('createAppServices', () => {
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
+  it('routes each feature key independently to Tauri while the others stay Mock', () => {
+    (window as any).__TAURI__ = { invoke: () => {} };
+
+    const healthOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'tauri', workspace: 'mock', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    expect(healthOnly.health).toBeInstanceOf(TauriHealthService);
+    expect(healthOnly.workspace).toBeInstanceOf(MockWorkspaceService);
+    expect(healthOnly.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(healthOnly.platform).toBeInstanceOf(MockPlatformPort);
+
+    const workspaceOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock' },
+      platform: 'mock',
+    });
+    expect(workspaceOnly.health).toBeInstanceOf(MockHealthService);
+    expect(workspaceOnly.workspace).toBeInstanceOf(TauriWorkspaceService);
+    expect(workspaceOnly.pipeline).toBeInstanceOf(MockPipelineService);
+
+    const pipelineOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'tauri' },
+      platform: 'mock',
+    });
+    expect(pipelineOnly.health).toBeInstanceOf(MockHealthService);
+    expect(pipelineOnly.workspace).toBeInstanceOf(MockWorkspaceService);
+    expect(pipelineOnly.pipeline).toBeInstanceOf(TauriPipelineService);
+  });
+
+  it('rolls back each single feature key to Mock while the others stay Tauri', () => {
+    (window as any).__TAURI__ = { invoke: () => {} };
+
+    const healthRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'mock', workspace: 'tauri', pipeline: 'tauri' },
+      platform: 'tauri',
+    });
+    expect(healthRolledBack.health).toBeInstanceOf(MockHealthService);
+    expect(healthRolledBack.workspace).toBeInstanceOf(TauriWorkspaceService);
+    expect(healthRolledBack.pipeline).toBeInstanceOf(TauriPipelineService);
+    expect(healthRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
+
+    const workspaceRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'mock', pipeline: 'tauri' },
+      platform: 'tauri',
+    });
+    expect(workspaceRolledBack.health).toBeInstanceOf(TauriHealthService);
+    expect(workspaceRolledBack.workspace).toBeInstanceOf(MockWorkspaceService);
+    expect(workspaceRolledBack.pipeline).toBeInstanceOf(TauriPipelineService);
+    expect(workspaceRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
+
+    const pipelineRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'mock' },
+      platform: 'tauri',
+    });
+    expect(pipelineRolledBack.health).toBeInstanceOf(TauriHealthService);
+    expect(pipelineRolledBack.workspace).toBeInstanceOf(TauriWorkspaceService);
+    expect(pipelineRolledBack.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(pipelineRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
+
+    const platformRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri' },
+      platform: 'mock',
+    });
+    expect(platformRolledBack.health).toBeInstanceOf(TauriHealthService);
+    expect(platformRolledBack.workspace).toBeInstanceOf(TauriWorkspaceService);
+    expect(platformRolledBack.pipeline).toBeInstanceOf(TauriPipelineService);
+    expect(platformRolledBack.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('falls back to Mock implementations when tauri is requested without a Tauri runtime', () => {
+    delete (window as any).__TAURI__;
+
+    const services = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri' },
+      platform: 'tauri',
+    });
+
+    expect(services.health).toBeInstanceOf(MockHealthService);
+    expect(services.workspace).toBeInstanceOf(MockWorkspaceService);
+    expect(services.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(services.platform).toBeInstanceOf(MockPlatformPort);
+  });
+
+  it('falls back a single tauri feature key without a Tauri runtime', () => {
+    delete (window as any).__TAURI__;
+
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock' },
+      platform: 'mock',
+    });
+
+    expect(services.workspace).toBeInstanceOf(MockWorkspaceService);
+    expect(services.health).toBeInstanceOf(MockHealthService);
+    expect(services.pipeline).toBeInstanceOf(MockPipelineService);
+  });
+
   it('keeps system-tool and Hook revisions independent in each application composition', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();

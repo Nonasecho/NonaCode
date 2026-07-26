@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend pre-development, security-risk and quality gates"}
+{"file":".trellis/spec/backend/ipc-convention.md","reason":"Preserve structured error, capability and Mock fallback boundaries"}
+{"file":".trellis/spec/backend/rust-structure.md","reason":"Place reusable Rust validation helpers and tests in the correct service boundary"}
+{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Define security evidence required before future service enablement"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Integrate the security gate with existing build and test conventions"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Implement unknown error narrowing without raw stringification"}
+{"file":".trellis/tasks/07-26-security-capability-gate/research/security-baseline.md","reason":"Audited Tauri, filesystem, process, network, secret and capability baseline"}

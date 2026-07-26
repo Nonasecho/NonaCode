@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { AppError } from '../shared/types';
+import { APP_ERROR_CODES, AppError, isAppErrorCode } from '../shared/types';
 
 describe('AppError', () => {
   it('should create error with code and message', () => {
@@ -48,6 +48,63 @@ describe('AppError', () => {
     const converted = AppError.fromUnknown('Network failure', 'NETWORK_ERROR');
 
     expect(converted.code).toBe('NETWORK_ERROR');
+  });
+
+  it('should preserve valid structured command errors', () => {
+    const converted = AppError.fromUnknown({
+      code: 'NOT_FOUND',
+      message: 'Requested resource was not found',
+      context: { operation: 'query_pipeline_detail', resource: 'pipeline' },
+    }, 'IPC_ERROR');
+
+    expect(converted).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Requested resource was not found',
+      context: { operation: 'query_pipeline_detail', resource: 'pipeline' },
+    });
+  });
+
+  it('should use the default code for an unknown structured error code', () => {
+    const converted = AppError.fromUnknown({
+      code: 'ARBITRARY_ERROR',
+      message: 'Rejected by a newer backend',
+      context: { operation: 'future_command' },
+    }, 'IPC_ERROR');
+
+    expect(converted).toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Rejected by a newer backend',
+      context: { operation: 'future_command' },
+    });
+  });
+
+  it.each([
+    [{ code: 'NOT_FOUND', message: 123 }],
+    [{ code: 'NOT_FOUND' }],
+    [{}],
+  ])('should safely normalize malformed structured errors', (value) => {
+    expect(AppError.fromUnknown(value, 'IPC_ERROR')).toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Unknown error',
+    });
+  });
+
+  it('should ignore non-record structured context', () => {
+    const converted = AppError.fromUnknown({
+      code: 'CONFLICT',
+      message: 'State changed',
+      context: ['private', 'payload'],
+    }, 'IPC_ERROR');
+
+    expect(converted.code).toBe('CONFLICT');
+    expect(converted.context).toBeUndefined();
+  });
+
+  it('should expose a complete error-code allowlist', () => {
+    expect(APP_ERROR_CODES).toContain('CONFLICT');
+    expect(APP_ERROR_CODES).toContain('IO_ERROR');
+    expect(isAppErrorCode('PERMISSION_DENIED')).toBe(true);
+    expect(isAppErrorCode('ARBITRARY_ERROR')).toBe(false);
   });
 
   it('should create unsupported operation error', () => {

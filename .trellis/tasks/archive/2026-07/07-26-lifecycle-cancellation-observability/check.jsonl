@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Apply backend quality checklist."}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Verify tracing fields stay within the code-owned whitelist."}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Verify locking/await rules and the rewritten lifecycle section match implementation."}
+{"file": ".trellis/tasks/07-26-lifecycle-cancellation-observability/research/current-lifecycle-baseline.md", "reason": "Check implementation against persisted baseline."}

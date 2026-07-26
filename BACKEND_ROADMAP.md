@@ -1,571 +1,720 @@
 # NonaCode 后端实现路线图
 
-> 将前端 Mock 服务迁移到 Tauri Rust 后端的实现计划
-> 创建时间: 2026-07-25
+> 文档版本：v1.3-corrected
+> 基线日期：2026-07-26
+> 状态：可执行
+> 事实来源：当前仓库中的 contracts、composition、Rust commands 与 SQLite migrations
 
----
+## 1. 目的与边界
 
-## 项目概况
+本文描述 NonaCode 从 Mock-backed service 逐步迁移到 Tauri/Rust 后端的执行顺序。它只覆盖当前 `AppServices` 的 40 个槽和 `src/contracts/*.ts` 中已经存在的契约，不把设想中的产品能力伪装成现有 contract。
 
-### 当前状态
-- 前端服务契约: 40个接口定义
-- Mock 实现: 71个 Mock 服务
-- Tauri 后端实现: 4个服务（Health, Pipeline, Workspace, PlatformPort）
-- 后端技术栈: Rust + Tauri + SQLite + rusqlite_migration
+本文是阶段级索引，不替代每个实施任务的 Trellis PRD/design/implement。每个 Task 是可独立验收的纵向交付：需要时同时包含 Rust store/command、IPC DTO、TS mapper/Tauri service、composition wiring、测试和 rollout。Store、Command、Adapter、Test 是任务内步骤，不单独拆成没有用户可见交付的分支。
 
-### 架构层次
+### 明确不在本路线图中凭空新增的服务
+
+当前仓库不存在以下 contracts，因此本文不安排对应后端任务：`PromptLibraryService`、`ToolInvocationService`、`ContextAssemblyService`、`PromptInjectionService`、`ProcessControlService`、`EnvironmentService`、`ExtensionService`、`CommandService`、`CodeSearchService`、`SemanticSearchService`、`IndexManagerService`、`SchedulerService`、`NotificationService`、`LoggerService`。
+
+若未来产品确实需要这些能力，应先单独完成 domain/contract 设计，再进入本路线图。
+
+## 2. 当前事实基线
+
+### 2.1 服务与 IPC
+
+- `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
+- IPC complete：`health`、`workspace`。
+- IPC partial：`pipeline`。当前 create、active/detail query 和 ledger 写入可用；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
+- Platform adapter：`platform` 使用 Tauri dialog plugin 与浏览器 confirm port，不是自定义 Rust command。
+- 其余 36 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。35 是非测试 `Mock*.ts` 类文件数，不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 14 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个。
+
+### 2.2 数据库边界
+
+| 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
+|---|---:|---|---|
+| `chat-history.sqlite3` | 12 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`; `cwd_key` 是列 | 会话、消息/搜索、subagent run、pipeline ledger |
+| `config.sqlite3` | 1 | `workspace_project`, `workspace_state` | 工作区目录和后续用户配置/catalog aggregates |
+| `memory/memory-index.sqlite3` | 3 | `memory_meta`, `memory_fts`, `memory_fts_tri` | 记忆元数据与全文索引 |
+
+规则：
+
+- migration 文件位于 `src-tauri/src/db/migrations/{chat_history,config,memory}/`，并由 `mod.rs` 按顺序注册。
+- 不预占未来 migration 编号。任务开始时读取 `mod.rs`，分配目标数据库的下一空闲连续编号，防止并行路线图长期产生编号冲突。
+- 当前 migration 只有 up path。rollback 指发布前备份、旧数据升级 fixture、兼容读取/feature fallback 和恢复说明，不声称存在 down migration。
+- 不假设跨 SQLite 文件事务。跨库流程必须可重试，并提供补偿或 repair check。
+- Task 0.5.1 已建立 chat v11/config v0/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；它是 test harness，不改变应用启动时迁移行为。
+
+### 2.3 共享状态边界
+
+- Transcript、HistorySearch、Composer、Streaming、Context 共享消息状态。
+- ProviderModelSettings 是 Composer、Streaming、Queue、Agent、StageWorkflow、MemoryOrganizer 的上游。
+- FileTree 与 WorkspaceDocument 共享 workspace file store；SCM 与 GitReview 共享 repository state。
+- AgentCatalog 与 Delegation 共享 agent settings store。
+- ExecutionPolicy、MessageBus、Todo 当前共享 execution coordination store。
+- Terminal 与 BackgroundJobs 共享 process/job supervisor。
+- McpServer 从 McpHub catalog 读取安装来源；ClawHub mutation 会更新 SkillLibrary。
+- MemoryBrowser、MemoryMutation、MemoryOrganizer 共享 memory store。
+- CronRun 依赖 CronTask，并在 handoff 时调用 ConversationCatalog 与 ChatComposer。
+- AppSettings/AppUpdate、SystemToolSettings/Hook 分别共享 store。
+
+### 2.4 安全能力边界
+
+- `pnpm check:security` 对 Tauri capability files、permissions、direct plugins、CSP 风险、RuntimeConfig feature keys 和高风险 composition implementations 执行 exact allowlist/default-deny 检查，并已接入 `pnpm build`。
+- `csp: null` 与 `core:default` 是显式 accepted risks，不代表安全完成；Task 0.8.1 已于 2026-07-26 完成编译/自动化测试级验证并凭证据将两条风险重新指派给 Task 10.5.1（发布门禁），packaged runtime smoke 由该任务收紧或再处置。
+- FileTree/WorkspaceDocument、SCM/GitReview、Terminal/BackgroundJobs、Tunnel、McpHub/McpServer、Hook/SystemToolSettings 在各自 owner task 通过 prerequisites 与拒绝测试前必须保持 Mock/disabled。
+- `WorkspacePathScope` 提供 canonical root/child prevalidation；真实文件操作仍必须在 syscall 边界处理 TOCTOU、no-follow/create-new、atomic mutation 和跨平台 junction 行为。
+
+## 3. 任务与验收规范
+
+### 3.1 编号与分支
+
+- Task ID：`Phase.Group.Seq`，例如 `5.3.1`。
+- 推荐分支：`backend/p{phase}-task-{task-id}-{slug}`。
+- 每个 Task 应创建独立 Trellis child task；依赖写进 child 的 PRD/implement，不能只靠父子层级暗示。
+- 任务状态、提交与归档遵循 `.trellis/workflow.md`。不得自动 checkout/push `master`；提交前必须向用户展示一次性 commit plan 并获得确认。
+
+### 3.2 通用完成定义
+
+业务后端任务至少满足：
+
+- 契约方法、输入/输出和错误行为与 `src/contracts` 及 domain validators 一致。
+- Rust store/command 有单元测试；涉及 migration 时有旧版本 fixture -> `to_latest` -> 数据/索引校验。
+- Tauri service 使用显式 IPC DTO 和 mapper；mapper 与 transport tests 覆盖 malformed payload。
+- `createAppServices` 和 `RuntimeConfig.features` 有逐服务切换；Mock fallback 保留到 parity gate。
+- command 输入经过校验；路径、进程、网络、secret 风险符合 Phase 0 安全门禁。
+- 长任务支持取消、超时、资源清理和必要 tracing；错误/日志不泄漏 secret 或私密 payload。
+- task-specific tests 通过，且按影响范围运行下列门禁：
+
+```powershell
+pnpm test --run
+pnpm build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
-前端层 (React/TypeScript)
-  ↓ contracts/*.ts (服务契约)
-  ↓ services/Mock*.ts (当前Mock实现)
-  ↓ services/Tauri*.ts (目标真实实现)
-  ↓ @tauri-apps/api (IPC桥接)
-后端层 (Rust/Tauri)
-  ↓ commands/*.rs (Tauri命令处理器)
-  ↓ services/*.rs (业务逻辑)
-  ↓ db/*.rs (数据持久化)
+
+仓库没有 `pnpm lint`，因此不得把它写进验收命令。
+
+### 3.3 估时等级
+
+| 等级 | 人日 | 适用范围 |
+|---|---:|---|
+| XS | 0.5-1 | 生成/核验或很小的文档能力 |
+| S | 1-2 | 小型纵向切片或阶段 gate |
+| M | 2-4 | 中等 IPC/persistence 切片 |
+| L | 4-8 | 完整业务 service 或共享 aggregate |
+| XL | 8-15 | streaming、进程、跨服务事务或外部集成 |
+
+估时是单人实现与验证的区间，不含独立的 20% 风险缓冲。
+
+## 4. 阶段拓扑
+
+| Phase | 主题 | 必要前置 |
+|---:|---|---|
+| 0 | Backend Readiness | 无 |
+| 1 | Chat History Core | Phase 0 |
+| 2 | Provider, Agent & Skill | Phase 0 |
+| 3 | Memory | Phase 0；Organizer 依赖 Phase 2 |
+| 4 | Workspace Files & Git | Phase 0；复用现有 Workspace |
+| 5 | Chat Runtime | Phase 1、2；Context 依赖 Phase 3 |
+| 6 | Workflow & Execution | Phase 2、5 |
+| 7 | Automation | Phase 1、5、6 |
+| 8 | MCP & Hubs | Phase 0、2、6 |
+| 9 | Terminal & System Tools | Phase 0、6 |
+| 10 | App Integration & Release | 所有前序阶段 |
+
+Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程或网络执行能力在 Phase 0 安全/生命周期门禁和 Phase 6 policy 集成完成前不得默认启用。
+
+## Phase 0: Backend Readiness
+
+### Task 0.1.1: Contract Verification
+
+**目标**：用 AST 建立 40 contract files / 40 `AppServices` slots 的可重复基线。
+**覆盖**：所有 contracts；不改变产品行为。
+**交付物**：`.trellis/scripts/verify_contracts.mjs`、生成的 `research/contract-methods.md`。
+**依赖**：无
+**验收**：正确处理多行签名；缺失、重复、槽位数变化时非零退出；输出恰好 40 行槽位。
+**状态**：已完成（2026-07-26）
+**估时**：XS (0.5-1 人日)
+
+### Task 0.2.1: Backend Spec And IPC Convention
+
+**目标**：固化 Rust module/command、wire casing、错误、DTO mapper、feature routing 的统一模板。
+**覆盖**：Health、Workspace、Pipeline 的现有差异作为兼容案例。
+**交付物**：backend spec、vertical slice template、兼容决策记录。
+**依赖**：Task 0.1.1
+**验收**：明确新 DTO 的 casing/错误策略；旧 command 不破坏兼容；规范含 pre-dev/check 清单。
+**状态**：已完成（2026-07-26）
+**估时**：S (1-2 人日)
+
+### Task 0.3.1: Shared IPC Error, Validation And Mapper Harness
+
+**目标**：建立可复用的 command error、输入验证和 mapper test harness。
+**覆盖**：所有后续自定义 Rust IPC。
+**交付物**：Rust error envelope/helper、TS validation helper、transport/mapper test fixtures。
+**依赖**：Task 0.2.1
+**验收**：malformed input/payload、not found、conflict、permission、I/O 错误均有稳定分类；不泄漏敏感详情。
+**状态**：已完成（2026-07-26）
+**估时**：M (2-4 人日)
+
+### Task 0.4.1: Security And Capability Gate
+
+**目标**：在文件、进程、网络能力落地前建立最小权限和威胁检查。
+**覆盖**：CSP 决策、Tauri capabilities、路径 canonicalization、command injection、secret/redaction。
+**交付物**：risk template、capability allowlist、path/command validation helpers 或明确接入点。
+**依赖**：Task 0.2.1
+**验收**：记录当前 `csp: null` 风险；FileTree/SCM/Terminal/Tunnel/MCP/Hook 各有启用前条件和拒绝测试。
+**状态**：已完成（2026-07-26）
+**估时**：M (2-4 人日)
+
+### Task 0.5.1: Migration Upgrade And Recovery Harness
+
+**目标**：为三库提供可重复的升级、备份和恢复验证。
+**覆盖**：chat-history v12、config v1、memory v3。
+**交付物**：旧版本 fixtures、upgrade test helper、备份/恢复说明、cross-DB repair checklist。
+**依赖**：Task 0.2.1
+**验收**：每库可从受支持旧版本升级并保留数据；失败不覆盖原始备份；不声称支持 down migration。
+**状态**：已完成（2026-07-26）
+**估时**：M (2-4 人日)
+
+### Task 0.6.1: Per-Service Runtime Feature Routing
+
+**目标**：把当前三个 feature switch 扩展为可逐服务 rollout 的稳定机制。
+**覆盖**：`RuntimeConfig.features`、`createAppServices`、测试配置。
+**交付物**：typed feature map、默认策略、Mock/Tauri composition tests。
+**依赖**：Task 0.1.1
+**验收**：新增 Tauri service 可独立启用/回退；浏览器环境不实例化不可用的 Tauri adapter。
+**状态**：已完成（2026-07-26）
+**估时**：S (1-2 人日)
+
+### Task 0.7.1: Lifecycle, Cancellation And Observability Foundation
+
+**目标**：统一长任务取消、shutdown cleanup、resource limits 和 tracing context。
+**覆盖**：streaming、queue、cron、MCP、terminal、jobs、tunnel。
+**交付物**：state ownership pattern、cancellation/shutdown helpers、structured tracing policy。
+**依赖**：Task 0.3.1, Task 0.4.1
+**验收**：异常/退出无遗留进程；backpressure 和并发上限可配置；migration/command 生命周期有必要日志。
+**状态**：已完成（2026-07-26）
+**估时**：M (2-4 人日)
+
+### Task 0.8.1: Phase 0 Readiness Gate
+
+**目标**：验证后续任务可以按统一模板安全实施和回退。
+**覆盖**：Tasks 0.1.1-0.7.1。
+**交付物**：readiness report、smoke fixture、首批 child-task template。
+**依赖**：Task 0.3.1, Task 0.4.1, Task 0.5.1, Task 0.6.1, Task 0.7.1
+**验收**：质量命令通过；从 Tauri 切回 Mock 的示例被自动测试；所有 blocker 有 owner。
+**状态**：已完成（2026-07-26）
+**估时**：S (1-2 人日)
+
+## Phase 1: Chat History Core
+
+### Task 1.1.1: Conversation Catalog Vertical Slice
+
+**目标**：基于现有 chat-history schema 实现会话 catalog。
+**契约方法**：`list`, `select`, `create`, `rename`, `delete`, `setPinned`, `setShared`。
+**交付物**：store/commands、Tauri service、DTO/mappers、feature wiring、tests。
+**依赖**：Task 0.8.1
+**验收**：workspace/cwd scope、pin/share、删除级联、分页/排序与 Mock 可见行为一致。
+**估时**：L (4-8 人日)
+
+### Task 1.2.1: Chat Transcript Vertical Slice
+
+**目标**：从 `chatHistorySegment.messages_json` 提供稳定的 transcript 分页读取。
+**契约方法**：`listMessages`。
+**交付物**：segment/message store projection、command、adapter/mapper、tests。
+**依赖**：Task 1.1.1
+**验收**：顺序、cursor、空/损坏 segment、workspace isolation 有覆盖。
+**估时**：M (2-4 人日)
+
+### Task 1.3.1: History Search Vertical Slice
+
+**目标**：使用现有 FTS 表实现历史消息搜索与 segment 加载。
+**契约方法**：`search`, `loadSegment`。
+**交付物**：FTS query/store、commands、adapter/mapper、tests。
+**依赖**：Task 1.1.1, Task 1.2.1
+**验收**：role/workspace filters、ranking、pagination、missing segment 和 FTS fixture 可重复验证。
+**估时**：M (2-4 人日)
+
+### Task 1.4.1: Chat History Integration Gate
+
+**目标**：验证 Conversation、Transcript、Search 共用同一真实数据源。
+**覆盖**：Tasks 1.1.1-1.3.1。
+**依赖**：Task 1.1.1, Task 1.2.1, Task 1.3.1
+**验收**：创建会话 -> 写入 fixture -> transcript/search -> 删除；逐服务 Mock rollback 通过。
+**估时**：S (1-2 人日)
+
+## Phase 2: Provider, Agent And Skill
+
+### Task 2.1.1: Provider Model Settings Vertical Slice
+
+**目标**：持久化 provider/model settings，并建立 secret 边界。
+**契约方法**：`loadSettings`, `mutateSettings`, `previewImport`, `applyImport`。
+**交付物**：config migration/store、commands、adapter/mapper、redaction、tests。
+**依赖**：Task 0.8.1
+**验收**：唯一默认项、import preview 不落盘、apply 原子性、secret 不出现在日志/错误。
+**估时**：L (4-8 人日)
+
+### Task 2.2.1: Agent Catalog And Delegation Vertical Slice
+
+**目标**：按共享 store 实现 agent catalog 与 delegation test。
+**契约方法**：Agent `loadCatalog`, `mutateCatalog`; Delegation `testDelegation`。
+**交付物**：config aggregate、commands、两个 contract adapters、tests。
+**依赖**：Task 2.1.1
+**验收**：provider/model 引用校验、mutation parity、delegation receipt 和失败分类稳定。
+**估时**：M (2-4 人日)
+
+### Task 2.3.1: Skill Library Read And Enablement
+
+**目标**：建立 Skill catalog 的读取、能力与启用状态。
+**契约方法**：`getCapabilities`, `load`, `setEnablement`。
+**交付物**：safe filesystem catalog/config state、commands、adapter/mapper、tests。
+**依赖**：Task 0.8.1
+**验收**：损坏 skill 隔离、路径边界、enablement 持久化和 dependency diagnostics 有覆盖。
+**估时**：M (2-4 人日)
+
+### Task 2.3.2: Skill Preview And Import
+
+**目标**：安全预览并导入本地/受支持来源的 Skill package。
+**契约方法**：`loadPreview`, `importSkill`。
+**交付物**：validation/staging flow、commands、adapter/mapper、tests。
+**依赖**：Task 2.3.1
+**验收**：preview 无副作用；import 防 traversal/覆盖；冲突与无效 package 可恢复。
+**估时**：M (2-4 人日)
+
+### Task 2.3.3: Skill Authoring And Packaging
+
+**目标**：支持 Skill 创建、校验、打包和删除。
+**契约方法**：`createSkill`, `validateSkill`, `packageSkill`, `deleteSkill`。
+**交付物**：atomic filesystem mutations、commands、adapter/mapper、tests。
+**依赖**：Task 2.3.1, Task 2.3.2
+**验收**：package 可重新预览/导入；失败不留下半成品；删除检查 workflow references。
+**估时**：L (4-8 人日)
+
+### Task 2.4.1: Provider Agent Skill Integration Gate
+
+**目标**：验证三个共享配置根可供后续 runtime 使用。
+**覆盖**：Tasks 2.1.1-2.3.3。
+**依赖**：Task 2.2.1, Task 2.3.3
+**验收**：provider -> agent -> skill workflow fixture 通过；各 feature 可独立回退。
+**估时**：S (1-2 人日)
+
+## Phase 3: Memory
+
+### Task 3.1.1: Memory Browser And Mutation Vertical Slice
+
+**目标**：基于现有 `memory_meta`/FTS 实现浏览、读取与一致性变更。
+**契约方法**：Browser `browse`, `read`; Mutation `create`, `update`, `delete`, `accept`。
+**交付物**：file/index store、commands、两个 adapters/mappers、repair tests。
+**依赖**：Task 0.8.1
+**验收**：global/project 隔离、文件与索引原子性、tri-gram/FTS 查询、损坏文件恢复有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 3.2.1: Memory Organizer Settings And History
+
+**目标**：持久化 organizer 的 model/settings/quota/history 读取面。
+**契约方法**：`listModels`, `readSettings`, `updateSettings`, `readQuota`, `listHistory`, `readRun`。
+**交付物**：config/history store、commands、adapter/mapper、tests。
+**依赖**：Task 2.1.1, Task 3.1.1
+**验收**：provider model 引用、quota projection、history pagination 和缺失 run 有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 3.2.2: Memory Organizer Execution And Apply
+
+**目标**：实现可取消的 organizer run、结果应用与清理。
+**契约方法**：`runNow`, `apply`, `clearHistory`, `clearMemory`。
+**交付物**：run lifecycle、provider integration、commands/events、adapter、tests。
+**依赖**：Task 3.2.1
+**验收**：preview/apply 边界、幂等应用、失败补偿、quota、取消和清理语义稳定。
+**估时**：XL (8-15 人日)
+
+### Task 3.3.1: Memory Integration Gate
+
+**目标**：验证 browser/mutation/organizer 共享真实 store。
+**依赖**：Task 3.1.1, Task 3.2.2
+**验收**：create -> organize -> apply -> search -> clear 流程及 Mock rollback 通过。
+**估时**：S (1-2 人日)
+
+## Phase 4: Workspace Files And Git
+
+### Task 4.1.1: File Tree And Workspace Document Vertical Slice
+
+**目标**：在 active workspace 边界内实现文件树和文档读写。
+**契约方法**：FileTree `load`, `refresh`, `create`, `rename`, `delete`; Document `load`, `save`；保留两者 `capabilities`。
+**交付物**：shared filesystem store、commands、两个 adapters/mappers、tests。
+**依赖**：Task 0.8.1；复用已完成的 WorkspaceService。
+**验收**：canonical path/symlink/traversal、atomic save、外部修改、large file capability 和权限错误有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 4.2.1: SCM Vertical Slice
+
+**目标**：提供当前 contract 所需的 repository snapshot 和 history，只实现读取能力。
+**契约方法**：`load`, `history`；保留 `capabilities`。
+**交付物**：repository store、commands、adapter/mapper、tests。
+**依赖**：Task 4.1.1
+**验收**：非 Git 仓库、large repo、branch/status projection、pagination 和取消有覆盖；不新增 stage/commit/push contract。
+**估时**：L (4-8 人日)
+
+### Task 4.3.1: Git Review Vertical Slice
+
+**目标**：在 shared repository state 上实现 diff/review/viewed state。
+**契约方法**：`diff`, `review`, `setViewed`；保留 `capabilities`。
+**交付物**：review store、commands、adapter/mapper、tests。
+**依赖**：Task 4.2.1
+**验收**：binary/renamed/deleted files、stale diff、viewed state invalidation 和 scope isolation 有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 4.4.1: Workspace Files And Git Integration Gate
+
+**目标**：验证 FileTree、Document、SCM、GitReview 的共享边界。
+**依赖**：Task 4.1.1, Task 4.2.1, Task 4.3.1
+**验收**：edit -> refresh -> SCM -> diff -> viewed 流程；路径攻击测试和逐服务 rollback 通过。
+**估时**：S (1-2 人日)
+
+## Phase 5: Chat Runtime
+
+### Task 5.1.1: Chat Composer Vertical Slice
+
+**目标**：加载 composer 配置并可靠提交用户消息。
+**契约方法**：`loadConfiguration`, `sendMessage`。
+**交付物**：message write path、commands、adapter/mapper、tests。
+**依赖**：Task 1.4.1, Task 2.1.1
+**验收**：provider/model validation、多部分消息、idempotency、conversation/segment persistence 和错误恢复有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 5.2.1: Chat Turn Queue Vertical Slice
+
+**目标**：实现持久、可恢复的聊天轮次队列。
+**契约方法**：`list`, `enqueue`, `remove`, `pause`, `resume`, `claimNext`, `complete`, `block`。
+**交付物**：queue store/state machine、commands、adapter/mapper、tests。
+**依赖**：Task 2.1.1, Task 5.1.1
+**验收**：claim 原子性、重启恢复、pause/block、并发上限和重复 complete 有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 5.3.1: Chat Streaming And Tool Approval Vertical Slice
+
+**目标**：用同一 run state 实现流式响应和工具审批。
+**契约方法**：Streaming `startResponse`, `stopResponse`, `retryResponse`; Approval `getScopeState`, `followScope`, `decideToolCall`。
+**交付物**：provider stream runtime、approval gate、events、commands、两个 adapters、tests。
+**依赖**：Task 0.7.1, Task 2.1.1, Task 5.1.1, Task 5.2.1
+**验收**：chunk ordering、late subscriber、stop/retry、单次 decision、disconnect/shutdown cleanup 和 secret redaction 有覆盖。
+**估时**：XL (8-15 人日)
+
+### Task 5.4.1: Chat Context Vertical Slice
+
+**目标**：投影 scope state，并执行可跟随、可取消的上下文压缩。
+**契约方法**：`getScopeState`, `compact`, `followScope`。
+**交付物**：context coordinator、commands/events、adapter/mapper、tests。
+**依赖**：Task 1.4.1, Task 2.1.1, Task 3.1.1, Task 5.2.1
+**验收**：transcript/queue/memory scope、token budget、并发 compaction、follow semantics 和失败保留原状态有覆盖。
+**估时**：XL (8-15 人日)
+
+### Task 5.5.1: Chat Runtime Integration Gate
+
+**目标**：验证 compose -> queue -> stream/approval -> context 完整流程。
+**依赖**：Task 5.1.1, Task 5.2.1, Task 5.3.1, Task 5.4.1
+**验收**：并发会话、provider failure、应用退出、逐服务 Mock rollback 和性能基线通过。
+**估时**：M (2-4 人日)
+
+## Phase 6: Workflow And Execution
+
+### Task 6.1.1: Stage Workflow Vertical Slice
+
+**目标**：持久化 workflow 配置并校验 provider/skill references。
+**契约方法**：`loadWorkflow`, `mutateWorkflow`, `restoreDefaults`。
+**交付物**：config aggregate、commands、adapter/mapper、tests。
+**依赖**：Task 2.4.1
+**验收**：mutation semantics、defaults、reference validation 和版本兼容有覆盖；不新增 execute contract。
+**估时**：L (4-8 人日)
+
+### Task 6.2.1: Execution Policy Vertical Slice
+
+**目标**：实现 stage-scoped execution policy 配置，并成为高风险能力的授权来源。
+**契约方法**：`loadPolicy`, `updateStagePolicy`, `restorePolicyDefaults`。
+**交付物**：policy aggregate、commands、adapter/mapper、enforcement integration API、tests。
+**依赖**：Task 0.4.1, Task 6.1.1
+**验收**：default deny/allow 决策明确；File/Process/Network policies 可被调用方一致执行和审计。
+**估时**：L (4-8 人日)
+
+### Task 6.3.1: Message Bus And Todo Vertical Slice
+
+**目标**：按 shared execution coordination store 实现消息与 todo。
+**契约方法**：MessageBus `loadMessages`, `sendMessage`; Todo `loadTodos`, `mutateTodo`。
+**交付物**：shared store、commands、两个 adapters/mappers、tests。
+**依赖**：Task 2.2.1, Task 6.1.1
+**验收**：agent identity validation、scope isolation、ordering、todo mutation parity 和并发写入有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 6.4.1: Pipeline Lifecycle Completion
+
+**目标**：补齐现有 PipelineService 明确缺失的 lifecycle query/mutation。
+**契约方法**：现有 `queryActive`, `queryDetail`, `create` 保持兼容；实现 `queryLifecycle`, `mutateLifecycle` 并更新 `capabilities`。
+**交付物**：ledger/lifecycle state model、commands、adapter changes、migration（如必要）、tests。
+**依赖**：Task 0.7.1, Task 5.5.1, Task 6.2.1
+**验收**：状态转换、active workspace guard、restart recovery、unsupported capability 移除条件和旧 ledger 兼容有覆盖。
+**估时**：XL (8-15 人日)
+
+### Task 6.5.1: Workflow And Execution Integration Gate
+
+**目标**：验证 workflow、policy、coordination 与 pipeline lifecycle。
+**依赖**：Task 6.1.1, Task 6.2.1, Task 6.3.1, Task 6.4.1
+**验收**：policy 拒绝/允许、message/todo projection、pipeline recovery 和 feature rollback 通过。
+**估时**：M (2-4 人日)
+
+## Phase 7: Automation
+
+### Task 7.1.1: Cron Task Vertical Slice
+
+**目标**：持久化 cron task catalog 和 enablement。
+**契约方法**：`load`, `create`, `update`, `delete`, `enable`, `disable`, `reset`。
+**交付物**：config store、cron validation、commands、adapter/mapper、tests。
+**依赖**：Task 0.8.1, Task 6.2.1
+**验收**：时区/DST、无效表达式、enable/disable、reset test boundary 和升级 fixture 有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 7.2.1: Cron Run And Retry Vertical Slice
+
+**目标**：实现可恢复的手动/调度运行与重试历史。
+**契约方法**：`load`, `run`, `retry`, `reset`。
+**交付物**：run store/scheduler、commands/events、adapter/mapper、tests。
+**依赖**：Task 0.7.1, Task 6.2.1, Task 7.1.1
+**验收**：restart 不重复执行、retry policy、取消/shutdown、history filter 和失败隔离有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 7.2.2: Cron Chat Handoff
+
+**目标**：把 run 结果幂等交接到现有或新建会话。
+**契约方法**：`handoff`。
+**交付物**：cross-service coordinator、command、adapter tests、compensation/trace。
+**依赖**：Task 1.4.1, Task 5.1.1, Task 7.2.1
+**验收**：create/select/send 失败不会改变 run 终态；重复 handoff 不重复消息；结果可追溯。
+**估时**：L (4-8 人日)
+
+### Task 7.3.1: Automation Integration Gate
+
+**目标**：验证 task -> run/retry -> handoff 和重启恢复。
+**依赖**：Task 7.1.1, Task 7.2.1, Task 7.2.2
+**验收**：时钟 fixture、并发 runs、恢复、policy 与 Mock rollback 通过。
+**估时**：S (1-2 人日)
+
+## Phase 8: MCP And Hubs
+
+### Task 8.1.1: MCP Hub Vertical Slice
+
+**目标**：实现 MCP catalog 浏览和安全安装。
+**契约方法**：`getCapabilities`, `browse`, `install`。
+**交付物**：catalog cache/install staging、commands、adapter/mapper、tests。
+**依赖**：Task 0.7.1, Task 6.2.1
+**验收**：offline/cache、package integrity、path safety、network policy、冲突和清理有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 8.2.1: MCP Server Catalog And Configuration
+
+**目标**：持久化 server definitions，先完成不启动进程的配置面。
+**契约方法**：`getCapabilities`, `load`, `create`, `update`, `delete`。
+**交付物**：config store、commands、adapter/mapper、tests。
+**依赖**：Task 8.1.1
+**验收**：hub install source 可投影为 server config；transport/command/env 校验；删除活动 server 被拒绝或先停机。
+**估时**：L (4-8 人日)
+
+### Task 8.2.2: MCP Server Lifecycle, Tools And Diagnostics
+
+**目标**：实现受 policy 保护的 server lifecycle 和诊断。
+**契约方法**：`enable`, `disable`, `restart`, `testConnection`, `diagnose`, `listTools`。
+**交付物**：process/transport runtime、commands/events、adapter、tests。
+**依赖**：Task 0.7.1, Task 6.2.1, Task 8.2.1
+**验收**：stdio/受支持 transport、timeout、crash cleanup、tool schema validation、secret redaction 和诊断稳定性有覆盖。
+**估时**：XL (8-15 人日)
+
+### Task 8.3.1: ClawHub Vertical Slice
+
+**目标**：实现 ClawHub 浏览、详情和 mutation，并与 SkillLibrary 同步。
+**契约方法**：`getCapabilities`, `browse`, `loadDetail`, `mutate`。
+**交付物**：HTTP client/cache、commands、adapter/mapper、Skill integration tests。
+**依赖**：Task 2.3.3, Task 6.2.1
+**验收**：rate limit/offline、package validation、install/update/uninstall parity 和失败补偿有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 8.4.1: MCP And Hubs Integration Gate
+
+**目标**：验证 hub -> config -> lifecycle/tools 及 ClawHub -> SkillLibrary。
+**依赖**：Task 8.1.1, Task 8.2.1, Task 8.2.2, Task 8.3.1
+**验收**：离线、失败安装、进程崩溃、policy denial、逐服务 rollback 和资源清理通过。
+**估时**：M (2-4 人日)
+
+## Phase 9: Terminal And System Tools
+
+### Task 9.1.1: Terminal And Background Job Supervisor
+
+**目标**：用同一 process supervisor 实现交互终端与后台 job。
+**契约方法**：Terminal `getCapabilities`, `loadSessions`, `createSession`, `submitInput`, `resizeSession`, `stopSession`, `closeSession`; BackgroundJob `getCapabilities`, `loadJobs`, `startJob`, `stopJob`。
+**交付物**：PTY/process supervisor、commands/events、两个 adapters、tests。
+**依赖**：Task 0.7.1, Task 6.2.1
+**验收**：policy、cwd/env validation、I/O backpressure、resize、stop/close distinction、shutdown child cleanup 和 log limits 有覆盖。
+**估时**：XL (8-15 人日)
+
+### Task 9.2.1: Tunnel Vertical Slice
+
+**目标**：实现受 policy 保护的 tunnel 查询、创建和停止。
+**契约方法**：`getCapabilities`, `load`, `create`, `stop`。
+**交付物**：tunnel runtime、commands/events、adapter/mapper、tests。
+**依赖**：Task 0.7.1, Task 6.2.1
+**验收**：bind scope、port collision、network denial、restart/cleanup 和 capability reporting 有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 9.3.1: System Tool Settings And Hooks
+
+**目标**：按 shared store 实现系统工具权限设置和 hook enablement。
+**契约方法**：SystemTool `load`, `setPermission`, `reset`; Hook `load`, `setEnabled`, `reset`。
+**交付物**：config aggregate、commands、两个 adapters/mappers、tests。
+**依赖**：Task 6.2.1
+**验收**：permission defaults、scope isolation、hook enablement 与 policy 一致；不新增 contract 外的脚本执行方法。
+**估时**：L (4-8 人日)
+
+### Task 9.4.1: Terminal And System Tools Integration Gate
+
+**目标**：验证 supervisor、tunnel、settings/hooks 在统一 policy 下运行。
+**依赖**：Task 9.1.1, Task 9.2.1, Task 9.3.1
+**验收**：危险命令/路径/端口拒绝、应用退出清理、资源上限、Mock rollback 和平台差异测试通过。
+**估时**：M (2-4 人日)
+
+## Phase 10: App Integration And Release
+
+### Task 10.1.1: App Settings Vertical Slice
+
+**目标**：持久化应用设置 aggregate。
+**契约方法**：`loadSettings`, `mutateSettings`。
+**交付物**：config store、commands、adapter/mapper、tests。
+**依赖**：Task 0.8.1
+**验收**：validation、defaults、unknown/new fields compatibility、shared AppUpdate settings 和 rollback 有覆盖。
+**估时**：L (4-8 人日)
+
+### Task 10.2.1: App Update Platform Integration
+
+**目标**：在 Tauri updater plugin 与 custom Rust IPC 之间作出并实施最小、安全的选择。
+**契约方法**：`loadUpdate`, `checkForUpdates`, `downloadUpdate`。
+**交付物**：decision record、platform adapter 或 commands、signature/integrity validation、tests。
+**依赖**：Task 0.4.1, Task 10.1.1
+**验收**：版本比较、channel/settings、下载状态、签名失败、无 install contract 的边界和发布恢复说明清晰。
+**估时**：L (4-8 人日)
+
+### Task 10.3.1: Capability And Platform Ownership Decision
+
+**目标**：确认两个 frontend/platform contracts 是否保持现状，不为了“后端化率”制造无意义 Rust IPC。
+**契约方法**：Capability `getQuickActions`, `getToolActions`, `getToolDockSurfaceCatalog`, `getRecentThreads`, `getPipelineQuickPrompt`; Platform `directory`, `confirm` ports。
+**交付物**：ownership decision、服务矩阵更新；仅在有真实数据/权限边界时创建后续 contract 变更任务。
+**依赖**：Task 6.5.1, Task 9.4.1
+**验收**：UI icon/catalog 与后端数据投影边界明确；Platform plugin 使用被测试；本任务默认不新增 Rust commands。
+**估时**：S (1-2 人日)
+
+### Task 10.4.1: Contract Parity And Default Data Source Switch
+
+**目标**：逐槽审核真实 service 与 Mock 可见行为，并按 feature 切换默认实现。
+**覆盖**：40 个 `AppServices` slots。
+**交付物**：parity matrix、known differences、composition tests、rollout/rollback config。
+**依赖**：Task 1.4.1, Task 2.4.1, Task 3.3.1, Task 4.4.1, Task 5.5.1, Task 6.5.1, Task 7.3.1, Task 8.4.1, Task 9.4.1, Task 10.1.1, Task 10.2.1, Task 10.3.1
+**验收**：每个槽有 owner/status/evidence；Tauri 默认仅启用已通过 gate 的服务；任一服务可独立回退；Mock 不被提前删除。
+**估时**：L (4-8 人日)
+
+### Task 10.5.1: Release, Migration And Recovery Gate
+
+**目标**：执行最终 smoke、安全、升级、恢复和文档检查。
+**覆盖**：全应用。
+**交付物**：release checklist、旧 DB 升级结果、restore drill、capability audit、known limitations。
+**依赖**：Task 10.4.1
+**验收**：质量命令、主要 workflow、无严重安全缺陷、失败升级恢复、feature rollback 和安装包 smoke 通过。
+**估时**：M (2-4 人日)
+
+## 5. 服务矩阵
+
+状态定义：`IPC complete` 表示当前 contract 已有注册 command、Tauri adapter 和边界测试；`IPC partial` 表示只覆盖 contract 子集；`Mock-only` 表示当前生产 composition 仍固定使用 Mock；`Retained` 表示有意保留在 frontend/platform 层。
+
+<!-- SERVICE-MATRIX:START -->
+| AppServices slot | Contract | 当前状态 | 共享实现/说明 | 目标任务 |
+|---|---|---|---|---|
+| `health` | `HealthService` | IPC complete | Rust health command | Maintain / Phase 0 gate |
+| `workspace` | `WorkspaceService` | IPC complete | config DB + workspace guard | Maintain / Phase 0 gate |
+| `pipeline` | `PipelineService` | IPC partial | ledger/create 已有，lifecycle 缺失 | Task 6.4.1 |
+| `capability` | `CapabilityService` | Mock-only / retained candidate | UI catalog/fixture projection | Task 10.3.1 |
+| `conversationCatalog` | `ConversationCatalogService` | Mock-only | standalone mock catalog | Task 1.1.1 |
+| `historySearch` | `HistorySearchService` | Mock-only | shared chat message store | Task 1.3.1 |
+| `chatTranscript` | `ChatTranscriptService` | Mock-only | shared chat message store | Task 1.2.1 |
+| `chatComposer` | `ChatComposerService` | Mock-only | message + provider stores | Task 5.1.1 |
+| `chatStreaming` | `ChatStreamingService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
+| `chatToolApproval` | `ChatToolApprovalService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
+| `chatTurnQueue` | `ChatTurnQueueService` | Mock-only | provider store | Task 5.2.1 |
+| `chatContext` | `ChatContextService` | Mock-only | message + queue state | Task 5.4.1 |
+| `fileTree` | `FileTreeService` | Mock-only | shared workspace file store | Task 4.1.1 |
+| `workspaceDocument` | `WorkspaceDocumentService` | Mock-only | shared workspace file store | Task 4.1.1 |
+| `scm` | `ScmService` | Mock-only | shared git repository store | Task 4.2.1 |
+| `gitReview` | `GitReviewService` | Mock-only | shared git repository store | Task 4.3.1 |
+| `providerModelSettings` | `ProviderModelSettingsService` | Mock-only | shared provider/model store | Task 2.1.1 |
+| `agentCatalog` | `AgentCatalogService` | Mock-only | shared `MockAgentSettingsService` | Task 2.2.1 |
+| `delegation` | `DelegationService` | Mock-only | shared `MockAgentSettingsService` | Task 2.2.1 |
+| `stageWorkflow` | `StageWorkflowService` | Mock-only | provider + skill stores | Task 6.1.1 |
+| `executionPolicy` | `ExecutionPolicyService` | Mock-only | shared execution coordination | Task 6.2.1 |
+| `messageBus` | `MessageBusService` | Mock-only | shared execution coordination | Task 6.3.1 |
+| `todo` | `TodoService` | Mock-only | shared execution coordination | Task 6.3.1 |
+| `terminal` | `TerminalService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
+| `backgroundJobs` | `BackgroundJobService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
+| `tunnel` | `TunnelService` | Mock-only | tunnel store | Task 9.2.1 |
+| `mcpHub` | `McpHubService` | Mock-only | shared hub catalog | Task 8.1.1 |
+| `mcpServer` | `McpServerService` | Mock-only | reads hub catalog source | Tasks 8.2.1, 8.2.2 |
+| `skillLibrary` | `SkillLibraryService` | Mock-only | shared skill store | Tasks 2.3.1-2.3.3 |
+| `clawHub` | `ClawHubService` | Mock-only | mutates skill registry | Task 8.3.1 |
+| `memoryBrowser` | `MemoryBrowserService` | Mock-only | shared memory store | Task 3.1.1 |
+| `memoryMutation` | `MemoryMutationService` | Mock-only | shared memory store | Task 3.1.1 |
+| `memoryOrganizer` | `MemoryOrganizerService` | Mock-only | memory + provider stores | Tasks 3.2.1, 3.2.2 |
+| `cronTasks` | `CronTaskService` | Mock-only | shared cron task store | Task 7.1.1 |
+| `cronRuns` | `CronRunService` | Mock-only | cron + conversation + composer | Tasks 7.2.1, 7.2.2 |
+| `appSettings` | `AppSettingsService` | Mock-only | shared app settings store | Task 10.1.1 |
+| `appUpdates` | `AppUpdateService` | Mock-only / platform candidate | shared app settings store | Task 10.2.1 |
+| `systemToolSettings` | `SystemToolSettingsService` | Mock-only | shared system tools store | Task 9.3.1 |
+| `hooks` | `HookService` | Mock-only | shared system tools store | Task 9.3.1 |
+| `platform` | `PlatformPort` | Retained platform adapter | Tauri dialog plugin + confirm | Task 10.3.1 |
+<!-- SERVICE-MATRIX:END -->
+
+## 6. 估时汇总
+
+以下数值由 54 个 Task 的 `估时` 字段求和；风险缓冲不回填到单任务。
+
+| 阶段 | 任务数 | 基础估时（人日） |
+|---|---:|---:|
+| Phase 0 | 8 | 11.5-23 |
+| Phase 1 | 4 | 9-18 |
+| Phase 2 | 6 | 15-30 |
+| Phase 3 | 4 | 17-33 |
+| Phase 4 | 4 | 13-26 |
+| Phase 5 | 5 | 26-50 |
+| Phase 6 | 5 | 22-43 |
+| Phase 7 | 4 | 13-26 |
+| Phase 8 | 5 | 22-43 |
+| Phase 9 | 4 | 18-35 |
+| Phase 10 | 5 | 15-30 |
+| **总计** | **54** | **181.5-357** |
+
+- 基础估时：181.5-357 人日。
+- 20% 风险缓冲：36.3-71.4 人日。
+- 含缓冲规划区间：217.8-428.4 人日。
+- 这些区间不承诺日历工期；共享 migration/store 的任务不应在未协调 schema ownership 时并行。
+
+## 7. 机械验证与变更规则
+
+```powershell
+node .trellis/scripts/verify_contracts.mjs
+node .trellis/scripts/verify_backend_roadmap.mjs
 ```
 
----
+验证器必须检查：
 
-## 实现原则
+- Phase 恰好为 0-10，顺序唯一。
+- Task ID 唯一，phase prefix 正确。
+- 每个依赖存在，且只指向当前任务之前。
+- 每个 Task 恰好有一个估时字段；阶段/总汇总与明细完全一致。
+- 服务矩阵恰好覆盖当前 40 个 `AppServices` slots，不多不少、不重复。
 
-### 开发流程
-1. **分支隔离**: 每个任务独立开发分支 `feat/backend-<task-name>`
-2. **增量测试**: 每个任务完成后编写单元测试和集成测试
-3. **合并策略**: 测试通过后合并到 master，一个任务一次提交
-4. **向后兼容**: 新实现必须兼容现有前端接口契约
+当 contract、composition、command registration 或 migration 变化时，应在同一任务中重新运行两个验证器并更新本文。生成的 contract baseline 是审计产物，源代码仍是唯一真源。
 
-### 测试要求
-- Rust 单元测试: `#[cfg(test)] mod tests`
-- 前端集成测试: 对应的 `*.test.ts` 文件
-- 手动验证: 在真实应用中测试核心场景
+## 8. 下一步
 
----
-
-## 任务分组
-
-### 阶段 1: 基础设施层 (Foundation)
-核心数据模型和存储机制，为上层服务提供支撑。
-
-#### Task 1.1: 数据库 Schema 扩展
-- **分支**: `feat/backend-db-schema`
-- **目标**: 扩展 SQLite schema，支持会话、记忆、设置等表
-- **交付物**:
-  - `db/migrations/*.sql` - 新增表结构
-  - `db/schema.rs` - Rust 数据模型
-- **依赖**: 无
-- **预估**: 2-3天
-
-#### Task 1.2: 会话存储服务 (ConversationStore)
-- **分支**: `feat/backend-conversation-store`
-- **目标**: 实现会话的增删改查存储层
-- **交付物**:
-  - `services/conversation/store.rs`
-  - `services/conversation/mod.rs`
-  - 单元测试
-- **依赖**: Task 1.1
-- **预估**: 2天
-
-#### Task 1.3: 记忆存储服务 (MemoryStore 增强)
-- **分支**: `feat/backend-memory-store-enhance`
-- **目标**: 扩展现有 MemoryStore，支持浏览、变更、组织操作
-- **交付物**:
-  - `services/memory/store.rs` 扩展
-  - `services/memory/browser.rs`
-  - `services/memory/mutation.rs`
-  - 单元测试
-- **依赖**: Task 1.1
-- **预估**: 3天
-
----
-
-### 阶段 2: 核心业务服务 (Core Services)
-实现应用主要功能的服务层。
-
-#### Task 2.1: 会话目录服务 (ConversationCatalogService)
-- **分支**: `feat/backend-conversation-catalog`
-- **目标**: 实现前端 ConversationCatalogService 契约
-- **交付物**:
-  - `commands/conversation.rs`
-  - Tauri IPC 命令绑定
-  - `services/TauriConversationCatalogService.ts`
-  - 集成测试
-- **依赖**: Task 1.2
-- **预估**: 3天
-- **接口**:
-  ```rust
-  #[tauri::command]
-  async fn list_conversations(input: ConversationListInput) -> Result<ConversationPage>
-  async fn create_conversation(input: CreateConversationInput) -> Result<ConversationSummary>
-  async fn rename_conversation(input: RenameConversationInput) -> Result<ConversationSummary>
-  async fn delete_conversation(input: ConversationScopedInput) -> Result<ConversationDeleteResult>
-  async fn set_conversation_pinned(input: SetConversationPinnedInput) -> Result<ConversationSummary>
-  async fn set_conversation_shared(input: SetConversationSharedInput) -> Result<ConversationSummary>
-  ```
-
-#### Task 2.2: 聊天记录服务 (ChatTranscriptService)
-- **分支**: `feat/backend-chat-transcript`
-- **目标**: 实现聊天历史记录的存储和检索
-- **交付物**:
-  - `services/transcript/store.rs`
-  - `commands/transcript.rs`
-  - `services/TauriChatTranscriptService.ts`
-  - 集成测试
-- **依赖**: Task 1.2
-- **预估**: 3天
-
-#### Task 2.3: 记忆浏览服务 (MemoryBrowserService)
-- **分支**: `feat/backend-memory-browser`
-- **目标**: 实现记忆的浏览和读取
-- **交付物**:
-  - `commands/memory.rs`
-  - `services/TauriMemoryBrowserService.ts`
-  - 集成测试
-- **依赖**: Task 1.3
-- **预估**: 2天
-
-#### Task 2.4: 记忆变更服务 (MemoryMutationService)
-- **分支**: `feat/backend-memory-mutation`
-- **目标**: 实现记忆的创建、更新、删除
-- **交付物**:
-  - `commands/memory.rs` 扩展
-  - `services/TauriMemoryMutationService.ts`
-  - 集成测试
-- **依赖**: Task 2.3
-- **预估**: 2天
-
----
-
-### 阶段 3: 设置与配置 (Settings & Config)
-应用配置、用户偏好、提供商设置等。
-
-#### Task 3.1: 应用设置服务 (AppSettingsService)
-- **分支**: `feat/backend-app-settings`
-- **目标**: 持久化应用级别设置
-- **交付物**:
-  - `services/settings/app_settings.rs`
-  - `commands/settings.rs`
-  - `services/TauriAppSettingsService.ts`
-- **依赖**: Task 1.1
-- **预估**: 2天
-
-#### Task 3.2: Agent 设置服务 (AgentSettingsService)
-- **分支**: `feat/backend-agent-settings`
-- **目标**: Agent 配置管理
-- **交付物**:
-  - `services/settings/agent_settings.rs`
-  - `commands/settings.rs` 扩展
-  - `services/TauriAgentSettingsService.ts`
-- **依赖**: Task 3.1
-- **预估**: 2天
-
-#### Task 3.3: 模型提供商设置 (ProviderModelSettingsService)
-- **分支**: `feat/backend-provider-settings`
-- **目标**: 管理 LLM 提供商和模型配置
-- **交付物**:
-  - `services/settings/provider_settings.rs`
-  - `commands/provider.rs`
-  - `services/TauriProviderModelSettingsService.ts`
-- **依赖**: Task 3.1
-- **预估**: 3天
-
----
-
-### 阶段 4: 文件与版本控制 (File & VCS)
-文件系统操作和 Git 集成。
-
-#### Task 4.1: 文件树服务 (FileTreeService)
-- **分支**: `feat/backend-file-tree`
-- **目标**: 工作空间文件树的浏览和操作
-- **交付物**:
-  - `services/file/tree.rs`
-  - `commands/file.rs`
-  - `services/TauriFileTreeService.ts`
-- **依赖**: 无
-- **预估**: 3天
-
-#### Task 4.2: SCM 服务 (ScmService)
-- **分支**: `feat/backend-scm`
-- **目标**: Git 基础操作（status, diff, log）
-- **交付物**:
-  - `services/scm/git.rs`
-  - `commands/scm.rs`
-  - `services/TauriScmService.ts`
-  - 依赖: `git2` crate
-- **依赖**: 无
-- **预估**: 4天
-
-#### Task 4.3: Git 审查服务 (GitReviewService)
-- **分支**: `feat/backend-git-review`
-- **目标**: Pull Request 和代码审查功能
-- **交付物**:
-  - `services/scm/review.rs`
-  - `commands/git_review.rs`
-  - `services/TauriGitReviewService.ts`
-- **依赖**: Task 4.2
-- **预估**: 3天
-
----
-
-### 阶段 5: 扩展与集成 (Extensions & Integrations)
-MCP、终端、钩子等扩展功能。
-
-#### Task 5.1: 终端服务 (TerminalService)
-- **分支**: `feat/backend-terminal`
-- **目标**: 终端会话管理和命令执行
-- **交付物**:
-  - `services/terminal/session.rs`
-  - `commands/terminal.rs`
-  - `services/TauriTerminalService.ts`
-  - 依赖: `tokio::process` 或 `pty-process`
-- **依赖**: 无
-- **预估**: 4天
-
-#### Task 5.2: MCP Server 服务 (McpServerService)
-- **分支**: `feat/backend-mcp-server`
-- **目标**: MCP 服务器生命周期管理
-- **交付物**:
-  - `services/mcp/server.rs`
-  - `commands/mcp.rs`
-  - `services/TauriMcpServerService.ts`
-- **依赖**: 无
-- **预估**: 4天
-
-#### Task 5.3: MCP Hub 服务 (McpHubService)
-- **分支**: `feat/backend-mcp-hub`
-- **目标**: MCP 工具注册和调用分发
-- **交付物**:
-  - `services/mcp/hub.rs`
-  - `commands/mcp.rs` 扩展
-  - `services/TauriMcpHubService.ts`
-- **依赖**: Task 5.2
-- **预估**: 3天
-
-#### Task 5.4: 钩子服务 (HookService)
-- **分支**: `feat/backend-hook`
-- **目标**: 生命周期钩子的注册和执行
-- **交付物**:
-  - `services/hook/registry.rs`
-  - `commands/hook.rs`
-  - `services/TauriHookService.ts`
-- **依赖**: 无
-- **预估**: 3天
-
----
-
-### 阶段 6: 后台任务与自动化 (Background & Automation)
-定时任务、后台作业、待办事项。
-
-#### Task 6.1: 后台作业服务 (BackgroundJobService)
-- **分支**: `feat/backend-background-job`
-- **目标**: 异步任务调度和状态跟踪
-- **交付物**:
-  - `services/job/scheduler.rs`
-  - `commands/job.rs`
-  - `services/TauriBackgroundJobService.ts`
-- **依赖**: 无
-- **预估**: 4天
-
-#### Task 6.2: Cron 任务服务 (CronTaskService)
-- **分支**: `feat/backend-cron-task`
-- **目标**: 定时任务的创建和管理
-- **交付物**:
-  - `services/cron/task.rs`
-  - `commands/cron.rs`
-  - `services/TauriCronTaskService.ts`
-  - 依赖: `tokio-cron-scheduler` 或 `croner` 集成
-- **依赖**: Task 6.1
-- **预估**: 3天
-
-#### Task 6.3: Cron 执行服务 (CronRunService)
-- **分支**: `feat/backend-cron-run`
-- **目标**: 定时任务执行记录和历史
-- **交付物**:
-  - `services/cron/run.rs`
-  - `commands/cron.rs` 扩展
-  - `services/TauriCronRunService.ts`
-- **依赖**: Task 6.2
-- **预估**: 2天
-
-#### Task 6.4: 待办事项服务 (TodoService)
-- **分支**: `feat/backend-todo`
-- **目标**: 任务管理和状态跟踪
-- **交付物**:
-  - `services/todo/store.rs`
-  - `commands/todo.rs`
-  - `services/TauriTodoService.ts`
-- **依赖**: Task 1.1
-- **预估**: 2天
-
----
-
-### 阶段 7: 高级功能 (Advanced Features)
-代理、工作流、隧道等复杂功能。
-
-#### Task 7.1: Agent 目录服务 (AgentCatalogService)
-- **分支**: `feat/backend-agent-catalog`
-- **目标**: Agent 发现、配置、调度
-- **交付物**:
-  - `services/agent/catalog.rs`
-  - `commands/agent.rs`
-  - `services/TauriAgentCatalogService.ts`
-- **依赖**: Task 3.2
-- **预估**: 4天
-
-#### Task 7.2: 工作流服务 (StageWorkflowService)
-- **分支**: `feat/backend-stage-workflow`
-- **目标**: 多阶段工作流编排
-- **交付物**:
-  - `services/workflow/engine.rs`
-  - `commands/workflow.rs`
-  - `services/TauriStageWorkflowService.ts`
-- **依赖**: Task 7.1
-- **预估**: 5天
-
-#### Task 7.3: 委派服务 (DelegationService)
-- **分支**: `feat/backend-delegation`
-- **目标**: 任务委派和子 Agent 管理
-- **交付物**:
-  - `services/delegation/dispatcher.rs`
-  - `commands/delegation.rs`
-  - `services/TauriDelegationService.ts`
-- **依赖**: Task 7.1
-- **预估**: 4天
-
-#### Task 7.4: 隧道服务 (TunnelService)
-- **分支**: `feat/backend-tunnel`
-- **目标**: 本地开发服务器的隧道暴露
-- **交付物**:
-  - `services/tunnel/manager.rs`
-  - `commands/tunnel.rs`
-  - `services/TauriTunnelService.ts`
-- **依赖**: 无
-- **预估**: 3天
-
----
-
-### 阶段 8: 聊天与流式传输 (Chat & Streaming)
-实时聊天、流式响应、工具调用等。
-
-#### Task 8.1: 聊天编辑器服务 (ChatComposerService)
-- **分支**: `feat/backend-chat-composer`
-- **目标**: 聊天输入草稿管理
-- **交付物**:
-  - `services/chat/composer.rs`
-  - `commands/chat.rs`
-  - `services/TauriChatComposerService.ts`
-- **依赖**: Task 1.2
-- **预估**: 2天
-
-#### Task 8.2: 聊天上下文服务 (ChatContextService)
-- **分支**: `feat/backend-chat-context`
-- **目标**: 上下文窗口管理和优化
-- **交付物**:
-  - `services/chat/context.rs`
-  - `commands/chat.rs` 扩展
-  - `services/TauriChatContextService.ts`
-- **依赖**: Task 8.1
-- **预估**: 3天
-
-#### Task 8.3: 聊天流式服务 (ChatStreamingService)
-- **分支**: `feat/backend-chat-streaming`
-- **目标**: SSE/WebSocket 流式响应
-- **交付物**:
-  - `services/chat/streaming.rs`
-  - `commands/chat.rs` 扩展
-  - `services/TauriChatStreamingService.ts`
-  - 依赖: `tokio::sync::mpsc` 或 Tauri Event 系统
-- **依赖**: Task 8.2
-- **预估**: 5天
-
-#### Task 8.4: 聊天工具审批服务 (ChatToolApprovalService)
-- **分支**: `feat/backend-chat-tool-approval`
-- **目标**: 工具调用的用户确认流程
-- **交付物**:
-  - `services/chat/tool_approval.rs`
-  - `commands/chat_tool.rs`
-  - `services/TauriChatToolApprovalService.ts`
-- **依赖**: Task 8.3
-- **预估**: 3天
-
-#### Task 8.5: 聊天轮次队列服务 (ChatTurnQueueService)
-- **分支**: `feat/backend-chat-turn-queue`
-- **目标**: 聊天轮次的排队和并发控制
-- **交付物**:
-  - `services/chat/turn_queue.rs`
-  - `commands/chat.rs` 扩展
-  - `services/TauriChatTurnQueueService.ts`
-- **依赖**: Task 8.3
-- **预估**: 3天
-
----
-
-### 阶段 9: 搜索与组织 (Search & Organization)
-历史搜索、技能库、工作空间文档等。
-
-#### Task 9.1: 历史搜索服务 (HistorySearchService)
-- **分支**: `feat/backend-history-search`
-- **目标**: 全文搜索聊天历史
-- **交付物**:
-  - `services/search/history.rs`
-  - `commands/search.rs`
-  - `services/TauriHistorySearchService.ts`
-  - 可选依赖: `tantivy` 或 SQLite FTS5
-- **依赖**: Task 2.2
-- **预估**: 4天
-
-#### Task 9.2: 技能库服务 (SkillLibraryService)
-- **分支**: `feat/backend-skill-library`
-- **目标**: 技能脚本的管理和检索
-- **交付物**:
-  - `services/skill/library.rs`
-  - `commands/skill.rs`
-  - `services/TauriSkillLibraryService.ts`
-- **依赖**: 无
-- **预估**: 3天
-
-#### Task 9.3: 工作空间文档服务 (WorkspaceDocumentService)
-- **分支**: `feat/backend-workspace-doc`
-- **目标**: 工作空间级别文档的索引和搜索
-- **交付物**:
-  - `services/workspace/document.rs`
-  - `commands/workspace.rs` 扩展
-  - `services/TauriWorkspaceDocumentService.ts`
-- **依赖**: Task 4.1
-- **预估**: 3天
-
----
-
-### 阶段 10: 系统集成与优化 (System Integration)
-剩余的系统级服务和优化。
-
-#### Task 10.1: 执行策略服务 (ExecutionPolicyService)
-- **分支**: `feat/backend-execution-policy`
-- **目标**: 权限、沙箱、执行策略管理
-- **交付物**:
-  - `services/policy/execution.rs`
-  - `commands/policy.rs`
-  - `services/TauriExecutionPolicyService.ts`
-- **依赖**: 无
-- **预估**: 3天
-
-#### Task 10.2: 消息总线服务 (MessageBusService)
-- **分支**: `feat/backend-message-bus`
-- **目标**: 进程内事件分发和订阅
-- **交付物**:
-  - `services/bus/message_bus.rs`
-  - `commands/bus.rs`
-  - `services/TauriMessageBusService.ts`
-- **依赖**: 无
-- **预估**: 3天
-
-#### Task 10.3: 应用更新服务 (AppUpdateService)
-- **分支**: `feat/backend-app-update`
-- **目标**: 自动更新检查和安装
-- **交付物**:
-  - `services/update/updater.rs`
-  - `commands/update.rs`
-  - `services/TauriAppUpdateService.ts`
-  - 依赖: Tauri updater plugin
-- **依赖**: 无
-- **预估**: 3天
-
-#### Task 10.4: 系统工具设置服务 (SystemToolSettingsService)
-- **分支**: `feat/backend-system-tool-settings`
-- **目标**: 系统工具路径和配置
-- **交付物**:
-  - `services/settings/system_tool.rs`
-  - `commands/settings.rs` 扩展
-  - `services/TauriSystemToolSettingsService.ts`
-- **依赖**: Task 3.1
-- **预估**: 2天
-
----
-
-## 任务汇总
-
-### 按阶段统计
-| 阶段 | 任务数 | 预估时间 | 优先级 |
-|------|--------|----------|--------|
-| 1. 基础设施层 | 3 | 7-8天 | 🔥 Critical |
-| 2. 核心业务服务 | 4 | 10天 | 🔥 Critical |
-| 3. 设置与配置 | 3 | 7天 | ⚡ High |
-| 4. 文件与版本控制 | 3 | 10天 | ⚡ High |
-| 5. 扩展与集成 | 4 | 14天 | ⚡ High |
-| 6. 后台任务与自动化 | 4 | 11天 | 🔶 Medium |
-| 7. 高级功能 | 4 | 16天 | 🔶 Medium |
-| 8. 聊天与流式传输 | 5 | 16天 | ⚡ High |
-| 9. 搜索与组织 | 3 | 10天 | 🔶 Medium |
-| 10. 系统集成与优化 | 4 | 11天 | 🔵 Low |
-
-**总计**: 37个任务，预估 112-120 个工作日
-
----
-
-## 实施建议
-
-### 短期目标（1-2个月）
-优先完成阶段 1-2，确保核心数据模型和会话管理可用。
-- ✅ 数据库 Schema 扩展
-- ✅ 会话存储和目录服务
-- ✅ 聊天记录服务
-- ✅ 记忆浏览和变更服务
-
-### 中期目标（3-4个月）
-完成阶段 3-5，实现设置、文件、扩展功能。
-- ✅ 应用和 Agent 设置
-- ✅ 文件树和 SCM 服务
-- ✅ 终端和 MCP 集成
-- ✅ 钩子系统
-
-### 长期目标（5-6个月）
-完成剩余阶段，实现高级功能和优化。
-- ✅ 后台任务和定时调度
-- ✅ Agent 和工作流引擎
-- ✅ 聊天流式传输和工具调用
-- ✅ 搜索和文档索引
-- ✅ 系统集成和更新
-
----
-
-## 技术债务与改进
-
-### 当前 Mock 服务待清理
-完成每个 Tauri 服务后，删除对应的 Mock 实现：
-- [ ] 删除 `services/Mock*.ts` 文件
-- [ ] 更新 `app/createAppServices.ts` 使用 Tauri 实现
-- [ ] 更新前端测试使用真实后端或测试替身
-
-### 性能优化方向
-- [ ] 数据库连接池优化
-- [ ] 频繁查询的缓存层
-- [ ] 大文件操作的流式处理
-- [ ] 并发任务的资源限制
-
-### 安全加固
-- [ ] 敏感数据加密存储
-- [ ] IPC 参数验证和清理
-- [ ] 文件系统访问权限检查
-- [ ] 命令注入防护
-
----
-
-## 附录
-
-### 参考资料
-- [Tauri Command Documentation](https://tauri.app/v1/guides/features/command/)
-- [rusqlite Documentation](https://docs.rs/rusqlite/)
-- [tokio Async Runtime](https://docs.rs/tokio/)
-
-### 工具链
-- Rust 版本: 1.77.2+
-- Tauri CLI: 2.x
-- 数据库迁移: rusqlite_migration 1.x
-- 测试框架: cargo test + vitest
-
----
-
-**文档版本**: v1.0  
-**最后更新**: 2026-07-25  
-**维护者**: NonaCode Backend Team
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1 和 0.8.1 已完成。下一个实施任务是 Task 1.1.1 `Conversation Catalog Vertical Slice`；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend pre-development checklist and quality gates that govern composition/routing changes."}
+{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Feature-route and rollout/rollback expectations this task generalizes into a stable mechanism."}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Exact allowlists for runtime feature keys and composition constructors that must keep passing without policy changes."}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "TypeScript conventions for the typed feature map and override types (no unsafe casts)."}
+{"file": ".trellis/tasks/07-26-per-service-runtime-feature-routing/research/current-feature-routing-baseline.md", "reason": "Persisted current routing facts and security-gate AST constraints with file:line references."}

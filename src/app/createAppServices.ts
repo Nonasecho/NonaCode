@@ -38,7 +38,7 @@ import type { AppSettingsService } from '../contracts/AppSettingsService';
 import type { AppUpdateService } from '../contracts/AppUpdateService';
 import type { SystemToolSettingsService } from '../contracts/SystemToolSettingsService';
 import type { HookService } from '../contracts/HookService';
-import type { RuntimeConfig } from './runtimeConfig';
+import { resolveEffectiveDataSource, type DataSource, type RuntimeConfig } from './runtimeConfig';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
 import { MockWorkspaceService } from '../services/MockWorkspaceService';
@@ -143,7 +143,7 @@ export function createAppServices(
   config: RuntimeConfig,
   runtime: ScenarioRuntimeLike = new ScenarioRuntime(),
 ): AppServices {
-  const isMock = (source: string) => source === 'mock';
+  const isMock = (source: DataSource) => resolveEffectiveDataSource(source) === 'mock';
   const chatMessageStore = new MockChatMessageStore();
   const workspaceFileStore = new MockWorkspaceFileStore();
   const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);

@@ -1,3 +1,10 @@
+pub(crate) mod error;
 pub mod ledger;
+// Task 0.7.1 establishes this foundation before the first long-running consumer.
+#[allow(dead_code)]
+pub mod lifecycle;
 pub mod memory;
+// Task 0.4.1 establishes this boundary before the first real filesystem consumer.
+#[allow(dead_code)]
+pub mod security;
 pub mod workspace;

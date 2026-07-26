@@ -1,5 +1,6 @@
 use tauri::State;
 
+use super::error::{CommandError, CommandResult};
 use crate::{
     services::{
         ledger::store::{PipelineDetail, PipelineSummary},
@@ -14,21 +15,24 @@ pub fn create_pipeline(
     expected_workspace_path: String,
     task_summary: String,
     stages_snapshot_json: Option<String>,
-) -> Result<String, String> {
+) -> CommandResult<String> {
     let _workspace_guard = state
         .workspace_guard
         .lock()
-        .map_err(|err| format!("workspace operation lock poisoned: {err}"))?;
+        .map_err(|_| CommandError::conflict("create_pipeline", "workspace_lock"))?;
     let workspace = state
         .workspace_store
         .resolve_active_workspace(&state.db)
-        .map_err(command_error)?;
-    let expected_key = workspace_path_key(&expected_workspace_path).map_err(command_error)?;
-    let active_key = workspace_path_key(&workspace.path).map_err(command_error)?;
+        .map_err(|error| CommandError::from_anyhow("create_pipeline", error))?;
+    let expected_key = workspace_path_key(&expected_workspace_path)
+        .map_err(|_| CommandError::validation("create_pipeline", "expected_workspace_path"))?;
+    let active_key = workspace_path_key(&workspace.path)
+        .map_err(|_| CommandError::internal("create_pipeline"))?;
     if expected_key != active_key {
-        return Err(
-            "active workspace changed before pipeline creation; retry the request".to_owned(),
-        );
+        return Err(CommandError::conflict(
+            "create_pipeline",
+            "active_workspace",
+        ));
     }
     let db = &state.db;
     let store = &state.ledger_store;
@@ -40,15 +44,15 @@ pub fn create_pipeline(
             stages_snapshot_json.as_deref(),
         )
     })
-    .map_err(command_error)
+    .map_err(|error| CommandError::from_anyhow("create_pipeline", error))
 }
 
 #[tauri::command]
-pub fn start_pipeline(state: State<'_, AppState>, pipeline_id: String) -> Result<(), String> {
+pub fn start_pipeline(state: State<'_, AppState>, pipeline_id: String) -> CommandResult<()> {
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history_mut(|conn| store.start_pipeline(conn, &pipeline_id))
-        .map_err(command_error)
+        .map_err(|error| CommandError::from_anyhow("start_pipeline", error))
 }
 
 #[tauri::command]
@@ -59,7 +63,7 @@ pub fn append_stage_entry(
     subagent_run_id: Option<String>,
     provider_id: Option<String>,
     model: Option<String>,
-) -> Result<i64, String> {
+) -> CommandResult<i64> {
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history_mut(|conn| {
@@ -72,7 +76,7 @@ pub fn append_stage_entry(
             model.as_deref(),
         )
     })
-    .map_err(command_error)
+    .map_err(|error| CommandError::from_anyhow("append_stage_entry", error))
 }
 
 #[tauri::command]
@@ -81,13 +85,13 @@ pub fn finish_stage_entry(
     entry_id: i64,
     outcome: String,
     summary: Option<String>,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history_mut(|conn| {
         store.finish_stage_entry(conn, entry_id, &outcome, summary.as_deref())
     })
-    .map_err(command_error)
+    .map_err(|error| CommandError::from_anyhow("finish_stage_entry", error))
 }
 
 #[tauri::command]
@@ -95,11 +99,11 @@ pub fn finish_pipeline(
     state: State<'_, AppState>,
     pipeline_id: String,
     final_status: String,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history_mut(|conn| store.finish_pipeline(conn, &pipeline_id, &final_status))
-        .map_err(command_error)
+        .map_err(|error| CommandError::from_anyhow("finish_pipeline", error))
 }
 
 #[tauri::command]
@@ -107,35 +111,37 @@ pub fn increment_retry(
     state: State<'_, AppState>,
     pipeline_id: String,
     stage_id: String,
-) -> Result<i64, String> {
+) -> CommandResult<i64> {
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history_mut(|conn| store.increment_retry(conn, &pipeline_id, &stage_id))
-        .map_err(command_error)
+        .map_err(|error| CommandError::from_anyhow("increment_retry", error))
 }
 
 #[tauri::command]
 pub fn query_active_pipelines(
     state: State<'_, AppState>,
     cwd: Option<String>,
-) -> Result<Vec<PipelineSummary>, String> {
+) -> CommandResult<Vec<PipelineSummary>> {
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history(|conn| store.query_active_pipelines(conn, cwd.as_deref()))
-        .map_err(command_error)
+        .map_err(|error| CommandError::from_anyhow("query_active_pipelines", error))
 }
 
 #[tauri::command]
 pub fn query_pipeline_detail(
     state: State<'_, AppState>,
     pipeline_id: String,
-) -> Result<PipelineDetail, String> {
+) -> CommandResult<PipelineDetail> {
+    if pipeline_id.trim().is_empty() {
+        return Err(CommandError::validation(
+            "query_pipeline_detail",
+            "pipeline_id",
+        ));
+    }
     let db = &state.db;
     let store = &state.ledger_store;
     db.with_chat_history(|conn| store.query_pipeline_detail(conn, &pipeline_id))
-        .map_err(command_error)
-}
-
-fn command_error(err: anyhow::Error) -> String {
-    err.to_string()
+        .map_err(|error| CommandError::from_anyhow("query_pipeline_detail", error))
 }

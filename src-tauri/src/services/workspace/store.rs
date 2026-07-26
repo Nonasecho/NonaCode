@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::db::AppDatabase;
+use crate::{db::AppDatabase, services::error::ServiceError};
 
 use super::path::{normalize_observed_path, validate_selected_directory, WorkspacePathIdentity};
 
@@ -181,9 +181,15 @@ impl WorkspaceStore {
     pub fn set_active_project(&self, db: &AppDatabase, path: &str) -> Result<WorkspaceCatalog> {
         let observed = normalize_observed_path(path)?;
         let row = db.with_config(|conn| query_workspace_by_key(conn, &observed.path_key))?;
-        let row = row.context("workspace project not found")?;
+        let row = row.ok_or_else(|| {
+            ServiceError::not_found("workspace_project", "workspace project not found")
+        })?;
         if row.hidden {
-            bail!("workspace project is hidden: {}", row.path);
+            return Err(ServiceError::conflict(
+                "workspace_project",
+                format!("workspace project is hidden: {}", row.path),
+            )
+            .into());
         }
         validate_selected_directory(&row.path)?;
 
@@ -211,9 +217,15 @@ impl WorkspaceStore {
     pub fn remove_project(&self, db: &AppDatabase, path: &str) -> Result<WorkspaceCatalog> {
         let observed = normalize_observed_path(path)?;
         let row = db.with_config(|conn| query_workspace_by_key(conn, &observed.path_key))?;
-        let row = row.context("workspace project not found")?;
+        let row = row.ok_or_else(|| {
+            ServiceError::not_found("workspace_project", "workspace project not found")
+        })?;
         if row.kind == "default" {
-            bail!("default workspace cannot be removed");
+            return Err(ServiceError::conflict(
+                "workspace_project",
+                "default workspace cannot be removed",
+            )
+            .into());
         }
 
         let now = now_iso();
@@ -630,7 +642,10 @@ mod tests {
     use tempfile::TempDir;
 
     use super::WorkspaceStore;
-    use crate::{db::AppDatabase, services::workspace::path::validate_selected_directory};
+    use crate::{
+        db::AppDatabase,
+        services::{error::ServiceError, workspace::path::validate_selected_directory},
+    };
 
     #[test]
     fn default_workspace_is_created_and_selected() -> anyhow::Result<()> {
@@ -752,6 +767,10 @@ mod tests {
             .remove_project(&fixture.db, &catalog.active_path)
             .expect_err("default workspace removal must fail");
         assert!(err.to_string().contains("cannot be removed"));
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Conflict { resource, .. }) if *resource == "workspace_project"
+        ));
         Ok(())
     }
 
@@ -775,6 +794,45 @@ mod tests {
         assert!(err
             .to_string()
             .contains("workspace directory is not accessible"));
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "workspace_directory"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_and_hidden_workspaces_return_typed_errors() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.store.list_projects(&fixture.db, false)?;
+
+        let unknown_path = fixture.root.path().join("NeverAdded");
+        let unknown = fixture
+            .store
+            .set_active_project(&fixture.db, unknown_path.to_string_lossy().as_ref())
+            .expect_err("unknown workspace should fail");
+        assert!(matches!(
+            unknown.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "workspace_project"
+        ));
+
+        let hidden_path = fixture.root.path().join("HiddenProject");
+        fs::create_dir_all(&hidden_path)?;
+        let added = fixture
+            .store
+            .add_project(&fixture.db, hidden_path.to_string_lossy().as_ref())?;
+        fixture
+            .store
+            .remove_project(&fixture.db, &added.active_path)?;
+        let hidden = fixture
+            .store
+            .set_active_project(&fixture.db, &added.active_path)
+            .expect_err("hidden workspace should fail");
+        assert!(matches!(
+            hidden.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Conflict { resource, .. }) if *resource == "workspace_project"
+        ));
+
         Ok(())
     }
 

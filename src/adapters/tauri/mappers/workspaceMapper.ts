@@ -6,24 +6,14 @@ import type {
 } from '../../../domain/workspace';
 import {
   expectArray,
+  expectEnum,
   expectNullableString,
   expectRecord,
   expectString,
-  invalidEnum,
 } from './validation';
 
-const WORKSPACE_KINDS = new Set<WorkspaceKind>(['default', 'managed', 'history']);
-const WORKSPACE_STATUSES = new Set<WorkspaceStatus>(['available', 'missing']);
-
-function mapWorkspaceKind(value: string, context: string): WorkspaceKind {
-  if (!WORKSPACE_KINDS.has(value as WorkspaceKind)) return invalidEnum(context, 'kind', value);
-  return value as WorkspaceKind;
-}
-
-function mapWorkspaceStatus(value: string, context: string): WorkspaceStatus {
-  if (!WORKSPACE_STATUSES.has(value as WorkspaceStatus)) return invalidEnum(context, 'status', value);
-  return value as WorkspaceStatus;
-}
+const WORKSPACE_KINDS = ['default', 'managed', 'history'] as const satisfies readonly WorkspaceKind[];
+const WORKSPACE_STATUSES = ['available', 'missing'] as const satisfies readonly WorkspaceStatus[];
 
 export function mapWorkspaceProjectIpc(value: unknown, index?: number): Workspace {
   const context = index === undefined ? 'workspace project' : `workspace catalog project ${index}`;
@@ -32,8 +22,8 @@ export function mapWorkspaceProjectIpc(value: unknown, index?: number): Workspac
     id: expectString(dto, 'id', context),
     name: expectString(dto, 'name', context),
     path: expectString(dto, 'path', context),
-    kind: mapWorkspaceKind(expectString(dto, 'kind', context), context),
-    status: mapWorkspaceStatus(expectString(dto, 'status', context), context),
+    kind: expectEnum(dto, 'kind', WORKSPACE_KINDS, context),
+    status: expectEnum(dto, 'status', WORKSPACE_STATUSES, context),
     lastOpenedAt: expectNullableString(dto, 'lastOpenedAt', context),
   };
 }

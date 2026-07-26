@@ -21,7 +21,7 @@ import {
   type SystemToolSettingsSnapshot,
 } from '../../domain/systemTools';
 import type { SystemToolsState } from '../../shared/systemToolsState';
-import { AppError } from '../../shared/types';
+import { isAppErrorInstance, safeErrorMessage } from '../../shared/safeErrorMessage';
 import { SystemToolsController } from './SystemToolsController';
 
 export function useSystemToolsState(
@@ -112,7 +112,7 @@ export function useSystemToolsState(
     } catch (cause) {
       if (systemToolsLoadTokenRef.current === token
         && projectionEpochRef.current === epoch && activeRef.current) {
-        setSystemToolsError(displayError(cause, '无法读取系统工具权限'));
+        setSystemToolsError(safeErrorMessage(cause, '无法读取系统工具权限'));
         setShowingRetainedSystemTools(systemToolsSnapshotRef.current !== null);
       }
       return false;
@@ -142,7 +142,7 @@ export function useSystemToolsState(
     } catch (cause) {
       if (hooksLoadTokenRef.current === token
         && projectionEpochRef.current === epoch && activeRef.current) {
-        setHooksError(displayError(cause, '无法读取 Hooks 配置'));
+        setHooksError(safeErrorMessage(cause, '无法读取 Hooks 配置'));
         setShowingRetainedHooks(hooksSnapshotRef.current !== null);
       }
       return false;
@@ -200,7 +200,7 @@ export function useSystemToolsState(
           : null;
         systemToolsRetryRef.current = retry;
         setSystemToolsMutationRetryAvailable(retry !== null);
-        setSystemToolsMutationError(displayError(cause, '无法保存系统工具权限'));
+        setSystemToolsMutationError(safeErrorMessage(cause, '无法保存系统工具权限'));
       }
       return false;
     } finally {
@@ -255,7 +255,7 @@ export function useSystemToolsState(
         const retry = isRetryableFailure(cause) ? cloneHookMutation(input) : null;
         hooksRetryRef.current = retry;
         setHooksMutationRetryAvailable(retry !== null);
-        setHooksMutationError(displayError(cause, '无法保存 Hooks 配置'));
+        setHooksMutationError(safeErrorMessage(cause, '无法保存 Hooks 配置'));
       }
       return false;
     } finally {
@@ -409,21 +409,14 @@ export function useSystemToolsState(
   };
 }
 
-function displayError(cause: unknown, fallback: string): string {
-  if (cause instanceof AppError
-    && (cause.code === 'VALIDATION_ERROR'
-      || cause.code === 'NOT_FOUND'
-      || cause.code === 'PERMISSION_DENIED'
-      || cause.code === 'UNSUPPORTED_OPERATION')) {
-    return cause.message;
-  }
-  return fallback;
-}
-
 function isRetryableFailure(cause: unknown): boolean {
-  return !(cause instanceof AppError
-    && (cause.code === 'VALIDATION_ERROR'
-      || cause.code === 'NOT_FOUND'
-      || cause.code === 'PERMISSION_DENIED'
-      || cause.code === 'UNSUPPORTED_OPERATION'));
+  try {
+    return !(isAppErrorInstance(cause)
+      && (cause.code === 'VALIDATION_ERROR'
+        || cause.code === 'NOT_FOUND'
+        || cause.code === 'PERMISSION_DENIED'
+        || cause.code === 'UNSUPPORTED_OPERATION'));
+  } catch {
+    return true;
+  }
 }

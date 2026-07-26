@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend pre-development and quality gates"}
+{"file":".trellis/spec/backend/ipc-convention.md","reason":"Structured error transition, mapper and transport boundary rules"}
+{"file":".trellis/spec/backend/rust-structure.md","reason":"Rust command structure, error conversion and test conventions"}
+{"file":".trellis/spec/backend/compatibility-decisions.md","reason":"Preserve existing Health, Workspace and Pipeline IPC compatibility"}
+{"file":".trellis/tasks/07-26-shared-ipc-error-validation/research/current-ipc-error-baseline.md","reason":"Audited current error, mapper and transport gaps"}

@@ -14,12 +14,29 @@ export function expectRecord(value: unknown, context: string): WireRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return invalid(context, 'payload', 'an object');
   }
+
+  let prototype: object | null;
+  try {
+    prototype = Object.getPrototypeOf(value);
+  } catch {
+    return invalid(context, 'payload', 'a readable plain object');
+  }
+  if (prototype !== Object.prototype && prototype !== null) {
+    return invalid(context, 'payload', 'a plain object');
+  }
   return value as WireRecord;
 }
 
 function readField(record: WireRecord, key: string, context: string): unknown {
-  if (!(key in record)) return invalid(context, key, 'present');
-  return record[key];
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(record, key);
+  } catch {
+    return invalid(context, key, 'a readable data property');
+  }
+  if (!descriptor) return invalid(context, key, 'present');
+  if (!('value' in descriptor)) return invalid(context, key, 'a data property');
+  return descriptor.value;
 }
 
 export function expectString(record: WireRecord, key: string, context: string): string {

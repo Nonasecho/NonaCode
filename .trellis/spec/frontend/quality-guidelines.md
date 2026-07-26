@@ -6,7 +6,7 @@
 
 ## Overview
 
-Quality is enforced by three pillars: (1) a **custom AST-based hardcoding guard** that forbids hardcoded domain/business data from leaking into UI and mock-adapter layers; (2) **colocated test files** at every layer with a deterministic mock scenario runtime; (3) **strict TypeScript** (`tsc --noEmit`). The build runs all three before `vite build`.
+Quality is enforced by four pillars: (1) a **custom AST-based hardcoding guard** that forbids hardcoded domain/business data from leaking into UI and mock-adapter layers; (2) a **security capability gate** that default-denies unreviewed Tauri permissions/plugins/routes; (3) **colocated test files** at every layer with a deterministic mock scenario runtime; (4) **strict TypeScript** (`tsc --noEmit`). The build runs the two guards and strict type checks before `vite build`; tests remain a separate required command.
 
 ---
 
@@ -18,7 +18,7 @@ Quality is enforced by three pillars: (1) a **custom AST-based hardcoding guard*
 4. **Domain logic is pure** — no I/O, no React, lives in `src/domain/` with validators + cloners.
 5. **Service contracts** — every new service method is added to `contracts/<X>Service.ts` AND both `Mock*Service` and `Tauri*Service`.
 6. **Mock data from fixtures** — `mocks/fixtures/` + `ScenarioRuntime` for time/IDs/delays. No `Date.now()`/`Math.random()`/`setTimeout` in mock code.
-7. **Tauri access only** in `src/services/Tauri*.ts` or `src/adapters/tauri/`; IPC DTOs mapped to camelCase via `expect*` validators that throw `AppError('IPC_ERROR')`.
+7. **Tauri access only** in `src/services/Tauri*.ts`, `src/{platform,adapters}/tauri/**`, or another explicitly approved platform adapter; IPC DTOs mapped to camelCase via `expect*` validators that throw `AppError('IPC_ERROR')`.
 8. **Capability flags** on every service snapshot declare execution model (`'simulated'`/`'unavailable'`/`'disabled'`) — verified by the contract test.
 9. **Errors** use `AppError` with typed codes; never leak private payloads into user-facing messages.
 10. **Commit message** follows `type(scope): description` (see `.gitmessage`).
@@ -27,7 +27,7 @@ Quality is enforced by three pillars: (1) a **custom AST-based hardcoding guard*
 
 ## Forbidden Patterns
 
-Enforced by `scripts/frontend-hardcoding-guard.mjs` (custom AST lint using the `typescript` compiler API). Runs in the build (`package.json:9` — `pnpm check:hardcoding && tsc --noEmit && ... vite build`).
+Enforced by `scripts/frontend-hardcoding-guard.mjs` (custom AST lint using the `typescript` compiler API). The build runs this guard and `scripts/security-capability-gate.mjs` before type-checking and Vite.
 
 ### Tauri / IPC boundary
 
@@ -75,7 +75,8 @@ From `package.json:6-13`:
 | Command | Purpose |
 |---------|---------|
 | `pnpm check:hardcoding` | Run the AST hardcoding guard (`node scripts/frontend-hardcoding-guard.mjs`) |
-| `pnpm build` | `pnpm check:hardcoding && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && vite build` |
+| `pnpm check:security` | Run the Tauri security/capability allowlist gate (`node scripts/security-capability-gate.mjs`) |
+| `pnpm build` | `pnpm check:hardcoding && pnpm check:security && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && vite build` |
 | `pnpm test` | `vitest` (watch mode; CI uses `pnpm test --run` per `.gitmessage`) |
 | `pnpm dev` / `pnpm preview` / `pnpm tauri` | Dev server / preview / Tauri build |
 
@@ -135,14 +136,15 @@ From `package.json:6-13`:
 Inferred from guard + tests + guides — reviewers should check:
 
 1. Hardcoding guard passes (`pnpm check:hardcoding`): no new findings, no stale baseline entries.
-2. `tsc --noEmit` (and `-p tsconfig.node.json`) passes with `strict`.
-3. `pnpm test --run` passes; new code has colocated `.test.ts(x)` siblings.
-4. Domain logic is pure (no I/O, no React) and lives in `src/domain/` with validators + cloners.
-5. New service methods are added to the `contracts/<X>Service.ts` interface AND to both `Mock*Service` and `Tauri*Service`.
-6. Mock data comes from `mocks/fixtures/` and uses `ScenarioRuntime` for time/IDs/delays — no `Date.now()`/`Math.random()`/`setTimeout` in mock code.
-7. Tauri access only in `src/services/Tauri*.ts` or `src/adapters/tauri/`; IPC DTOs mapped to camelCase domain types via `expect*` validators that throw `AppError('IPC_ERROR')`.
-8. Feature module follows `Controller.ts` + `View.tsx` + `use*State.ts` with `.test` siblings.
-9. UI contains no business collections, branch/path/URL literals, or snake_case field access.
-10. Capability flags on every service snapshot declare execution model — verified by the contract test.
-11. Errors use `AppError` with typed codes and never leak private payloads into user-facing messages.
-12. Commit message follows `type(scope): description` and the pre-commit checklist in `.gitmessage`.
+2. Security capability gate passes (`pnpm check:security`): no unreviewed Tauri permission/plugin/route or high-risk service implementation.
+3. `tsc --noEmit` (and `-p tsconfig.node.json`) passes with `strict`.
+4. `pnpm test --run` passes; new code has colocated `.test.ts(x)` siblings.
+5. Domain logic is pure (no I/O, no React) and lives in `src/domain/` with validators + cloners.
+6. New service methods are added to the `contracts/<X>Service.ts` interface AND to both `Mock*Service` and `Tauri*Service`.
+7. Mock data comes from `mocks/fixtures/` and uses `ScenarioRuntime` for time/IDs/delays — no `Date.now()`/`Math.random()`/`setTimeout` in mock code.
+8. Tauri access only in `src/services/Tauri*.ts`, `src/{platform,adapters}/tauri/**`, or another explicitly approved platform adapter; IPC DTOs mapped to camelCase domain types via `expect*` validators that throw `AppError('IPC_ERROR')`.
+9. Feature module follows `Controller.ts` + `View.tsx` + `use*State.ts` with `.test` siblings.
+10. UI contains no business collections, branch/path/URL literals, or snake_case field access.
+11. Capability flags on every service snapshot declare execution model — verified by the contract test.
+12. Errors use `AppError` with typed codes and never leak private payloads into user-facing messages.
+13. Commit message follows `type(scope): description` and the pre-commit checklist in `.gitmessage`.

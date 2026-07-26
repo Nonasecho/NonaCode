@@ -7,6 +7,8 @@ use std::{
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
+use rusqlite_migration::Migrations;
+use std::time::Instant;
 
 use super::migrations;
 
@@ -43,15 +45,24 @@ impl AppDatabase {
         let mut config = open_configured_connection(&config_path)?;
         let mut memory_index = open_configured_connection(&memory_index_path)?;
 
-        migrations::chat_history_migrations()
-            .to_latest(&mut chat_history)
-            .context("failed to migrate chat history database")?;
-        migrations::config_migrations()
-            .to_latest(&mut config)
-            .context("failed to migrate config database")?;
-        migrations::memory_migrations()
-            .to_latest(&mut memory_index)
-            .context("failed to migrate memory index database")?;
+        migrate_database(
+            "chat_history",
+            "chat history",
+            &mut chat_history,
+            &migrations::chat_history_migrations(),
+        )?;
+        migrate_database(
+            "config",
+            "config",
+            &mut config,
+            &migrations::config_migrations(),
+        )?;
+        migrate_database(
+            "memory_index",
+            "memory index",
+            &mut memory_index,
+            &migrations::memory_migrations(),
+        )?;
 
         Ok(Self {
             data_dir,
@@ -149,6 +160,57 @@ impl fmt::Debug for AppDatabase {
 fn app_data_dir() -> Result<PathBuf> {
     let home_dir = dirs::home_dir().context("failed to resolve user home directory")?;
     Ok(home_dir.join(APP_DATA_DIR))
+}
+
+/// Runs one database's migrations with structured lifecycle events. Fields are
+/// limited to the code-owned db label, versions, elapsed time, and status; the
+/// filesystem path and error chain never enter the events.
+fn migrate_database(
+    db: &'static str,
+    context_label: &'static str,
+    conn: &mut Connection,
+    migrations: &Migrations<'static>,
+) -> Result<()> {
+    let from_version = read_user_version(conn)?;
+    tracing::info!(
+        target: "migration",
+        operation = "to_latest",
+        resource = db,
+        from_version,
+        status = "started",
+    );
+    let started = Instant::now();
+    match migrations.to_latest(conn) {
+        Ok(()) => {
+            let to_version = read_user_version(conn)?;
+            tracing::info!(
+                target: "migration",
+                operation = "to_latest",
+                resource = db,
+                from_version,
+                to_version,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                status = "completed",
+            );
+            Ok(())
+        }
+        Err(error) => {
+            tracing::warn!(
+                target: "migration",
+                operation = "to_latest",
+                resource = db,
+                from_version,
+                status = "failed",
+            );
+            Err(anyhow::Error::new(error))
+                .with_context(|| format!("failed to migrate {context_label} database"))
+        }
+    }
+}
+
+fn read_user_version(conn: &Connection) -> Result<i64> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+        .context("failed to read SQLite user_version")
 }
 
 fn open_configured_connection(path: &Path) -> Result<Connection> {

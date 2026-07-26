@@ -2,15 +2,21 @@ mod commands;
 mod db;
 mod services;
 
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 
 use commands::{health_check, ledger, workspace};
 use db::AppDatabase;
 use services::{
-    ledger::store::PipelineLedgerStore, memory::store::MemoryStore,
+    ledger::store::PipelineLedgerStore,
+    lifecycle::{LifecycleSupervisor, SupervisorConfig},
+    memory::store::MemoryStore,
     workspace::store::WorkspaceStore,
 };
+use tauri::Manager;
 use tracing_subscriber::EnvFilter;
+
+/// Cooperative shutdown budget for supervised operations at app exit.
+const SUPERVISOR_SHUTDOWN_DEADLINE: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub struct AppState {
@@ -19,6 +25,7 @@ pub struct AppState {
     pub ledger_store: PipelineLedgerStore,
     pub workspace_store: WorkspaceStore,
     pub workspace_guard: Mutex<()>,
+    pub supervisor: LifecycleSupervisor,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -43,6 +50,7 @@ pub fn run() {
             ledger_store,
             workspace_store,
             workspace_guard: Mutex::new(()),
+            supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
         })
         .invoke_handler(tauri::generate_handler![
             health_check,
@@ -60,8 +68,19 @@ pub fn run() {
             workspace::remove_workspace_project,
             workspace::refresh_workspace_projects
         ])
-        .run(tauri::generate_context!())
-        .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"));
+        .build(tauri::generate_context!())
+        .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))
+        .run(|app_handle, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                // Shutdown is idempotent; running it on both events guarantees
+                // no supervised operation outlives the app.
+                let supervisor = app_handle.state::<AppState>().supervisor.clone();
+                tauri::async_runtime::block_on(supervisor.shutdown(SUPERVISOR_SHUTDOWN_DEADLINE));
+            }
+        });
 }
 
 fn init_tracing() {
