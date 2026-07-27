@@ -10,7 +10,7 @@
 - [x] 6. Add `providerModelSettings` runtime feature routing, security policy entries, independent Mock rollback/browser fallback tests, and safe AppShell error display tests.
 - [x] 7. Run focused tests and repair any parity, migration, or security failures.
 - [x] 8. Run full scope: `pnpm test --run`, `pnpm check:security`, `pnpm build`, Rust fmt/clippy/test, contract/roadmap verifiers, and `git diff --check`.
-- [ ] 9. Perform an independent full-scope review, update roadmap/spec evidence, inspect dirty scope, commit the work, archive the Trellis task, and record the session.
+- [x] 9. Perform an independent full-scope review, update roadmap/spec evidence, inspect dirty scope, commit the work, archive the Trellis task, and record the session.
 
 ## Rollback Points
 
