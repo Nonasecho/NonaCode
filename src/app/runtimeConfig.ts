@@ -4,6 +4,8 @@
  * 决定数据源实现：Mock（浏览器开发/测试）或 Tauri（桌面生产）
  */
 
+import { isTauriRuntimeAvailable } from '../adapters/tauri/runtime';
+
 export type DataSource = 'mock' | 'tauri';
 
 /**
@@ -67,7 +69,7 @@ export interface RuntimeConfig {
  * 检测当前运行环境是否支持 Tauri
  */
 export function isTauriAvailable(): boolean {
-  return typeof window !== 'undefined' && '__TAURI__' in window;
+  return isTauriRuntimeAvailable();
 }
 
 /**
@@ -81,6 +83,17 @@ export function resolveEffectiveDataSource(requested: DataSource): DataSource {
     return 'mock';
   }
   return requested;
+}
+
+/**
+ * Task 5.1.1 交付真实消息写入前，聊天 mutation 只能用于共享同一消息聚合的 Mock 读取路由。
+ */
+export function isChatRuntimeAvailable(config: RuntimeConfig): boolean {
+  return [
+    config.features.conversationCatalog,
+    config.features.chatTranscript,
+    config.features.historySearch,
+  ].every((source) => resolveEffectiveDataSource(source) === 'mock');
 }
 
 /**

@@ -97,77 +97,47 @@ describe('Tauri service transport boundaries', () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it('runs the registered ledger create workflow in order', async () => {
+  it('creates a running ledger pipeline through one atomic command', async () => {
     const pipelinePayload = createPipelineSummaryPayload();
-    invokeMock
-      .mockResolvedValueOnce('pipeline-1')
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce([pipelinePayload]);
+    invokeMock.mockResolvedValueOnce(pipelinePayload);
 
     await expect(new TauriPipelineService().create({
       cwd: 'D:/code/NonaCode',
       taskSummary: 'Map contracts',
     })).resolves.toMatchObject({ pipelineId: 'pipeline-1', pipelineStatus: 'running' });
     expect(invokeMock.mock.calls).toEqual([
-      ['create_pipeline', {
+      ['create_pipeline_with_intake', {
         expectedWorkspacePath: 'D:/code/NonaCode',
         taskSummary: 'Map contracts',
         stagesSnapshotJson: null,
       }],
-      ['start_pipeline', { pipelineId: 'pipeline-1' }],
-      ['append_stage_entry', {
-        pipelineId: 'pipeline-1',
-        stageId: 'intake',
-        subagentRunId: null,
-        providerId: null,
-        model: null,
-      }],
-      ['query_active_pipelines', { cwd: 'D:/code/NonaCode' }],
     ]);
   });
 
-  it.each([
-    ['create_pipeline', [new Error('create failed')]],
-    ['start_pipeline', ['pipeline-1', new Error('start failed')]],
-    ['append_stage_entry', ['pipeline-1', undefined, new Error('append failed')]],
-  ])('normalizes %s workflow failures and stops subsequent commands', async (command, outcomes) => {
-    if (command === 'create_pipeline') {
-      invokeMock.mockRejectedValueOnce(outcomes[0]);
-    } else if (command === 'start_pipeline') {
-      invokeMock.mockResolvedValueOnce(outcomes[0]).mockRejectedValueOnce(outcomes[1]);
-    } else {
-      invokeMock
-        .mockResolvedValueOnce(outcomes[0])
-        .mockResolvedValueOnce(outcomes[1])
-        .mockRejectedValueOnce(outcomes[2]);
-    }
+  it('normalizes atomic create failures without issuing legacy workflow commands', async () => {
+    invokeMock.mockRejectedValueOnce(new Error('create failed'));
 
     await expect(new TauriPipelineService().create({
       cwd: 'D:/code/NonaCode',
       taskSummary: 'Map contracts',
     })).rejects.toMatchObject({ code: 'IPC_ERROR' });
-    const expectedCommands = command === 'create_pipeline'
-      ? ['create_pipeline']
-      : command === 'start_pipeline'
-        ? ['create_pipeline', 'start_pipeline']
-        : ['create_pipeline', 'start_pipeline', 'append_stage_entry'];
-    expect(invokeMock.mock.calls.map(([name]) => name)).toEqual(expectedCommands);
+    expect(invokeMock.mock.calls.map(([name]) => name)).toEqual(['create_pipeline_with_intake']);
   });
 
-  it('does not call an unregistered request_new_pipeline command', async () => {
+  it('does not call unregistered or legacy multi-step create commands', async () => {
     const pipelinePayload = createPipelineSummaryPayload();
-    invokeMock
-      .mockResolvedValueOnce('pipeline-1')
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce([pipelinePayload]);
+    invokeMock.mockResolvedValueOnce(pipelinePayload);
 
     await new TauriPipelineService().create({
       cwd: 'D:/code/NonaCode',
       taskSummary: 'Map contracts',
     });
-    expect(invokeMock.mock.calls.some(([name]) => name === 'request_new_pipeline')).toBe(false);
+    const commands = invokeMock.mock.calls.map(([name]) => name);
+    expect(commands).toEqual(['create_pipeline_with_intake']);
+    expect(commands).not.toContain('request_new_pipeline');
+    expect(commands).not.toContain('create_pipeline');
+    expect(commands).not.toContain('start_pipeline');
+    expect(commands).not.toContain('append_stage_entry');
   });
 
   it('normalizes mapper failures as stable IPC errors', async () => {
@@ -215,14 +185,12 @@ describe('Tauri service transport boundaries', () => {
     });
   });
 
-  it('preserves structured conflicts and short-circuits the create workflow', async () => {
-    invokeMock
-      .mockResolvedValueOnce('pipeline-1')
-      .mockRejectedValueOnce({
-        code: 'CONFLICT',
-        message: 'Command conflicts with current application state',
-        context: { operation: 'start_pipeline', resource: 'pipeline' },
-      });
+  it('preserves structured conflicts from atomic pipeline creation', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'CONFLICT',
+      message: 'Command conflicts with current application state',
+      context: { operation: 'create_pipeline_with_intake', resource: 'pipeline' },
+    });
 
     await expect(new TauriPipelineService().create({
       cwd: 'D:/code/NonaCode',
@@ -230,12 +198,9 @@ describe('Tauri service transport boundaries', () => {
     })).rejects.toMatchObject({
       code: 'CONFLICT',
       message: 'Command conflicts with current application state',
-      context: { operation: 'start_pipeline', resource: 'pipeline' },
+      context: { operation: 'create_pipeline_with_intake', resource: 'pipeline' },
     });
-    expect(invokeMock.mock.calls.map(([name]) => name)).toEqual([
-      'create_pipeline',
-      'start_pipeline',
-    ]);
+    expect(invokeMock.mock.calls.map(([name]) => name)).toEqual(['create_pipeline_with_intake']);
   });
 
   it('maps conversation list responses and locks the command payload', async () => {
@@ -587,10 +552,15 @@ describe('Tauri service transport boundaries', () => {
     ]);
   });
 
-  it('projects provider mutations onto closed IPC DTOs', async () => {
+  it('projects provider mutation and import inputs onto closed IPC DTOs', async () => {
     const snapshot = createProviderModelSettingsFixture();
+    const preview = createProviderImportPreviewPayload();
     const service = new TauriProviderModelSettingsService();
-    invokeMock.mockResolvedValue(snapshot);
+    invokeMock
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce(snapshot);
 
     await service.mutateSettings({
       action: 'update-provider',
@@ -612,6 +582,17 @@ describe('Tauri service transport boundaries', () => {
         enabled: true,
         secret: 'nested-must-not-cross-ipc',
       },
+    } as never);
+    await service.previewImport({
+      sourceText: '{"version":1,"providers":[]}',
+      secret: 'must-not-cross-ipc',
+      previewId: 'must-not-cross-ipc',
+    } as never);
+    await service.applyImport({
+      previewId: preview.id,
+      expectedRevision: 1,
+      sourceText: 'must-not-cross-ipc',
+      secret: 'must-not-cross-ipc',
     } as never);
 
     expect(invokeMock.mock.calls).toEqual([
@@ -636,6 +617,12 @@ describe('Tauri service transport boundaries', () => {
             enabled: true,
           },
         },
+      }],
+      ['provider_model_settings_preview_import', {
+        input: { sourceText: '{"version":1,"providers":[]}' },
+      }],
+      ['provider_model_settings_apply_import', {
+        input: { previewId: preview.id, expectedRevision: 1 },
       }],
     ]);
   });

@@ -55,14 +55,16 @@ export function RailButton({
 export function SectionTitle({
   label,
   count,
-  busy = false,
+  addPending = false,
+  refreshPending = false,
   disabled = false,
   onAdd,
   onRefresh,
 }: {
   label: string;
   count: number;
-  busy?: boolean;
+  addPending?: boolean;
+  refreshPending?: boolean;
   disabled?: boolean;
   onAdd?: () => void;
   onRefresh?: () => void;
@@ -81,8 +83,9 @@ export function SectionTitle({
             disabled={disabled}
             title="刷新工作空间"
             aria-label="刷新工作空间"
+            aria-busy={refreshPending}
           >
-            {busy ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
+            {refreshPending ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
           </button>
         ) : null}
         {onAdd ? (
@@ -92,8 +95,9 @@ export function SectionTitle({
             disabled={disabled}
             title="添加工作空间"
             aria-label="添加工作空间"
+            aria-busy={addPending}
           >
-            <FolderPlus size={15} />
+            {addPending ? <Loader2 className="animate-spin" size={14} /> : <FolderPlus size={15} />}
           </button>
         ) : null}
         <span className="min-w-6 rounded-full bg-white px-2 py-0.5 text-center text-[11px] text-slate-500">

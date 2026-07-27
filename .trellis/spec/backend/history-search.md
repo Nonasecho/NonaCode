@@ -52,7 +52,7 @@ snippet(chatHistoryMessageFts, -1, '<mark>', '</mark>', '...', 28)
 
 - Column index `-1`: all indexed columns (body, title, cwd)
 - 28 tokens ≈ 112 characters (Mock's `SNIPPET_MAX_LENGTH`)
-- Parse `<mark>` positions to compute `matchStart`/`matchEnd` byte offsets
+- Remove the `<mark>` tags and serialize `matchStart`/`matchEnd` as UTF-16 code-unit offsets over the tag-free snippet, matching JavaScript string slicing
 
 **Divergence acceptable**: Token count ≠ character count (especially CJK), and FTS may choose different excerpt windows than Mock's centered approach.
 
@@ -82,11 +82,10 @@ Until Task 5.1.1 (Chat Message Persistence) completes FTS population, tables are
 
 ## Workspace Isolation
 
-Uses `workspace_path_key(cwd)` normalization:
-- Windows: strip drive letter, lowercase (`C:\Projects\foo` → `/projects/foo`)
-- Unix: as-is
+Search scope is derived with `workspace_path_key(workspacePath)` and stored in `chatHistoryMessageFts.cwd_key`. All search queries filter by `chatHistoryMessageFts.cwd_key = ?`.
 
-All queries filter by `cwd = workspace_path_key(workspacePath)` to prevent cross-workspace leakage.
+- Windows: normalize the display path prefix/separators/trailing separator, then lowercase the complete path; the drive component is retained.
+- Unix: retain the normalized display path as-is.
 
 ## Pagination
 
@@ -159,7 +158,7 @@ struct HistoryMessageSegmentDto {
 
 ## Feature Routing
 
-**Key**: `historySearch` (6th runtime feature key)
+**Key**: `historySearch` (one of the seven current runtime feature keys)
 
 **Default**: `'tauri'` in Tauri environment, `'mock'` in browser
 
@@ -183,7 +182,7 @@ Both registered in `generate_handler!` and initialized in `AppState`.
 
 ## Security
 
-- **Path isolation**: `workspace_path_key(cwd)` prevents traversal
+- **Workspace isolation**: `workspace_path_key(workspacePath)` produces the code-owned `cwd_key` used by every search query
 - **Query injection**: FTS MATCH uses bound parameters (`?`)
 - **Secret leakage**: FTS doesn't index sensitive fields
 - **Policy changes**: Only adds `TauriHistorySearchService` to compositionImports allowlist
@@ -194,5 +193,5 @@ Both registered in `generate_handler!` and initialized in `AppState`.
 - Domain: `src/domain/historySearch.ts`
 - Mock: `src/services/MockHistorySearchService.ts`
 - Store: `src-tauri/src/services/history_search/store.rs`
-- Migrations: `src-tauri/src/db/migrations/chat_history/004_chathistory_fts.sql`, `005_chathistory_segment_fts.sql`
+- Migrations: `src-tauri/src/db/migrations/chat_history/004_chathistory_fts.sql`, `005_chathistory_segment_fts.sql`, `012_workspace_cwd_key.sql`, `013_conversation_catalog.sql`, `014_chathistory_message_fts_cwd_key.sql`
 - Research: `.trellis/tasks/07-26-history-search-slice/research/history-search-baseline.md`

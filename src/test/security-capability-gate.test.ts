@@ -22,7 +22,7 @@ function createRepo() {
   writeFixture(root, 'src-tauri/capabilities/default.json', {
     identifier: 'default',
     windows: ['main'],
-    permissions: ['core:default', 'dialog:allow-open'],
+    permissions: ['core:default', 'dialog:allow-message', 'dialog:allow-open'],
   });
   writeFixture(root, 'package.json', {
     dependencies: { '@tauri-apps/api': '2', '@tauri-apps/plugin-dialog': '2' },
@@ -134,7 +134,7 @@ describe('security capability gate', () => {
     const capability = {
       identifier: 'default',
       windows: ['main'],
-      permissions: ['core:default', 'dialog:allow-open', permission],
+      permissions: ['core:default', 'dialog:allow-message', 'dialog:allow-open', permission],
     };
     writeFixture(fixture.root, 'src-tauri/capabilities/default.json', capability);
 
@@ -150,6 +150,7 @@ describe('security capability gate', () => {
       windows: ['main'],
       permissions: [
         'core:default',
+        'dialog:allow-message',
         'dialog:allow-open',
         { identifier: 'fs:allow-write-text-file', allow: [{ path: '$HOME/private.txt' }] },
       ],
@@ -166,7 +167,7 @@ describe('security capability gate', () => {
       identifier: 'default',
       windows: ['main'],
       webviews: ['*'],
-      permissions: ['core:default', 'dialog:allow-open'],
+      permissions: ['core:default', 'dialog:allow-message', 'dialog:allow-open'],
     });
 
     const result = runGate(fixture.root, fixture.metadataFile);
@@ -245,7 +246,7 @@ describe('security capability gate', () => {
     writeFixture(fixture.root, 'src-tauri/capabilities/default.json', {
       identifier: 'default',
       windows: ['main'],
-      permissions: ['core:default', 'dialog:allow-open'],
+      permissions: ['core:default', 'dialog:allow-message', 'dialog:allow-open'],
       remote: { urls: ['https://example.invalid'] },
     });
 

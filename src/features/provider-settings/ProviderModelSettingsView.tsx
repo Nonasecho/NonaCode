@@ -232,11 +232,8 @@ export function ProviderModelSettingsView({
     <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50/60" aria-label="Provider 与 Model 设置">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[16px] font-semibold text-slate-900">Provider 与 Model</h1>
-            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Mock 状态模拟</span>
-          </div>
-          <p className="mt-1 text-[12px] text-slate-500">配置只保存在当前内存会话；不会连接 Provider、写入密钥链或修改后端配置。</p>
+          <h1 className="text-[16px] font-semibold text-slate-900">Provider 与 Model</h1>
+          <p className="mt-1 text-[12px] text-slate-500">管理 Provider、Model 与默认模型；实际调用能力以当前运行时为准。</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" className="icon-button" aria-label="刷新 Provider 设置" onClick={onRefresh} disabled={busy}>
@@ -311,7 +308,7 @@ export function ProviderModelSettingsView({
                   <form className="mt-5 grid gap-4 lg:grid-cols-2" aria-label="Provider 设置表单" onSubmit={handleProviderSave}>
                     <Field label="显示名称"><input className="settings-input" value={providerDraft.displayName} onChange={(event) => setProviderDraft((current) => current && ({ ...current, displayName: event.target.value }))} disabled={busy} /></Field>
                     <Field label="Base URL"><input className="settings-input" value={providerDraft.baseUrl} onChange={(event) => setProviderDraft((current) => current && ({ ...current, baseUrl: event.target.value }))} disabled={busy} /></Field>
-                    <label className="flex items-center gap-2 text-[12px] text-slate-600"><input type="checkbox" checked={providerDraft.enabled} onChange={(event) => setProviderDraft((current) => current && ({ ...current, enabled: event.target.checked }))} disabled={busy} />在 Mock Catalog 中启用</label>
+                    <label className="flex items-center gap-2 text-[12px] text-slate-600"><input type="checkbox" checked={providerDraft.enabled} onChange={(event) => setProviderDraft((current) => current && ({ ...current, enabled: event.target.checked }))} disabled={busy} />启用 Provider</label>
                     <div className="flex items-center justify-end"><button type="submit" className="settings-primary-button" disabled={busy}>{mutationPending ? <LoaderCircle size={14} className="animate-spin" /> : <Save size={14} />}保存 Provider</button></div>
                     {providerFormError ? <p className="lg:col-span-2 text-[11px] text-rose-600" role="alert">{providerFormError}</p> : null}
                   </form>
@@ -323,16 +320,16 @@ export function ProviderModelSettingsView({
                   <div className="flex items-start gap-3"><CredentialIcon status={selectedProvider.credential.status} /><div><h2 className="text-[14px] font-semibold text-slate-900">凭据状态：{providerCredentialStatusLabel(selectedProvider.credential.status)}</h2><p className="mt-1 text-[11px] text-slate-500">{selectedProvider.credential.updatedAt ? `状态更新时间 ${formatTimestamp(selectedProvider.credential.updatedAt)}` : '尚未记录凭据状态'}</p></div></div>
                   {selectedProvider.credential.status !== 'missing' ? <button type="button" className="settings-secondary-button" onClick={clearCredential} disabled={busy}>清除状态</button> : null}
                 </div>
-                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-700">这里仅模拟“已配置/未配置”状态。输入内容不会进入返回快照、事件、通知、文件、数据库或系统密钥链。</div>
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-700">仅记录凭据状态，不保存或回显凭据值。输入内容不会进入返回快照、错误或通知。</div>
                 <form className="mt-4 flex flex-col gap-2 sm:flex-row" aria-label="设置 Provider 凭据表单" onSubmit={handleCredential}>
-                  <input type="password" autoComplete="off" className="settings-input min-w-0 flex-1" aria-label="Provider 凭据" value={credential} onChange={(event) => setCredential(event.target.value)} placeholder="输入临时 Mock 凭据" disabled={busy} />
+                  <input type="password" autoComplete="off" className="settings-input min-w-0 flex-1" aria-label="Provider 凭据" value={credential} onChange={(event) => setCredential(event.target.value)} placeholder="输入 Provider 凭据" disabled={busy} />
                   <button type="submit" className="settings-primary-button shrink-0" disabled={busy}><KeyRound size={14} />更新状态</button>
                 </form>
                 {credentialError ? <p className="mt-2 text-[11px] text-rose-600" role="alert">{credentialError}</p> : null}
               </section>
 
               <section className="rounded-2xl border border-slate-200 p-5" aria-label="Model 设置">
-                <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">Models</h2><p className="mt-1 text-[11px] text-slate-500">启用的 Model 会进入 Composer 与发送队列。</p></div><button type="button" className="settings-secondary-button" onClick={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); }} disabled={busy}><Plus size={14} />添加 Model</button></div>
+                <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">Models</h2><p className="mt-1 text-[11px] text-slate-500">维护模型元数据、启用状态与默认选择。</p></div><button type="button" className="settings-secondary-button" onClick={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); }} disabled={busy}><Plus size={14} />添加 Model</button></div>
                 {selectedProvider.models.length === 0 ? <div className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-[12px] text-slate-400">当前 Provider 还没有 Model。</div> : (
                   <div className="mt-4 space-y-2">{selectedProvider.models.map((model) => {
                     const isDefault = snapshot.defaultModelId === model.id;
@@ -402,7 +399,7 @@ function LoadingState() {
 }
 
 function EmptyState({ onRefresh }: { onRefresh: () => void }) {
-  return <div className="flex min-h-0 flex-1 items-center justify-center p-6"><div className="max-w-[360px] rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center"><ServerCog size={28} className="mx-auto text-slate-300" /><h2 className="mt-3 text-[14px] font-semibold text-slate-800">没有可用的 Provider 设置</h2><p className="mt-2 text-[11px] leading-5 text-slate-500">刷新 Mock fixture 后再试；当前状态不会触发真实 Provider 发现。</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>重新加载</button></div></div>;
+  return <div className="flex min-h-0 flex-1 items-center justify-center p-6"><div className="max-w-[360px] rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center"><ServerCog size={28} className="mx-auto text-slate-300" /><h2 className="mt-3 text-[14px] font-semibold text-slate-800">没有可用的 Provider 设置</h2><p className="mt-2 text-[11px] leading-5 text-slate-500">当前配置中没有可显示的 Provider，请重新加载最新状态。</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>重新加载</button></div></div>;
 }
 
 function formatTimestamp(value: string): string {

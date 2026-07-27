@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   DEV_SERVER_HOST,
   DEV_SERVER_PORT,
   DEV_SERVER_URL,
   isTauriAvailable,
+  isChatRuntimeAvailable,
   createDefaultRuntimeConfig,
   resolveEffectiveDataSource,
   RUNTIME_FEATURE_KEYS,
@@ -20,48 +21,23 @@ describe('runtimeConfig', () => {
   });
 
   describe('isTauriAvailable', () => {
-    let originalTauri: unknown;
+    it('returns true for the Tauri v2 marker when the legacy global API is absent', () => {
+      Reflect.deleteProperty(window, '__TAURI__');
+      vi.stubGlobal('isTauri', true);
 
-    beforeEach(() => {
-      originalTauri = (window as any).__TAURI__;
-    });
-
-    afterEach(() => {
-      if (originalTauri !== undefined) {
-        (window as any).__TAURI__ = originalTauri;
-      } else {
-        delete (window as any).__TAURI__;
-      }
-    });
-
-    it('should return true when __TAURI__ is present', () => {
-      (window as any).__TAURI__ = {};
+      expect('__TAURI__' in window).toBe(false);
       expect(isTauriAvailable()).toBe(true);
     });
 
-    it('should return false when __TAURI__ is absent', () => {
-      delete (window as any).__TAURI__;
+    it('returns false when the Tauri v2 marker is absent', () => {
+      vi.stubGlobal('isTauri', false);
       expect(isTauriAvailable()).toBe(false);
     });
   });
 
   describe('createDefaultRuntimeConfig', () => {
-    let originalTauri: unknown;
-
-    beforeEach(() => {
-      originalTauri = (window as any).__TAURI__;
-    });
-
-    afterEach(() => {
-      if (originalTauri !== undefined) {
-        (window as any).__TAURI__ = originalTauri;
-      } else {
-        delete (window as any).__TAURI__;
-      }
-    });
-
     it('should default to mock when Tauri is not available', () => {
-      delete (window as any).__TAURI__;
+      vi.stubGlobal('isTauri', false);
 
       const config = createDefaultRuntimeConfig();
 
@@ -77,7 +53,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should default to tauri when Tauri is available', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig();
 
@@ -93,7 +69,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow overriding dataSource', () => {
-      delete (window as any).__TAURI__;
+      vi.stubGlobal('isTauri', false);
 
       const config = createDefaultRuntimeConfig({ dataSource: 'tauri' });
 
@@ -103,7 +79,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow partial feature overrides', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({
         features: { workspace: 'mock', pipeline: 'tauri', health: 'tauri' },
@@ -117,7 +93,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow a single-key partial feature override with the rest defaulted', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({ features: { pipeline: 'mock' } });
 
@@ -128,7 +104,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow overriding conversationCatalog independently', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({ features: { conversationCatalog: 'mock' } });
 
@@ -140,7 +116,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow overriding chatTranscript independently', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({ features: { chatTranscript: 'mock' } });
 
@@ -153,7 +129,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow overriding historySearch independently', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({ features: { historySearch: 'mock' } });
 
@@ -166,7 +142,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow overriding providerModelSettings independently', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({ features: { providerModelSettings: 'mock' } });
 
@@ -185,7 +161,7 @@ describe('runtimeConfig', () => {
     });
 
     it('should allow overriding platform independently', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
 
       const config = createDefaultRuntimeConfig({ platform: 'mock' });
 
@@ -211,35 +187,42 @@ describe('runtimeConfig', () => {
   });
 
   describe('resolveEffectiveDataSource', () => {
-    let originalTauri: unknown;
-
-    beforeEach(() => {
-      originalTauri = (window as any).__TAURI__;
-    });
-
-    afterEach(() => {
-      if (originalTauri !== undefined) {
-        (window as any).__TAURI__ = originalTauri;
-      } else {
-        delete (window as any).__TAURI__;
-      }
-    });
-
     it('falls back to mock when tauri is requested without a Tauri runtime', () => {
-      delete (window as any).__TAURI__;
+      vi.stubGlobal('isTauri', false);
       expect(resolveEffectiveDataSource('tauri')).toBe('mock');
     });
 
     it('keeps tauri when the Tauri runtime is available', () => {
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
       expect(resolveEffectiveDataSource('tauri')).toBe('tauri');
     });
 
     it('keeps mock regardless of Tauri availability', () => {
-      delete (window as any).__TAURI__;
+      vi.stubGlobal('isTauri', false);
       expect(resolveEffectiveDataSource('mock')).toBe('mock');
-      (window as any).__TAURI__ = {};
+      vi.stubGlobal('isTauri', true);
       expect(resolveEffectiveDataSource('mock')).toBe('mock');
+    });
+  });
+
+  describe('isChatRuntimeAvailable', () => {
+    it('allows chat mutations only when all chat-history readers use the shared Mock aggregate', () => {
+      vi.stubGlobal('isTauri', true);
+      const mockConfig = createDefaultRuntimeConfig({ dataSource: 'mock' });
+      const mixedConfig = createDefaultRuntimeConfig({
+        dataSource: 'mock',
+        features: { chatTranscript: 'tauri' },
+      });
+
+      expect(isChatRuntimeAvailable(mockConfig)).toBe(true);
+      expect(isChatRuntimeAvailable(mixedConfig)).toBe(false);
+    });
+
+    it('uses effective browser fallback when evaluating chat coherence', () => {
+      vi.stubGlobal('isTauri', false);
+      const requestedTauri = createDefaultRuntimeConfig({ dataSource: 'tauri' });
+
+      expect(isChatRuntimeAvailable(requestedTauri)).toBe(true);
     });
   });
 });

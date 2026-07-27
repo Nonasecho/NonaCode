@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createAppServices } from '../app/createAppServices';
 import { MockHealthService } from '../services/MockHealthService';
 import { TauriHealthService } from '../services/TauriHealthService';
@@ -57,20 +57,6 @@ import { createCronTaskCreateInput, type CronTaskDraft } from '../domain/cronTas
 import { createCronRunHandoffInput, createCronRunInput } from '../domain/cronRun';
 
 describe('createAppServices', () => {
-  let originalTauri: unknown;
-
-  beforeEach(() => {
-    originalTauri = (window as any).__TAURI__;
-  });
-
-  afterEach(() => {
-    if (originalTauri !== undefined) {
-      (window as any).__TAURI__ = originalTauri;
-    } else {
-      delete (window as any).__TAURI__;
-    }
-  });
-
   it('should create mock services when dataSource is mock', () => {
     const services = createAppServices({
       dataSource: 'mock',
@@ -127,7 +113,8 @@ describe('createAppServices', () => {
   });
 
   it('should create tauri services when dataSource is tauri', () => {
-    (window as any).__TAURI__ = { invoke: () => {} };
+    Reflect.deleteProperty(window, '__TAURI__');
+    vi.stubGlobal('isTauri', true);
 
     const services = createAppServices({
       dataSource: 'tauri',
@@ -184,7 +171,7 @@ describe('createAppServices', () => {
   });
 
   it('should support mixed service implementations', () => {
-    (window as any).__TAURI__ = { invoke: () => {} };
+    vi.stubGlobal('isTauri', true);
 
     const services = createAppServices({
       dataSource: 'tauri',
@@ -216,7 +203,7 @@ describe('createAppServices', () => {
   });
 
   it('routes each feature key independently to Tauri while the others stay Mock', () => {
-    (window as any).__TAURI__ = { invoke: () => {} };
+    vi.stubGlobal('isTauri', true);
 
     const healthOnly = createAppServices({
       dataSource: 'mock',
@@ -294,7 +281,7 @@ describe('createAppServices', () => {
   });
 
   it('rolls back each single feature key to Mock while the others stay Tauri', () => {
-    (window as any).__TAURI__ = { invoke: () => {} };
+    vi.stubGlobal('isTauri', true);
 
     const healthRolledBack = createAppServices({
       dataSource: 'tauri',
@@ -388,7 +375,7 @@ describe('createAppServices', () => {
   });
 
   it('falls back to Mock implementations when tauri is requested without a Tauri runtime', () => {
-    delete (window as any).__TAURI__;
+    vi.stubGlobal('isTauri', false);
 
     const services = createAppServices({
       dataSource: 'tauri',
@@ -407,7 +394,7 @@ describe('createAppServices', () => {
   });
 
   it('falls back each chat-history Tauri feature independently without a Tauri runtime', () => {
-    delete (window as any).__TAURI__;
+    vi.stubGlobal('isTauri', false);
 
     const conversationCatalogOnly = createAppServices({
       dataSource: 'mock',
@@ -687,7 +674,7 @@ describe('createAppServices', () => {
   });
 
   it('shares one canonical Skill store with ClawHub in Mock, Tauri, and mixed compositions', async () => {
-    (window as any).__TAURI__ = { invoke: () => {} };
+    vi.stubGlobal('isTauri', true);
     const configs = [
       {
         dataSource: 'mock' as const,

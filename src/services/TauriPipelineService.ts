@@ -11,16 +11,15 @@ import type {
   PipelineSummary,
 } from '../domain/pipeline';
 import type {
-  AppendStageEntryIpcArgs,
   CreatePipelineIpcArgs,
   PipelineDetailIpcDto,
   PipelineSummaryIpcDto,
   QueryActivePipelinesIpcArgs,
   QueryPipelineDetailIpcArgs,
-  StartPipelineIpcArgs,
 } from '../adapters/tauri/ipc/pipeline';
 import {
   mapPipelineDetailIpc,
+  mapPipelineSummaryIpc,
   mapPipelineSummaryListIpc,
 } from '../adapters/tauri/mappers/pipelineMapper';
 import { AppError } from '../shared/types';
@@ -68,24 +67,8 @@ export class TauriPipelineService implements PipelineService {
         taskSummary: input.taskSummary,
         stagesSnapshotJson: input.stagesSnapshotJson ?? null,
       };
-      const pipelineId = await invoke<string>('create_pipeline', args);
-      const startArgs: StartPipelineIpcArgs = { pipelineId };
-      await invoke<void>('start_pipeline', startArgs);
-      const appendArgs: AppendStageEntryIpcArgs = {
-        pipelineId,
-        stageId: 'intake',
-        subagentRunId: null,
-        providerId: null,
-        model: null,
-      };
-      await invoke<number>('append_stage_entry', appendArgs);
-
-      const summaries = await this.queryActive(input.cwd);
-      const created = summaries.find((summary) => summary.pipelineId === pipelineId);
-      if (!created) {
-        throw new AppError('IPC_ERROR', `Created pipeline ${pipelineId} was not returned by the active ledger query`);
-      }
-      return created;
+      const response: unknown = await invoke('create_pipeline_with_intake', args);
+      return mapPipelineSummaryIpc(response);
     } catch (error) {
       throw AppError.fromUnknown(error, 'IPC_ERROR');
     }

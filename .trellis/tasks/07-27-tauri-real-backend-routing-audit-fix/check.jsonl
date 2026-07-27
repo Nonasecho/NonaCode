@@ -1,0 +1,12 @@
+{"file":".trellis/spec/backend/index.md","reason":"Full backend quality checklist and gate commands."}
+{"file":".trellis/spec/backend/ipc-convention.md","reason":"Review command compatibility, mapping, transport, and partial capabilities."}
+{"file":".trellis/spec/backend/feature-routing.md","reason":"Review the Tauri v2 availability contract, per-feature routing, and browser fallback."}
+{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Review route/dependency policy and redaction."}
+{"file":".trellis/spec/backend/migration-recovery.md","reason":"Review repair, upgrade, WAL-safe recovery, and no-down claims."}
+{"file":".trellis/spec/backend/compatibility-decisions.md","reason":"Ensure legacy command names/casing and Pipeline capability remain compatible."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Review stale-response and service-replacement guards."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review UI tests, guards, hardcoding, and source boundaries."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review end-to-end data-source coherence and boundary coverage."}
+{"file":".trellis/tasks/07-27-tauri-real-backend-routing-audit-fix/research/completed-backend-audit.md","reason":"Check every verified finding and intentional exclusion."}
+{"file":".trellis/tasks/07-27-tauri-real-backend-routing-audit-fix/research/tauri-v2-runtime-routing.md","reason":"Check the root-cause chain and required Tauri v2 regression shape directly."}
+{"file":".trellis/tasks/07-27-tauri-real-backend-routing-audit-fix/research/validation-strategy.md","reason":"Check complete automated and real-runtime evidence."}

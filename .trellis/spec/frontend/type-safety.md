@@ -109,7 +109,7 @@ Mappers use `as const satisfies readonly T[]` for status arrays (`adapters/tauri
 
 ## `any` / `as` Policy
 
-- **`any`**: zero occurrences in `src` source files — only in two test files (`runtimeConfig.test.ts`, `createAppServices.test.ts`) to poke `window.__TAURI__`. Source is effectively `any`-free.
+- **`any`**: production `src` code is expected to remain `any`-free. Boundary tests may use deliberate casts to attach runtime-only poison fields or malformed payloads that TypeScript contracts intentionally exclude.
 - **`as` casts**: 636 total across 136 files (mostly `.test.ts`). In non-test source the few `as` uses are:
   - `as T` after `validatedMutationInput(...)` returns the broad union (`cronTask.ts:393, 407, 435`) — sound because the validator already checked `action`.
   - `value as WireRecord` after `typeof === 'object'` checks (`validation.ts:17`); `value as T` after `values.includes` (`validation.ts:71`).
@@ -162,7 +162,7 @@ Each form module exports: `create*Form()` (empty default), `edit*Form(source)` (
 
 ## Forbidden Patterns
 
-- **`any`** in source (test files may poke `window.__TAURI__` with `as any`).
+- **`any`** in production source (tests may use deliberate boundary-only casts for malformed runtime shapes).
 - **`as` without a preceding runtime check** that logically narrows the value.
 - **Magic strings** for domain data in UI/mock-adapter layers (enforced by the hardcoding guard — see [quality-guidelines](./quality-guidelines.md)).
 - **snake_case IPC fields in UI** — must be mapped to camelCase domain types first.

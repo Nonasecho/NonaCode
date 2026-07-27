@@ -91,6 +91,40 @@ describe('ProviderModelSettingsController', () => {
     await expect(controller.previewImport({ sourceText: '{}' }, 1)).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 
+  it('keeps preview work for no-op mutations and invalidates it after a revision change', async () => {
+    const retainedPreview = deferred<ProviderModelImportPreview>();
+    const stalePreview = deferred<ProviderModelImportPreview>();
+    const snapshot = createProviderModelSettingsFixture();
+    const service = serviceStub({
+      previewImport: vi.fn()
+        .mockReturnValueOnce(retainedPreview.promise)
+        .mockReturnValueOnce(stalePreview.promise),
+      mutateSettings: vi.fn()
+        .mockResolvedValueOnce(snapshot)
+        .mockResolvedValueOnce({ ...snapshot, revision: 2 }),
+    });
+    const controller = new ProviderModelSettingsController(service);
+    const mutation = {
+      action: 'update-provider' as const,
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      displayName: 'Anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      enabled: true,
+    };
+
+    const retained = controller.previewImport({ sourceText: '{}' }, 1);
+    await expect(controller.mutate(mutation)).resolves.toMatchObject({ revision: 1 });
+    retainedPreview.resolve(previewFixture('preview-retained'));
+    await expect(retained).resolves.toMatchObject({ id: 'preview-retained' });
+
+    const stale = controller.previewImport({ sourceText: '{}' }, 1);
+    await expect(controller.mutate({ ...mutation, displayName: 'Anthropic Updated' }))
+      .resolves.toMatchObject({ revision: 2 });
+    stalePreview.resolve(previewFixture('preview-stale'));
+    await expect(stale).resolves.toBeNull();
+  });
+
   it('drops stale apply completion after cancellation and accepts no-op revisions', async () => {
     const pending = deferred<ProviderModelSettingsSnapshot>();
     const service = serviceStub({ applyImport: vi.fn().mockReturnValue(pending.promise) });

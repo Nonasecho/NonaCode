@@ -23,16 +23,16 @@
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
 - IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`。
-- IPC partial：`pipeline`。当前 create、active/detail query 和 ledger 写入可用；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
-- Platform adapter：`platform` 使用 Tauri dialog plugin 与浏览器 confirm port，不是自定义 Rust command。
+- IPC partial：`pipeline`。当前 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake，active/detail query 和兼容 ledger 写入可用；兼容 `start_pipeline` 对已 dispatched/running 状态幂等且不会降级 running；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
+- Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
 - 其余 32 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数为 35，不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 28 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个。
+- Rust invoke handler 当前注册 29 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
-| `chat-history.sqlite3` | 13 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列 | 会话、消息/搜索、subagent run、pipeline ledger |
+| `chat-history.sqlite3` | 14 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行 | 会话、消息/搜索、subagent run、pipeline ledger |
 | `config.sqlite3` | 2 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model` | 工作区目录和用户配置/catalog aggregates |
 | `memory/memory-index.sqlite3` | 3 | `memory_meta`, `memory_fts`, `memory_fts_tri` | 记忆元数据与全文索引 |
 
@@ -42,7 +42,7 @@
 - 不预占未来 migration 编号。任务开始时读取 `mod.rs`，分配目标数据库的下一空闲连续编号，防止并行路线图长期产生编号冲突。
 - 当前 migration 只有 up path。rollback 指发布前备份、旧数据升级 fixture、兼容读取/feature fallback 和恢复说明，不声称存在 down migration。
 - 不假设跨 SQLite 文件事务。跨库流程必须可重试，并提供补偿或 repair check。
-- Task 0.5.1 已建立 chat v11/config v0/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；它是 test harness，不改变应用启动时迁移行为。
+- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；chat 另有 legacy v13 message FTS 缺列升级回归。它是 test harness，不改变应用启动时迁移行为。
 
 ### 2.3 共享状态边界
 
@@ -59,7 +59,7 @@
 
 ### 2.4 安全能力边界
 
-- `pnpm check:security` 对 Tauri capability files、permissions、direct plugins、CSP 风险、RuntimeConfig feature keys 和高风险 composition implementations 执行 exact allowlist/default-deny 检查，并已接入 `pnpm build`。
+- `pnpm check:security` 对 Tauri capability files、permissions、direct plugins、CSP 风险、RuntimeConfig feature keys 和高风险 composition implementations 执行 exact allowlist/default-deny 检查，并已接入 `pnpm build`；当前 main-window permission set 为 `core:default`、`dialog:allow-message`、`dialog:allow-open`。
 - `csp: null` 与 `core:default` 是显式 accepted risks，不代表安全完成；Task 0.8.1 已于 2026-07-26 完成编译/自动化测试级验证并凭证据将两条风险重新指派给 Task 10.5.1（发布门禁），packaged runtime smoke 由该任务收紧或再处置。
 - FileTree/WorkspaceDocument、SCM/GitReview、Terminal/BackgroundJobs、Tunnel、McpHub/McpServer、Hook/SystemToolSettings 在各自 owner task 通过 prerequisites 与拒绝测试前必须保持 Mock/disabled。
 - `WorkspacePathScope` 提供 canonical root/child prevalidation；真实文件操作仍必须在 syscall 边界处理 TOCTOU、no-follow/create-new、atomic mutation 和跨平台 junction 行为。
@@ -170,7 +170,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 ### Task 0.5.1: Migration Upgrade And Recovery Harness
 
 **目标**：为三库提供可重复的升级、备份和恢复验证。
-**覆盖**：chat-history v12、config v1、memory v3。
+**覆盖**：chat-history v11 -> v14、config v1 -> v2、memory v2 -> v3；另含 legacy v13 message FTS 缺 `cwd_key` 的升级回归。
 **交付物**：旧版本 fixtures、upgrade test helper、备份/恢复说明、cross-DB repair checklist。
 **依赖**：Task 0.2.1
 **验收**：每库可从受支持旧版本升级并保留数据；失败不覆盖原始备份；不声称支持 down migration。

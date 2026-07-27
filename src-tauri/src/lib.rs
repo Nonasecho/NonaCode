@@ -74,6 +74,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             health_check,
             ledger::create_pipeline,
+            ledger::create_pipeline_with_intake,
             ledger::start_pipeline,
             ledger::append_stage_entry,
             ledger::finish_stage_entry,

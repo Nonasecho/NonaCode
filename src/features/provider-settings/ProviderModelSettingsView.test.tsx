@@ -25,6 +25,16 @@ describe('ProviderModelSettingsView', () => {
       onRefresh,
     })} />);
     expect(screen.getByText('没有可用的 Provider 设置')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('Mock fixture');
+  });
+
+  it('uses source-neutral copy for Mock and persisted settings', () => {
+    render(<ProviderModelSettingsView {...props()} />);
+
+    expect(screen.getByText('管理 Provider、Model 与默认模型；实际调用能力以当前运行时为准。')).toBeInTheDocument();
+    expect(screen.getByText('仅记录凭据状态，不保存或回显凭据值。输入内容不会进入返回快照、错误或通知。')).toBeInTheDocument();
+    expect(screen.getByText('维护模型元数据、启用状态与默认选择。')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Mock 状态模拟|当前内存会话|Mock Catalog|临时 Mock|Composer 与发送队列/);
   });
 
   it('submits typed Provider and Model workflows', async () => {

@@ -119,9 +119,12 @@ impl ConversationCatalogStore {
         let rows = stmt
             .query_map(params![cwd_key, limit, offset], read_conversation_summary)
             .context("failed to query workspace conversations")?;
-        let items = rows
+        let items: Vec<ConversationSummaryDto> = rows
             .collect::<rusqlite::Result<Vec<_>>>()
-            .context("failed to read workspace conversation rows")?;
+            .context("failed to read workspace conversation rows")?
+            .into_iter()
+            .map(|summary| project_conversation_summary(summary, workspace_path))
+            .collect();
 
         let active_conversation_id = query_active_conversation(conn, &cwd_key)?;
         let next_offset = offset + items.len() as i64;
@@ -163,7 +166,7 @@ impl ConversationCatalogStore {
         let summary = load_conversation_summary(&tx, conversation_id)?;
         tx.commit()
             .context("failed to commit conversation select transaction")?;
-        Ok(summary)
+        Ok(project_conversation_summary(summary, workspace_path))
     }
 
     pub fn create(
@@ -216,7 +219,7 @@ impl ConversationCatalogStore {
         let summary = load_conversation_summary(&tx, &conversation_id)?;
         tx.commit()
             .context("failed to commit conversation create transaction")?;
-        Ok(summary)
+        Ok(project_conversation_summary(summary, workspace_path))
     }
 
     pub fn rename(
@@ -251,7 +254,7 @@ impl ConversationCatalogStore {
         let summary = load_conversation_summary(&tx, conversation_id)?;
         tx.commit()
             .context("failed to commit conversation rename transaction")?;
-        Ok(summary)
+        Ok(project_conversation_summary(summary, workspace_path))
     }
 
     pub fn set_pinned(
@@ -283,7 +286,7 @@ impl ConversationCatalogStore {
         let summary = load_conversation_summary(&tx, conversation_id)?;
         tx.commit()
             .context("failed to commit conversation pin transaction")?;
-        Ok(summary)
+        Ok(project_conversation_summary(summary, workspace_path))
     }
 
     pub fn set_shared(
@@ -328,7 +331,7 @@ impl ConversationCatalogStore {
         let summary = load_conversation_summary(&tx, conversation_id)?;
         tx.commit()
             .context("failed to commit conversation share transaction")?;
-        Ok(summary)
+        Ok(project_conversation_summary(summary, workspace_path))
     }
 
     pub fn delete(
@@ -493,6 +496,14 @@ fn load_conversation_summary(
         .optional()
         .context("failed to load conversation summary")?
         .ok_or_else(|| conversation_not_found(conversation_id).into())
+}
+
+fn project_conversation_summary(
+    mut summary: ConversationSummaryDto,
+    workspace_path: &str,
+) -> ConversationSummaryDto {
+    summary.workspace_path = workspace_path.to_string();
+    summary
 }
 
 fn read_conversation_summary(row: &Row<'_>) -> rusqlite::Result<ConversationSummaryDto> {
@@ -880,6 +891,30 @@ mod tests {
 
         let result = store.delete(&mut conn, &workspace, &first.id)?;
         assert_eq!(result.active_conversation_id.as_deref(), Some(&*second.id));
+        Ok(())
+    }
+
+    #[test]
+    fn returned_summaries_echo_the_requested_workspace_display_path() -> anyhow::Result<()> {
+        let mut conn = migrated_connection()?;
+        let store = test_store();
+        let workspace = test_workspace("display-path");
+        let stored_alias = format!("{workspace}{}", std::path::MAIN_SEPARATOR);
+        let created = store.create(&mut conn, &stored_alias, Some("Aliased"))?;
+        assert_eq!(created.workspace_path, stored_alias);
+
+        let page = store.list(&conn, &workspace, None, None)?;
+        assert_eq!(page.workspace_path, workspace);
+        assert_eq!(page.items[0].workspace_path, workspace);
+
+        let selected = store.select(&mut conn, &workspace, &created.id)?;
+        assert_eq!(selected.workspace_path, workspace);
+        let renamed = store.rename(&mut conn, &workspace, &created.id, "Renamed")?;
+        assert_eq!(renamed.workspace_path, workspace);
+        let pinned = store.set_pinned(&mut conn, &workspace, &created.id, true)?;
+        assert_eq!(pinned.workspace_path, workspace);
+        let shared = store.set_shared(&mut conn, &workspace, &created.id, true)?;
+        assert_eq!(shared.workspace_path, workspace);
         Ok(())
     }
 

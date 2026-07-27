@@ -100,6 +100,30 @@ describe('Sidebar split layout', () => {
     expect(props.onWorkspaceRemove).toHaveBeenCalledWith(workspaces[1]);
   });
 
+  it('keeps add, refresh, and row pending feedback scoped to their controls', () => {
+    const { props, rerender } = renderSidebar({ mutation: '__add__', interactionDisabled: true });
+    const add = screen.getByRole('button', { name: '添加工作空间' });
+    const refresh = screen.getByRole('button', { name: '刷新工作空间' });
+    const active = screen.getByRole('button', { name: 'NonaCode：/mock/workspace' });
+    const history = screen.getByRole('button', {
+      name: 'Default Project：/home/user/projects/default-project',
+    });
+
+    expect(add).toHaveAttribute('aria-busy', 'true');
+    expect(refresh).toHaveAttribute('aria-busy', 'false');
+    expect(active).toHaveAttribute('aria-busy', 'false');
+
+    rerender(<Sidebar {...props} mutation="__refresh__" />);
+    expect(add).toHaveAttribute('aria-busy', 'false');
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+
+    rerender(<Sidebar {...props} mutation={workspaces[1].path} />);
+    expect(add).toHaveAttribute('aria-busy', 'false');
+    expect(refresh).toHaveAttribute('aria-busy', 'false');
+    expect(active).toHaveAttribute('aria-busy', 'false');
+    expect(history).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('exposes an accessible split separator and supports keyboard resizing', () => {
     renderSidebar();
     const separator = screen.getByRole('separator', { name: '调整工作空间与会话高度' });

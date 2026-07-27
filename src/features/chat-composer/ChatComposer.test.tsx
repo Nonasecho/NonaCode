@@ -97,6 +97,7 @@ function ComposerHarness({
   queueController,
   onQueued,
   configurationVersion = 0,
+  runtimeAvailable = true,
 }: {
   controller: ChatComposerController;
   conversationId: string | null;
@@ -109,6 +110,7 @@ function ComposerHarness({
   queueController?: ChatTurnQueueController;
   onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
   configurationVersion?: number;
+  runtimeAvailable?: boolean;
 }) {
   const [draft, setDraft] = useState('');
   return (
@@ -119,6 +121,7 @@ function ComposerHarness({
       workspacePath={activeWorkspacePath}
       conversationId={conversationId}
       draft={draft}
+      runtimeAvailable={runtimeAvailable}
       disabled={false}
       responseActive={responseActive}
       responseStopping={responseStopping}
@@ -133,6 +136,25 @@ function ComposerHarness({
 }
 
 describe('ChatComposer', () => {
+  it('does not load or mutate Mock chat state when the chat runtime is unavailable', () => {
+    const service = createService();
+    const controller = new ChatComposerController(service);
+
+    render(
+      <ComposerHarness
+        controller={controller}
+        conversationId="conversation-1"
+        runtimeAvailable={false}
+      />,
+    );
+
+    expect(service.loadConfiguration).not.toHaveBeenCalled();
+    expect(service.sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: '消息内容' })).toBeDisabled();
+    expect(screen.getByPlaceholderText('当前后端暂不支持发送消息')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('消息写入服务尚未开放');
+  });
+
   it('shows loading, retries configuration failure, and disables missing scope', async () => {
     const service = createService({
       loadConfiguration: vi.fn()

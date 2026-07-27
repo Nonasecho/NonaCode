@@ -42,6 +42,7 @@ The gate reads Tauri config/capability/package JSON with `JSON.parse`, direct Ru
 `security-capability-policy.json` must contain:
 
 - `version` and `tauri.capabilities` with exact file, identifier, window, and permission sets.
+- The current main-window permission set is exactly `core:default`, `dialog:allow-message`, and `dialog:allow-open`; dialog `confirm()` uses the non-deprecated message command permission.
 - Exact `javascriptDependencies`, `rustDependencies`, `runtimeFeatureKeys`, and `compositionImports`.
 - `forbiddenPermissionPrefixes`, `forbiddenPluginNames`, CSP expected state, and permission-to-risk mappings.
 - Each `acceptedRisks[id]` with non-empty `ownerTask`, `reason`, and measurable `removalCondition`.
@@ -110,7 +111,7 @@ Policy metadata never enables a service. Until prerequisites and named denial ev
 - Temporary-repo fixtures: assert non-zero status and the exact rule for wildcard, each fs/shell/http permission and plugin, object permission, npm alias, remote URL, unreviewed field, CSP/risk drift, runtime route/import drift, and non-Mock composition.
 - Path scope unit tests: assert canonical in-root success; relative/outside/traversal/root/kind/name/conflict rejection; platform-supported symlink/junction escape; not-found and permission/I/O classification at the first real consumer; operation-bound race/no-follow behavior when mutation is introduced.
 - Error helper/unit boundary tests: assert allowlisted safe `AppError` messages display on ordinary surfaces; native/string/object/proxy and token/credential/header/payload/command/path-like messages return the fixed fallback; secret-bearing surfaces reject message/context passthrough even for an otherwise displayable code and strip undeclared request properties.
-- Integration checks: assert the command count, RuntimeConfig keys, service slots, Mock composition, contract verifier, roadmap verifier, TypeScript build/tests, and Rust fmt/clippy/tests remain green.
+- Integration checks: assert the current `tauri::generate_handler!` command inventory, RuntimeConfig keys, service slots, Mock composition, contract verifier, roadmap verifier, TypeScript build/tests, and Rust fmt/clippy/tests remain green.
 
 ### 7. Wrong vs Correct
 

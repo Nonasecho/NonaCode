@@ -10,8 +10,8 @@ NonaCode owns three independent databases:
 
 | Logical id | Relative path | Task 0.5.1 fixture | Current version |
 |---|---|---:|---:|
-| `chat_history` | `chat-history.sqlite3` | 11 | 13 |
-| `config` | `config.sqlite3` | 0 | 1 |
+| `chat_history` | `chat-history.sqlite3` | 11 | 14 |
+| `config` | `config.sqlite3` | 1 | 2 |
 | `memory_index` | `memory/memory-index.sqlite3` | 2 | 3 |
 
 Task 0.5.1 provides a test-only executable harness in `src-tauri/src/db/recovery.rs`. It does not enable automatic startup backup, a user-facing restore command, or a cross-database transaction.
@@ -43,7 +43,7 @@ Fixture contract:
 
 - The previous supported version is the required compatibility boundary unless a product requirement names older versions. Never infer that every historical version remains supported.
 - Fixtures are built programmatically from registered migrations. Do not commit `.sqlite3`, `-wal`, or `-shm` files.
-- Chat v11 and memory v2 contain representative rows. Config v0 is the clean pre-schema state because config v1 is the first schema.
+- Chat v11, config v1, and memory v2 contain representative rows. The config v1 fixture includes workspace catalog/state rows so the v2 upgrade proves they survive while Provider/Model Settings tables and seeded state are added.
 - Upgrade assertions cover representative data, new indexes/constraints/FTS behavior, and exact `PRAGMA user_version`.
 
 Snapshot contract:
@@ -86,7 +86,8 @@ Atomicity contract:
 
 ### 6. Tests Required
 
-- Fixture upgrade: chat v11 -> v13 preserves chat/pipeline rows, creates both `cwd_key` indexes, and applies the v13 `preview`/`unread_count` defaults plus `chatHistoryActiveConversation`; config v0 -> v1 enforces constraints and accepts a valid workspace; memory v2 -> v3 preserves metadata/FTS and supports trigram MATCH.
+- Fixture upgrade: chat v11 -> v14 preserves chat/pipeline/message-FTS rows, creates both `cwd_key` indexes, applies the v13 `preview`/`unread_count` defaults plus `chatHistoryActiveConversation`, and guarantees `chatHistoryMessageFts.cwd_key`; config v1 -> v2 preserves workspace rows and adds valid seeded Provider/Model Settings state; memory v2 -> v3 preserves metadata/FTS and supports trigram MATCH.
+- Legacy schema repair: a v13 database whose message FTS predates the `cwd_key` column upgrades transactionally to v14, preserving FTS `rowid` and content; workspace initialization then recomputes normalized keys and makes the row searchable.
 - WAL snapshot: a committed WAL-resident chat row survives backup and restore while its writer remains open.
 - Publication: final/staging conflicts preserve sentinels; deterministic backup and restore failpoints remove helper-created staging and publish no final target.
 - Partial startup: unknown memory version causes chat/config to reach latest before failure; the pre-failure backup retains original read-only versions and main-file bytes.

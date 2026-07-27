@@ -276,7 +276,9 @@ impl ProviderModelSettingsStore {
                 .context("commit provider settings mutation transaction")?;
             Ok(next)
         })?;
-        previews.clear();
+        if snapshot.revision != expected_revision {
+            previews.clear();
+        }
         Ok(snapshot)
     }
 
@@ -1650,6 +1652,61 @@ mod tests {
             },
         )?;
         assert_eq!(no_op.revision, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn semantic_no_op_mutation_retains_applicable_preview() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let preview = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [{
+                        "id": "retained-provider",
+                        "kind": "custom",
+                        "displayName": "Retained Provider",
+                        "baseUrl": "https://retained.example.test/v1",
+                        "enabled": true,
+                        "models": [{
+                            "id": "retained-model",
+                            "label": "Retained Model",
+                            "description": "Retained preview model",
+                            "enabled": true
+                        }]
+                    }]
+                })
+                .to_string(),
+            },
+        )?;
+        assert!(preview.can_apply);
+        assert!(preview.has_changes);
+
+        let no_op = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                display_name: "Anthropic".to_owned(),
+                base_url: "https://api.anthropic.com".to_owned(),
+                enabled: true,
+            },
+        )?;
+        assert_eq!(no_op.revision, 1);
+
+        let applied = fixture.store.apply_import(
+            &fixture.db,
+            ApplyProviderModelImportInput {
+                preview_id: preview.id,
+                expected_revision: 1,
+            },
+        )?;
+        assert_eq!(applied.revision, 2);
+        assert!(applied
+            .providers
+            .iter()
+            .any(|provider| provider.id == "retained-provider"));
         Ok(())
     }
 

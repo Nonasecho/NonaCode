@@ -47,13 +47,15 @@ export class ProviderModelSettingsController {
     const inputError = providerModelMutationValidationError(input);
     if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
     const epoch = ++this.mutationEpoch;
-    this.previewEpoch += 1;
-    this.applyEpoch += 1;
     try {
       const snapshot = await this.service.mutateSettings(input);
       if (epoch !== this.mutationEpoch) return null;
       validateSnapshot(snapshot);
       validateResultRevision(snapshot.revision, input.expectedRevision);
+      if (snapshot.revision !== input.expectedRevision) {
+        this.previewEpoch += 1;
+        this.applyEpoch += 1;
+      }
       return cloneProviderModelSettingsSnapshot(snapshot);
     } catch (error) {
       if (epoch !== this.mutationEpoch) return null;

@@ -192,7 +192,12 @@ impl HistorySearchStore {
              AND chatHistoryMessageFts.cwd_key = ? \
              AND chatHistoryMessageFts.role = 'user' \
              AND chatHistoryMessageFts.conversation_id = ? \
-             ORDER BY rank \
+             ORDER BY rank, \
+                      chatHistoryMessageFts.created_at DESC, \
+                      chatHistoryMessageFts.conversation_id ASC, \
+                      chatHistoryMessageFts.segment_index ASC, \
+                      chatHistoryMessageFts.message_index ASC, \
+                      chatHistoryMessageFts.message_id ASC \
              LIMIT ? OFFSET ?"
         } else {
             "SELECT \
@@ -209,7 +214,12 @@ impl HistorySearchStore {
              WHERE chatHistoryMessageFts MATCH ? \
              AND chatHistoryMessageFts.cwd_key = ? \
              AND chatHistoryMessageFts.role = 'user' \
-             ORDER BY rank \
+             ORDER BY rank, \
+                      chatHistoryMessageFts.created_at DESC, \
+                      chatHistoryMessageFts.conversation_id ASC, \
+                      chatHistoryMessageFts.segment_index ASC, \
+                      chatHistoryMessageFts.message_index ASC, \
+                      chatHistoryMessageFts.message_id ASC \
              LIMIT ? OFFSET ?"
         };
 
@@ -437,27 +447,33 @@ fn persisted_message_sequence(
 fn parse_snippet(raw: &str) -> HistorySearchSnippetDto {
     let start_tag = "<mark>";
     let end_tag = "</mark>";
-
-    let match_start = raw.find(start_tag).unwrap_or_default();
-
-    let match_end = if let Some(start_pos) = raw.find(start_tag) {
-        let after_start = start_pos + start_tag.len();
-        if let Some(end_pos) = raw[after_start..].find(end_tag) {
-            after_start + end_pos
-        } else {
-            raw.len()
-        }
-    } else {
-        0
+    let text = strip_snippet_tags(raw);
+    let Some(start_pos) = raw.find(start_tag) else {
+        return HistorySearchSnippetDto {
+            text,
+            match_start: 0,
+            match_end: 0,
+        };
     };
-
-    let text = raw.replace(start_tag, "").replace(end_tag, "");
+    let after_start = start_pos + start_tag.len();
+    let end_pos = raw[after_start..]
+        .find(end_tag)
+        .map(|relative| after_start + relative)
+        .unwrap_or(raw.len());
+    let prefix = strip_snippet_tags(&raw[..start_pos]);
+    let matched = strip_snippet_tags(&raw[after_start..end_pos]);
+    let match_start = prefix.encode_utf16().count() as i64;
+    let match_end = match_start + matched.encode_utf16().count() as i64;
 
     HistorySearchSnippetDto {
         text,
-        match_start: match_start as i64,
-        match_end: match_end as i64,
+        match_start,
+        match_end,
     }
+}
+
+fn strip_snippet_tags(value: &str) -> String {
+    value.replace("<mark>", "").replace("</mark>", "")
 }
 
 #[cfg(test)]
@@ -531,6 +547,21 @@ mod tests {
         .unwrap();
 
         Arc::new(Mutex::new(conn))
+    }
+
+    #[test]
+    fn snippet_offsets_use_tag_free_utf16_code_units() {
+        for (raw, text, match_start, match_end) in [
+            ("Hello <mark>world</mark>", "Hello world", 6, 11),
+            ("前缀<mark>世界</mark>后", "前缀世界后", 2, 4),
+            ("A😀<mark>rocket</mark>", "A😀rocket", 3, 9),
+            ("A <mark>😀</mark> B", "A 😀 B", 2, 4),
+        ] {
+            let snippet = parse_snippet(raw);
+            assert_eq!(snippet.text, text);
+            assert_eq!(snippet.match_start, match_start);
+            assert_eq!(snippet.match_end, match_end);
+        }
     }
 
     #[test]
@@ -795,6 +826,16 @@ mod tests {
         assert_eq!(page3.items.len(), 1);
         assert_eq!(page3.total, 5);
         assert_eq!(page3.next_cursor, None);
+        assert_eq!(
+            page1
+                .items
+                .iter()
+                .chain(page2.items.iter())
+                .chain(page3.items.iter())
+                .map(|item| item.message_id.as_str())
+                .collect::<Vec<_>>(),
+            ["msg0", "msg1", "msg2", "msg3", "msg4"],
+        );
     }
 
     #[test]

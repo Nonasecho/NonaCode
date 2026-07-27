@@ -7,6 +7,13 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, DatabaseName, OpenFlags};
 
 use super::{migrations, AppDatabase};
+use crate::services::{
+    history_search::store::HistorySearchStore,
+    workspace::{
+        path::{normalize_observed_path, validate_selected_directory, WorkspacePathIdentity},
+        store::WorkspaceStore,
+    },
+};
 
 const CHAT_HISTORY_PATH: &str = "chat-history.sqlite3";
 const CONFIG_PATH: &str = "config.sqlite3";
@@ -42,6 +49,15 @@ const DATABASES: [DatabaseDescriptor; 3] = [
 
 fn create_supported_fixture(data_dir: &Path) -> Result<DatabaseVersions> {
     fs::create_dir_all(data_dir.join("memory")).context("create fixture database layout")?;
+    let workspace_dir = data_dir.join("fixture-workspace");
+    fs::create_dir_all(&workspace_dir).context("create fixture workspace directory")?;
+    let workspace_dir =
+        fs::canonicalize(workspace_dir).context("canonicalize fixture workspace directory")?;
+    let fixture_workspace = validate_selected_directory(
+        workspace_dir
+            .to_str()
+            .context("fixture workspace path must be valid UTF-8")?,
+    )?;
 
     let mut chat_history =
         Connection::open(data_dir.join(CHAT_HISTORY_PATH)).context("open chat history fixture")?;
@@ -61,7 +77,7 @@ fn create_supported_fixture(data_dir: &Path) -> Result<DatabaseVersions> {
                 "Fixture conversation",
                 "fixture-provider",
                 "fixture-model",
-                "fixture-workspace",
+                fixture_workspace.path.as_str(),
                 "2026-07-26T00:00:00Z"
             ],
         )
@@ -73,13 +89,28 @@ fn create_supported_fixture(data_dir: &Path) -> Result<DatabaseVersions> {
             ) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 "fixture-pipeline",
-                "fixture-workspace",
+                fixture_workspace.path.as_str(),
                 "Fixture pipeline",
                 "running",
                 "2026-07-26T00:00:00Z"
             ],
         )
         .context("seed pipeline ledger fixture")?;
+    chat_history
+        .execute(
+            "INSERT INTO chatHistoryMessageFts (
+                conversation_id, segment_index, segment_id, message_index, message_id,
+                role, title, cwd, body, created_at, updated_at
+             ) VALUES (?1, 0, 'fixture-segment', 0, 'fixture-message', 'user', ?2, ?3,
+                       'chat recovery sentinel', ?4, ?4)",
+            params![
+                "fixture-conversation",
+                "Fixture conversation",
+                fixture_workspace.path.as_str(),
+                "2026-07-26T00:00:00Z"
+            ],
+        )
+        .context("seed chat history FTS fixture")?;
 
     let mut config =
         Connection::open(data_dir.join(CONFIG_PATH)).context("open config v1 fixture")?;
@@ -97,8 +128,8 @@ fn create_supported_fixture(data_dir: &Path) -> Result<DatabaseVersions> {
             params![
                 "fixture-workspace",
                 "Fixture workspace",
-                "fixture-workspace",
-                "fixture-workspace-key",
+                fixture_workspace.path.as_str(),
+                fixture_workspace.path_key.as_str(),
                 "2026-07-26T00:00:00Z"
             ],
         )
@@ -288,6 +319,21 @@ fn sqlite_sidecar_path(database_path: &Path, suffix: &str) -> PathBuf {
 }
 
 fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
+    let fixture_workspace = fixture_workspace_identity(database)?;
+    let active_before_workspace_reconciliation: String = database.with_config(|connection| {
+        connection
+            .query_row(
+                "SELECT active_workspace_id FROM workspace_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .context("read pre-reconciliation active workspace")
+    })?;
+    if active_before_workspace_reconciliation != "fixture-workspace" {
+        bail!("config migration did not preserve the active workspace selection");
+    }
+    WorkspaceStore::new(database.data_dir()).initialize(database)?;
+
     database.with_chat_history(|connection| {
         let conversation_count: i64 = connection.query_row(
             "SELECT COUNT(*) FROM chatHistory WHERE id = 'fixture-conversation'",
@@ -299,8 +345,38 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             [],
             |row| row.get(0),
         )?;
-        if conversation_count != 1 || pipeline_count != 1 {
+        let fts_count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM chatHistoryMessageFts
+             WHERE message_id = 'fixture-message' AND body MATCH 'recovery'",
+            [],
+            |row| row.get(0),
+        )?;
+        if conversation_count != 1 || pipeline_count != 1 || fts_count != 1 {
             bail!("chat history upgrade did not preserve fixture rows");
+        }
+        if !column_exists(connection, "chatHistoryMessageFts", "cwd_key")? {
+            bail!("chat history upgrade did not create the message FTS workspace key");
+        }
+        let conversation_key: String = connection.query_row(
+            "SELECT cwd_key FROM chatHistory WHERE id = 'fixture-conversation'",
+            [],
+            |row| row.get(0),
+        )?;
+        let pipeline_key: String = connection.query_row(
+            "SELECT cwd_key FROM pipeline_ledger WHERE pipeline_id = 'fixture-pipeline'",
+            [],
+            |row| row.get(0),
+        )?;
+        let message_key: String = connection.query_row(
+            "SELECT cwd_key FROM chatHistoryMessageFts WHERE message_id = 'fixture-message'",
+            [],
+            |row| row.get(0),
+        )?;
+        if conversation_key != fixture_workspace.path_key
+            || pipeline_key != fixture_workspace.path_key
+            || message_key != fixture_workspace.path_key
+        {
+            bail!("workspace initialization did not reconcile fixture workspace keys");
         }
         for index in [
             "idx_chatHistory_cwd_key_updated_at",
@@ -312,6 +388,20 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
         }
         Ok(())
     })?;
+
+    let search = HistorySearchStore::new(database.chat_history_conn()).search(
+        &fixture_workspace.path,
+        "recovery",
+        None,
+        None,
+        None,
+    )?;
+    if search.total != 1
+        || search.items.len() != 1
+        || search.items[0].message_id != "fixture-message"
+    {
+        bail!("history search did not find the reconciled fixture message");
+    }
 
     database.with_memory_index(|connection| {
         let metadata_count: i64 = connection.query_row(
@@ -400,8 +490,13 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             [],
             |row| row.get(0),
         )?;
+        let expected_active_workspace_id = if Path::new(&fixture_workspace.path).is_dir() {
+            "fixture-workspace"
+        } else {
+            "default-project"
+        };
         if workspace_count != 1
-            || active_workspace_id != "fixture-workspace"
+            || active_workspace_id != expected_active_workspace_id
             || revision != 1
             || default_model_id != "claude-sonnet"
             || default_enabled != 1
@@ -410,6 +505,19 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
         }
         Ok(())
     })
+}
+
+fn fixture_workspace_identity(database: &AppDatabase) -> Result<WorkspacePathIdentity> {
+    let path = database.with_config(|connection| {
+        connection
+            .query_row(
+                "SELECT path FROM workspace_project WHERE id = 'fixture-workspace'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .context("read fixture workspace path")
+    })?;
+    normalize_observed_path(&path)
 }
 
 fn index_exists(connection: &Connection, index: &str) -> Result<bool> {
@@ -438,6 +546,14 @@ fn table_exists(connection: &Connection, table: &str) -> Result<bool> {
         .context("inspect migration table evidence")
 }
 
+fn column_exists(connection: &Connection, table: &str, column: &str) -> Result<bool> {
+    let sql = format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1");
+    connection
+        .query_row(&sql, params![column], |row| row.get::<_, i64>(0))
+        .map(|count| count == 1)
+        .context("inspect migration column evidence")
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -459,7 +575,7 @@ mod tests {
         memory_index: 2,
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
-        chat_history: 13,
+        chat_history: 14,
         config: 2,
         memory_index: 3,
     };
@@ -487,6 +603,9 @@ mod tests {
         create_supported_fixture(&data_dir)?;
 
         let chat_path = data_dir.join(CHAT_HISTORY_PATH);
+        let fixture_workspace = fs::canonicalize(data_dir.join("fixture-workspace"))?
+            .to_string_lossy()
+            .into_owned();
         let writer = Connection::open(&chat_path)?;
         writer.pragma_update(None, "journal_mode", "WAL")?;
         writer.pragma_update(None, "wal_autocheckpoint", 0)?;
@@ -499,7 +618,7 @@ mod tests {
                 "WAL sentinel",
                 "fixture-provider",
                 "fixture-model",
-                "fixture-workspace",
+                fixture_workspace,
                 "2026-07-26T00:00:00Z"
             ],
         )?;
@@ -520,6 +639,7 @@ mod tests {
         assert_eq!(sentinel_count, 1);
         drop(restored);
         drop(writer);
+        fs::remove_dir_all(&data_dir)?;
 
         let database = AppDatabase::open_at(restore_dir.clone())?;
         assert_upgraded_data(&database)?;
@@ -599,7 +719,7 @@ mod tests {
         assert_eq!(
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
-                chat_history: 13,
+                chat_history: 14,
                 config: 2,
                 memory_index: 4,
             }
@@ -608,6 +728,7 @@ mod tests {
         assert_eq!(snapshot_main_file_bytes(&backup_dir)?, backup_bytes);
 
         assert_eq!(restore_backup_set(&backup_dir, &restore_dir)?, SUPPORTED);
+        fs::remove_dir_all(&data_dir)?;
         let restored = AppDatabase::open_at(restore_dir.clone())?;
         assert_upgraded_data(&restored)?;
         drop(restored);

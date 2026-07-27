@@ -1,4 +1,4 @@
-import { open } from '@tauri-apps/plugin-dialog';
+import { confirm as confirmDialog, open } from '@tauri-apps/plugin-dialog';
 import type { ConfirmPort, DirectoryPort, PlatformPort } from '../contracts/PlatformPort';
 
 class TauriDirectoryPort implements DirectoryPort {
@@ -13,7 +13,7 @@ class TauriDirectoryPort implements DirectoryPort {
 
 class TauriConfirmPort implements ConfirmPort {
   async confirm(message: string): Promise<boolean> {
-    return window.confirm(message);
+    return confirmDialog(message);
   }
 }
 

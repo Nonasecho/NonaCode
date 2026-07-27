@@ -203,7 +203,13 @@ interface WorkspaceDocumentDraft {
   baseRevision: number;
 }
 
-export function AppShell({ services }: { services: AppServices }) {
+export function AppShell({
+  services,
+  chatRuntimeAvailable = true,
+}: {
+  services: AppServices;
+  chatRuntimeAvailable?: boolean;
+}) {
   const [activeView, setActiveView] = useState<AppView>('workbench');
   const [activeMcpSection, setActiveMcpSection] = useState<McpWorkspaceSection>('hub');
   const [activeSkillsSection, setActiveSkillsSection] = useState<SkillsWorkspaceSection>('library');
@@ -572,12 +578,14 @@ export function AppShell({ services }: { services: AppServices }) {
     setProviderSettingsMutationPending(true);
     setProviderSettingsMutationError(null);
     setProviderSettingsMutationRetryInput(null);
-    setProviderSettingsImportPreview(null);
     setProviderSettingsImportError(null);
     try {
       const snapshot = await providerModelSettingsController.mutate(input);
       if (snapshot === null || providerSettingsMutationTokenRef.current !== token) return false;
       applyProviderSettingsSnapshot(snapshot);
+      if (snapshot.revision !== input.expectedRevision) {
+        setProviderSettingsImportPreview(null);
+      }
       return true;
     } catch (cause) {
       if (providerSettingsMutationTokenRef.current === token) {
@@ -1793,13 +1801,20 @@ export function AppShell({ services }: { services: AppServices }) {
   }, [followChatContextScope, isCurrentChatScope, loadChatContextScope, runChatContextCompaction]);
 
   useEffect(() => {
+    let current = true;
+    setHealth(null);
+    setError(null);
     services.health
       .check()
       .then((status) => {
+        if (!current) return;
         setHealth(status);
         setError(null);
       })
-      .catch((err) => setError(String(err)));
+      .catch((cause) => {
+        if (current) setError(safeErrorMessage(cause, '无法检查本地服务', []));
+      });
+    return () => { current = false; };
   }, [services.health]);
 
   useEffect(() => {
@@ -1841,10 +1856,11 @@ export function AppShell({ services }: { services: AppServices }) {
     conversationController.setActiveWorkspacePath(nextActive?.path ?? null);
     historySearchController.setActiveWorkspacePath(nextActive?.path ?? null);
     chatTranscriptController.setActiveScope(nextActive?.path ?? null, null);
-    chatStreamingController.setActiveScope(nextActive?.path ?? null, null);
-    chatToolApprovalController.setActiveScope(nextActive?.path ?? null, null);
-    chatTurnQueueController.setActiveScope(nextActive?.path ?? null, null);
-    chatContextController.setActiveScope(nextActive?.path ?? null, null);
+    const chatRuntimeWorkspacePath = chatRuntimeAvailable ? nextActive?.path ?? null : null;
+    chatStreamingController.setActiveScope(chatRuntimeWorkspacePath, null);
+    chatToolApprovalController.setActiveScope(chatRuntimeWorkspacePath, null);
+    chatTurnQueueController.setActiveScope(chatRuntimeWorkspacePath, null);
+    chatContextController.setActiveScope(chatRuntimeWorkspacePath, null);
     fileTreeController.setActiveWorkspacePath(nextActive?.status === 'available' ? nextActive.path : null);
     workspaceDocumentController.setActiveSelection(
       nextActive?.status === 'available' ? nextActive.path : null,
@@ -1898,7 +1914,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [cancelExecutionCoordinationWork, cancelStageWorkflowWork, chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, executionCoordinationController, fileTreeController, historySearchController, pipelineController, stageWorkflowController, workspaceDocumentController]);
+  }, [cancelExecutionCoordinationWork, cancelStageWorkflowWork, chatContextController, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, clearGitProjection, clearPipelineLifecycleProjection, conversationController, executionCoordinationController, fileTreeController, historySearchController, pipelineController, stageWorkflowController, workspaceDocumentController]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -1926,16 +1942,22 @@ export function AppShell({ services }: { services: AppServices }) {
   useEffect(() => {
     const workspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
     const conversationId = workspacePath ? activeConversation?.id ?? null : null;
-    activeConversationIdRef.current = conversationId;
-    chatStreamingController.setActiveScope(workspacePath, conversationId);
-    chatToolApprovalController.setActiveScope(workspacePath, conversationId);
-    chatTurnQueueController.setActiveScope(workspacePath, conversationId);
-    chatContextController.setActiveScope(workspacePath, conversationId);
+    const runtimeWorkspacePath = chatRuntimeAvailable ? workspacePath : null;
+    const runtimeConversationId = chatRuntimeAvailable ? conversationId : null;
+    activeConversationIdRef.current = runtimeConversationId;
+    chatStreamingController.setActiveScope(runtimeWorkspacePath, runtimeConversationId);
+    chatToolApprovalController.setActiveScope(runtimeWorkspacePath, runtimeConversationId);
+    chatTurnQueueController.setActiveScope(runtimeWorkspacePath, runtimeConversationId);
+    chatContextController.setActiveScope(runtimeWorkspacePath, runtimeConversationId);
+    if (!chatRuntimeAvailable) {
+      queueDrainScopesRef.current.clear();
+      contextCompactionScopesRef.current.clear();
+    }
     setLiveAssistantMessage(null);
     setResponseActive(Boolean(
-      workspacePath &&
-      conversationId &&
-      queueDrainScopesRef.current.has(chatComposerScopeKey(workspacePath, conversationId))
+      runtimeWorkspacePath &&
+      runtimeConversationId &&
+      queueDrainScopesRef.current.has(chatComposerScopeKey(runtimeWorkspacePath, runtimeConversationId))
     ));
     setResponseStopping(false);
     setAssistantActionMessageId(null);
@@ -1947,7 +1969,7 @@ export function AppShell({ services }: { services: AppServices }) {
     setChatContextActionPending(false);
     setChatStreamingError(null);
 
-    if (!workspacePath || !conversationId) return;
+    if (!chatRuntimeAvailable || !workspacePath || !conversationId) return;
     const scope = chatComposerScopeInput(workspacePath, conversationId);
     void loadChatContextScope(workspacePath, conversationId).then((state) => {
       if (state?.status === 'compacting' && isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
@@ -2008,7 +2030,7 @@ export function AppShell({ services }: { services: AppServices }) {
         setChatStreamingError(String(cause));
       }
     });
-  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatContextController, chatStreamingController, chatToolApprovalController, chatTurnQueueController, ensureChatContextReady, followChatContextScope, loadChatContextScope]);
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatContextController, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, ensureChatContextReady, followChatContextScope, loadChatContextScope]);
 
   const refreshConversations = useCallback(async (workspacePath: string, cursor?: string | null) => {
     const loadingMore = cursor !== undefined && cursor !== null;
@@ -2656,7 +2678,7 @@ export function AppShell({ services }: { services: AppServices }) {
         setWorkspaceMutation(null);
       }
     }
-  }, [applyWorkspaceCatalog, services.workspace, workspaceLoading]);
+  }, [applyWorkspaceCatalog, services.platform.directory, services.workspace, workspaceLoading]);
 
   const refreshWorkspaces = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -2750,7 +2772,7 @@ export function AppShell({ services }: { services: AppServices }) {
         }
       }
     },
-    [applyWorkspaceCatalog, services.workspace, workspaceLoading],
+    [applyWorkspaceCatalog, services.platform.confirm, services.workspace, workspaceLoading],
   );
 
   const runConversationMutation = useCallback(
@@ -3509,7 +3531,7 @@ export function AppShell({ services }: { services: AppServices }) {
               {locatedHistorySegment ? (
                 <LocatedHistorySegment
                   segment={locatedHistorySegment}
-                  queueVisible={Boolean(queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused))}
+                  queueVisible={Boolean(chatRuntimeAvailable && queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused))}
                   onClose={() => setLocatedHistorySegment(null)}
                 />
               ) : activeWorkspace?.status === 'available' && activeConversation ? (
@@ -3522,10 +3544,10 @@ export function AppShell({ services }: { services: AppServices }) {
                   liveMessage={liveAssistantMessage}
                   assistantActionMessageId={assistantActionMessageId}
                   toolActionCallId={toolActionCallId}
-                  queueVisible={Boolean(queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused))}
-                  checkpoints={chatContextState?.checkpoints ?? []}
-                  onRetryAssistant={retryAssistantResponse}
-                  onToolDecision={decideToolCall}
+                  queueVisible={Boolean(chatRuntimeAvailable && queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused))}
+                  checkpoints={chatRuntimeAvailable ? chatContextState?.checkpoints ?? [] : []}
+                  onRetryAssistant={chatRuntimeAvailable ? retryAssistantResponse : undefined}
+                  onToolDecision={chatRuntimeAvailable ? decideToolCall : undefined}
                 />
               ) : (
                 <WorkspaceWelcome rightCollapsed={toolDock.snapshot.collapsed} quickActions={quickActions} onQuickAction={updateComposerDraft} />
@@ -3537,6 +3559,7 @@ export function AppShell({ services }: { services: AppServices }) {
                 workspacePath={activeWorkspace?.status === 'available' ? activeWorkspace.path : null}
                 conversationId={activeConversation?.id ?? null}
                 draft={composerDraft}
+                runtimeAvailable={chatRuntimeAvailable}
                 disabled={
                   workspaceLoading ||
                   workspaceMutation !== null ||

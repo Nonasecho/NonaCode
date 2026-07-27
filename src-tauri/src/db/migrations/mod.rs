@@ -1,4 +1,69 @@
-use rusqlite_migration::{Migrations, M};
+use rusqlite::{OptionalExtension, Transaction};
+use rusqlite_migration::{HookError, HookResult, Migrations, M};
+
+const CURRENT_MESSAGE_FTS_COLUMNS: &[&str] = &[
+    "conversation_id",
+    "segment_index",
+    "segment_id",
+    "message_index",
+    "message_id",
+    "role",
+    "title",
+    "cwd",
+    "cwd_key",
+    "body",
+    "created_at",
+    "updated_at",
+];
+
+const LEGACY_MESSAGE_FTS_COLUMNS: &[&str] = &[
+    "conversation_id",
+    "segment_index",
+    "segment_id",
+    "message_index",
+    "message_id",
+    "role",
+    "title",
+    "cwd",
+    "body",
+    "created_at",
+    "updated_at",
+];
+
+const CURRENT_MESSAGE_FTS_SCHEMA_SQL: &str = "
+    CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+        conversation_id UNINDEXED,
+        segment_index UNINDEXED,
+        segment_id UNINDEXED,
+        message_index UNINDEXED,
+        message_id UNINDEXED,
+        role UNINDEXED,
+        title,
+        cwd,
+        cwd_key UNINDEXED,
+        body,
+        created_at UNINDEXED,
+        updated_at UNINDEXED,
+        tokenize='trigram'
+    )
+";
+
+const LEGACY_MESSAGE_FTS_SCHEMA_SQL: &str = "
+    CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+        conversation_id UNINDEXED,
+        segment_index UNINDEXED,
+        segment_id UNINDEXED,
+        message_index UNINDEXED,
+        message_id UNINDEXED,
+        role UNINDEXED,
+        title,
+        cwd,
+        body,
+        created_at UNINDEXED,
+        updated_at UNINDEXED,
+        tokenize='trigram'
+    )
+";
 
 pub fn chat_history_migrations() -> Migrations<'static> {
     Migrations::new(vec![
@@ -15,7 +80,103 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         M::up(include_str!("chat_history/011_pipeline_ledger_entry.sql")),
         M::up(include_str!("chat_history/012_workspace_cwd_key.sql")),
         M::up(include_str!("chat_history/013_conversation_catalog.sql")),
+        M::up_with_hook("SELECT 1;", ensure_message_fts_cwd_key),
     ])
+}
+
+fn ensure_message_fts_cwd_key(tx: &Transaction<'_>) -> HookResult {
+    let schema_sql = tx
+        .query_row(
+            "SELECT sql FROM sqlite_master
+             WHERE type = 'table' AND name = 'chatHistoryMessageFts'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    let Some(schema_sql) = schema_sql else {
+        return Err(HookError::Hook(
+            "chatHistoryMessageFts is missing before migration 14".to_string(),
+        ));
+    };
+
+    let columns = {
+        let mut statement = tx.prepare("PRAGMA table_info('chatHistoryMessageFts')")?;
+        let columns = statement
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        columns
+    };
+    let compact_schema = compact_schema_sql(&schema_sql);
+    if !message_fts_uses_trigram_tokenizer(&compact_schema) {
+        return Err(HookError::Hook(
+            "chatHistoryMessageFts has an unsupported tokenizer before migration 14".to_string(),
+        ));
+    }
+
+    let has_current_columns = columns
+        .iter()
+        .map(String::as_str)
+        .eq(CURRENT_MESSAGE_FTS_COLUMNS.iter().copied());
+    let has_legacy_columns = columns
+        .iter()
+        .map(String::as_str)
+        .eq(LEGACY_MESSAGE_FTS_COLUMNS.iter().copied());
+    let current_schema = compact_schema_sql(CURRENT_MESSAGE_FTS_SCHEMA_SQL);
+    let legacy_schema = compact_schema_sql(LEGACY_MESSAGE_FTS_SCHEMA_SQL);
+
+    if has_current_columns && compact_schema == current_schema {
+        return Ok(());
+    }
+    if has_legacy_columns && compact_schema == legacy_schema {
+        tx.execute_batch(include_str!(
+            "chat_history/014_chathistory_message_fts_cwd_key.sql"
+        ))?;
+        return Ok(());
+    }
+
+    Err(HookError::Hook(
+        "chatHistoryMessageFts has an unsupported schema before migration 14".to_string(),
+    ))
+}
+
+fn compact_schema_sql(schema_sql: &str) -> String {
+    let compact = schema_sql
+        .chars()
+        .filter(|character| !character.is_ascii_whitespace())
+        .map(|character| character.to_ascii_lowercase())
+        .collect::<String>();
+    compact
+        .replacen("createvirtualtableifnotexists", "createvirtualtable", 1)
+        .trim_end_matches(';')
+        .to_string()
+}
+
+fn message_fts_uses_trigram_tokenizer(compact_schema: &str) -> bool {
+    compact_schema.starts_with("createvirtualtablechathistorymessageftsusingfts5(")
+        && compact_schema.ends_with("tokenize='trigram')")
+}
+
+#[cfg(test)]
+pub(crate) fn replace_message_fts_with_legacy_v13_shape(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "DROP TABLE chatHistoryMessageFts;
+         CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+             conversation_id UNINDEXED,
+             segment_index UNINDEXED,
+             segment_id UNINDEXED,
+             message_index UNINDEXED,
+             message_id UNINDEXED,
+             role UNINDEXED,
+             title,
+             cwd,
+             body,
+             created_at UNINDEXED,
+             updated_at UNINDEXED,
+             tokenize='trigram'
+         );",
+    )
 }
 
 pub fn config_migrations() -> Migrations<'static> {
@@ -52,7 +213,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
 
         for table in [
             "chatHistory",
@@ -71,12 +232,13 @@ mod tests {
         }
         assert!(column_exists(&conn, "chatHistory", "cwd_key"));
         assert!(column_exists(&conn, "pipeline_ledger", "cwd_key"));
+        assert!(column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
         assert!(column_exists(&conn, "chatHistory", "preview"));
         assert!(column_exists(&conn, "chatHistory", "unread_count"));
     }
 
     #[test]
-    fn chat_history_v12_fixture_upgrades_to_v13_preserving_rows() {
+    fn chat_history_v12_fixture_upgrades_to_v14_preserving_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -107,7 +269,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
 
         let (preview, unread_count): (String, i64) = conn
             .query_row(
@@ -138,6 +300,225 @@ mod tests {
             )
             .expect("count active rows after cascade");
         assert_eq!(active_count, 0);
+    }
+
+    #[test]
+    fn chat_history_legacy_v13_fts_upgrades_to_v14_preserving_rows() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        chat_history_migrations()
+            .to_version(&mut conn, 13)
+            .expect("create chat history v13 fixture");
+        conn.execute(
+            "INSERT INTO chatHistory (
+                id, title, provider_id, model, cwd, cwd_key, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![
+                "legacy-v13-conversation",
+                "Legacy v13",
+                "local",
+                "model",
+                "E:/repo",
+                "e:/repo",
+                "2026-07-27T00:00:00Z"
+            ],
+        )
+        .expect("insert legacy v13 conversation");
+        super::replace_message_fts_with_legacy_v13_shape(&conn)
+            .expect("replace FTS with the legacy v13 shape");
+        conn.execute(
+            "INSERT INTO chatHistoryMessageFts (
+                rowid, conversation_id, segment_index, segment_id, message_index, message_id,
+                role, title, cwd, body, created_at, updated_at
+             ) VALUES (42, ?1, 0, 'legacy-segment', 0, 'legacy-message', 'user',
+                       'Legacy v13', 'E:/repo', 'legacyfts sentinel', ?2, ?2)",
+            params!["legacy-v13-conversation", "2026-07-27T00:00:00Z"],
+        )
+        .expect("insert legacy v13 FTS row");
+
+        chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade legacy v13 FTS to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded user_version");
+        assert_eq!(version, 14);
+        assert!(column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
+        let (rowid, cwd_key, body): (i64, String, String) = conn
+            .query_row(
+                "SELECT rowid, cwd_key, body
+                 FROM chatHistoryMessageFts
+                 WHERE body MATCH 'legacyfts'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("query migrated legacy FTS row");
+        assert_eq!(rowid, 42);
+        assert_eq!(cwd_key, "e:/repo");
+        assert_eq!(body, "legacyfts sentinel");
+    }
+
+    #[test]
+    fn chat_history_malformed_v13_fts_fails_closed_and_leaves_version_13() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        chat_history_migrations()
+            .to_version(&mut conn, 13)
+            .expect("create chat history v13 fixture");
+        conn.execute_batch(
+            "DROP TABLE chatHistoryMessageFts;
+             CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+                 conversation_id UNINDEXED,
+                 segment_index UNINDEXED,
+                 segment_id UNINDEXED,
+                 message_index UNINDEXED,
+                 message_id UNINDEXED,
+                 role UNINDEXED,
+                 title,
+                 cwd,
+                 cwd_key UNINDEXED,
+                 created_at UNINDEXED,
+                 updated_at UNINDEXED,
+                 tokenize='trigram'
+             );",
+        )
+        .expect("replace FTS with a malformed current-like shape");
+
+        let error = chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect_err("malformed v13 FTS must fail closed");
+        assert!(matches!(
+            error,
+            rusqlite_migration::Error::Hook(message)
+                if message.contains("unsupported schema")
+        ));
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read user_version after failed migration");
+        assert_eq!(version, 13);
+        assert!(!column_exists(&conn, "chatHistoryMessageFts", "body"));
+    }
+
+    #[test]
+    fn chat_history_wrong_v13_fts_options_fail_closed_and_leave_version_13() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        chat_history_migrations()
+            .to_version(&mut conn, 13)
+            .expect("create chat history v13 fixture");
+        conn.execute_batch(
+            "DROP TABLE chatHistoryMessageFts;
+             CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+                 conversation_id UNINDEXED,
+                 segment_index UNINDEXED,
+                 segment_id UNINDEXED,
+                 message_index UNINDEXED,
+                 message_id UNINDEXED,
+                 role UNINDEXED,
+                 title,
+                 cwd,
+                 cwd_key UNINDEXED,
+                 body UNINDEXED,
+                 created_at UNINDEXED,
+                 updated_at UNINDEXED,
+                 tokenize='trigram'
+             );",
+        )
+        .expect("replace FTS with malformed indexing options");
+
+        let error = chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect_err("malformed FTS indexing options must fail closed");
+        assert!(matches!(
+            error,
+            rusqlite_migration::Error::Hook(message)
+                if message.contains("unsupported schema")
+        ));
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read user_version after failed migration");
+        assert_eq!(version, 13);
+    }
+
+    #[test]
+    fn chat_history_extra_v13_fts_option_fails_closed_and_leaves_version_13() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        chat_history_migrations()
+            .to_version(&mut conn, 13)
+            .expect("create chat history v13 fixture");
+        conn.execute_batch(
+            "DROP TABLE chatHistoryMessageFts;
+             CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+                 conversation_id UNINDEXED,
+                 segment_index UNINDEXED,
+                 segment_id UNINDEXED,
+                 message_index UNINDEXED,
+                 message_id UNINDEXED,
+                 role UNINDEXED,
+                 title,
+                 cwd,
+                 cwd_key UNINDEXED,
+                 body,
+                 created_at UNINDEXED,
+                 updated_at UNINDEXED,
+                 prefix='2',
+                 tokenize='trigram'
+             );",
+        )
+        .expect("replace FTS with an extra table option");
+
+        let error = chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect_err("extra FTS options must fail closed");
+        assert!(matches!(
+            error,
+            rusqlite_migration::Error::Hook(message)
+                if message.contains("unsupported schema")
+        ));
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read user_version after failed migration");
+        assert_eq!(version, 13);
+    }
+
+    #[test]
+    fn chat_history_non_trigram_v13_fts_fails_closed_and_leaves_version_13() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        chat_history_migrations()
+            .to_version(&mut conn, 13)
+            .expect("create chat history v13 fixture");
+        conn.execute_batch(
+            "DROP TABLE chatHistoryMessageFts;
+             CREATE VIRTUAL TABLE chatHistoryMessageFts USING fts5(
+                 conversation_id UNINDEXED,
+                 segment_index UNINDEXED,
+                 segment_id UNINDEXED,
+                 message_index UNINDEXED,
+                 message_id UNINDEXED,
+                 role UNINDEXED,
+                 title,
+                 cwd,
+                 body,
+                 created_at UNINDEXED,
+                 updated_at UNINDEXED,
+                 tokenize='porter'
+             );",
+        )
+        .expect("replace FTS with a non-trigram legacy shape");
+
+        let error = chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect_err("non-trigram v13 FTS must fail closed");
+        assert!(matches!(
+            error,
+            rusqlite_migration::Error::Hook(message)
+                if message.contains("unsupported tokenizer")
+        ));
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read user_version after failed migration");
+        assert_eq!(version, 13);
+        assert!(!column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
     }
 
     #[test]

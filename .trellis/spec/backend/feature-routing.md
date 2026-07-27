@@ -5,18 +5,21 @@
 Feature routing decides, per service slot, whether the composition instantiates the Mock or the Tauri implementation. It lives entirely in TypeScript:
 
 - `src/app/runtimeConfig.ts`
-  - `RUNTIME_FEATURE_KEYS` (`health`, `pipeline`, `workspace`, `conversationCatalog`, `chatTranscript`, `historySearch`) plus `RuntimeFeatureKey` are the single source of truth for feature keys. The constant is checked with `satisfies readonly (keyof RuntimeConfig['features'])[]`, and `createDefaultRuntimeConfig` builds `features` with `satisfies Record<RuntimeFeatureKey, DataSource>`, so a missing or extra key fails `tsc` in either direction.
+  - `RUNTIME_FEATURE_KEYS` (`health`, `pipeline`, `workspace`, `conversationCatalog`, `chatTranscript`, `historySearch`, `providerModelSettings`) plus `RuntimeFeatureKey` are the single source of truth for feature keys. The constant is checked with `satisfies readonly (keyof RuntimeConfig['features'])[]`, and `createDefaultRuntimeConfig` builds `features` with `satisfies Record<RuntimeFeatureKey, DataSource>`, so a missing or extra key fails `tsc` in either direction.
   - `RuntimeConfig.features` must stay an inline type literal. The security gate (`scripts/security-capability-gate.mjs`, `collectRuntimeFeatureKeys`) AST-parses exactly that shape and compares the keys against the `runtimeFeatureKeys` allowlist in `scripts/security-capability-policy.json`.
   - `RuntimeConfigOverrides` supports `features?: Partial<RuntimeConfig['features']>`; each key falls back to the centralized default (`overrides?.dataSource ?? (isTauriAvailable() ? 'tauri' : 'mock')`).
+  - `isTauriAvailable()` delegates to `src/adapters/tauri/runtime.ts`, which calls `@tauri-apps/api/core.isTauri()`. Tauri v2 supplies `globalThis.isTauri`; this project does not enable or depend on the optional `window.__TAURI__` global API.
   - `resolveEffectiveDataSource(requested)` returns `'mock'` when `'tauri'` is requested but `isTauriAvailable()` is false, otherwise the requested value.
 - `src/app/createAppServices.ts`
-  - `isMock(source)` routes through `resolveEffectiveDataSource`, so a browser environment (no `window.__TAURI__`) never constructs a Tauri adapter even when the config requests `'tauri'`. The config object still records the requested value; the fallback happens only at composition time.
+  - `isMock(source)` routes through `resolveEffectiveDataSource`, so a browser environment where `isTauri()` is false never constructs a Tauri adapter even when the config requests `'tauri'`. The config object still records the requested value; the fallback happens only at composition time.
   - Each feature-routed slot is one lazy ternary (`isMock(config.features.<key>) ? new Mock... : new Tauri...`). Only the selected side is instantiated.
   - The 11 gated high-risk slots (`fileTree`, `workspaceDocument`, `scm`, `gitReview`, `terminal`, `backgroundJobs`, `tunnel`, `mcpHub`, `mcpServer`, `hooks`, `systemToolSettings`) must keep their direct `const x = new Mock*(...)` variable-declaration form; the gate's composition inventory only recognizes `NewExpression` initializers.
 
 ## Default Policy
 
-All six current keys (`health`, `pipeline`, `workspace`, `conversationCatalog`, `chatTranscript`, `historySearch`) and the separate `platform` source default to `'tauri'` in a Tauri desktop environment and `'mock'` in a browser. If a future key needs "mock until parity", extend the per-key default inside `createDefaultRuntimeConfig`; do not scatter defaults elsewhere.
+All seven current keys (`health`, `pipeline`, `workspace`, `conversationCatalog`, `chatTranscript`, `historySearch`, `providerModelSettings`) and the separate `platform` source default to `'tauri'` in a Tauri desktop environment and `'mock'` in a browser. If a future key needs "mock until parity", extend the per-key default inside `createDefaultRuntimeConfig`; do not scatter defaults elsewhere.
+
+Real read routes do not authorize Mock mutations. Until Task 5.1.1 provides the persisted chat writer, `isChatRuntimeAvailable(config)` is true only when Conversation Catalog, Transcript, and History Search all resolve to the shared Mock aggregate. Any real chat-history route keeps reads available but disables Mock composer, queue, stream, tool, and context mutations.
 
 ## Adding A New Feature Key (new Tauri service)
 
@@ -26,7 +29,7 @@ Do all of the following in the same change; the security gate fails on partial u
 2. Add the key to `RUNTIME_FEATURE_KEYS` and to the `features` construction in `createDefaultRuntimeConfig` (compile errors will point at any omission).
 3. Add the key to `runtimeFeatureKeys` in `scripts/security-capability-policy.json`, and any new `Tauri*` import to `compositionImports`. This is a security review, not baseline regeneration — see [Security And Capability Gate](./security-capability-gate.md).
 4. Add one routing ternary in `createAppServices` using `isMock(config.features.<key>)`. Gated high-risk slots additionally require their prerequisites and denial evidence before a real constructor is allowed.
-5. Add tests: `runtimeConfig.test.ts` (key consistency, per-key override), `createAppServices.test.ts` (key switched to tauri alone with a fake `window.__TAURI__`; browser fallback to Mock), and keep the Mock fallback until parity acceptance.
+5. Add tests: `runtimeConfig.test.ts` (key consistency, per-key override), `createAppServices.test.ts` (key switched to Tauri with `globalThis.isTauri === true`; browser fallback to Mock), and keep the Mock fallback until parity acceptance.
 6. Run `pnpm check:security`, `pnpm test --run`, `pnpm build`.
 
 Do not reserve feature keys for services without a real Tauri implementation.

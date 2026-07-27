@@ -195,7 +195,8 @@ export function Sidebar({
           <SectionTitle
             label="工作空间"
             count={workspaces.length}
-            busy={mutation !== null}
+            addPending={mutation === '__add__'}
+            refreshPending={mutation === '__refresh__'}
             disabled={interactionDisabled}
             onAdd={onWorkspaceAdd}
             onRefresh={onWorkspaceRefresh}
@@ -231,6 +232,7 @@ export function Sidebar({
                       onClick={() => onWorkspaceSelect(workspace)}
                       disabled={isMissing || interactionDisabled}
                       aria-pressed={isActive}
+                      aria-busy={isMutating}
                       aria-label={`${workspace.name}${isMissing ? '（缺失）' : ''}：${workspace.path}`}
                       title={isMissing ? `目录不可用：${workspace.path}` : workspace.path}
                     >

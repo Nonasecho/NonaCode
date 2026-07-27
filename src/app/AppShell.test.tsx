@@ -58,6 +58,7 @@ import { AppError } from '../shared/types';
 import {
   createSystemToolSettingsFixture,
 } from '../mocks/fixtures/systemToolsFixtures';
+import { healthFixture } from '../mocks/fixtures/healthFixture';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -1332,6 +1333,71 @@ describe('AppShell', () => {
     expect(document.body.textContent).not.toContain(secret);
   });
 
+  it('ignores a late Health result after the service is replaced', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    let resolveOld!: (status: typeof healthFixture) => void;
+    services.health.check = vi.fn(() => new Promise<typeof healthFixture>((resolve) => { resolveOld = resolve; }));
+    const replacementStatus = {
+      ...healthFixture,
+      chatHistoryUserVersion: 14,
+      configUserVersion: 2,
+      memoryIndexUserVersion: 3,
+    };
+    const replacementHealth = { check: vi.fn(async () => replacementStatus) };
+    const { rerender } = render(<AppShell services={services} />);
+
+    rerender(<AppShell services={{ ...services, health: replacementHealth }} />);
+    expect(await screen.findByText('Record v14 · Config v2 · Memory v3')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveOld(healthFixture);
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Record v14 · Config v2 · Memory v3')).toBeInTheDocument();
+    expect(screen.queryByText('Record v1 · Config v1 · Memory v1')).not.toBeInTheDocument();
+  });
+
+  it('redacts native Health failures before showing a notification', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    const privateFailure = 'health failed with token and C:\\private\\data';
+    services.health.check = vi.fn().mockRejectedValue(new Error(privateFailure));
+
+    render(<AppShell services={services} />);
+
+    expect(await screen.findByText('无法检查本地服务')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(privateFailure);
+  });
+
+  it('keeps persisted chat readers visible without touching Mock write runtimes', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    const loadConfiguration = vi.spyOn(services.chatComposer, 'loadConfiguration');
+    const listQueue = vi.spyOn(services.chatTurnQueue, 'list');
+    const loadContext = vi.spyOn(services.chatContext, 'getScopeState');
+    const loadToolState = vi.spyOn(services.chatToolApproval, 'getScopeState');
+
+    render(<AppShell services={services} chatRuntimeAvailable={false} />);
+
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('当前后端暂不支持发送消息')).toBeDisabled();
+    expect(screen.getByText('消息写入服务尚未开放')).toHaveAttribute('role', 'status');
+    expect(loadConfiguration).not.toHaveBeenCalled();
+    expect(listQueue).not.toHaveBeenCalled();
+    expect(loadContext).not.toHaveBeenCalled();
+    expect(loadToolState).not.toHaveBeenCalled();
+  });
+
   it('redacts a failed Provider import preview without clearing the local source', async () => {
     const services = createAppServices({
       dataSource: 'mock',
@@ -1408,6 +1474,41 @@ describe('AppShell', () => {
     expect(alert).toHaveTextContent('无法应用 Provider 导入');
     expect(document.body.textContent).not.toContain(privateFailure);
     expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it('retains an import preview after a no-op Provider mutation and clears it after a real change', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    const mutateSettings = services.providerModelSettings.mutateSettings.bind(services.providerModelSettings);
+    services.providerModelSettings.mutateSettings = vi.fn(mutateSettings);
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    const importButton = await screen.findByRole('button', { name: '导入配置' });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+    const importDialog = screen.getByRole('dialog', { name: '导入 Provider 配置' });
+    fireEvent.change(within(importDialog).getByLabelText('导入 Provider JSON'), {
+      target: { value: JSON.stringify({ version: 1, providers: [] }) },
+    });
+    fireEvent.submit(within(importDialog).getByRole('form', { name: 'Provider 配置导入表单' }));
+    expect(await within(importDialog).findByRole('region', { name: '导入预览结果' })).toBeInTheDocument();
+
+    fireEvent.submit(screen.getByRole('form', { name: 'Provider 设置表单' }));
+    await waitFor(() => expect(services.providerModelSettings.mutateSettings).toHaveBeenCalledTimes(1));
+    expect(within(importDialog).getByRole('region', { name: '导入预览结果' })).toBeInTheDocument();
+
+    const providerForm = screen.getByRole('form', { name: 'Provider 设置表单' });
+    await waitFor(() => expect(within(providerForm).getByRole('button', { name: '保存 Provider' })).toBeEnabled());
+    fireEvent.change(within(providerForm).getByLabelText('显示名称'), {
+      target: { value: 'Anthropic Updated' },
+    });
+    fireEvent.submit(providerForm);
+    await waitFor(() => expect(services.providerModelSettings.mutateSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(importDialog).queryByRole('region', { name: '导入预览结果' })).not.toBeInTheDocument());
   });
 
   it('applies a redacted import, refreshes the Composer catalog, and preserves the unsent draft', async () => {
@@ -2862,6 +2963,53 @@ describe('AppShell', () => {
     renderAppShell();
     // 默认不应有错误通知
     expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
+  });
+
+  it('treats a cancelled workspace directory pick as a no-op', async () => {
+    const { services } = renderAppShellWithServices();
+    const add = vi.spyOn(services.workspace, 'add');
+    const pick = vi.spyOn(services.platform.directory, 'pickDirectory');
+
+    const addButton = await screen.findByRole('button', { name: '添加工作空间' });
+    await waitFor(() => expect(addButton).toBeEnabled());
+    fireEvent.click(addButton);
+
+    await waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('uses replacement platform ports for workspace add and remove actions', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
+    services.platform.configure({ directoryPath: null, confirmResult: false });
+    const replacementPlatform = new MockPlatformPort({
+      directoryPath: '/tmp/nonacode-workspace',
+      confirmResult: true,
+    });
+    const oldPick = vi.spyOn(services.platform.directory, 'pickDirectory');
+    const replacementPick = vi.spyOn(replacementPlatform.directory, 'pickDirectory');
+    const oldConfirm = vi.spyOn(services.platform.confirm, 'confirm');
+    const replacementConfirm = vi.spyOn(replacementPlatform.confirm, 'confirm');
+    const add = vi.spyOn(services.workspace, 'add');
+    const remove = vi.spyOn(services.workspace, 'remove');
+    const { rerender } = render(<AppShell services={services} />);
+    await screen.findByRole('button', { name: 'Mock Project：/mock/workspace' });
+
+    rerender(<AppShell services={{ ...services, platform: replacementPlatform }} />);
+    fireEvent.click(screen.getByRole('button', { name: '添加工作空间' }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith('/tmp/nonacode-workspace'));
+    await waitFor(() => expect(screen.getByRole('button', { name: '添加工作空间' })).toBeEnabled());
+    expect(replacementPick).toHaveBeenCalledTimes(1);
+    expect(oldPick).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '从列表移除 posix-project' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('/home/user/projects/posix-project'));
+    expect(replacementConfirm).toHaveBeenCalledTimes(1);
+    expect(oldConfirm).not.toHaveBeenCalled();
   });
 
   it('loads the Mock conversation catalog and creates a deterministic conversation', async () => {

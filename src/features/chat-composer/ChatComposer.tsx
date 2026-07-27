@@ -41,6 +41,7 @@ export interface ChatComposerProps {
   workspacePath: string | null;
   conversationId: string | null;
   draft: string;
+  runtimeAvailable?: boolean;
   disabled: boolean;
   responseActive?: boolean;
   responseStopping?: boolean;
@@ -70,6 +71,7 @@ export function ChatComposer({
   workspacePath,
   conversationId,
   draft,
+  runtimeAvailable = true,
   disabled,
   responseActive = false,
   responseStopping = false,
@@ -153,7 +155,7 @@ export function ChatComposer({
     setSending(false);
     setOpenMenu(null);
 
-    if (!workspacePath || !conversationId || !currentScopeKey) {
+    if (!runtimeAvailable || !workspacePath || !conversationId || !currentScopeKey) {
       controller.setActiveScope(null, null);
       setConfigurationLoading(false);
       return () => controller.cancelPending();
@@ -162,14 +164,14 @@ export function ChatComposer({
     controller.setActiveScope(workspacePath, conversationId);
     void loadConfiguration(workspacePath, conversationId, currentScopeKey);
     return () => controller.cancelPending();
-  }, [controller, conversationId, currentScopeKey, loadConfiguration, workspacePath]);
+  }, [controller, conversationId, currentScopeKey, loadConfiguration, runtimeAvailable, workspacePath]);
 
   useEffect(() => {
     if (configurationVersionRef.current === configurationVersion) return;
     configurationVersionRef.current = configurationVersion;
-    if (!workspacePath || !conversationId || !currentScopeKey) return;
+    if (!runtimeAvailable || !workspacePath || !conversationId || !currentScopeKey) return;
     void loadConfiguration(workspacePath, conversationId, currentScopeKey);
-  }, [configurationVersion, conversationId, currentScopeKey, loadConfiguration, workspacePath]);
+  }, [configurationVersion, conversationId, currentScopeKey, loadConfiguration, runtimeAvailable, workspacePath]);
 
   const selectedWorkingDirectory = useMemo(
     () => configuration?.workingDirectories.find((option) => option.path === context?.workingDirectory) ?? null,
@@ -227,9 +229,10 @@ export function ChatComposer({
   const contentLengthError = draft.length > MAX_CHAT_MESSAGE_LENGTH
     ? `消息不能超过 ${MAX_CHAT_MESSAGE_LENGTH} 个字符`
     : null;
-  const scopeAvailable = Boolean(workspacePath && conversationId && currentScopeKey);
-  const queueMode = responseActive && Boolean(queueController);
-  const editingDisabled = disabled || (responseActive && !queueMode) || !scopeAvailable || configurationLoading || Boolean(configurationError) || !context;
+  const scopeAvailable = runtimeAvailable && Boolean(workspacePath && conversationId && currentScopeKey);
+  const effectiveResponseActive = runtimeAvailable && responseActive;
+  const queueMode = effectiveResponseActive && Boolean(queueController);
+  const editingDisabled = disabled || (effectiveResponseActive && !queueMode) || !scopeAvailable || configurationLoading || Boolean(configurationError) || !context;
   const canSend = !editingDisabled && !sending && draft.trim().length > 0 && !contentLengthError;
 
   const submit = useCallback(async () => {
@@ -288,7 +291,9 @@ export function ChatComposer({
     void submit();
   }, [submit]);
 
-  const placeholder = !scopeAvailable
+  const placeholder = !runtimeAvailable
+    ? '当前后端暂不支持发送消息'
+    : !scopeAvailable
     ? '请选择可用会话后发送消息'
     : configurationLoading
       ? '正在加载会话上下文'
@@ -304,7 +309,7 @@ export function ChatComposer({
         rightCollapsed ? '' : 'xl:pr-10',
       ].join(' ')}
     >
-      {queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused) ? (
+      {runtimeAvailable && queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused) ? (
         <ChatTurnQueuePanel
           snapshot={queueSnapshot}
           actionItemId={queueActionItemId}
@@ -454,12 +459,14 @@ export function ChatComposer({
           ))}
           </div>
 
-          <ChatContextBudget
-            state={contextState}
-            actionPending={contextActionPending}
-            actionDisabled={contextActionDisabled}
-            onCompact={onCompactContext}
-          />
+          {runtimeAvailable ? (
+            <ChatContextBudget
+              state={contextState}
+              actionPending={contextActionPending}
+              actionDisabled={contextActionDisabled}
+              onCompact={onCompactContext}
+            />
+          ) : null}
         </div>
 
         <textarea
@@ -488,7 +495,11 @@ export function ChatComposer({
               <Paperclip size={15} />
             </button>
 
-            {configurationLoading ? (
+            {!runtimeAvailable ? (
+              <span className="truncate text-[10px] text-slate-500" role="status">
+                消息写入服务尚未开放
+              </span>
+            ) : configurationLoading ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-slate-400">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
                 <span className="truncate">正在加载上下文</span>
@@ -509,7 +520,7 @@ export function ChatComposer({
                 <Loader2 size={12} className="shrink-0 animate-spin" />
                 <span className="truncate">正在压缩 context，完成后继续</span>
               </span>
-            ) : responseActive ? (
+            ) : effectiveResponseActive ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-emerald-600">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
                 <span className="truncate">assistant 正在响应，可继续排队</span>
@@ -524,7 +535,7 @@ export function ChatComposer({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {!responseActive || queueMode ? (
+            {!effectiveResponseActive || queueMode ? (
               <button
                 className={[
                   'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
@@ -537,7 +548,7 @@ export function ChatComposer({
                 {sending ? <Loader2 className="animate-spin" size={15} /> : queueMode ? <ListPlus size={15} /> : <Send size={15} />}
               </button>
             ) : null}
-            {responseActive ? (
+            {effectiveResponseActive ? (
               <button
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-rose-200"
                 onClick={onStopResponse}

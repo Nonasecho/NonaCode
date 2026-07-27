@@ -5,7 +5,7 @@
       "default.json": {
         "identifier": "default",
         "windows": ["main"],
-        "permissions": ["core:default", "dialog:allow-open"]
+        "permissions": ["core:default", "dialog:allow-message", "dialog:allow-open"]
       }
     },
     "javascriptDependencies": [
@@ -55,7 +55,7 @@
     "SEC-CORE-DEFAULT": {
       "ownerTask": "Task 10.5.1",
       "reason": "Phase 0 (Task 0.8.1) completed compile-level and automated-test verification on 2026-07-26, but packaged-runtime smoke was not executed, so the minimum Tauri core permission set required by invoke and the main window remains unverified at packaged runtime.",
-      "removalCondition": "The release gate (Task 10.5.1) must inventory required core commands, package a narrower permission set, and pass a packaged desktop smoke covering the 14 registered commands with recorded evidence."
+      "removalCondition": "The release gate (Task 10.5.1) must inventory required core commands, package a narrower permission set, and pass a packaged desktop smoke covering the current tauri::generate_handler! inventory with recorded evidence."
     }
   },
   "serviceGates": {

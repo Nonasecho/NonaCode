@@ -378,6 +378,25 @@ fn reconcile_fact_path_keys(conn: &mut Connection) -> Result<()> {
             .context("failed to query chat cwd reconciliation")?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
+    let message_rows = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT rowid, cwd, cwd_key
+                 FROM chatHistoryMessageFts
+                 WHERE cwd IS NOT NULL AND trim(cwd) <> ''",
+            )
+            .context("failed to prepare message FTS cwd reconciliation")?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .context("failed to query message FTS cwd reconciliation")?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
     let pipeline_rows = {
         let mut stmt = conn
             .prepare(
@@ -411,6 +430,18 @@ fn reconcile_fact_path_keys(conn: &mut Connection) -> Result<()> {
                 params![id, identity.path_key],
             )
             .context("failed to update chat cwd_key")?;
+        }
+    }
+    for (rowid, cwd, stored_key) in message_rows {
+        if let Ok(identity) = normalize_observed_path(&cwd) {
+            if stored_key.as_deref() == Some(identity.path_key.as_str()) {
+                continue;
+            }
+            tx.execute(
+                "UPDATE chatHistoryMessageFts SET cwd_key = ?2 WHERE rowid = ?1",
+                params![rowid, identity.path_key],
+            )
+            .context("failed to update message FTS cwd_key")?;
         }
     }
     for (id, cwd, stored_key) in pipeline_rows {
@@ -644,7 +675,10 @@ mod tests {
     use super::WorkspaceStore;
     use crate::{
         db::AppDatabase,
-        services::{error::ServiceError, workspace::path::validate_selected_directory},
+        services::{
+            error::ServiceError, history_search::store::HistorySearchStore,
+            workspace::path::validate_selected_directory,
+        },
     };
 
     #[test]
@@ -885,6 +919,16 @@ mod tests {
                  ) VALUES ('late-history', 'Task', 'local', 'model', ?1, NULL, ?2, ?2)",
                 rusqlite::params![project.to_string_lossy().as_ref(), "2026-07-17T01:00:00Z"],
             )?;
+            conn.execute(
+                "INSERT INTO chatHistoryMessageFts (
+                    conversation_id, segment_index, segment_id, message_index, message_id,
+                    role, title, cwd, cwd_key, body, created_at, updated_at
+                 ) VALUES (
+                    'late-history', 0, 'late-segment', 0, 'late-message',
+                    'user', 'Task', ?1, NULL, 'late searchable message', ?2, ?2
+                 )",
+                rusqlite::params![project.to_string_lossy().as_ref(), "2026-07-17T01:00:00Z"],
+            )?;
             Ok(())
         })?;
 
@@ -894,65 +938,176 @@ mod tests {
             .projects
             .iter()
             .any(|item| item.path == expected.path));
-        let stored_key = fixture.db.with_chat_history(|conn| {
-            Ok(conn.query_row(
-                "SELECT cwd_key FROM chatHistory WHERE id = 'late-history'",
-                [],
-                |row| row.get::<_, String>(0),
-            )?)
+        let stored_keys = fixture.db.with_chat_history(|conn| {
+            Ok((
+                conn.query_row(
+                    "SELECT cwd_key FROM chatHistory WHERE id = 'late-history'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )?,
+                conn.query_row(
+                    "SELECT cwd_key FROM chatHistoryMessageFts WHERE message_id = 'late-message'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )?,
+            ))
         })?;
-        assert_eq!(stored_key, expected.path_key);
+        assert_eq!(stored_keys.0, expected.path_key);
+        assert_eq!(stored_keys.1, expected.path_key);
+        let search = HistorySearchStore::new(fixture.db.chat_history_conn()).search(
+            &expected.path,
+            "searchable",
+            None,
+            None,
+            None,
+        )?;
+        assert_eq!(search.total, 1);
+        assert_eq!(search.items[0].message_id, "late-message");
         Ok(())
     }
 
     #[test]
-    fn v11_history_is_migrated_backfilled_and_discovered() -> anyhow::Result<()> {
+    fn v11_and_v12_history_fts_is_migrated_repaired_and_searchable() -> anyhow::Result<()> {
+        for version in [11, 12] {
+            let root = tempfile::tempdir()?;
+            let data_dir = root.path().join("data");
+            fs::create_dir_all(&data_dir)?;
+            let project = root.path().join(format!("MigratedHistoryV{version}"));
+            fs::create_dir_all(&project)?;
+            let conversation_id = format!("v{version}-history");
+            let message_id = format!("v{version}-message");
+            let chat_history_path = data_dir.join("chat-history.sqlite3");
+            {
+                let mut conn = rusqlite::Connection::open(&chat_history_path)?;
+                crate::db::migrations::chat_history_migrations().to_version(&mut conn, version)?;
+                conn.execute(
+                    "INSERT INTO chatHistory (
+                        id, title, provider_id, model, cwd, created_at, updated_at
+                     ) VALUES (?1, 'Task', 'local', 'model', ?2, ?3, ?3)",
+                    rusqlite::params![
+                        conversation_id,
+                        project.to_string_lossy().as_ref(),
+                        "2026-07-17T02:00:00Z"
+                    ],
+                )?;
+                conn.execute(
+                    "INSERT INTO chatHistoryMessageFts (
+                        conversation_id, segment_index, segment_id, message_index, message_id,
+                        role, title, cwd, body, created_at, updated_at
+                     ) VALUES (?1, 0, 'migrated-segment', 0, ?2, 'user', 'Task', ?3,
+                               'upgradedsearch message', ?4, ?4)",
+                    rusqlite::params![
+                        conversation_id,
+                        message_id,
+                        project.to_string_lossy().as_ref(),
+                        "2026-07-17T02:00:00Z"
+                    ],
+                )?;
+            }
+
+            let db = AppDatabase::open_at(data_dir)?;
+            let store = WorkspaceStore::new(db.data_dir());
+            store.initialize(&db)?;
+            let catalog = store.list_projects(&db, true)?;
+            let expected = validate_selected_directory(project.to_string_lossy().as_ref())?;
+            assert!(catalog
+                .projects
+                .iter()
+                .any(|item| item.path == expected.path));
+            db.with_chat_history(|conn| {
+                let conversation_key = conn.query_row(
+                    "SELECT cwd_key FROM chatHistory WHERE id = ?1",
+                    rusqlite::params![conversation_id],
+                    |row| row.get::<_, String>(0),
+                )?;
+                let message_key = conn.query_row(
+                    "SELECT cwd_key FROM chatHistoryMessageFts WHERE message_id = ?1",
+                    rusqlite::params![message_id],
+                    |row| row.get::<_, String>(0),
+                )?;
+                assert_eq!(conversation_key, expected.path_key);
+                assert_eq!(message_key, expected.path_key);
+                for index in [
+                    "idx_chatHistory_cwd_key_updated_at",
+                    "idx_pipeline_ledger_cwd_key_status_created_at",
+                ] {
+                    let exists = conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                        rusqlite::params![index],
+                        |row| row.get::<_, i64>(0),
+                    )?;
+                    assert_eq!(exists, 1, "missing migrated index {index}");
+                }
+                Ok(())
+            })?;
+            let search = HistorySearchStore::new(db.chat_history_conn()).search(
+                &expected.path,
+                "upgradedsearch",
+                None,
+                None,
+                None,
+            )?;
+            assert_eq!(search.total, 1, "version {version} FTS row was hidden");
+            assert_eq!(search.items[0].message_id, message_id);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_v13_history_fts_is_migrated_repaired_and_searchable() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let data_dir = root.path().join("data");
         fs::create_dir_all(&data_dir)?;
-        let project = root.path().join("MigratedHistory");
+        let project = root.path().join("LegacyV13History");
         fs::create_dir_all(&project)?;
         let chat_history_path = data_dir.join("chat-history.sqlite3");
         {
             let mut conn = rusqlite::Connection::open(&chat_history_path)?;
-            crate::db::migrations::chat_history_migrations().to_version(&mut conn, 11)?;
+            crate::db::migrations::chat_history_migrations().to_version(&mut conn, 13)?;
             conn.execute(
                 "INSERT INTO chatHistory (
                     id, title, provider_id, model, cwd, created_at, updated_at
-                 ) VALUES ('v11-history', 'Task', 'local', 'model', ?1, ?2, ?2)",
-                rusqlite::params![project.to_string_lossy().as_ref(), "2026-07-17T02:00:00Z"],
+                 ) VALUES ('legacy-v13-history', 'Task', 'local', 'model', ?1, ?2, ?2)",
+                rusqlite::params![project.to_string_lossy().as_ref(), "2026-07-27T02:00:00Z"],
+            )?;
+            crate::db::migrations::replace_message_fts_with_legacy_v13_shape(&conn)?;
+            conn.execute(
+                "INSERT INTO chatHistoryMessageFts (
+                    rowid, conversation_id, segment_index, segment_id, message_index, message_id,
+                    role, title, cwd, body, created_at, updated_at
+                 ) VALUES (73, 'legacy-v13-history', 0, 'legacy-segment', 0,
+                           'legacy-v13-message', 'user', 'Task', ?1,
+                           'legacysearch message', ?2, ?2)",
+                rusqlite::params![project.to_string_lossy().as_ref(), "2026-07-27T02:00:00Z"],
             )?;
         }
 
         let db = AppDatabase::open_at(data_dir)?;
         let store = WorkspaceStore::new(db.data_dir());
         store.initialize(&db)?;
-        let catalog = store.list_projects(&db, true)?;
         let expected = validate_selected_directory(project.to_string_lossy().as_ref())?;
-        assert!(catalog
-            .projects
-            .iter()
-            .any(|item| item.path == expected.path));
         db.with_chat_history(|conn| {
-            let stored_key = conn.query_row(
-                "SELECT cwd_key FROM chatHistory WHERE id = 'v11-history'",
+            let (version, rowid, message_key): (i64, i64, String) = conn.query_row(
+                "SELECT (SELECT user_version FROM pragma_user_version), rowid, cwd_key
+                 FROM chatHistoryMessageFts
+                 WHERE message_id = 'legacy-v13-message'",
                 [],
-                |row| row.get::<_, String>(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
-            assert_eq!(stored_key, expected.path_key);
-            for index in [
-                "idx_chatHistory_cwd_key_updated_at",
-                "idx_pipeline_ledger_cwd_key_status_created_at",
-            ] {
-                let exists = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
-                    rusqlite::params![index],
-                    |row| row.get::<_, i64>(0),
-                )?;
-                assert_eq!(exists, 1, "missing migrated index {index}");
-            }
+            assert_eq!(version, 14);
+            assert_eq!(rowid, 73);
+            assert_eq!(message_key, expected.path_key);
             Ok(())
         })?;
+        let search = HistorySearchStore::new(db.chat_history_conn()).search(
+            &expected.path,
+            "legacysearch",
+            None,
+            None,
+            None,
+        )?;
+        assert_eq!(search.total, 1);
+        assert_eq!(search.items[0].message_id, "legacy-v13-message");
         Ok(())
     }
 
