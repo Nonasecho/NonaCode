@@ -1,7 +1,7 @@
 use std::{
     fmt,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -22,7 +22,7 @@ pub struct AppDatabase {
     chat_history_path: PathBuf,
     config_path: PathBuf,
     memory_index_path: PathBuf,
-    chat_history: Mutex<Connection>,
+    chat_history: Arc<Mutex<Connection>>,
     config: Mutex<Connection>,
     memory_index: Mutex<Connection>,
 }
@@ -69,7 +69,7 @@ impl AppDatabase {
             chat_history_path,
             config_path,
             memory_index_path,
-            chat_history: Mutex::new(chat_history),
+            chat_history: Arc::new(Mutex::new(chat_history)),
             config: Mutex::new(config),
             memory_index: Mutex::new(memory_index),
         })
@@ -89,6 +89,10 @@ impl AppDatabase {
 
     pub fn memory_index_path(&self) -> &Path {
         &self.memory_index_path
+    }
+
+    pub fn chat_history_conn(&self) -> Arc<Mutex<Connection>> {
+        Arc::clone(&self.chat_history)
     }
 
     pub fn with_chat_history<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {

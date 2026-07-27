@@ -105,11 +105,12 @@ export function createHistorySearchSnippet(content: string, normalizedQuery: str
 
 export function emptyHistorySearchPage(
   workspacePath: string,
+  query: string,
   conversationId: string | null = null,
 ): HistorySearchPage {
   return {
     workspacePath,
-    query: '',
+    query,
     conversationId,
     items: [],
     nextCursor: null,

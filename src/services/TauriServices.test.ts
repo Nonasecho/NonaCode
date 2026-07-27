@@ -5,8 +5,10 @@ import { TauriPipelineService } from './TauriPipelineService';
 import { TauriWorkspaceService } from './TauriWorkspaceService';
 import { TauriConversationCatalogService } from './TauriConversationCatalogService';
 import { TauriChatTranscriptService } from './TauriChatTranscriptService';
+import { TauriHistorySearchService } from './TauriHistorySearchService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import { chatTranscriptInput } from '../domain/chatTranscript';
+import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import {
   conversationListInput,
   conversationScopedInput,
@@ -21,6 +23,8 @@ import {
   createConversationSummaryPayload,
   createChatTranscriptPagePayload,
   createHealthPayload,
+  createHistoryMessageSegmentPayload,
+  createHistorySearchPagePayload,
   createPipelineDetailPayload,
   createPipelineSummaryPayload,
   createWorkspacePayload,
@@ -428,5 +432,119 @@ describe('Tauri service transport boundaries', () => {
       code: 'IPC_ERROR',
       message: 'legacy transcript failure',
     });
+  });
+
+  it('maps history search pages and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createHistorySearchPagePayload());
+
+    const page = await new TauriHistorySearchService().search(
+      historySearchInput('D:/code/NonaCode', 'test query', 'conversation-1', '3', 5),
+    );
+    expect(page.workspacePath).toBe('D:/code/NonaCode');
+    expect(page.query).toBe('test query');
+    expect(page.conversationId).toBe('conversation-1');
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBe('3');
+    expect(invokeMock).toHaveBeenCalledWith('history_search_search', {
+      workspacePath: 'D:/code/NonaCode',
+      query: 'test query',
+      conversationId: 'conversation-1',
+      cursor: '3',
+      limit: 5,
+    });
+  });
+
+  it('normalizes omitted history search optional fields to null', async () => {
+    invokeMock.mockResolvedValueOnce(createHistorySearchPagePayload());
+
+    await new TauriHistorySearchService().search(
+      historySearchInput('D:/code/NonaCode', 'test'),
+    );
+    expect(invokeMock).toHaveBeenCalledWith('history_search_search', {
+      workspacePath: 'D:/code/NonaCode',
+      query: 'test',
+      conversationId: null,
+      cursor: null,
+      limit: null,
+    });
+  });
+
+  it('maps history segment payloads and locks the command arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createHistoryMessageSegmentPayload());
+
+    const segment = await new TauriHistorySearchService().loadSegment(
+      loadHistorySegmentInput('D:/code/NonaCode', { conversationId: 'conversation-1', messageId: 'msg-2', sequence: 1 }, 2),
+    );
+    expect(segment.conversationTitle).toBe('Test Conversation');
+    expect(segment.targetMessageId).toBe('msg-2');
+    expect(segment.messages).toHaveLength(3);
+    expect(invokeMock).toHaveBeenCalledWith('history_search_load_segment', {
+      workspacePath: 'D:/code/NonaCode',
+      conversationId: 'conversation-1',
+      messageId: 'msg-2',
+      sequence: 1,
+      radius: 2,
+    });
+  });
+
+  it('normalizes omitted history segment radius to null', async () => {
+    invokeMock.mockResolvedValueOnce(createHistoryMessageSegmentPayload());
+
+    await new TauriHistorySearchService().loadSegment(
+      loadHistorySegmentInput('D:/code/NonaCode', { conversationId: 'conversation-1', messageId: 'msg-1', sequence: 0 }),
+    );
+    expect(invokeMock).toHaveBeenCalledWith('history_search_load_segment', {
+      workspacePath: 'D:/code/NonaCode',
+      conversationId: 'conversation-1',
+      messageId: 'msg-1',
+      sequence: 0,
+      radius: null,
+    });
+  });
+
+  it('preserves structured history search rejections and normalizes legacy strings', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: 'Command input failed validation',
+      context: { operation: 'history_search_search', field: 'query' },
+    });
+    await expect(new TauriHistorySearchService().search(
+      historySearchInput('D:/code/NonaCode', ''),
+    )).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      context: { operation: 'history_search_search', field: 'query' },
+    });
+
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: 'Requested resource was not found',
+      context: { operation: 'history_search_load_segment', resource: 'message' },
+    });
+    await expect(new TauriHistorySearchService().loadSegment(
+      loadHistorySegmentInput('D:/code/NonaCode', { conversationId: 'conv1', messageId: 'missing', sequence: 0 }),
+    )).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      context: { operation: 'history_search_load_segment', resource: 'message' },
+    });
+
+    invokeMock.mockRejectedValueOnce('legacy history search failure');
+    await expect(new TauriHistorySearchService().search(
+      historySearchInput('D:/code/NonaCode', 'test'),
+    )).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'legacy history search failure',
+    });
+  });
+
+  it('normalizes malformed history search payloads as stable IPC errors', async () => {
+    const payload = createHistorySearchPagePayload();
+    invokeMock.mockResolvedValueOnce({
+      ...payload,
+      items: [{ ...payload.items[0], snippet: { text: 'test' } }], // missing matchStart/matchEnd
+    });
+
+    await expect(new TauriHistorySearchService().search(
+      historySearchInput('D:/code/NonaCode', 'test'),
+    )).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 });

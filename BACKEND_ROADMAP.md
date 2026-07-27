@@ -22,11 +22,11 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`。
+- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`。
 - IPC partial：`pipeline`。当前 create、active/detail query 和 ledger 写入可用；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 使用 Tauri dialog plugin 与浏览器 confirm port，不是自定义 Rust command。
-- 其余 34 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数为 35，不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 22 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个、Conversation 7 个、Chat Transcript 1 个。
+- 其余 33 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数为 35，不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 24 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个。
 
 ### 2.2 数据库边界
 
@@ -236,6 +236,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：FTS query/store、commands、adapter/mapper、tests。
 **依赖**：Task 1.1.1, Task 1.2.1
 **验收**：role/workspace filters、ranking、pagination、missing segment 和 FTS fixture 可重复验证。
+**状态**：已完成（2026-07-26）
 **估时**：M (2-4 人日)
 
 ### Task 1.4.1: Chat History Integration Gate
@@ -639,7 +640,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `pipeline` | `PipelineService` | IPC partial | ledger/create 已有，lifecycle 缺失 | Task 6.4.1 |
 | `capability` | `CapabilityService` | Mock-only / retained candidate | UI catalog/fixture projection | Task 10.3.1 |
 | `conversationCatalog` | `ConversationCatalogService` | IPC complete | chat-history `chatHistory`/`chatHistoryActiveConversation` | Task 1.1.1 |
-| `historySearch` | `HistorySearchService` | Mock-only | shared chat message store | Task 1.3.1 |
+| `historySearch` | `HistorySearchService` | IPC complete | chat-history FTS5 tables + chatHistory JOIN | Task 1.3.1 |
 | `chatTranscript` | `ChatTranscriptService` | IPC complete | chat-history `chatHistorySegment.messages_json` 只读投影 | Task 1.2.1 |
 | `chatComposer` | `ChatComposerService` | Mock-only | message + provider stores | Task 5.1.1 |
 | `chatStreaming` | `ChatStreamingService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
@@ -719,4 +720,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1 和 1.2.1 已完成。下一个实施任务是 Task 1.3.1 `History Search Vertical Slice`；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1 和 1.3.1 已完成。下一个实施任务是 **Task 1.4.1 Chat History Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

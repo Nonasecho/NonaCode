@@ -11,6 +11,7 @@ import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
 import { TauriConversationCatalogService } from '../services/TauriConversationCatalogService';
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
+import { TauriHistorySearchService } from '../services/TauriHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { TauriChatTranscriptService } from '../services/TauriChatTranscriptService';
 import { MockChatComposerService } from '../services/MockChatComposerService';
@@ -77,7 +78,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -134,7 +135,7 @@ describe('createAppServices', () => {
         workspace: 'tauri',
         pipeline: 'tauri',
         conversationCatalog: 'tauri',
-        chatTranscript: 'tauri',
+        chatTranscript: 'tauri', historySearch: 'tauri',
       },
       platform: 'tauri',
     });
@@ -143,7 +144,7 @@ describe('createAppServices', () => {
     expect(services.workspace).toBeInstanceOf(TauriWorkspaceService);
     expect(services.pipeline).toBeInstanceOf(TauriPipelineService);
     expect(services.conversationCatalog).toBeInstanceOf(TauriConversationCatalogService);
-    expect(services.historySearch).toBeInstanceOf(MockHistorySearchService);
+    expect(services.historySearch).toBeInstanceOf(TauriHistorySearchService);
     expect(services.chatTranscript).toBeInstanceOf(TauriChatTranscriptService);
     expect(services.chatComposer).toBeInstanceOf(MockChatComposerService);
     expect(services.chatStreaming).toBeInstanceOf(MockChatStreamingService);
@@ -191,7 +192,7 @@ describe('createAppServices', () => {
         workspace: 'tauri',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -218,7 +219,7 @@ describe('createAppServices', () => {
 
     const healthOnly = createAppServices({
       dataSource: 'mock',
-      features: { health: 'tauri', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' },
+      features: { health: 'tauri', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     });
     expect(healthOnly.health).toBeInstanceOf(TauriHealthService);
@@ -228,7 +229,7 @@ describe('createAppServices', () => {
 
     const workspaceOnly = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' },
+      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     });
     expect(workspaceOnly.health).toBeInstanceOf(MockHealthService);
@@ -237,7 +238,7 @@ describe('createAppServices', () => {
 
     const pipelineOnly = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'tauri', conversationCatalog: 'mock', chatTranscript: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'tauri', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     });
     expect(pipelineOnly.health).toBeInstanceOf(MockHealthService);
@@ -247,7 +248,7 @@ describe('createAppServices', () => {
 
     const conversationCatalogOnly = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     });
     expect(conversationCatalogOnly.health).toBeInstanceOf(MockHealthService);
@@ -258,7 +259,7 @@ describe('createAppServices', () => {
 
     const chatTranscriptOnly = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'tauri' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'tauri', historySearch: 'mock' },
       platform: 'mock',
     });
     expect(chatTranscriptOnly.health).toBeInstanceOf(MockHealthService);
@@ -266,6 +267,19 @@ describe('createAppServices', () => {
     expect(chatTranscriptOnly.pipeline).toBeInstanceOf(MockPipelineService);
     expect(chatTranscriptOnly.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(chatTranscriptOnly.chatTranscript).toBeInstanceOf(TauriChatTranscriptService);
+    expect(chatTranscriptOnly.historySearch).toBeInstanceOf(MockHistorySearchService);
+
+    const historySearchOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'tauri' },
+      platform: 'mock',
+    });
+    expect(historySearchOnly.health).toBeInstanceOf(MockHealthService);
+    expect(historySearchOnly.workspace).toBeInstanceOf(MockWorkspaceService);
+    expect(historySearchOnly.pipeline).toBeInstanceOf(MockPipelineService);
+    expect(historySearchOnly.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
+    expect(historySearchOnly.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(historySearchOnly.historySearch).toBeInstanceOf(TauriHistorySearchService);
   });
 
   it('rolls back each single feature key to Mock while the others stay Tauri', () => {
@@ -273,7 +287,7 @@ describe('createAppServices', () => {
 
     const healthRolledBack = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'mock', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri' },
+      features: { health: 'mock', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'tauri',
     });
     expect(healthRolledBack.health).toBeInstanceOf(MockHealthService);
@@ -284,7 +298,7 @@ describe('createAppServices', () => {
 
     const workspaceRolledBack = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'mock', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri' },
+      features: { health: 'tauri', workspace: 'mock', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'tauri',
     });
     expect(workspaceRolledBack.health).toBeInstanceOf(TauriHealthService);
@@ -294,7 +308,7 @@ describe('createAppServices', () => {
 
     const pipelineRolledBack = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'tauri',
     });
     expect(pipelineRolledBack.health).toBeInstanceOf(TauriHealthService);
@@ -305,7 +319,7 @@ describe('createAppServices', () => {
 
     const conversationCatalogRolledBack = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'mock', chatTranscript: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'mock', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'tauri',
     });
     expect(conversationCatalogRolledBack.health).toBeInstanceOf(TauriHealthService);
@@ -317,7 +331,7 @@ describe('createAppServices', () => {
 
     const chatTranscriptRolledBack = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'mock' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'mock', historySearch: 'tauri' },
       platform: 'tauri',
     });
     expect(chatTranscriptRolledBack.health).toBeInstanceOf(TauriHealthService);
@@ -327,9 +341,22 @@ describe('createAppServices', () => {
     expect(chatTranscriptRolledBack.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
     expect(chatTranscriptRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
 
+    const historySearchRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'mock' },
+      platform: 'tauri',
+    });
+    expect(historySearchRolledBack.health).toBeInstanceOf(TauriHealthService);
+    expect(historySearchRolledBack.workspace).toBeInstanceOf(TauriWorkspaceService);
+    expect(historySearchRolledBack.pipeline).toBeInstanceOf(TauriPipelineService);
+    expect(historySearchRolledBack.conversationCatalog).toBeInstanceOf(TauriConversationCatalogService);
+    expect(historySearchRolledBack.chatTranscript).toBeInstanceOf(TauriChatTranscriptService);
+    expect(historySearchRolledBack.historySearch).toBeInstanceOf(MockHistorySearchService);
+    expect(historySearchRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
+
     const platformRolledBack = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'mock',
     });
     expect(platformRolledBack.health).toBeInstanceOf(TauriHealthService);
@@ -343,7 +370,7 @@ describe('createAppServices', () => {
 
     const services = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'tauri',
     });
 
@@ -360,7 +387,7 @@ describe('createAppServices', () => {
 
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'tauri' },
+      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
       platform: 'mock',
     });
 
@@ -376,7 +403,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
       platform: 'mock' as const,
     };
     const services = createAppServices(config, runtime);
@@ -420,7 +447,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
       platform: 'mock' as const,
     };
     const first = createAppServices(config, runtime);
@@ -453,7 +480,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     }, runtime);
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
@@ -495,7 +522,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
       platform: 'mock' as const,
     };
     const first = createAppServices(config, runtime);
@@ -557,7 +584,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
       platform: 'mock' as const,
     };
     const first = createAppServices(config, runtime);
@@ -597,7 +624,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
       platform: 'mock' as const,
     };
     const first = createAppServices(config, runtime);
@@ -625,17 +652,17 @@ describe('createAppServices', () => {
     const configs = [
       {
         dataSource: 'mock' as const,
-        features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+        features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
         platform: 'mock' as const,
       },
       {
         dataSource: 'tauri' as const,
-        features: { health: 'tauri' as const, workspace: 'tauri' as const, pipeline: 'tauri' as const, conversationCatalog: 'tauri' as const, chatTranscript: 'tauri' as const },
+        features: { health: 'tauri' as const, workspace: 'tauri' as const, pipeline: 'tauri' as const, conversationCatalog: 'tauri' as const, chatTranscript: 'tauri' as const, historySearch: 'tauri' as const },
         platform: 'tauri' as const,
       },
       {
         dataSource: 'tauri' as const,
-        features: { health: 'mock' as const, workspace: 'tauri' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const },
+        features: { health: 'mock' as const, workspace: 'tauri' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
         platform: 'mock' as const,
       },
     ];
@@ -692,7 +719,7 @@ describe('createAppServices', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     }, runtime);
     const terminalBefore = await services.terminal.loadSessions({ workspacePath: '/workspace' });
@@ -721,7 +748,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -775,7 +802,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -849,7 +876,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -911,7 +938,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -965,7 +992,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -1054,7 +1081,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -1093,7 +1120,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });
@@ -1154,7 +1181,7 @@ describe('createAppServices', () => {
         workspace: 'mock',
         pipeline: 'mock',
         conversationCatalog: 'mock',
-        chatTranscript: 'mock',
+        chatTranscript: 'mock', historySearch: 'mock',
       },
       platform: 'mock',
     });

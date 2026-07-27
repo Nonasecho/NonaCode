@@ -1,5 +1,6 @@
 pub mod conversation;
 pub(crate) mod error;
+pub mod history_search;
 pub mod ledger;
 // Task 0.7.1 establishes this foundation before the first long-running consumer.
 #[allow(dead_code)]

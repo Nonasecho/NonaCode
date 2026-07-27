@@ -25,6 +25,7 @@ The current source code is authoritative. If a guide conflicts with a checked-in
 | [Lifecycle, Cancellation And Observability](./lifecycle-observability.md) | LifecycleSupervisor API, cooperative cancellation, per-kind limits, shutdown, and tracing field whitelist |
 | [Vertical Slice Template](./vertical-slice-template.md) | Required end-to-end files, implementation order, validation, rollout, and rollback |
 | [Chat History Data](./chat-history-data.md) | Persisted `messages_json` schema, corruption semantics, and reader/writer ownership |
+| [History Search](./history-search.md) | FTS5 trigram query strategy, rank vs chrono sort, snippet generation, and Mock divergences |
 | [Compatibility Decisions](./compatibility-decisions.md) | Locked decisions for existing Health, Workspace, and Pipeline IPC surfaces |
 
 The frontend rules remain mandatory, especially `.trellis/spec/frontend/quality-guidelines.md` and `.trellis/spec/frontend/type-safety.md`.

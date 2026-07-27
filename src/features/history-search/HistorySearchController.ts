@@ -38,7 +38,7 @@ export class HistorySearchController {
     const normalizedQuery = input.query.trim();
     const epoch = ++this.searchEpoch;
     if (!normalizedQuery) {
-      return emptyHistorySearchPage(input.workspacePath, input.conversationId ?? null);
+      return emptyHistorySearchPage(input.workspacePath, '', input.conversationId ?? null);
     }
     try {
       const page = await this.service.search(historySearchInput(

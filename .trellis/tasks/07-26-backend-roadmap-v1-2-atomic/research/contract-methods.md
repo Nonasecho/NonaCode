@@ -47,3 +47,4 @@ Generated from `src/contracts/*.ts` and `src/app/createAppServices.ts` using the
 | `systemToolSettings` | `SystemToolSettingsService` | `src/contracts/SystemToolSettingsService.ts` | `load(): Promise<SystemToolSettingsSnapshot>`, `setPermission(input: SetSystemToolPermissionInput): Promise<SystemToolSettingsSnapshot>`, `reset(input: ResetSystemToolSettingsInput): Promise<SystemToolSettingsSnapshot>` |
 | `hooks` | `HookService` | `src/contracts/HookService.ts` | `load(): Promise<HookSnapshot>`, `setEnabled(input: SetHookEnabledInput): Promise<HookSnapshot>`, `reset(input: ResetHooksInput): Promise<HookSnapshot>` |
 | `platform` | `PlatformPort` | `src/contracts/PlatformPort.ts` | `directory: DirectoryPort`, `confirm: ConfirmPort` |
+

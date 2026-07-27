@@ -7,6 +7,7 @@ use self::error::{CommandError, CommandResult};
 
 pub mod conversation;
 pub(crate) mod error;
+pub mod history_search;
 pub mod ledger;
 pub mod transcript;
 pub mod workspace;

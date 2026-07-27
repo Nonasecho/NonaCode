@@ -1,0 +1,4 @@
+{"file":".trellis/tasks/07-26-history-search-slice/prd.md","reason":"Acceptance criteria checklist, Mock parity validation messages, FTS divergence allowances, workspace isolation requirements."}
+{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Test matrix requirements (Rust validation/mapper/transport/composition/security), validation command list."}
+{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Policy sync verification, runtimeFeatureKeys/compositionImports alignment, check:security gate expectations."}
+{"file":"BACKEND_ROADMAP.md","reason":"Service matrix completion status, command count accuracy (22→24), Mock-only slot count (34→33), next-task pointer (§8 → 1.4.1)."}

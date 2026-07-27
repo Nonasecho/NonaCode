@@ -4,10 +4,11 @@ mod services;
 
 use std::{sync::Mutex, time::Duration};
 
-use commands::{conversation, health_check, ledger, transcript, workspace};
+use commands::{conversation, health_check, history_search, ledger, transcript, workspace};
 use db::AppDatabase;
 use services::{
     conversation::store::ConversationCatalogStore,
+    history_search::store::HistorySearchStore,
     ledger::store::PipelineLedgerStore,
     lifecycle::{LifecycleSupervisor, SupervisorConfig},
     memory::store::MemoryStore,
@@ -27,6 +28,7 @@ pub struct AppState {
     pub ledger_store: PipelineLedgerStore,
     pub conversation_store: ConversationCatalogStore,
     pub transcript_store: ChatTranscriptStore,
+    pub history_search_store: HistorySearchStore,
     pub workspace_store: WorkspaceStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
@@ -43,6 +45,7 @@ pub fn run() {
     let ledger_store = PipelineLedgerStore::new(db.chat_history_path());
     let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
     let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
+    let history_search_store = HistorySearchStore::new(db.chat_history_conn());
     let workspace_store = WorkspaceStore::new(db.data_dir());
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
@@ -56,6 +59,7 @@ pub fn run() {
             ledger_store,
             conversation_store,
             transcript_store,
+            history_search_store,
             workspace_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
@@ -82,7 +86,9 @@ pub fn run() {
             conversation::conversation_delete,
             conversation::conversation_set_pinned,
             conversation::conversation_set_shared,
-            transcript::chat_transcript_list_messages
+            transcript::chat_transcript_list_messages,
+            history_search::history_search_search,
+            history_search::history_search_load_segment
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

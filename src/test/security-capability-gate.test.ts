@@ -31,7 +31,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -41,6 +41,7 @@ function createRepo() {
     import { TauriPlatformPort } from '../services/TauriPlatformPort';
     import { TauriConversationCatalogService } from '../services/TauriConversationCatalogService';
     import { TauriChatTranscriptService } from '../services/TauriChatTranscriptService';
+    import { TauriHistorySearchService } from '../services/TauriHistorySearchService';
     import { MockFileTreeService } from '../services/MockFileTreeService';
     import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
     import { MockScmService } from '../services/MockScmService';

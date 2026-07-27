@@ -7,6 +7,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chatHistoryMessageFts USING fts5(
     role UNINDEXED,
     title,
     cwd,
+    cwd_key UNINDEXED,
     body,
     created_at UNINDEXED,
     updated_at UNINDEXED,

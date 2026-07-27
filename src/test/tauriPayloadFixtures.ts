@@ -13,6 +13,10 @@ import type {
   ChatMessageIpcDto,
   ChatTranscriptPageIpcDto,
 } from '../adapters/tauri/ipc/chatTranscript';
+import type {
+  HistorySearchPageDto,
+  HistoryMessageSegmentDto,
+} from '../adapters/tauri/ipc/historySearch';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -194,6 +198,73 @@ export function createPipelineDetailPayload(): PipelineDetailIpcDto {
         outcome: 'running',
         summary: null,
         retry_count: 0,
+      },
+    ],
+  };
+}
+
+export function createHistorySearchPagePayload(): HistorySearchPageDto {
+  return {
+    workspacePath: 'D:/code/NonaCode',
+    query: 'test query',
+    conversationId: 'conversation-1',
+    items: [
+      {
+        messageId: 'msg-1',
+        conversationId: 'conversation-1',
+        conversationTitle: 'Test Conversation',
+        role: 'user',
+        createdAt: '2026-07-26T00:00:00Z',
+        snippet: {
+          text: 'Hello world test query example',
+          matchStart: 12,
+          matchEnd: 22,
+        },
+        locator: {
+          conversationId: 'conversation-1',
+          messageId: 'msg-1',
+          sequence: 0,
+        },
+      },
+    ],
+    nextCursor: '3',
+    total: 10,
+  };
+}
+
+export function createHistoryMessageSegmentPayload(): HistoryMessageSegmentDto {
+  return {
+    workspacePath: 'D:/code/NonaCode',
+    conversationId: 'conversation-1',
+    conversationTitle: 'Test Conversation',
+    targetMessageId: 'msg-2',
+    messages: [
+      {
+        id: 'msg-1',
+        workspacePath: 'D:/code/NonaCode',
+        conversationId: 'conversation-1',
+        role: 'user',
+        content: 'Hello',
+        createdAt: '2026-07-26T00:00:00Z',
+        sequence: 0,
+      },
+      {
+        id: 'msg-2',
+        workspacePath: 'D:/code/NonaCode',
+        conversationId: 'conversation-1',
+        role: 'assistant',
+        content: 'Hi there',
+        createdAt: '2026-07-26T00:01:00Z',
+        sequence: 1,
+      },
+      {
+        id: 'msg-3',
+        workspacePath: 'D:/code/NonaCode',
+        conversationId: 'conversation-1',
+        role: 'user',
+        content: 'How are you?',
+        createdAt: '2026-07-26T00:02:00Z',
+        sequence: 2,
       },
     ],
   };
