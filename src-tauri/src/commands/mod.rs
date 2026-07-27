@@ -5,6 +5,7 @@ use crate::{services::memory::store::MemoryLimits, AppState};
 
 use self::error::{CommandError, CommandResult};
 
+pub mod conversation;
 pub(crate) mod error;
 pub mod ledger;
 pub mod workspace;

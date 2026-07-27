@@ -10,7 +10,7 @@ NonaCode owns three independent databases:
 
 | Logical id | Relative path | Task 0.5.1 fixture | Current version |
 |---|---|---:|---:|
-| `chat_history` | `chat-history.sqlite3` | 11 | 12 |
+| `chat_history` | `chat-history.sqlite3` | 11 | 13 |
 | `config` | `config.sqlite3` | 0 | 1 |
 | `memory_index` | `memory/memory-index.sqlite3` | 2 | 3 |
 
@@ -86,7 +86,7 @@ Atomicity contract:
 
 ### 6. Tests Required
 
-- Fixture upgrade: chat v11 -> v12 preserves chat/pipeline rows and creates both `cwd_key` indexes; config v0 -> v1 enforces constraints and accepts a valid workspace; memory v2 -> v3 preserves metadata/FTS and supports trigram MATCH.
+- Fixture upgrade: chat v11 -> v13 preserves chat/pipeline rows, creates both `cwd_key` indexes, and applies the v13 `preview`/`unread_count` defaults plus `chatHistoryActiveConversation`; config v0 -> v1 enforces constraints and accepts a valid workspace; memory v2 -> v3 preserves metadata/FTS and supports trigram MATCH.
 - WAL snapshot: a committed WAL-resident chat row survives backup and restore while its writer remains open.
 - Publication: final/staging conflicts preserve sentinels; deterministic backup and restore failpoints remove helper-created staging and publish no final target.
 - Partial startup: unknown memory version causes chat/config to reach latest before failure; the pre-failure backup retains original read-only versions and main-file bytes.

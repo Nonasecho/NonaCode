@@ -14,6 +14,7 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         M::up(include_str!("chat_history/010_pipeline_ledger.sql")),
         M::up(include_str!("chat_history/011_pipeline_ledger_entry.sql")),
         M::up(include_str!("chat_history/012_workspace_cwd_key.sql")),
+        M::up(include_str!("chat_history/013_conversation_catalog.sql")),
     ])
 }
 
@@ -50,7 +51,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
 
         for table in [
             "chatHistory",
@@ -60,6 +61,7 @@ mod tests {
             "subagentRun",
             "pipeline_ledger",
             "pipeline_ledger_entry",
+            "chatHistoryActiveConversation",
         ] {
             assert!(
                 table_exists(&conn, table),
@@ -68,6 +70,73 @@ mod tests {
         }
         assert!(column_exists(&conn, "chatHistory", "cwd_key"));
         assert!(column_exists(&conn, "pipeline_ledger", "cwd_key"));
+        assert!(column_exists(&conn, "chatHistory", "preview"));
+        assert!(column_exists(&conn, "chatHistory", "unread_count"));
+    }
+
+    #[test]
+    fn chat_history_v12_fixture_upgrades_to_v13_preserving_rows() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+
+        chat_history_migrations()
+            .to_version(&mut conn, 12)
+            .expect("create chat history v12 fixture");
+        conn.execute(
+            "INSERT INTO chatHistory (
+                id, title, provider_id, model, cwd, cwd_key, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![
+                "conversation-v12",
+                "Existing conversation",
+                "openai",
+                "gpt",
+                "E:/repo",
+                "e:/repo",
+                "2026-07-25T00:00:00Z"
+            ],
+        )
+        .expect("insert v12 conversation");
+
+        chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade chat history to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read user_version");
+        assert_eq!(version, 13);
+
+        let (preview, unread_count): (String, i64) = conn
+            .query_row(
+                "SELECT preview, unread_count FROM chatHistory WHERE id = ?1",
+                params!["conversation-v12"],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read upgraded conversation defaults");
+        assert_eq!(preview, "");
+        assert_eq!(unread_count, 0);
+
+        conn.execute(
+            "INSERT INTO chatHistoryActiveConversation (cwd_key, conversation_id)
+             VALUES (?1, ?2)",
+            params!["e:/repo", "conversation-v12"],
+        )
+        .expect("active conversation table is writable");
+        conn.execute(
+            "DELETE FROM chatHistory WHERE id = ?1",
+            params!["conversation-v12"],
+        )
+        .expect("delete conversation");
+        let active_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM chatHistoryActiveConversation",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count active rows after cascade");
+        assert_eq!(active_count, 0);
     }
 
     #[test]

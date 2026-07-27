@@ -49,6 +49,7 @@ import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockPlatformPort } from '../services/MockPlatformPort';
 import { TauriPlatformPort } from '../services/TauriPlatformPort';
 import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
+import { TauriConversationCatalogService } from '../services/TauriConversationCatalogService';
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { MockChatComposerService } from '../services/MockChatComposerService';
@@ -167,7 +168,9 @@ export function createAppServices(
     : new TauriPipelineService();
 
   const capabilityService: CapabilityService = new MockCapabilityService(runtime);
-  const conversationCatalogService: ConversationCatalogService = new MockConversationCatalogService(runtime);
+  const conversationCatalogService: ConversationCatalogService = isMock(config.features.conversationCatalog)
+    ? new MockConversationCatalogService(runtime)
+    : new TauriConversationCatalogService();
   const historySearchService: HistorySearchService = new MockHistorySearchService(runtime, chatMessageStore);
   const chatTranscriptService: ChatTranscriptService = new MockChatTranscriptService(runtime, chatMessageStore);
   const chatComposerService: ChatComposerService = new MockChatComposerService(

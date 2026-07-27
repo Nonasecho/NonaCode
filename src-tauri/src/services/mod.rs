@@ -1,3 +1,4 @@
+pub mod conversation;
 pub(crate) mod error;
 pub mod ledger;
 // Task 0.7.1 establishes this foundation before the first long-running consumer.

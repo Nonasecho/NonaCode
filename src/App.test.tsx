@@ -11,7 +11,7 @@ describe('App smoke test', () => {
   it('renders the workspace shell with mock services', () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock' },
       platform: 'mock',
     });
 
@@ -30,7 +30,7 @@ describe('App smoke test', () => {
   it('integrates mock services without Tauri dependencies', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock' },
       platform: 'mock',
     });
 

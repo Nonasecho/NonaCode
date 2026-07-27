@@ -69,6 +69,7 @@ describe('runtimeConfig', () => {
       expect(config.features.workspace).toBe('mock');
       expect(config.features.pipeline).toBe('mock');
       expect(config.features.health).toBe('mock');
+      expect(config.features.conversationCatalog).toBe('mock');
       expect(config.platform).toBe('mock');
     });
 
@@ -81,6 +82,7 @@ describe('runtimeConfig', () => {
       expect(config.features.workspace).toBe('tauri');
       expect(config.features.pipeline).toBe('tauri');
       expect(config.features.health).toBe('tauri');
+      expect(config.features.conversationCatalog).toBe('tauri');
       expect(config.platform).toBe('tauri');
     });
 
@@ -104,6 +106,7 @@ describe('runtimeConfig', () => {
       expect(config.dataSource).toBe('tauri');
       expect(config.features.workspace).toBe('mock');
       expect(config.features.pipeline).toBe('tauri');
+      expect(config.features.conversationCatalog).toBe('tauri');
     });
 
     it('should allow a single-key partial feature override with the rest defaulted', () => {
@@ -113,6 +116,18 @@ describe('runtimeConfig', () => {
 
       expect(config.features.pipeline).toBe('mock');
       expect(config.features.workspace).toBe('tauri');
+      expect(config.features.health).toBe('tauri');
+      expect(config.features.conversationCatalog).toBe('tauri');
+    });
+
+    it('should allow overriding conversationCatalog independently', () => {
+      (window as any).__TAURI__ = {};
+
+      const config = createDefaultRuntimeConfig({ features: { conversationCatalog: 'mock' } });
+
+      expect(config.features.conversationCatalog).toBe('mock');
+      expect(config.features.workspace).toBe('tauri');
+      expect(config.features.pipeline).toBe('tauri');
       expect(config.features.health).toBe('tauri');
     });
 
@@ -134,13 +149,13 @@ describe('runtimeConfig', () => {
     it('should return a config with all fields for a full override', () => {
       const config = createDefaultRuntimeConfig({
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock' },
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock' },
         platform: 'mock',
       });
 
       const expected: RuntimeConfig = {
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock' },
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock' },
         platform: 'mock',
       };
 

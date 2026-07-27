@@ -1,5 +1,10 @@
 import type { HealthStatusIpcDto } from '../adapters/tauri/ipc/health';
 import type {
+  ConversationDeleteResultIpcDto,
+  ConversationPageIpcDto,
+  ConversationSummaryIpcDto,
+} from '../adapters/tauri/ipc/conversation';
+import type {
   PipelineDetailIpcDto,
   PipelineSummaryIpcDto,
 } from '../adapters/tauri/ipc/pipeline';
@@ -45,6 +50,37 @@ export function createWorkspacePayload(): WorkspaceCatalogIpcDto {
       },
     ],
     activePath: 'D:/code/NonaCode',
+  };
+}
+
+export function createConversationSummaryPayload(): ConversationSummaryIpcDto {
+  return {
+    id: 'conversation-1',
+    workspacePath: 'D:/code/NonaCode',
+    title: '新建会话',
+    preview: '从这里开始新的工作记录',
+    createdAt: '2026-07-26T00:00:00+00:00',
+    updatedAt: '2026-07-26T00:00:00+00:00',
+    pinned: false,
+    unreadCount: 0,
+    shareState: 'private',
+  };
+}
+
+export function createConversationPagePayload(): ConversationPageIpcDto {
+  return {
+    workspacePath: 'D:/code/NonaCode',
+    items: [createConversationSummaryPayload()],
+    activeConversationId: 'conversation-1',
+    nextCursor: null,
+    total: 1,
+  };
+}
+
+export function createConversationDeleteResultPayload(): ConversationDeleteResultIpcDto {
+  return {
+    removedConversationId: 'conversation-1',
+    activeConversationId: null,
   };
 }
 

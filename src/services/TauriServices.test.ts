@@ -3,8 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TauriHealthService } from './TauriHealthService';
 import { TauriPipelineService } from './TauriPipelineService';
 import { TauriWorkspaceService } from './TauriWorkspaceService';
+import { TauriConversationCatalogService } from './TauriConversationCatalogService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import {
+  conversationListInput,
+  conversationScopedInput,
+  createConversationInput,
+  renameConversationInput,
+  setConversationPinnedInput,
+  setConversationSharedInput,
+} from '../domain/conversation';
+import {
+  createConversationDeleteResultPayload,
+  createConversationPagePayload,
+  createConversationSummaryPayload,
   createHealthPayload,
   createPipelineDetailPayload,
   createPipelineSummaryPayload,
@@ -215,5 +227,126 @@ describe('Tauri service transport boundaries', () => {
       'create_pipeline',
       'start_pipeline',
     ]);
+  });
+
+  it('maps conversation list responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createConversationPagePayload());
+
+    const page = await new TauriConversationCatalogService().list(
+      conversationListInput('D:/code/NonaCode', '4', 10),
+    );
+    expect(page).toEqual(createConversationPagePayload());
+    expect(invokeMock).toHaveBeenCalledWith('conversation_list', {
+      workspacePath: 'D:/code/NonaCode',
+      cursor: '4',
+      limit: 10,
+    });
+  });
+
+  it('normalizes omitted conversation list cursor and limit to null arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createConversationPagePayload());
+
+    await new TauriConversationCatalogService().list(conversationListInput('D:/code/NonaCode'));
+    expect(invokeMock).toHaveBeenCalledWith('conversation_list', {
+      workspacePath: 'D:/code/NonaCode',
+      cursor: null,
+      limit: null,
+    });
+  });
+
+  it.each([
+    ['conversation_select',
+      (service: TauriConversationCatalogService) =>
+        service.select(conversationScopedInput('D:/code/NonaCode', 'conversation-1')),
+      { workspacePath: 'D:/code/NonaCode', conversationId: 'conversation-1' }],
+    ['conversation_create',
+      (service: TauriConversationCatalogService) =>
+        service.create(createConversationInput('D:/code/NonaCode', '标题')),
+      { workspacePath: 'D:/code/NonaCode', title: '标题' }],
+    ['conversation_rename',
+      (service: TauriConversationCatalogService) =>
+        service.rename(renameConversationInput('D:/code/NonaCode', 'conversation-1', '新标题')),
+      { workspacePath: 'D:/code/NonaCode', conversationId: 'conversation-1', title: '新标题' }],
+    ['conversation_set_pinned',
+      (service: TauriConversationCatalogService) =>
+        service.setPinned(setConversationPinnedInput('D:/code/NonaCode', 'conversation-1', true)),
+      { workspacePath: 'D:/code/NonaCode', conversationId: 'conversation-1', pinned: true }],
+    ['conversation_set_shared',
+      (service: TauriConversationCatalogService) =>
+        service.setShared(setConversationSharedInput('D:/code/NonaCode', 'conversation-1', false)),
+      { workspacePath: 'D:/code/NonaCode', conversationId: 'conversation-1', shared: false }],
+  ])('maps %s responses through the summary mapper', async (command, action, args) => {
+    invokeMock.mockResolvedValueOnce(createConversationSummaryPayload());
+
+    await expect(action(new TauriConversationCatalogService())).resolves.toEqual(
+      createConversationSummaryPayload(),
+    );
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith(command, args);
+  });
+
+  it('sends a null title when creating a conversation without one', async () => {
+    invokeMock.mockResolvedValueOnce(createConversationSummaryPayload());
+
+    await new TauriConversationCatalogService().create(createConversationInput('D:/code/NonaCode'));
+    expect(invokeMock).toHaveBeenCalledWith('conversation_create', {
+      workspacePath: 'D:/code/NonaCode',
+      title: null,
+    });
+  });
+
+  it('maps conversation delete responses', async () => {
+    invokeMock.mockResolvedValueOnce(createConversationDeleteResultPayload());
+
+    await expect(new TauriConversationCatalogService().delete(
+      conversationScopedInput('D:/code/NonaCode', 'conversation-1'),
+    )).resolves.toEqual(createConversationDeleteResultPayload());
+    expect(invokeMock).toHaveBeenCalledWith('conversation_delete', {
+      workspacePath: 'D:/code/NonaCode',
+      conversationId: 'conversation-1',
+    });
+  });
+
+  it('normalizes malformed conversation payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createConversationSummaryPayload(), pinned: 'yes' });
+
+    await expect(new TauriConversationCatalogService().select(
+      conversationScopedInput('D:/code/NonaCode', 'conversation-1'),
+    )).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('preserves structured conversation rejections and normalizes legacy strings', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: 'Requested resource was not found',
+      context: { operation: 'conversation_select', resource: 'conversation' },
+    });
+    await expect(new TauriConversationCatalogService().select(
+      conversationScopedInput('D:/code/NonaCode', 'missing'),
+    )).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Requested resource was not found',
+      context: { operation: 'conversation_select', resource: 'conversation' },
+    });
+
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: 'Command input failed validation',
+      context: { operation: 'conversation_list', field: 'cursor' },
+    });
+    await expect(new TauriConversationCatalogService().list(
+      conversationListInput('D:/code/NonaCode', 'bad-cursor'),
+    )).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      context: { operation: 'conversation_list', field: 'cursor' },
+    });
+
+    invokeMock.mockRejectedValueOnce('legacy conversation failure');
+    await expect(new TauriConversationCatalogService().list(
+      conversationListInput('D:/code/NonaCode'),
+    )).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'legacy conversation failure',
+    });
   });
 });

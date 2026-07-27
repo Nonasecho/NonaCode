@@ -22,17 +22,17 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`。
+- IPC complete：`health`、`workspace`、`conversationCatalog`。
 - IPC partial：`pipeline`。当前 create、active/detail query 和 ledger 写入可用；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 使用 Tauri dialog plugin 与浏览器 confirm port，不是自定义 Rust command。
-- 其余 36 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。35 是非测试 `Mock*.ts` 类文件数，不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 14 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个。
+- 其余 35 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。35 是非测试 `Mock*.ts` 类文件数，不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 21 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个、Conversation 7 个。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
-| `chat-history.sqlite3` | 12 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`; `cwd_key` 是列 | 会话、消息/搜索、subagent run、pipeline ledger |
+| `chat-history.sqlite3` | 13 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列 | 会话、消息/搜索、subagent run、pipeline ledger |
 | `config.sqlite3` | 1 | `workspace_project`, `workspace_state` | 工作区目录和后续用户配置/catalog aggregates |
 | `memory/memory-index.sqlite3` | 3 | `memory_meta`, `memory_fts`, `memory_fts_tri` | 记忆元数据与全文索引 |
 
@@ -216,6 +216,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：store/commands、Tauri service、DTO/mappers、feature wiring、tests。
 **依赖**：Task 0.8.1
 **验收**：workspace/cwd scope、pin/share、删除级联、分页/排序与 Mock 可见行为一致。
+**状态**：已完成（2026-07-26）
 **估时**：L (4-8 人日)
 
 ### Task 1.2.1: Chat Transcript Vertical Slice
@@ -636,7 +637,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `workspace` | `WorkspaceService` | IPC complete | config DB + workspace guard | Maintain / Phase 0 gate |
 | `pipeline` | `PipelineService` | IPC partial | ledger/create 已有，lifecycle 缺失 | Task 6.4.1 |
 | `capability` | `CapabilityService` | Mock-only / retained candidate | UI catalog/fixture projection | Task 10.3.1 |
-| `conversationCatalog` | `ConversationCatalogService` | Mock-only | standalone mock catalog | Task 1.1.1 |
+| `conversationCatalog` | `ConversationCatalogService` | IPC complete | chat-history `chatHistory`/`chatHistoryActiveConversation` | Task 1.1.1 |
 | `historySearch` | `HistorySearchService` | Mock-only | shared chat message store | Task 1.3.1 |
 | `chatTranscript` | `ChatTranscriptService` | Mock-only | shared chat message store | Task 1.2.1 |
 | `chatComposer` | `ChatComposerService` | Mock-only | message + provider stores | Task 5.1.1 |
@@ -717,4 +718,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1 和 0.8.1 已完成。下一个实施任务是 Task 1.1.1 `Conversation Catalog Vertical Slice`；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1 和 1.1.1 已完成。下一个实施任务是 Task 1.2.1 `Chat Transcript Vertical Slice`；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

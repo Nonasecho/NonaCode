@@ -51,6 +51,12 @@ export function expectNumber(record: WireRecord, key: string, context: string): 
   return value;
 }
 
+export function expectBoolean(record: WireRecord, key: string, context: string): boolean {
+  const value = readField(record, key, context);
+  if (typeof value !== 'boolean') return invalid(context, key, 'a boolean');
+  return value;
+}
+
 export function expectNullableString(record: WireRecord, key: string, context: string): string | null {
   const value = readField(record, key, context);
   if (value === null) return null;

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Apply the backend quality checklist to every layer of the slice."}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "Verify DTO casing, mapper coverage, and transport-test completeness."}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Verify policy/feature-key/composition changes were made together and the gate passes."}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "Verify version constants and upgrade evidence were synced for v13."}
+{"file": ".trellis/tasks/07-26-conversation-catalog-slice/research/conversation-catalog-baseline.md", "reason": "Check Mock-parity claims against the persisted baseline."}
