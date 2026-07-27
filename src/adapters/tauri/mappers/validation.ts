@@ -27,6 +27,14 @@ export function expectRecord(value: unknown, context: string): WireRecord {
   return value as WireRecord;
 }
 
+export function expectRecordField(
+  record: WireRecord,
+  key: string,
+  context: string,
+): WireRecord {
+  return expectRecord(readField(record, key, context), `${context} ${key}`);
+}
+
 function readField(record: WireRecord, key: string, context: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {

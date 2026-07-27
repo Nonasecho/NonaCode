@@ -61,7 +61,7 @@ Inventory rules are exact and default-deny:
 
 Process execution uses executable + argv, never a user-authored shell command string. Workspace cwd uses `WorkspacePathScope`. Env/header names are code-owned and their values never enter snapshots, events, retry state, errors, or tracing. Network consumers parse URLs, reject credentials/disallowed schemes/private destinations/cross-policy redirects, and define timeout, size, concurrency, cancellation, and cleanup limits. Task 0.7.1 lifecycle and Task 6.2.1 authorization remain prerequisites.
 
-IPC normalization and UI display are separate. `AppError.fromUnknown` retains structured/legacy transport compatibility; `safeErrorMessage` displays only allowlisted `AppError` codes with non-sensitive messages. Context and arbitrary unknown/native/string/object/proxy failures use a fixed caller-owned fallback. Tracing contains only code-owned operation/resource/field/status/count values.
+IPC normalization and UI display are separate. `AppError.fromUnknown` retains structured/legacy transport compatibility; `safeErrorMessage` displays only allowlisted `AppError` codes with non-sensitive messages. Context and arbitrary unknown/native/string/object/proxy failures use a fixed caller-owned fallback. A secret-bearing adapter projects requests onto a closed DTO, preserves only a validated error code, replaces the message with a code-owned constant, and drops context. A UI surface that requires unconditional redaction passes an empty displayable-code list so even a future allowlisted `AppError` cannot pierce the fallback. Tracing contains only code-owned operation/resource/field/status/count values.
 
 Current accepted risks are `SEC-CSP-NULL` (`csp: null`) and `SEC-CORE-DEFAULT` (`core:default`), both owned by Task 10.5.1 (release gate) after Task 0.8.1 completed compile/test-level verification on 2026-07-26; packaged-runtime removal evidence remains outstanding. A passing gate proves reviewed-state stability, not that either state is secure.
 
@@ -95,6 +95,8 @@ Policy metadata never enables a service. Until prerequisites and named denial ev
 | Filesystem permission/I/O fails | anyhow source retained for `CommandError` classification | Raw OS chain is not returned over IPC |
 | Error is unknown or message/code is not displayable | Caller-owned fallback | No raw stringify or context output |
 | Message resembles token/header/payload/command/path content | Caller-owned fallback | Sensitive substring is absent from UI text |
+| Secret-bearing request has unknown top-level/nested properties | Explicit closed DTO projection | Undeclared `secret`/`sourceText`/private fields never reach `invoke` |
+| Secret-bearing structured/legacy error contains private text | Preserve validated code only; fixed message and no context | Adapter and UI output contain no backend text |
 
 ### 5. Good/Base/Bad Cases
 
@@ -107,7 +109,7 @@ Policy metadata never enables a service. Until prerequisites and named denial ev
 - Real-repo gate: assert `pnpm check:security` exits 0 and produces no findings.
 - Temporary-repo fixtures: assert non-zero status and the exact rule for wildcard, each fs/shell/http permission and plugin, object permission, npm alias, remote URL, unreviewed field, CSP/risk drift, runtime route/import drift, and non-Mock composition.
 - Path scope unit tests: assert canonical in-root success; relative/outside/traversal/root/kind/name/conflict rejection; platform-supported symlink/junction escape; not-found and permission/I/O classification at the first real consumer; operation-bound race/no-follow behavior when mutation is introduced.
-- Error helper unit tests: assert allowlisted safe `AppError` messages display; native/string/object/proxy and token/credential/header/payload/command/path-like messages return the fixed fallback.
+- Error helper/unit boundary tests: assert allowlisted safe `AppError` messages display on ordinary surfaces; native/string/object/proxy and token/credential/header/payload/command/path-like messages return the fixed fallback; secret-bearing surfaces reject message/context passthrough even for an otherwise displayable code and strip undeclared request properties.
 - Integration checks: assert the command count, RuntimeConfig keys, service slots, Mock composition, contract verifier, roadmap verifier, TypeScript build/tests, and Rust fmt/clippy/tests remain green.
 
 ### 7. Wrong vs Correct
@@ -151,4 +153,4 @@ Changing the policy is a security review, not routine baseline regeneration. A n
 - [ ] Accepted-risk records retain owner, reason, and measurable removal condition.
 - [ ] Path consumers bind authorization to the operation and cover traversal, outside root, symlink/junction escape, root mutation, race handling, and permission errors.
 - [ ] Process/network consumers cover shell injection, cwd/env policy, private destinations, redirects, limits, cancellation, and cleanup.
-- [ ] Errors/events/traces contain no secret, private payload, authored command/env/header value, absolute path, or raw cause.
+- [ ] Errors/events/traces contain no secret, private payload, authored command/env/header value, absolute path, or raw cause; secret-bearing request DTOs are closed projections and their UI fallbacks cannot display structured backend messages.

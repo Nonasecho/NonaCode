@@ -81,7 +81,35 @@ fn create_supported_fixture(data_dir: &Path) -> Result<DatabaseVersions> {
         )
         .context("seed pipeline ledger fixture")?;
 
-    Connection::open(data_dir.join(CONFIG_PATH)).context("create config v0 fixture")?;
+    let mut config =
+        Connection::open(data_dir.join(CONFIG_PATH)).context("open config v1 fixture")?;
+    config
+        .pragma_update(None, "foreign_keys", "ON")
+        .context("enable config fixture foreign keys")?;
+    migrations::config_migrations()
+        .to_version(&mut config, 1)
+        .context("create config v1 fixture")?;
+    config
+        .execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, 'managed', ?5, ?5)",
+            params![
+                "fixture-workspace",
+                "Fixture workspace",
+                "fixture-workspace",
+                "fixture-workspace-key",
+                "2026-07-26T00:00:00Z"
+            ],
+        )
+        .context("seed config workspace fixture")?;
+    config
+        .execute(
+            "INSERT INTO workspace_state (singleton_id, active_workspace_id, updated_at)
+             VALUES (1, ?1, ?2)",
+            params!["fixture-workspace", "2026-07-26T00:00:00Z"],
+        )
+        .context("seed config state fixture")?;
 
     let mut memory_index =
         Connection::open(data_dir.join(MEMORY_INDEX_PATH)).context("open memory index fixture")?;
@@ -118,6 +146,7 @@ fn create_supported_fixture(data_dir: &Path) -> Result<DatabaseVersions> {
         .context("seed memory FTS fixture")?;
 
     drop(chat_history);
+    drop(config);
     drop(memory_index);
     assert_snapshot_integrity(data_dir)
 }
@@ -314,7 +343,13 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
     })?;
 
     database.with_config_mut(|connection| {
-        for table in ["workspace_project", "workspace_state"] {
+        for table in [
+            "workspace_project",
+            "workspace_state",
+            "provider_model_provider",
+            "provider_model_model",
+            "provider_model_settings_state",
+        ] {
             if !table_exists(connection, table)? {
                 bail!("config upgrade did not create required table");
             }
@@ -340,24 +375,39 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
         if invalid.is_ok() {
             bail!("config constraints accepted an empty workspace path");
         }
-        connection.execute(
-            "INSERT INTO workspace_project (
-                id, name, path, path_key, kind, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-            params![
-                "fixture-workspace",
-                "Fixture workspace",
-                "fixture-workspace",
-                "fixture-workspace-key",
-                "managed",
-                "2026-07-26T00:00:00Z"
-            ],
+        let workspace_count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM workspace_project WHERE id = 'fixture-workspace'",
+            [],
+            |row| row.get(0),
         )?;
-        connection.execute(
-            "INSERT INTO workspace_state (singleton_id, active_workspace_id, updated_at)
-             VALUES (1, ?1, ?2)",
-            params!["fixture-workspace", "2026-07-26T00:00:00Z"],
+        let active_workspace_id: String = connection.query_row(
+            "SELECT active_workspace_id FROM workspace_state WHERE singleton_id = 1",
+            [],
+            |row| row.get(0),
         )?;
+        let (revision, default_model_id): (i64, String) = connection.query_row(
+            "SELECT revision, default_model_id
+             FROM provider_model_settings_state WHERE singleton_id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let default_enabled: i64 = connection.query_row(
+            "SELECT COUNT(*)
+             FROM provider_model_settings_state state
+             JOIN provider_model_model model ON model.id = state.default_model_id
+             JOIN provider_model_provider provider ON provider.id = model.provider_id
+             WHERE state.singleton_id = 1 AND model.enabled = 1 AND provider.enabled = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        if workspace_count != 1
+            || active_workspace_id != "fixture-workspace"
+            || revision != 1
+            || default_model_id != "claude-sonnet"
+            || default_enabled != 1
+        {
+            bail!("config upgrade did not preserve rows and seed valid provider settings");
+        }
         Ok(())
     })
 }
@@ -405,12 +455,12 @@ mod tests {
 
     const SUPPORTED: DatabaseVersions = DatabaseVersions {
         chat_history: 11,
-        config: 0,
+        config: 1,
         memory_index: 2,
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 13,
-        config: 1,
+        config: 2,
         memory_index: 3,
     };
 
@@ -550,7 +600,7 @@ mod tests {
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 13,
-                config: 1,
+                config: 2,
                 memory_index: 4,
             }
         );

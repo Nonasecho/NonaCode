@@ -72,6 +72,7 @@ describe('runtimeConfig', () => {
       expect(config.features.conversationCatalog).toBe('mock');
       expect(config.features.chatTranscript).toBe('mock');
       expect(config.features.historySearch).toBe('mock');
+      expect(config.features.providerModelSettings).toBe('mock');
       expect(config.platform).toBe('mock');
     });
 
@@ -87,6 +88,7 @@ describe('runtimeConfig', () => {
       expect(config.features.conversationCatalog).toBe('tauri');
       expect(config.features.chatTranscript).toBe('tauri');
       expect(config.features.historySearch).toBe('tauri');
+      expect(config.features.providerModelSettings).toBe('tauri');
       expect(config.platform).toBe('tauri');
     });
 
@@ -111,6 +113,7 @@ describe('runtimeConfig', () => {
       expect(config.features.workspace).toBe('mock');
       expect(config.features.pipeline).toBe('tauri');
       expect(config.features.conversationCatalog).toBe('tauri');
+      expect(config.features.providerModelSettings).toBe('tauri');
     });
 
     it('should allow a single-key partial feature override with the rest defaulted', () => {
@@ -162,6 +165,19 @@ describe('runtimeConfig', () => {
       expect(config.features.chatTranscript).toBe('tauri');
     });
 
+    it('should allow overriding providerModelSettings independently', () => {
+      (window as any).__TAURI__ = {};
+
+      const config = createDefaultRuntimeConfig({ features: { providerModelSettings: 'mock' } });
+
+      expect(config.features.providerModelSettings).toBe('mock');
+      expect(config.features.workspace).toBe('tauri');
+      expect(config.features.pipeline).toBe('tauri');
+      expect(config.features.conversationCatalog).toBe('tauri');
+      expect(config.features.chatTranscript).toBe('tauri');
+      expect(config.features.historySearch).toBe('tauri');
+    });
+
     it('keeps RUNTIME_FEATURE_KEYS consistent with the generated features keys', () => {
       const config = createDefaultRuntimeConfig();
 
@@ -180,13 +196,13 @@ describe('runtimeConfig', () => {
     it('should return a config with all fields for a full override', () => {
       const config = createDefaultRuntimeConfig({
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
         platform: 'mock',
       });
 
       const expected: RuntimeConfig = {
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock' },
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
         platform: 'mock',
       };
 

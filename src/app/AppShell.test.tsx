@@ -54,6 +54,7 @@ import type { TunnelService } from '../contracts/TunnelService';
 import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 import { createCronTaskFixture } from '../mocks/fixtures/cronTaskFixtures';
 import type { HookSnapshot, SystemToolSettingsSnapshot } from '../domain/systemTools';
+import { AppError } from '../shared/types';
 import {
   createSystemToolSettingsFixture,
 } from '../mocks/fixtures/systemToolsFixtures';
@@ -70,7 +71,7 @@ vi.mock('mermaid', () => ({
 function renderAppShell() {
   const services = createAppServices({
     dataSource: 'mock',
-    features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+    features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
     platform: 'mock',
   });
   return render(<AppShell services={services} />);
@@ -79,7 +80,7 @@ function renderAppShell() {
 function renderAppShellWithServices() {
   const services = createAppServices({
     dataSource: 'mock',
-    features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+    features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
     platform: 'mock',
   });
   return { services, ...render(<AppShell services={services} />) };
@@ -139,7 +140,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const },
       platform: 'mock' as const,
     };
     const services = createAppServices(config, runtime);
@@ -257,7 +258,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
@@ -301,7 +302,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
@@ -348,7 +349,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const },
       platform: 'mock' as const,
     };
     const services = createAppServices(config, runtime);
@@ -404,12 +405,12 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const replacement = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri' },
       platform: 'tauri',
     }, runtime);
     const privatePath = 'C:/private/team/dependency-notes';
@@ -465,7 +466,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const createSkill = vi.spyOn(services.skillLibrary, 'createSkill');
@@ -557,7 +558,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
@@ -608,7 +609,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const },
       platform: 'mock' as const,
     };
     const services = createAppServices(config, runtime);
@@ -673,7 +674,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const install = vi.spyOn(services.mcpHub, 'install');
@@ -721,12 +722,12 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const replacement = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri' },
       platform: 'tauri',
     }, runtime);
     const createServer = vi.spyOn(services.mcpServer, 'create');
@@ -771,7 +772,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const enable = vi.spyOn(services.mcpServer, 'enable');
@@ -833,12 +834,12 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const replacement = createAppServices({
       dataSource: 'tauri',
-      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri' },
       platform: 'tauri',
     }, runtime);
     const { rerender } = render(<AppShell services={services} />);
@@ -876,7 +877,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const confirm = vi.spyOn(services.platform.confirm, 'confirm')
@@ -955,7 +956,7 @@ describe('AppShell', () => {
   it('keeps the newest Tool Dock catalog when the capability adapter is replaced', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     services.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
@@ -967,7 +968,7 @@ describe('AppShell', () => {
     });
     const staleServices = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     staleServices.capability.getToolDockSurfaceCatalog = vi.fn().mockResolvedValue({
@@ -993,7 +994,7 @@ describe('AppShell', () => {
   it('clears a replaced Tunnel service projection and ignores its late result', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     let resolveOld!: (snapshot: TunnelWorkspaceSnapshot) => void;
@@ -1048,7 +1049,7 @@ describe('AppShell', () => {
   it('opens default-closed Terminal and Background Jobs without crossing unrelated mutation boundaries', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const createSession = vi.spyOn(services.terminal, 'createSession');
@@ -1099,7 +1100,7 @@ describe('AppShell', () => {
   it('runs the workspace-scoped Local Tunnel flow without crossing unrelated boundaries', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const createTunnel = vi.spyOn(services.tunnel, 'create');
@@ -1166,7 +1167,7 @@ describe('AppShell', () => {
   it('keeps local Tool Dock interactions isolated from every business mutation boundary', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const mutationSpies = [
@@ -1246,18 +1247,20 @@ describe('AppShell', () => {
   it('surfaces a Provider settings load failure and retries the canonical read', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadSettings = services.providerModelSettings.loadSettings.bind(services.providerModelSettings);
+    const privateFailure = 'settings load failed with private-provider-token';
     services.providerModelSettings.loadSettings = vi.fn()
-      .mockRejectedValueOnce(new Error('settings load failed'))
+      .mockRejectedValueOnce(new AppError('VALIDATION_ERROR', privateFailure))
       .mockImplementation(loadSettings);
     render(<AppShell services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     const settings = await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
-    expect(await within(settings).findByRole('alert')).toHaveTextContent('settings load failed');
+    expect(await within(settings).findByRole('alert')).toHaveTextContent('无法读取 Provider 设置');
+    expect(document.body.textContent).not.toContain(privateFailure);
     expect(screen.getByLabelText('关闭通知')).toBeInTheDocument();
     fireEvent.click(within(settings).getByRole('button', { name: '重试' }));
 
@@ -1268,12 +1271,13 @@ describe('AppShell', () => {
   it('retains and explicitly retries a failed non-credential Provider mutation', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const mutateSettings = services.providerModelSettings.mutateSettings.bind(services.providerModelSettings);
+    const privateFailure = 'provider update failed with private-provider-token';
     services.providerModelSettings.mutateSettings = vi.fn()
-      .mockRejectedValueOnce(new Error('provider update failed'))
+      .mockRejectedValueOnce(new AppError('VALIDATION_ERROR', privateFailure))
       .mockImplementation(mutateSettings);
     render(<AppShell services={services} />);
 
@@ -1284,7 +1288,10 @@ describe('AppShell', () => {
     });
     fireEvent.submit(providerForm);
 
-    fireEvent.click(await screen.findByRole('button', { name: '重试变更' }));
+    const retryButton = await screen.findByRole('button', { name: '重试变更' });
+    expect((await screen.findAllByText('无法保存 Provider 设置')).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain(privateFailure);
+    fireEvent.click(retryButton);
     await waitFor(() => expect(services.providerModelSettings.mutateSettings).toHaveBeenCalledTimes(2));
     expect((await screen.findAllByText('Anthropic Team')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
@@ -1293,7 +1300,7 @@ describe('AppShell', () => {
   it('never retains a credential secret in generic retry or notification state', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const mutateSettings = services.providerModelSettings.mutateSettings.bind(services.providerModelSettings);
@@ -1301,7 +1308,7 @@ describe('AppShell', () => {
     services.providerModelSettings.mutateSettings = vi.fn(async (input) => {
       if (input.action === 'set-credential' && failCredentialOnce) {
         failCredentialOnce = false;
-        throw new Error('credential status update failed');
+        throw new AppError('VALIDATION_ERROR', 'credential status update failed');
       }
       return mutateSettings(input);
     });
@@ -1313,7 +1320,8 @@ describe('AppShell', () => {
     fireEvent.change(credentialInput, { target: { value: secret } });
     fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
 
-    expect((await screen.findAllByText(/credential status update failed/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('无法保存 Provider 设置')).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('credential status update failed');
     expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('关闭通知').parentElement).not.toHaveTextContent(secret);
     expect(credentialInput).toHaveValue(secret);
@@ -1321,6 +1329,84 @@ describe('AppShell', () => {
     fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
     await waitFor(() => expect(credentialInput).toHaveValue(''));
     expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it('redacts a failed Provider import preview without clearing the local source', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    const secret = 'preview-secret-local-to-the-input';
+    const privateFailure = 'preview failed with private-provider-token';
+    services.providerModelSettings.previewImport = vi.fn().mockRejectedValue(new Error(`${privateFailure}: ${secret}`));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    const importButton = screen.getByRole('button', { name: '导入配置' });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+    const importDialog = screen.getByRole('dialog', { name: '导入 Provider 配置' });
+    const importInput = within(importDialog).getByLabelText('导入 Provider JSON');
+    const sourceText = JSON.stringify({ version: 1, credential: secret });
+    fireEvent.change(importInput, { target: { value: sourceText } });
+    fireEvent.submit(within(importDialog).getByRole('form', { name: 'Provider 配置导入表单' }));
+
+    const alert = await within(importDialog).findByRole('alert');
+    expect(alert).toHaveTextContent('无法预览 Provider 导入');
+    expect(alert).not.toHaveTextContent(privateFailure);
+    expect(alert).not.toHaveTextContent(secret);
+    expect(importInput).toHaveValue(sourceText);
+    expect(screen.getByLabelText('关闭通知').parentElement).not.toHaveTextContent(privateFailure);
+    expect(screen.getByLabelText('关闭通知').parentElement).not.toHaveTextContent(secret);
+  });
+
+  it('redacts a failed Provider import apply after clearing the preview source', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
+      platform: 'mock',
+    });
+    const secret = 'apply-secret-must-not-reach-the-shell';
+    const privateFailure = 'apply failed with private-provider-token';
+    services.providerModelSettings.applyImport = vi.fn().mockRejectedValue(new Error(`${privateFailure}: ${secret}`));
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    const importButton = screen.getByRole('button', { name: '导入配置' });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+    const importDialog = screen.getByRole('dialog', { name: '导入 Provider 配置' });
+    const importInput = within(importDialog).getByLabelText('导入 Provider JSON');
+    fireEvent.change(importInput, {
+      target: {
+        value: JSON.stringify({
+          version: 1,
+          defaultModelId: 'apply-model',
+          providers: [{
+            id: 'apply-provider',
+            kind: 'custom',
+            displayName: 'Apply Provider',
+            baseUrl: 'https://apply.example.test/v1',
+            enabled: true,
+            credential: secret,
+            models: [{ id: 'apply-model', label: 'Apply Model', description: 'Imported model', enabled: true }],
+          }],
+        }),
+      },
+    });
+    fireEvent.submit(within(importDialog).getByRole('form', { name: 'Provider 配置导入表单' }));
+
+    expect(await within(importDialog).findByRole('region', { name: '导入预览结果' })).toBeInTheDocument();
+    expect(importInput).toHaveValue('');
+    fireEvent.click(within(importDialog).getByRole('button', { name: '应用导入' }));
+
+    const alert = await within(importDialog).findByRole('alert');
+    expect(alert).toHaveTextContent('无法应用 Provider 导入');
+    expect(document.body.textContent).not.toContain(privateFailure);
     expect(document.body.textContent).not.toContain(secret);
   });
 
@@ -1375,7 +1461,7 @@ describe('AppShell', () => {
   it('drops late Provider settings success and failure after navigation replacement', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     let resolveFirst!: (snapshot: ProviderModelSettingsSnapshot) => void;
@@ -1411,7 +1497,7 @@ describe('AppShell', () => {
   it('lazy-loads Settings tabs, remembers the active section, and preserves the Chat draft', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadProviders = vi.spyOn(services.providerModelSettings, 'loadSettings');
@@ -1533,7 +1619,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const loadSystemTools = vi.spyOn(services.systemToolSettings, 'load');
@@ -1590,7 +1676,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const originalSystemToolsLoad = services.systemToolSettings.load.bind(services.systemToolSettings);
@@ -1640,7 +1726,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const },
       platform: 'mock' as const,
     };
     const services = createAppServices(config, runtime);
@@ -1776,7 +1862,7 @@ describe('AppShell', () => {
   it('drops late Cron load success and failure after tab and navigation replacement', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     let resolveFirst!: (snapshot: CronTaskSnapshot) => void;
@@ -1814,7 +1900,7 @@ describe('AppShell', () => {
   it('retains Cron drafts across Settings tabs and clears them on service replacement', async () => {
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const },
       platform: 'mock' as const,
     };
     const runtime = new ScenarioRuntime();
@@ -1847,7 +1933,7 @@ describe('AppShell', () => {
   it('runs Cron CRUD and enablement through Settings without touching unrelated services', async () => {
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const },
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const },
       platform: 'mock' as const,
     };
     const runtime = new ScenarioRuntime();
@@ -1915,7 +2001,7 @@ describe('AppShell', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const handoff = vi.spyOn(services.cronRuns, 'handoff');
@@ -1944,7 +2030,7 @@ describe('AppShell', () => {
   it('isolates an Agent catalog error from the Provider tab and retries only the Agent read', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadCatalog = services.agentCatalog.loadCatalog.bind(services.agentCatalog);
@@ -1971,7 +2057,7 @@ describe('AppShell', () => {
   it('drops late Agent success and failure after tab and navigation replacement', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     let resolveFirst!: (snapshot: AgentSettingsSnapshot) => void;
@@ -2009,7 +2095,7 @@ describe('AppShell', () => {
   it('retains and explicitly retries a failed Agent mutation', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const mutateCatalog = services.agentCatalog.mutateCatalog.bind(services.agentCatalog);
@@ -2036,7 +2122,7 @@ describe('AppShell', () => {
   it('keeps a failed delegation summary component-local and resubmits it explicitly', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const testDelegation = services.delegation.testDelegation.bind(services.delegation);
@@ -2070,7 +2156,7 @@ describe('AppShell', () => {
   it('refreshes Agent Model fallback and restores the retained preference from the shared catalog', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     render(<AppShell services={services} />);
@@ -2107,7 +2193,7 @@ describe('AppShell', () => {
   it('isolates a Stage workflow load failure and retries only the Stage read', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadWorkflow = services.stageWorkflow.loadWorkflow.bind(services.stageWorkflow);
@@ -2140,7 +2226,7 @@ describe('AppShell', () => {
   it('retries content-free Stage mutations but keeps authored updates component-local', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const mutateWorkflow = services.stageWorkflow.mutateWorkflow.bind(services.stageWorkflow);
@@ -2190,7 +2276,7 @@ describe('AppShell', () => {
   it('retains and explicitly retries a failed Stage restore-defaults operation', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const restoreDefaults = services.stageWorkflow.restoreDefaults.bind(services.stageWorkflow);
@@ -2279,7 +2365,7 @@ describe('AppShell', () => {
   it('refreshes Stage Model fallback and restores the retained preference without a workflow revision', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     let providers = await services.providerModelSettings.loadSettings();
@@ -2324,7 +2410,7 @@ describe('AppShell', () => {
   it('drops late Stage success and failure after tab and navigation replacement', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     let resolveFirst!: (snapshot: StageWorkflowSnapshot) => void;
@@ -2362,7 +2448,7 @@ describe('AppShell', () => {
   it('clears the old Stage projection and ignores a late read after a workspace switch', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadWorkflow = services.stageWorkflow.loadWorkflow.bind(services.stageWorkflow);
@@ -2418,7 +2504,7 @@ describe('AppShell', () => {
   it('loads A07 domains independently and retries only a failed Policy read', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadPolicy = services.executionPolicy.loadPolicy.bind(services.executionPolicy);
@@ -2457,7 +2543,7 @@ describe('AppShell', () => {
   it('routes A07 authored resubmission and content-free retries through AppShell', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const updateStagePolicy = services.executionPolicy.updateStagePolicy.bind(services.executionPolicy);
@@ -2571,7 +2657,7 @@ describe('AppShell', () => {
   it('drops late A07 Policy success and failure after tab and navigation replacement', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const currentPolicy = await services.executionPolicy.loadPolicy({
@@ -2612,7 +2698,7 @@ describe('AppShell', () => {
   it('keeps replacement Message and Todo reads isolated after leaving A07', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadMessages = services.messageBus.loadMessages.bind(services.messageBus);
@@ -2692,7 +2778,7 @@ describe('AppShell', () => {
   it('clears the old A07 projection and ignores a late Policy read after a workspace switch', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const loadPolicy = services.executionPolicy.loadPolicy.bind(services.executionPolicy);
@@ -2925,7 +3011,7 @@ describe('AppShell', () => {
   it('keeps the newest Pipeline detail when an older selection resolves late', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalQueryDetail = services.pipeline.queryDetail.bind(services.pipeline);
@@ -2963,7 +3049,7 @@ describe('AppShell', () => {
   it('keeps the newest Pipeline lifecycle when an older selection resolves late', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalQueryLifecycle = services.pipeline.queryLifecycle.bind(services.pipeline);
@@ -2995,7 +3081,7 @@ describe('AppShell', () => {
   it('shows a Pipeline detail error and retries the selected Pipeline', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalQueryDetail = services.pipeline.queryDetail.bind(services.pipeline);
@@ -3018,7 +3104,7 @@ describe('AppShell', () => {
   it('shows a Pipeline lifecycle read error and retries without discarding detail', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalQueryLifecycle = services.pipeline.queryLifecycle.bind(services.pipeline);
@@ -3044,7 +3130,7 @@ describe('AppShell', () => {
   it('clears selected Pipeline detail when refresh removes it from the active list', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const details = initialPipelineWorkspaceFixtures[0].details;
@@ -3121,7 +3207,7 @@ describe('AppShell', () => {
   it('retains a failed lifecycle mutation for explicit retry', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalMutateLifecycle = services.pipeline.mutateLifecycle.bind(services.pipeline);
@@ -3178,7 +3264,7 @@ describe('AppShell', () => {
   it('suppresses a stale lifecycle mutation after workspace switch and reloads its canonical result on return', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalMutateLifecycle = services.pipeline.mutateLifecycle.bind(services.pipeline);
@@ -3257,7 +3343,7 @@ describe('AppShell', () => {
   it('automatically compacts the exact fixture before claiming a queued follow-up and preserves canonical history/search', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, new ScaledScenarioRuntime());
     render(<AppShell services={services} />);
@@ -3354,7 +3440,7 @@ describe('AppShell', () => {
     const runtime = new ScaledScenarioRuntime();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, runtime);
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
@@ -3471,7 +3557,7 @@ describe('AppShell', () => {
   it('pauses queued turns on explicit stop and drains them only after resume', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     }, new ScaledScenarioRuntime());
     render(<AppShell services={services} />);
@@ -3508,7 +3594,7 @@ describe('AppShell', () => {
   it('compacts an existing pending context before resume releases the FIFO head', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const contextService = createPendingOnPauseContextService(
@@ -3769,7 +3855,7 @@ describe('AppShell', () => {
   it('reloads per workspace and ignores a late tree from the previous workspace', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const defaultSnapshot = cloneFileTreeSnapshot(
@@ -3898,7 +3984,7 @@ describe('AppShell', () => {
   it('clears the previous document immediately and ignores a late load after file reselection', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalLoad = services.workspaceDocument.load.bind(services.workspaceDocument);
@@ -3940,7 +4026,7 @@ describe('AppShell', () => {
   it('ignores a late selected document after switching workspaces', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const originalLoad = services.workspaceDocument.load.bind(services.workspaceDocument);
@@ -4076,7 +4162,7 @@ describe('AppShell', () => {
   it('keeps the newest selected Git change when an older diff resolves late', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const fixtureStore = new MockGitRepositoryStore(new MockWorkspaceFileStore());
@@ -4120,7 +4206,7 @@ describe('AppShell', () => {
   it('reloads Git per workspace and ignores a late repository from the previous workspace', async () => {
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock' },
       platform: 'mock',
     });
     const fixtureStore = new MockGitRepositoryStore(new MockWorkspaceFileStore());

@@ -1,0 +1,163 @@
+import type {
+  ProviderCredentialSource,
+  ProviderCredentialStatus,
+  ProviderDefinition,
+  ProviderKind,
+  ProviderModelDefinition,
+  ProviderModelImportIssue,
+  ProviderModelImportPreview,
+  ProviderModelSettingsSnapshot,
+} from '../../../domain/providerModelSettings';
+import {
+  providerModelImportPreviewValidationError,
+  providerModelSettingsSnapshotValidationError,
+} from '../../../domain/providerModelSettings';
+import { AppError } from '../../../shared/types';
+import {
+  expectArray,
+  expectBoolean,
+  expectEnum,
+  expectNullableString,
+  expectNumber,
+  expectRecord,
+  expectRecordField,
+  expectString,
+  invalidEnum,
+} from './validation';
+
+const PROVIDER_KINDS = ['built-in', 'custom'] as const satisfies readonly ProviderKind[];
+const CREDENTIAL_STATUSES = [
+  'missing',
+  'configured',
+  'needs-attention',
+] as const satisfies readonly ProviderCredentialStatus[];
+const CREDENTIAL_SOURCES = [
+  'fixture',
+  'mock-entry',
+  'mock-import',
+] as const satisfies readonly ProviderCredentialSource[];
+const MUTATION_CAPABILITIES = ['simulated'] as const;
+const CREDENTIAL_CAPABILITIES = ['status-only'] as const;
+const IMPORT_CAPABILITIES = ['simulated'] as const;
+
+export function mapProviderModelSettingsSnapshotIpc(value: unknown): ProviderModelSettingsSnapshot {
+  const context = 'provider settings snapshot';
+  const dto = expectRecord(value, context);
+  const capabilitiesDto = expectRecordField(dto, 'capabilities', context);
+  const snapshot: ProviderModelSettingsSnapshot = {
+    revision: expectNumber(dto, 'revision', context),
+    capabilities: {
+      mutations: expectEnum(
+        capabilitiesDto,
+        'mutations',
+        MUTATION_CAPABILITIES,
+        'provider settings capabilities',
+      ),
+      credentials: expectEnum(
+        capabilitiesDto,
+        'credentials',
+        CREDENTIAL_CAPABILITIES,
+        'provider settings capabilities',
+      ),
+      import: expectEnum(
+        capabilitiesDto,
+        'import',
+        IMPORT_CAPABILITIES,
+        'provider settings capabilities',
+      ),
+    },
+    defaultModelId: expectString(dto, 'defaultModelId', context),
+    providers: expectArray(dto, 'providers', context).map(mapProvider),
+  };
+  const validationError = providerModelSettingsSnapshotValidationError(snapshot);
+  if (validationError) throw invalidDomain(context, validationError);
+  return snapshot;
+}
+
+export function mapProviderModelImportPreviewIpc(value: unknown): ProviderModelImportPreview {
+  const context = 'provider import preview';
+  const dto = expectRecord(value, context);
+  const countsDto = expectRecordField(dto, 'counts', context);
+  const preview: ProviderModelImportPreview = {
+    id: expectString(dto, 'id', context),
+    baseRevision: expectNumber(dto, 'baseRevision', context),
+    canApply: expectBoolean(dto, 'canApply', context),
+    hasChanges: expectBoolean(dto, 'hasChanges', context),
+    counts: {
+      providersCreated: expectNumber(countsDto, 'providersCreated', 'provider import counts'),
+      providersUpdated: expectNumber(countsDto, 'providersUpdated', 'provider import counts'),
+      modelsCreated: expectNumber(countsDto, 'modelsCreated', 'provider import counts'),
+      modelsUpdated: expectNumber(countsDto, 'modelsUpdated', 'provider import counts'),
+      unchanged: expectNumber(countsDto, 'unchanged', 'provider import counts'),
+      credentialChanges: expectNumber(countsDto, 'credentialChanges', 'provider import counts'),
+    },
+    conflicts: expectArray(dto, 'conflicts', context).map((issue, index) =>
+      mapImportIssue(issue, `provider import conflict ${index}`)),
+    warnings: expectArray(dto, 'warnings', context).map((issue, index) =>
+      mapImportIssue(issue, `provider import warning ${index}`)),
+  };
+  const validationError = providerModelImportPreviewValidationError(preview);
+  if (validationError) throw invalidDomain(context, validationError);
+  return preview;
+}
+
+function mapProvider(value: unknown, index: number): ProviderDefinition {
+  const context = `provider settings provider ${index}`;
+  const dto = expectRecord(value, context);
+  return {
+    id: expectString(dto, 'id', context),
+    kind: expectEnum(dto, 'kind', PROVIDER_KINDS, context),
+    displayName: expectString(dto, 'displayName', context),
+    baseUrl: expectString(dto, 'baseUrl', context),
+    enabled: expectBoolean(dto, 'enabled', context),
+    credential: mapCredential(expectRecordField(dto, 'credential', context), index),
+    models: expectArray(dto, 'models', context).map((model, modelIndex) =>
+      mapModel(model, index, modelIndex)),
+  };
+}
+
+function mapCredential(
+  dto: Record<string, unknown>,
+  providerIndex: number,
+): ProviderDefinition['credential'] {
+  const context = `provider settings credential ${providerIndex}`;
+  const source = expectNullableString(dto, 'source', context);
+  if (source !== null && !CREDENTIAL_SOURCES.includes(source as ProviderCredentialSource)) {
+    return invalidEnum(context, 'source', source);
+  }
+  return {
+    status: expectEnum(dto, 'status', CREDENTIAL_STATUSES, context),
+    source: source as ProviderCredentialSource | null,
+    updatedAt: expectNullableString(dto, 'updatedAt', context),
+  };
+}
+
+function mapModel(
+  value: unknown,
+  providerIndex: number,
+  modelIndex: number,
+): ProviderModelDefinition {
+  const context = `provider settings provider ${providerIndex} model ${modelIndex}`;
+  const dto = expectRecord(value, context);
+  return {
+    id: expectString(dto, 'id', context),
+    providerId: expectString(dto, 'providerId', context),
+    label: expectString(dto, 'label', context),
+    description: expectString(dto, 'description', context),
+    enabled: expectBoolean(dto, 'enabled', context),
+  };
+}
+
+function mapImportIssue(value: unknown, context: string): ProviderModelImportIssue {
+  const dto = expectRecord(value, context);
+  return {
+    code: expectString(dto, 'code', context),
+    message: expectString(dto, 'message', context),
+    providerId: expectNullableString(dto, 'providerId', context),
+    modelId: expectNullableString(dto, 'modelId', context),
+  };
+}
+
+function invalidDomain(context: string, detail: string): AppError {
+  return new AppError('IPC_ERROR', `Invalid ${context} payload`, { context, detail });
+}

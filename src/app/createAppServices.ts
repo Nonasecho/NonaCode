@@ -63,6 +63,7 @@ import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentS
 import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
+import { TauriProviderModelSettingsService } from '../services/TauriProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
@@ -199,10 +200,9 @@ export function createAppServices(
   );
   const scmService: ScmService = new MockScmService(runtime, gitRepositoryStore);
   const gitReviewService: GitReviewService = new MockGitReviewService(runtime, gitRepositoryStore);
-  const providerModelSettingsService: ProviderModelSettingsService = new MockProviderModelSettingsService(
-    runtime,
-    providerModelStore,
-  );
+  const providerModelSettingsService: ProviderModelSettingsService = isMock(config.features.providerModelSettings)
+    ? new MockProviderModelSettingsService(runtime, providerModelStore)
+    : new TauriProviderModelSettingsService();
   const agentSettingsStore = new MockAgentSettingsStore(providerModelStore);
   const agentSettingsService = new MockAgentSettingsService(runtime, agentSettingsStore);
   const stageWorkflowStore = new MockStageWorkflowStore(providerModelStore, skillLibraryStore);

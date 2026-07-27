@@ -8,6 +8,7 @@ pub mod ledger;
 #[allow(dead_code)]
 pub mod lifecycle;
 pub mod memory;
+pub mod provider_model_settings;
 // Task 0.4.1 establishes this boundary before the first real filesystem consumer.
 #[allow(dead_code)]
 pub mod security;

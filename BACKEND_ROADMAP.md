@@ -22,18 +22,18 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`。
+- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`。
 - IPC partial：`pipeline`。当前 create、active/detail query 和 ledger 写入可用；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 使用 Tauri dialog plugin 与浏览器 confirm port，不是自定义 Rust command。
-- 其余 33 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数为 35，不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 24 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个。
+- 其余 32 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数为 35，不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 28 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 8 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
 | `chat-history.sqlite3` | 13 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列 | 会话、消息/搜索、subagent run、pipeline ledger |
-| `config.sqlite3` | 1 | `workspace_project`, `workspace_state` | 工作区目录和后续用户配置/catalog aggregates |
+| `config.sqlite3` | 2 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model` | 工作区目录和用户配置/catalog aggregates |
 | `memory/memory-index.sqlite3` | 3 | `memory_meta`, `memory_fts`, `memory_fts_tri` | 记忆元数据与全文索引 |
 
 规则：
@@ -257,6 +257,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：config migration/store、commands、adapter/mapper、redaction、tests。
 **依赖**：Task 0.8.1
 **验收**：唯一默认项、import preview 不落盘、apply 原子性、secret 不出现在日志/错误。
+**状态**：已完成（2026-07-27）
 **估时**：L (4-8 人日)
 
 ### Task 2.2.1: Agent Catalog And Delegation Vertical Slice
@@ -652,7 +653,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `workspaceDocument` | `WorkspaceDocumentService` | Mock-only | shared workspace file store | Task 4.1.1 |
 | `scm` | `ScmService` | Mock-only | shared git repository store | Task 4.2.1 |
 | `gitReview` | `GitReviewService` | Mock-only | shared git repository store | Task 4.3.1 |
-| `providerModelSettings` | `ProviderModelSettingsService` | Mock-only | shared provider/model store | Task 2.1.1 |
+| `providerModelSettings` | `ProviderModelSettingsService` | IPC complete | config DB + process-local preview；保留独立 Mock fallback | Task 2.1.1 |
 | `agentCatalog` | `AgentCatalogService` | Mock-only | shared `MockAgentSettingsService` | Task 2.2.1 |
 | `delegation` | `DelegationService` | Mock-only | shared `MockAgentSettingsService` | Task 2.2.1 |
 | `stageWorkflow` | `StageWorkflowService` | Mock-only | provider + skill stores | Task 6.1.1 |
@@ -721,4 +722,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1 和 1.4.1 已完成。下一个实施任务是 **Task 2.1.1 Provider Model Settings Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1 和 2.1.1 已完成。下一个实施任务是 **Task 2.2.1 Agent Catalog And Delegation Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

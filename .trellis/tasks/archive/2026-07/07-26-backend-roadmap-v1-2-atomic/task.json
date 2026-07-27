@@ -26,7 +26,8 @@
     "07-26-per-service-runtime-feature-routing",
     "07-26-lifecycle-cancellation-observability",
     "07-26-phase0-readiness-gate",
-    "07-27-chat-history-integration-gate"
+    "07-27-chat-history-integration-gate",
+    "07-27-provider-model-settings-slice"
   ],
   "parent": null,
   "relatedFiles": [],

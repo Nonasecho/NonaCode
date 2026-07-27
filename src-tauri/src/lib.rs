@@ -4,7 +4,10 @@ mod services;
 
 use std::{sync::Mutex, time::Duration};
 
-use commands::{conversation, health_check, history_search, ledger, transcript, workspace};
+use commands::{
+    conversation, health_check, history_search, ledger, provider_model_settings, transcript,
+    workspace,
+};
 use db::AppDatabase;
 use services::{
     conversation::store::ConversationCatalogStore,
@@ -12,6 +15,7 @@ use services::{
     ledger::store::PipelineLedgerStore,
     lifecycle::{LifecycleSupervisor, SupervisorConfig},
     memory::store::MemoryStore,
+    provider_model_settings::store::ProviderModelSettingsStore,
     transcript::store::ChatTranscriptStore,
     workspace::store::WorkspaceStore,
 };
@@ -30,6 +34,7 @@ pub struct AppState {
     pub transcript_store: ChatTranscriptStore,
     pub history_search_store: HistorySearchStore,
     pub workspace_store: WorkspaceStore,
+    pub provider_model_settings_store: ProviderModelSettingsStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -47,6 +52,7 @@ pub fn run() {
     let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
     let history_search_store = HistorySearchStore::new(db.chat_history_conn());
     let workspace_store = WorkspaceStore::new(db.data_dir());
+    let provider_model_settings_store = ProviderModelSettingsStore::new();
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
     });
@@ -61,6 +67,7 @@ pub fn run() {
             transcript_store,
             history_search_store,
             workspace_store,
+            provider_model_settings_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
         })
@@ -88,7 +95,11 @@ pub fn run() {
             conversation::conversation_set_shared,
             transcript::chat_transcript_list_messages,
             history_search::history_search_search,
-            history_search::history_search_load_segment
+            history_search::history_search_load_segment,
+            provider_model_settings::provider_model_settings_load,
+            provider_model_settings::provider_model_settings_mutate,
+            provider_model_settings::provider_model_settings_preview_import,
+            provider_model_settings::provider_model_settings_apply_import
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

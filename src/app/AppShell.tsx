@@ -122,6 +122,7 @@ import type {
   TodoSnapshot,
 } from '../domain/todo';
 import type { SettingsSection } from '../domain/settingsNavigation';
+import { safeErrorMessage } from '../shared/safeErrorMessage';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -551,7 +552,7 @@ export function AppShell({ services }: { services: AppServices }) {
       return true;
     } catch (cause) {
       if (providerSettingsReadTokenRef.current === token) {
-        setProviderSettingsError(String(cause));
+        setProviderSettingsError(safeErrorMessage(cause, '无法读取 Provider 设置', []));
       }
       return false;
     } finally {
@@ -580,7 +581,7 @@ export function AppShell({ services }: { services: AppServices }) {
       return true;
     } catch (cause) {
       if (providerSettingsMutationTokenRef.current === token) {
-        setProviderSettingsMutationError(String(cause));
+        setProviderSettingsMutationError(safeErrorMessage(cause, '无法保存 Provider 设置', []));
         setProviderSettingsMutationRetryInput(cloneRetriableProviderModelMutation(input));
       }
       return false;
@@ -617,7 +618,7 @@ export function AppShell({ services }: { services: AppServices }) {
       return true;
     } catch (cause) {
       if (providerSettingsImportTokenRef.current === token) {
-        setProviderSettingsImportError(String(cause));
+        setProviderSettingsImportError(safeErrorMessage(cause, '无法预览 Provider 导入', []));
       }
       return false;
     } finally {
@@ -651,7 +652,7 @@ export function AppShell({ services }: { services: AppServices }) {
       return true;
     } catch (cause) {
       if (providerSettingsImportTokenRef.current === token) {
-        setProviderSettingsImportError(String(cause));
+        setProviderSettingsImportError(safeErrorMessage(cause, '无法应用 Provider 导入', []));
       }
       return false;
     } finally {

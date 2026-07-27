@@ -1,0 +1,1755 @@
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Mutex, MutexGuard},
+};
+
+use anyhow::{anyhow, Context, Result};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use url::Url;
+use uuid::Uuid;
+
+use crate::{db::AppDatabase, services::error::ServiceError};
+
+const MAX_PROVIDER_ID_LENGTH: usize = 64;
+const MAX_PROVIDER_NAME_LENGTH: usize = 80;
+const MAX_PROVIDER_BASE_URL_LENGTH: usize = 512;
+const MAX_MODEL_ID_LENGTH: usize = 96;
+const MAX_MODEL_LABEL_LENGTH: usize = 80;
+const MAX_MODEL_DESCRIPTION_LENGTH: usize = 240;
+const MIN_CREDENTIAL_LENGTH: usize = 8;
+const MAX_CREDENTIAL_LENGTH: usize = 4_096;
+const MAX_IMPORT_LENGTH: usize = 100_000;
+const MAX_IMPORT_PREVIEWS: usize = 64;
+
+#[derive(Debug, Default)]
+pub struct ProviderModelSettingsStore {
+    previews: Mutex<HashMap<String, StoredImportPreview>>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelSettingsSnapshot {
+    pub revision: i64,
+    pub capabilities: ProviderModelSettingsCapabilities,
+    pub default_model_id: String,
+    pub providers: Vec<ProviderDefinition>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelSettingsCapabilities {
+    pub mutations: &'static str,
+    pub credentials: &'static str,
+    pub import: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDefinition {
+    pub id: String,
+    pub kind: String,
+    pub display_name: String,
+    pub base_url: String,
+    pub enabled: bool,
+    pub credential: ProviderCredentialState,
+    pub models: Vec<ProviderModelDefinition>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCredentialState {
+    pub status: String,
+    pub source: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelDefinition {
+    pub id: String,
+    pub provider_id: String,
+    pub label: String,
+    pub description: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "action")]
+pub enum ProviderModelMutationInput {
+    #[serde(rename = "create-provider")]
+    CreateProvider {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        provider: ProviderDraft,
+    },
+    #[serde(rename = "update-provider")]
+    UpdateProvider {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        #[serde(rename = "displayName")]
+        display_name: String,
+        #[serde(rename = "baseUrl")]
+        base_url: String,
+        enabled: bool,
+    },
+    #[serde(rename = "remove-provider")]
+    RemoveProvider {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+    },
+    #[serde(rename = "upsert-model")]
+    UpsertModel {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        model: ModelDraft,
+    },
+    #[serde(rename = "remove-model")]
+    RemoveModel {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        #[serde(rename = "modelId")]
+        model_id: String,
+    },
+    #[serde(rename = "set-default-model")]
+    SetDefaultModel {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "modelId")]
+        model_id: String,
+    },
+    #[serde(rename = "set-credential")]
+    SetCredential {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        secret: String,
+    },
+    #[serde(rename = "clear-credential")]
+    ClearCredential {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDraft {
+    pub id: String,
+    pub display_name: String,
+    pub base_url: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDraft {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelImportInput {
+    pub source_text: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyProviderModelImportInput {
+    pub preview_id: String,
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelImportPreview {
+    pub id: String,
+    pub base_revision: i64,
+    pub can_apply: bool,
+    pub has_changes: bool,
+    pub counts: ProviderModelImportCounts,
+    pub conflicts: Vec<ProviderModelImportIssue>,
+    pub warnings: Vec<ProviderModelImportIssue>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelImportCounts {
+    pub providers_created: i64,
+    pub providers_updated: i64,
+    pub models_created: i64,
+    pub models_updated: i64,
+    pub unchanged: i64,
+    pub credential_changes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelImportIssue {
+    pub code: String,
+    pub message: String,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct StoredImportPreview {
+    preview: ProviderModelImportPreview,
+    staged: Option<ProviderModelSettingsSnapshot>,
+}
+
+#[derive(Debug)]
+struct ImportedDocument {
+    providers: Vec<ImportedProvider>,
+    default_model_id: Option<String>,
+}
+
+#[derive(Debug)]
+struct ImportedProvider {
+    id: String,
+    kind: String,
+    display_name: String,
+    base_url: String,
+    enabled: bool,
+    credential_present: bool,
+    models: Vec<ImportedModel>,
+}
+
+#[derive(Debug)]
+struct ImportedModel {
+    id: String,
+    label: String,
+    description: String,
+    enabled: bool,
+}
+
+impl ProviderModelSettingsStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn load_settings(&self, db: &AppDatabase) -> Result<ProviderModelSettingsSnapshot> {
+        db.with_config(load_snapshot)
+    }
+
+    pub fn mutate_settings(
+        &self,
+        db: &AppDatabase,
+        input: ProviderModelMutationInput,
+    ) -> Result<ProviderModelSettingsSnapshot> {
+        input.validate()?;
+        let expected_revision = input.expected_revision();
+        let mut previews = self.lock_previews()?;
+        let snapshot = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start provider settings mutation transaction")?;
+            let current = load_snapshot(&transaction)?;
+            assert_revision(&current, expected_revision)?;
+            let mut next = current.clone();
+            apply_mutation(&mut next, input)?;
+            normalize_default_model(&mut next)?;
+            validate_snapshot(&next)?;
+            if next == current {
+                return Ok(current);
+            }
+            next.revision = current.revision + 1;
+            persist_snapshot(&transaction, &next)?;
+            transaction
+                .commit()
+                .context("commit provider settings mutation transaction")?;
+            Ok(next)
+        })?;
+        previews.clear();
+        Ok(snapshot)
+    }
+
+    pub fn preview_import(
+        &self,
+        db: &AppDatabase,
+        input: ProviderModelImportInput,
+    ) -> Result<ProviderModelImportPreview> {
+        let document = parse_import_document(&input.source_text)?;
+        let mut previews = self.lock_previews()?;
+        let current = db.with_config(load_snapshot)?;
+        let stored = stage_import(&current, document)?;
+        if previews.len() >= MAX_IMPORT_PREVIEWS {
+            previews.clear();
+        }
+        previews.insert(stored.preview.id.clone(), stored.clone());
+        Ok(stored.preview)
+    }
+
+    pub fn apply_import(
+        &self,
+        db: &AppDatabase,
+        input: ApplyProviderModelImportInput,
+    ) -> Result<ProviderModelSettingsSnapshot> {
+        validate_apply_input(&input)?;
+        let mut previews = self.lock_previews()?;
+        let stored = previews.get(&input.preview_id).cloned().ok_or_else(|| {
+            ServiceError::validation("previewId", "provider import preview is unavailable")
+        })?;
+        if !stored.preview.can_apply || stored.staged.is_none() {
+            return Err(ServiceError::validation(
+                "previewId",
+                "provider import preview contains conflicts",
+            )
+            .into());
+        }
+
+        let snapshot = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start provider import transaction")?;
+            let current = load_snapshot(&transaction)?;
+            assert_revision(&current, input.expected_revision)?;
+            if stored.preview.base_revision != current.revision {
+                return Err(ServiceError::validation(
+                    "previewId",
+                    "provider import preview is stale",
+                )
+                .into());
+            }
+            let mut next = stored
+                .staged
+                .clone()
+                .context("applicable provider import preview has no staged snapshot")?;
+            validate_snapshot(&next)?;
+            if next == current || !stored.preview.has_changes {
+                return Ok(current);
+            }
+            next.revision = current.revision + 1;
+            persist_snapshot(&transaction, &next)?;
+            transaction
+                .commit()
+                .context("commit provider import transaction")?;
+            Ok(next)
+        })?;
+
+        previews.remove(&input.preview_id);
+        if snapshot.revision != stored.preview.base_revision {
+            previews.clear();
+        }
+        Ok(snapshot)
+    }
+
+    fn lock_previews(&self) -> Result<MutexGuard<'_, HashMap<String, StoredImportPreview>>> {
+        self.previews
+            .lock()
+            .map_err(|_| anyhow!("provider import preview lock poisoned"))
+    }
+}
+
+impl ProviderModelMutationInput {
+    fn expected_revision(&self) -> i64 {
+        match self {
+            Self::CreateProvider {
+                expected_revision, ..
+            }
+            | Self::UpdateProvider {
+                expected_revision, ..
+            }
+            | Self::RemoveProvider {
+                expected_revision, ..
+            }
+            | Self::UpsertModel {
+                expected_revision, ..
+            }
+            | Self::RemoveModel {
+                expected_revision, ..
+            }
+            | Self::SetDefaultModel {
+                expected_revision, ..
+            }
+            | Self::SetCredential {
+                expected_revision, ..
+            }
+            | Self::ClearCredential {
+                expected_revision, ..
+            } => *expected_revision,
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.expected_revision() < 1 {
+            return validation("expectedRevision");
+        }
+        match self {
+            Self::CreateProvider { provider, .. } => validate_provider_draft(provider),
+            Self::UpdateProvider {
+                provider_id,
+                display_name,
+                base_url,
+                ..
+            } => {
+                validate_provider_id(provider_id)?;
+                validate_display_name(display_name)?;
+                validate_base_url(base_url)
+            }
+            Self::RemoveProvider { provider_id, .. }
+            | Self::ClearCredential { provider_id, .. } => validate_provider_id(provider_id),
+            Self::UpsertModel {
+                provider_id, model, ..
+            } => {
+                validate_provider_id(provider_id)?;
+                validate_model_draft(model)
+            }
+            Self::RemoveModel {
+                provider_id,
+                model_id,
+                ..
+            } => {
+                validate_provider_id(provider_id)?;
+                validate_model_id(model_id)
+            }
+            Self::SetDefaultModel { model_id, .. } => validate_model_id(model_id),
+            Self::SetCredential {
+                provider_id,
+                secret,
+                ..
+            } => {
+                validate_provider_id(provider_id)?;
+                if utf16_len(secret.trim()) < MIN_CREDENTIAL_LENGTH
+                    || utf16_len(secret) > MAX_CREDENTIAL_LENGTH
+                {
+                    return validation("secret");
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn apply_mutation(
+    snapshot: &mut ProviderModelSettingsSnapshot,
+    input: ProviderModelMutationInput,
+) -> Result<()> {
+    match input {
+        ProviderModelMutationInput::CreateProvider { provider, .. } => {
+            if snapshot.providers.iter().any(|item| item.id == provider.id) {
+                return Err(ServiceError::conflict(
+                    "provider",
+                    "provider settings already contain this provider",
+                )
+                .into());
+            }
+            snapshot.providers.push(ProviderDefinition {
+                id: provider.id,
+                kind: "custom".to_owned(),
+                display_name: provider.display_name,
+                base_url: provider.base_url,
+                enabled: provider.enabled,
+                credential: missing_credential(),
+                models: Vec::new(),
+            });
+        }
+        ProviderModelMutationInput::UpdateProvider {
+            provider_id,
+            display_name,
+            base_url,
+            enabled,
+            ..
+        } => {
+            let provider = require_provider_mut(snapshot, &provider_id)?;
+            provider.display_name = display_name;
+            provider.base_url = base_url;
+            provider.enabled = enabled;
+        }
+        ProviderModelMutationInput::RemoveProvider { provider_id, .. } => {
+            let provider = require_provider(snapshot, &provider_id)?;
+            if provider.kind != "custom" {
+                return validation("providerId");
+            }
+            snapshot.providers.retain(|item| item.id != provider_id);
+        }
+        ProviderModelMutationInput::UpsertModel {
+            provider_id, model, ..
+        } => {
+            if let Some(owner) = find_model_owner(snapshot, &model.id) {
+                if owner.id != provider_id {
+                    return Err(ServiceError::conflict(
+                        "model",
+                        "provider settings model belongs to another provider",
+                    )
+                    .into());
+                }
+            }
+            let provider = require_provider_mut(snapshot, &provider_id)?;
+            if let Some(existing) = provider.models.iter_mut().find(|item| item.id == model.id) {
+                existing.label = model.label;
+                existing.description = model.description;
+                existing.enabled = model.enabled;
+            } else {
+                provider.models.push(ProviderModelDefinition {
+                    id: model.id,
+                    provider_id,
+                    label: model.label,
+                    description: model.description,
+                    enabled: model.enabled,
+                });
+            }
+        }
+        ProviderModelMutationInput::RemoveModel {
+            provider_id,
+            model_id,
+            ..
+        } => {
+            let provider = require_provider_mut(snapshot, &provider_id)?;
+            if !provider.models.iter().any(|item| item.id == model_id) {
+                return Err(
+                    ServiceError::not_found("model", "provider model was not found").into(),
+                );
+            }
+            provider.models.retain(|item| item.id != model_id);
+        }
+        ProviderModelMutationInput::SetDefaultModel { model_id, .. } => {
+            let (provider, model) = find_model(snapshot, &model_id)
+                .ok_or_else(|| ServiceError::not_found("model", "provider model was not found"))?;
+            if !provider.enabled || !model.enabled {
+                return validation("modelId");
+            }
+            snapshot.default_model_id = model_id;
+        }
+        ProviderModelMutationInput::SetCredential { provider_id, .. } => {
+            let provider = require_provider_mut(snapshot, &provider_id)?;
+            provider.credential = ProviderCredentialState {
+                status: "configured".to_owned(),
+                source: Some("mock-entry".to_owned()),
+                updated_at: Some(now_iso()),
+            };
+        }
+        ProviderModelMutationInput::ClearCredential { provider_id, .. } => {
+            require_provider_mut(snapshot, &provider_id)?.credential = missing_credential();
+        }
+    }
+    Ok(())
+}
+
+fn stage_import(
+    current: &ProviderModelSettingsSnapshot,
+    document: ImportedDocument,
+) -> Result<StoredImportPreview> {
+    let mut staged = current.clone();
+    let mut counts = ProviderModelImportCounts::default();
+    let mut conflicts = Vec::new();
+    let warnings = vec![import_issue(
+        "non-destructive",
+        "Providers and Models omitted from the import remain unchanged.",
+        None,
+        None,
+    )];
+
+    for imported in document.providers {
+        let existing_index = staged
+            .providers
+            .iter()
+            .position(|item| item.id == imported.id);
+        if let Some(index) = existing_index {
+            if staged.providers[index].kind != imported.kind {
+                conflicts.push(import_issue(
+                    "provider-kind-conflict",
+                    "An import cannot change an existing Provider kind.",
+                    Some(imported.id),
+                    None,
+                ));
+                continue;
+            }
+        } else if imported.kind != "custom" {
+            conflicts.push(import_issue(
+                "unknown-built-in-provider",
+                "An import cannot create a built-in Provider.",
+                Some(imported.id),
+                None,
+            ));
+            continue;
+        }
+
+        let (provider_index, mut provider_changed) = match existing_index {
+            Some(index) => (index, false),
+            None => {
+                staged.providers.push(ProviderDefinition {
+                    id: imported.id.clone(),
+                    kind: "custom".to_owned(),
+                    display_name: imported.display_name.clone(),
+                    base_url: imported.base_url.clone(),
+                    enabled: imported.enabled,
+                    credential: missing_credential(),
+                    models: Vec::new(),
+                });
+                counts.providers_created += 1;
+                (staged.providers.len() - 1, true)
+            }
+        };
+
+        {
+            let provider = &mut staged.providers[provider_index];
+            provider_changed |=
+                assign_if_changed(&mut provider.display_name, imported.display_name);
+            provider_changed |= assign_if_changed(&mut provider.base_url, imported.base_url);
+            provider_changed |= assign_if_changed(&mut provider.enabled, imported.enabled);
+            if imported.credential_present && provider.credential.status != "configured" {
+                provider.credential = ProviderCredentialState {
+                    status: "configured".to_owned(),
+                    source: Some("mock-import".to_owned()),
+                    updated_at: Some(now_iso()),
+                };
+                counts.credential_changes += 1;
+                provider_changed = true;
+            }
+        }
+
+        for imported_model in imported.models {
+            if let Some(owner) = find_model_owner(&staged, &imported_model.id) {
+                if owner.id != imported.id {
+                    return validation("sourceText");
+                }
+            }
+            let provider = &mut staged.providers[provider_index];
+            if let Some(model) = provider
+                .models
+                .iter_mut()
+                .find(|item| item.id == imported_model.id)
+            {
+                let mut model_changed = false;
+                model_changed |= assign_if_changed(&mut model.label, imported_model.label);
+                model_changed |=
+                    assign_if_changed(&mut model.description, imported_model.description);
+                model_changed |= assign_if_changed(&mut model.enabled, imported_model.enabled);
+                if model_changed {
+                    counts.models_updated += 1;
+                    provider_changed = true;
+                } else {
+                    counts.unchanged += 1;
+                }
+            } else {
+                provider.models.push(ProviderModelDefinition {
+                    id: imported_model.id,
+                    provider_id: imported.id.clone(),
+                    label: imported_model.label,
+                    description: imported_model.description,
+                    enabled: imported_model.enabled,
+                });
+                counts.models_created += 1;
+                provider_changed = true;
+            }
+        }
+
+        if existing_index.is_some() {
+            if provider_changed {
+                counts.providers_updated += 1;
+            } else {
+                counts.unchanged += 1;
+            }
+        }
+    }
+
+    if let Some(default_model_id) = document.default_model_id {
+        let (provider, model) = find_model(&staged, &default_model_id).ok_or_else(|| {
+            ServiceError::validation("sourceText", "import default is unavailable")
+        })?;
+        if !provider.enabled || !model.enabled {
+            return validation("sourceText");
+        }
+        staged.default_model_id = default_model_id;
+    }
+    normalize_default_model(&mut staged)?;
+    validate_snapshot(&staged)?;
+    let has_changes = staged != *current;
+    let preview = ProviderModelImportPreview {
+        id: format!("provider-import-{}", Uuid::new_v4()),
+        base_revision: current.revision,
+        can_apply: conflicts.is_empty(),
+        has_changes,
+        counts,
+        conflicts,
+        warnings,
+    };
+    Ok(StoredImportPreview {
+        staged: preview.can_apply.then_some(staged),
+        preview,
+    })
+}
+
+fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
+    if source_text.trim().is_empty() || utf16_len(source_text) > MAX_IMPORT_LENGTH {
+        return validation("sourceText");
+    }
+    let value: Value = serde_json::from_str(source_text).map_err(|_| {
+        ServiceError::validation("sourceText", "provider import document is invalid")
+    })?;
+    let object = value.as_object().ok_or_else(|| {
+        ServiceError::validation("sourceText", "provider import document is invalid")
+    })?;
+    if object.get("version").and_then(Value::as_i64) != Some(1) {
+        return validation("sourceText");
+    }
+    let provider_values = object
+        .get("providers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            ServiceError::validation("sourceText", "provider import document is invalid")
+        })?;
+    let mut provider_ids = HashSet::new();
+    let mut model_ids = HashSet::new();
+    let mut providers = Vec::with_capacity(provider_values.len());
+    for provider_value in provider_values {
+        let provider = provider_value.as_object().ok_or_else(|| {
+            ServiceError::validation("sourceText", "provider import document is invalid")
+        })?;
+        let id = import_string(provider.get("id"))?;
+        validate_provider_id(&id)?;
+        if !provider_ids.insert(id.clone()) {
+            return validation("sourceText");
+        }
+        let kind = import_string(provider.get("kind"))?;
+        if kind != "built-in" && kind != "custom" {
+            return validation("sourceText");
+        }
+        let display_name = import_string(provider.get("displayName"))?;
+        validate_display_name(&display_name)?;
+        let base_url = import_string(provider.get("baseUrl"))?;
+        validate_base_url(&base_url)?;
+        let enabled = provider
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| {
+                ServiceError::validation("sourceText", "provider import document is invalid")
+            })?;
+        let credential_present = match provider.get("credential") {
+            None => false,
+            Some(Value::String(secret))
+                if !secret.trim().is_empty() && utf16_len(secret) <= MAX_CREDENTIAL_LENGTH =>
+            {
+                true
+            }
+            Some(_) => return validation("sourceText"),
+        };
+        let model_values = provider
+            .get("models")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                ServiceError::validation("sourceText", "provider import document is invalid")
+            })?;
+        let mut models = Vec::with_capacity(model_values.len());
+        for model_value in model_values {
+            let model = model_value.as_object().ok_or_else(|| {
+                ServiceError::validation("sourceText", "provider import document is invalid")
+            })?;
+            let model_id = import_string(model.get("id"))?;
+            validate_model_id(&model_id)?;
+            if !model_ids.insert(model_id.clone()) {
+                return validation("sourceText");
+            }
+            let label = import_string(model.get("label"))?;
+            validate_model_label(&label)?;
+            let description = import_string_allow_empty(model.get("description"))?;
+            validate_model_description(&description)?;
+            let model_enabled = model
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| {
+                    ServiceError::validation("sourceText", "provider import document is invalid")
+                })?;
+            models.push(ImportedModel {
+                id: model_id,
+                label,
+                description,
+                enabled: model_enabled,
+            });
+        }
+        providers.push(ImportedProvider {
+            id,
+            kind,
+            display_name,
+            base_url,
+            enabled,
+            credential_present,
+            models,
+        });
+    }
+    let default_model_id = match object.get("defaultModelId") {
+        None => None,
+        Some(value) => {
+            let id = import_string(Some(value))?;
+            validate_model_id(&id)?;
+            Some(id)
+        }
+    };
+    Ok(ImportedDocument {
+        providers,
+        default_model_id,
+    })
+}
+
+fn load_snapshot(connection: &Connection) -> Result<ProviderModelSettingsSnapshot> {
+    let state = connection
+        .query_row(
+            "SELECT revision, default_model_id
+             FROM provider_model_settings_state WHERE singleton_id = 1",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .context("query provider settings state")?
+        .ok_or_else(|| {
+            ServiceError::not_found("provider_settings", "provider settings state is missing")
+        })?;
+
+    let mut provider_statement = connection
+        .prepare(
+            "SELECT id, kind, display_name, base_url, enabled,
+                    credential_status, credential_source, credential_updated_at
+             FROM provider_model_provider ORDER BY sort_order ASC",
+        )
+        .context("prepare provider settings query")?;
+    let mut providers = provider_statement
+        .query_map([], read_provider_row)
+        .context("query provider settings")?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(provider_statement);
+
+    let mut model_statement = connection
+        .prepare(
+            "SELECT id, provider_id, label, description, enabled
+             FROM provider_model_model ORDER BY provider_id ASC, sort_order ASC",
+        )
+        .context("prepare provider model query")?;
+    let models = model_statement
+        .query_map([], read_model_row)
+        .context("query provider models")?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for model in models {
+        let provider = providers
+            .iter_mut()
+            .find(|item| item.id == model.provider_id)
+            .context("provider model owner is missing")?;
+        provider.models.push(model);
+    }
+
+    let snapshot = ProviderModelSettingsSnapshot {
+        revision: state.0,
+        capabilities: capabilities(),
+        default_model_id: state.1,
+        providers,
+    };
+    validate_snapshot(&snapshot)?;
+    Ok(snapshot)
+}
+
+fn read_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderDefinition> {
+    Ok(ProviderDefinition {
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        display_name: row.get(2)?,
+        base_url: row.get(3)?,
+        enabled: row.get::<_, i64>(4)? != 0,
+        credential: ProviderCredentialState {
+            status: row.get(5)?,
+            source: row.get(6)?,
+            updated_at: row.get(7)?,
+        },
+        models: Vec::new(),
+    })
+}
+
+fn read_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderModelDefinition> {
+    Ok(ProviderModelDefinition {
+        id: row.get(0)?,
+        provider_id: row.get(1)?,
+        label: row.get(2)?,
+        description: row.get(3)?,
+        enabled: row.get::<_, i64>(4)? != 0,
+    })
+}
+
+fn persist_snapshot(
+    transaction: &Transaction<'_>,
+    snapshot: &ProviderModelSettingsSnapshot,
+) -> Result<()> {
+    transaction
+        .execute("DELETE FROM provider_model_settings_state", [])
+        .context("clear provider settings state")?;
+    transaction
+        .execute("DELETE FROM provider_model_model", [])
+        .context("clear provider models")?;
+    transaction
+        .execute("DELETE FROM provider_model_provider", [])
+        .context("clear providers")?;
+
+    for (provider_order, provider) in snapshot.providers.iter().enumerate() {
+        transaction
+            .execute(
+                "INSERT INTO provider_model_provider (
+                    id, sort_order, kind, display_name, base_url, enabled,
+                    credential_status, credential_source, credential_updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    provider.id,
+                    provider_order as i64,
+                    provider.kind,
+                    provider.display_name,
+                    provider.base_url,
+                    i64::from(provider.enabled),
+                    provider.credential.status,
+                    provider.credential.source,
+                    provider.credential.updated_at,
+                ],
+            )
+            .context("insert provider settings row")?;
+        for (model_order, model) in provider.models.iter().enumerate() {
+            transaction
+                .execute(
+                    "INSERT INTO provider_model_model (
+                        id, provider_id, sort_order, label, description, enabled
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        model.id,
+                        provider.id,
+                        model_order as i64,
+                        model.label,
+                        model.description,
+                        i64::from(model.enabled),
+                    ],
+                )
+                .context("insert provider model row")?;
+        }
+    }
+    transaction
+        .execute(
+            "INSERT INTO provider_model_settings_state (singleton_id, revision, default_model_id)
+             VALUES (1, ?1, ?2)",
+            params![snapshot.revision, snapshot.default_model_id],
+        )
+        .context("insert provider settings state")?;
+    Ok(())
+}
+
+fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
+    if snapshot.revision < 1 || snapshot.providers.is_empty() {
+        return validation("snapshot");
+    }
+    let mut provider_ids = HashSet::new();
+    let mut model_ids = HashSet::new();
+    let mut default_enabled = false;
+    for provider in &snapshot.providers {
+        validate_provider_id(&provider.id)?;
+        if !provider_ids.insert(provider.id.as_str()) {
+            return validation("snapshot");
+        }
+        if provider.kind != "built-in" && provider.kind != "custom" {
+            return validation("snapshot");
+        }
+        validate_display_name(&provider.display_name)?;
+        validate_base_url(&provider.base_url)?;
+        validate_credential(&provider.credential)?;
+        for model in &provider.models {
+            validate_model_id(&model.id)?;
+            if !model_ids.insert(model.id.as_str()) || model.provider_id != provider.id {
+                return validation("snapshot");
+            }
+            validate_model_label(&model.label)?;
+            validate_model_description(&model.description)?;
+            if model.id == snapshot.default_model_id && provider.enabled && model.enabled {
+                default_enabled = true;
+            }
+        }
+    }
+    if !default_enabled {
+        return validation("defaultModelId");
+    }
+    Ok(())
+}
+
+fn validate_credential(credential: &ProviderCredentialState) -> Result<()> {
+    match credential.status.as_str() {
+        "missing" if credential.source.is_none() && credential.updated_at.is_none() => Ok(()),
+        "configured" | "needs-attention" => {
+            if !matches!(
+                credential.source.as_deref(),
+                Some("fixture" | "mock-entry" | "mock-import")
+            ) || credential
+                .updated_at
+                .as_deref()
+                .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+                .is_none()
+            {
+                return validation("credential");
+            }
+            Ok(())
+        }
+        _ => validation("credential"),
+    }
+}
+
+fn normalize_default_model(snapshot: &mut ProviderModelSettingsSnapshot) -> Result<()> {
+    let current_available = find_model(snapshot, &snapshot.default_model_id)
+        .map(|(provider, model)| provider.enabled && model.enabled)
+        .unwrap_or(false);
+    if current_available {
+        return Ok(());
+    }
+    snapshot.default_model_id = snapshot
+        .providers
+        .iter()
+        .filter(|provider| provider.enabled)
+        .flat_map(|provider| provider.models.iter())
+        .find(|model| model.enabled)
+        .map(|model| model.id.clone())
+        .ok_or_else(|| {
+            ServiceError::validation("defaultModelId", "provider settings need an enabled model")
+        })?;
+    Ok(())
+}
+
+fn find_model<'a>(
+    snapshot: &'a ProviderModelSettingsSnapshot,
+    model_id: &str,
+) -> Option<(&'a ProviderDefinition, &'a ProviderModelDefinition)> {
+    snapshot.providers.iter().find_map(|provider| {
+        provider
+            .models
+            .iter()
+            .find(|model| model.id == model_id)
+            .map(|model| (provider, model))
+    })
+}
+
+fn find_model_owner<'a>(
+    snapshot: &'a ProviderModelSettingsSnapshot,
+    model_id: &str,
+) -> Option<&'a ProviderDefinition> {
+    find_model(snapshot, model_id).map(|(provider, _)| provider)
+}
+
+fn require_provider<'a>(
+    snapshot: &'a ProviderModelSettingsSnapshot,
+    provider_id: &str,
+) -> Result<&'a ProviderDefinition> {
+    snapshot
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .ok_or_else(|| {
+            ServiceError::not_found("provider", "provider settings entry was not found").into()
+        })
+}
+
+fn require_provider_mut<'a>(
+    snapshot: &'a mut ProviderModelSettingsSnapshot,
+    provider_id: &str,
+) -> Result<&'a mut ProviderDefinition> {
+    snapshot
+        .providers
+        .iter_mut()
+        .find(|provider| provider.id == provider_id)
+        .ok_or_else(|| {
+            ServiceError::not_found("provider", "provider settings entry was not found").into()
+        })
+}
+
+fn validate_provider_draft(provider: &ProviderDraft) -> Result<()> {
+    validate_provider_id(&provider.id)?;
+    validate_display_name(&provider.display_name)?;
+    validate_base_url(&provider.base_url)
+}
+
+fn validate_model_draft(model: &ModelDraft) -> Result<()> {
+    validate_model_id(&model.id)?;
+    validate_model_label(&model.label)?;
+    validate_model_description(&model.description)
+}
+
+fn validate_provider_id(value: &str) -> Result<()> {
+    if !valid_id(value, MAX_PROVIDER_ID_LENGTH) {
+        return validation("providerId");
+    }
+    Ok(())
+}
+
+fn validate_model_id(value: &str) -> Result<()> {
+    if !valid_id(value, MAX_MODEL_ID_LENGTH) {
+        return validation("modelId");
+    }
+    Ok(())
+}
+
+fn valid_id(value: &str, max_length: usize) -> bool {
+    if value.is_empty() || value != value.trim() || value.len() > max_length {
+        return false;
+    }
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_lowercase() || first.is_ascii_digit())
+        && chars.all(|character| {
+            character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || matches!(character, '.' | '_' | '-')
+        })
+}
+
+fn validate_display_name(value: &str) -> Result<()> {
+    if !canonical_bounded(value, MAX_PROVIDER_NAME_LENGTH, false) {
+        return validation("displayName");
+    }
+    Ok(())
+}
+
+fn validate_base_url(value: &str) -> Result<()> {
+    let parsed = Url::parse(value).ok();
+    let protocol_valid = parsed
+        .as_ref()
+        .is_some_and(|url| matches!(url.scheme(), "http" | "https"));
+    if !canonical_bounded(value, MAX_PROVIDER_BASE_URL_LENGTH, false) || !protocol_valid {
+        return validation("baseUrl");
+    }
+    Ok(())
+}
+
+fn validate_model_label(value: &str) -> Result<()> {
+    if !canonical_bounded(value, MAX_MODEL_LABEL_LENGTH, false) {
+        return validation("label");
+    }
+    Ok(())
+}
+
+fn validate_model_description(value: &str) -> Result<()> {
+    if !canonical_bounded(value, MAX_MODEL_DESCRIPTION_LENGTH, true) {
+        return validation("description");
+    }
+    Ok(())
+}
+
+fn canonical_bounded(value: &str, max_length: usize, allow_empty: bool) -> bool {
+    value == value.trim() && utf16_len(value) <= max_length && (allow_empty || !value.is_empty())
+}
+
+fn utf16_len(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
+fn validate_apply_input(input: &ApplyProviderModelImportInput) -> Result<()> {
+    if input.expected_revision < 1
+        || input.preview_id.is_empty()
+        || input.preview_id != input.preview_id.trim()
+    {
+        return validation("applyImport");
+    }
+    Ok(())
+}
+
+fn assert_revision(snapshot: &ProviderModelSettingsSnapshot, expected_revision: i64) -> Result<()> {
+    if snapshot.revision != expected_revision {
+        return validation("expectedRevision");
+    }
+    Ok(())
+}
+
+fn validation<T>(field: &'static str) -> Result<T> {
+    Err(ServiceError::validation(field, "provider settings input is invalid").into())
+}
+
+fn import_string(value: Option<&Value>) -> Result<String> {
+    let value = value.and_then(Value::as_str).ok_or_else(|| {
+        ServiceError::validation("sourceText", "provider import document is invalid")
+    })?;
+    if value.is_empty() || value != value.trim() {
+        return validation("sourceText");
+    }
+    Ok(value.to_owned())
+}
+
+fn import_string_allow_empty(value: Option<&Value>) -> Result<String> {
+    let value = value.and_then(Value::as_str).ok_or_else(|| {
+        ServiceError::validation("sourceText", "provider import document is invalid")
+    })?;
+    if value != value.trim() {
+        return validation("sourceText");
+    }
+    Ok(value.to_owned())
+}
+
+fn assign_if_changed<T: PartialEq>(target: &mut T, value: T) -> bool {
+    if *target == value {
+        return false;
+    }
+    *target = value;
+    true
+}
+
+fn import_issue(
+    code: &str,
+    message: &str,
+    provider_id: Option<String>,
+    model_id: Option<String>,
+) -> ProviderModelImportIssue {
+    ProviderModelImportIssue {
+        code: code.to_owned(),
+        message: message.to_owned(),
+        provider_id,
+        model_id,
+    }
+}
+
+fn capabilities() -> ProviderModelSettingsCapabilities {
+    ProviderModelSettingsCapabilities {
+        mutations: "simulated",
+        credentials: "status-only",
+        import: "simulated",
+    }
+}
+
+fn missing_credential() -> ProviderCredentialState {
+    ProviderCredentialState {
+        status: "missing".to_owned(),
+        source: None,
+        updated_at: None,
+    }
+}
+
+fn now_iso() -> String {
+    Utc::now().to_rfc3339()
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Result;
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    use super::{
+        ApplyProviderModelImportInput, ModelDraft, ProviderDraft, ProviderModelImportInput,
+        ProviderModelMutationInput, ProviderModelSettingsStore,
+    };
+    use crate::{db::AppDatabase, services::error::ServiceError};
+
+    #[test]
+    fn loads_seeded_snapshot_and_persists_all_mutations_without_secret_text() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let initial = fixture.store.load_settings(&fixture.db)?;
+        assert_eq!(initial.revision, 1);
+        assert_eq!(initial.default_model_id, "claude-sonnet");
+        assert_eq!(initial.providers.len(), 4);
+
+        let created = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::CreateProvider {
+                expected_revision: 1,
+                provider: ProviderDraft {
+                    id: "test-provider".to_owned(),
+                    display_name: "Test Provider".to_owned(),
+                    base_url: "https://example.invalid/v1".to_owned(),
+                    enabled: true,
+                },
+            },
+        )?;
+        let updated = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: created.revision,
+                provider_id: "test-provider".to_owned(),
+                display_name: "Updated Provider".to_owned(),
+                base_url: "https://example.invalid/v2".to_owned(),
+                enabled: true,
+            },
+        )?;
+        let with_model = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpsertModel {
+                expected_revision: updated.revision,
+                provider_id: "test-provider".to_owned(),
+                model: ModelDraft {
+                    id: "test-model".to_owned(),
+                    label: "Test Model".to_owned(),
+                    description: "Test description".to_owned(),
+                    enabled: true,
+                },
+            },
+        )?;
+        let selected = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetDefaultModel {
+                expected_revision: with_model.revision,
+                model_id: "test-model".to_owned(),
+            },
+        )?;
+        let secret = "credential-secret-never-persisted";
+        let configured = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetCredential {
+                expected_revision: selected.revision,
+                provider_id: "test-provider".to_owned(),
+                secret: secret.to_owned(),
+            },
+        )?;
+        let provider = configured
+            .providers
+            .iter()
+            .find(|item| item.id == "test-provider")
+            .expect("configured provider");
+        assert_eq!(provider.credential.status, "configured");
+        assert!(!serde_json::to_string(&configured)?.contains(secret));
+        assert!(!fixture.persisted_text()?.contains(secret));
+
+        let cleared = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::ClearCredential {
+                expected_revision: configured.revision,
+                provider_id: "test-provider".to_owned(),
+            },
+        )?;
+        let removed_model = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::RemoveModel {
+                expected_revision: cleared.revision,
+                provider_id: "test-provider".to_owned(),
+                model_id: "test-model".to_owned(),
+            },
+        )?;
+        assert_eq!(removed_model.default_model_id, "claude-sonnet");
+        let removed_provider = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::RemoveProvider {
+                expected_revision: removed_model.revision,
+                provider_id: "test-provider".to_owned(),
+            },
+        )?;
+        assert!(!removed_provider
+            .providers
+            .iter()
+            .any(|item| item.id == "test-provider"));
+        assert_eq!(removed_provider.revision, 9);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_stale_invalid_and_last_enabled_model_mutations_atomically() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let no_op = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                display_name: "Anthropic".to_owned(),
+                base_url: "https://api.anthropic.com".to_owned(),
+                enabled: true,
+            },
+        )?;
+        assert_eq!(no_op.revision, 1);
+
+        let stale = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::RemoveProvider {
+                    expected_revision: 99,
+                    provider_id: "local-gateway".to_owned(),
+                },
+            )
+            .expect_err("stale mutation must fail");
+        assert!(matches!(
+            stale.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "expectedRevision"
+        ));
+
+        let built_in = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::RemoveProvider {
+                    expected_revision: 1,
+                    provider_id: "anthropic".to_owned(),
+                },
+            )
+            .expect_err("built-in provider removal must fail");
+        assert!(matches!(
+            built_in.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "providerId"
+        ));
+
+        let duplicate = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::CreateProvider {
+                    expected_revision: 1,
+                    provider: ProviderDraft {
+                        id: "anthropic".to_owned(),
+                        display_name: "Duplicate".to_owned(),
+                        base_url: "https://duplicate.example.test".to_owned(),
+                        enabled: true,
+                    },
+                },
+            )
+            .expect_err("duplicate provider must conflict");
+        assert!(matches!(
+            duplicate.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Conflict { resource, .. }) if *resource == "provider"
+        ));
+
+        let missing_model = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::RemoveModel {
+                    expected_revision: 1,
+                    provider_id: "anthropic".to_owned(),
+                    model_id: "missing-model".to_owned(),
+                },
+            )
+            .expect_err("missing model must be classified");
+        assert!(matches!(
+            missing_model.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "model"
+        ));
+
+        let cross_provider_model = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::UpsertModel {
+                    expected_revision: 1,
+                    provider_id: "openai".to_owned(),
+                    model: ModelDraft {
+                        id: "claude-sonnet".to_owned(),
+                        label: "Wrong Owner".to_owned(),
+                        description: String::new(),
+                        enabled: true,
+                    },
+                },
+            )
+            .expect_err("global model IDs cannot move between providers");
+        assert!(matches!(
+            cross_provider_model.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Conflict { resource, .. }) if *resource == "model"
+        ));
+        assert_eq!(fixture.store.load_settings(&fixture.db)?.revision, 1);
+
+        let mut revision = 1;
+        for provider_id in ["anthropic", "openai"] {
+            let current = fixture.store.load_settings(&fixture.db)?;
+            let provider = current
+                .providers
+                .iter()
+                .find(|item| item.id == provider_id)
+                .expect("provider");
+            revision = fixture
+                .store
+                .mutate_settings(
+                    &fixture.db,
+                    ProviderModelMutationInput::UpdateProvider {
+                        expected_revision: revision,
+                        provider_id: provider_id.to_owned(),
+                        display_name: provider.display_name.clone(),
+                        base_url: provider.base_url.clone(),
+                        enabled: false,
+                    },
+                )?
+                .revision;
+        }
+        let before_failure = fixture.store.load_settings(&fixture.db)?;
+        let google = before_failure
+            .providers
+            .iter()
+            .find(|item| item.id == "google")
+            .expect("google provider");
+        fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::UpdateProvider {
+                    expected_revision: revision,
+                    provider_id: "google".to_owned(),
+                    display_name: google.display_name.clone(),
+                    base_url: google.base_url.clone(),
+                    enabled: false,
+                },
+            )
+            .expect_err("last enabled model mutation must roll back");
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, before_failure);
+        Ok(())
+    }
+
+    #[test]
+    fn persists_settings_after_database_reopen() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data_dir = root.path().join("data");
+        {
+            let db = AppDatabase::open_at(data_dir.clone())?;
+            let store = ProviderModelSettingsStore::new();
+            let updated = store.mutate_settings(
+                &db,
+                ProviderModelMutationInput::UpdateProvider {
+                    expected_revision: 1,
+                    provider_id: "anthropic".to_owned(),
+                    display_name: "Anthropic Persisted".to_owned(),
+                    base_url: "https://api.anthropic.com".to_owned(),
+                    enabled: true,
+                },
+            )?;
+            assert_eq!(updated.revision, 2);
+        }
+
+        let reopened = AppDatabase::open_at(data_dir)?;
+        let loaded = ProviderModelSettingsStore::new().load_settings(&reopened)?;
+        assert_eq!(loaded.revision, 2);
+        assert_eq!(
+            loaded
+                .providers
+                .iter()
+                .find(|provider| provider.id == "anthropic")
+                .map(|provider| provider.display_name.as_str()),
+            Some("Anthropic Persisted")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn matches_typescript_url_and_utf16_length_validation() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let invalid_url = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::UpdateProvider {
+                    expected_revision: 1,
+                    provider_id: "anthropic".to_owned(),
+                    display_name: "Anthropic".to_owned(),
+                    base_url: "https://".to_owned(),
+                    enabled: true,
+                },
+            )
+            .expect_err("syntactically invalid URL must be rejected");
+        assert!(matches!(
+            invalid_url.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "baseUrl"
+        ));
+
+        let oversized_utf16_name = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::UpdateProvider {
+                    expected_revision: 1,
+                    provider_id: "anthropic".to_owned(),
+                    display_name: "😀".repeat(41),
+                    base_url: "https://api.anthropic.com".to_owned(),
+                    enabled: true,
+                },
+            )
+            .expect_err("UTF-16 length limit must match TypeScript");
+        assert!(matches!(
+            oversized_utf16_name.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "displayName"
+        ));
+
+        let configured = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetCredential {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                secret: "😀😀😀😀".to_owned(),
+            },
+        )?;
+        assert_eq!(configured.revision, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn import_preview_is_ephemeral_and_apply_is_atomic_and_redacted() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let secret = "import-secret-never-persisted";
+        let source_text = json!({
+            "version": 1,
+            "providers": [{
+                "id": "imported-provider",
+                "kind": "custom",
+                "displayName": "Imported Provider",
+                "baseUrl": "https://example.invalid/import",
+                "enabled": true,
+                "credential": secret,
+                "models": [{
+                    "id": "imported-model",
+                    "label": "Imported Model",
+                    "description": "Imported description",
+                    "enabled": true
+                }]
+            }],
+            "defaultModelId": "imported-model"
+        })
+        .to_string();
+        let preview = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: source_text.clone(),
+            },
+        )?;
+        assert!(preview.can_apply);
+        assert!(preview.has_changes);
+        assert_eq!(fixture.store.load_settings(&fixture.db)?.revision, 1);
+        assert!(!serde_json::to_string(&preview)?.contains(secret));
+        assert!(!fixture.persisted_text()?.contains(secret));
+
+        let restarted_store = ProviderModelSettingsStore::new();
+        restarted_store
+            .apply_import(
+                &fixture.db,
+                ApplyProviderModelImportInput {
+                    preview_id: preview.id.clone(),
+                    expected_revision: 1,
+                },
+            )
+            .expect_err("process-local preview must not survive store recreation");
+
+        let applied = fixture.store.apply_import(
+            &fixture.db,
+            ApplyProviderModelImportInput {
+                preview_id: preview.id,
+                expected_revision: 1,
+            },
+        )?;
+        assert_eq!(applied.revision, 2);
+        assert_eq!(applied.default_model_id, "imported-model");
+        assert!(applied.providers.iter().any(|item| item.id == "anthropic"));
+        assert!(!serde_json::to_string(&applied)?.contains(secret));
+        assert!(!fixture.persisted_text()?.contains(secret));
+
+        let no_op_source = json!({
+            "version": 1,
+            "providers": [],
+            "defaultModelId": "imported-model"
+        })
+        .to_string();
+        let no_op_preview = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: no_op_source,
+            },
+        )?;
+        assert!(!no_op_preview.has_changes);
+        let no_op = fixture.store.apply_import(
+            &fixture.db,
+            ApplyProviderModelImportInput {
+                preview_id: no_op_preview.id,
+                expected_revision: 2,
+            },
+        )?;
+        assert_eq!(no_op.revision, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn mutation_invalidates_previews_and_conflicting_preview_cannot_apply() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let preview = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({ "version": 1, "providers": [] }).to_string(),
+            },
+        )?;
+        fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                display_name: "Anthropic Updated".to_owned(),
+                base_url: "https://api.anthropic.com".to_owned(),
+                enabled: true,
+            },
+        )?;
+        fixture
+            .store
+            .apply_import(
+                &fixture.db,
+                ApplyProviderModelImportInput {
+                    preview_id: preview.id,
+                    expected_revision: 2,
+                },
+            )
+            .expect_err("mutation must invalidate outstanding previews");
+
+        let conflict = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [{
+                        "id": "anthropic",
+                        "kind": "custom",
+                        "displayName": "Anthropic",
+                        "baseUrl": "https://api.anthropic.com",
+                        "enabled": true,
+                        "models": []
+                    }]
+                })
+                .to_string(),
+            },
+        )?;
+        assert!(!conflict.can_apply);
+        fixture
+            .store
+            .apply_import(
+                &fixture.db,
+                ApplyProviderModelImportInput {
+                    preview_id: conflict.id,
+                    expected_revision: 2,
+                },
+            )
+            .expect_err("conflicting preview must not apply");
+        assert_eq!(fixture.store.load_settings(&fixture.db)?.revision, 2);
+        Ok(())
+    }
+
+    struct Fixture {
+        _root: TempDir,
+        db: AppDatabase,
+        store: ProviderModelSettingsStore,
+    }
+
+    impl Fixture {
+        fn new() -> Result<Self> {
+            let root = tempfile::tempdir()?;
+            let db = AppDatabase::open_at(root.path().join("data"))?;
+            Ok(Self {
+                _root: root,
+                db,
+                store: ProviderModelSettingsStore::new(),
+            })
+        }
+
+        fn persisted_text(&self) -> Result<String> {
+            self.db.with_config(|connection| {
+                let providers: String = connection.query_row(
+                    "SELECT COALESCE(group_concat(
+                        id || kind || display_name || base_url || credential_status
+                        || COALESCE(credential_source, '') || COALESCE(credential_updated_at, '')
+                    ), '') FROM provider_model_provider",
+                    [],
+                    |row| row.get(0),
+                )?;
+                let models: String = connection.query_row(
+                    "SELECT COALESCE(group_concat(id || provider_id || label || description), '')
+                     FROM provider_model_model",
+                    [],
+                    |row| row.get(0),
+                )?;
+                Ok(format!("{providers}{models}"))
+            })
+        }
+    }
+}

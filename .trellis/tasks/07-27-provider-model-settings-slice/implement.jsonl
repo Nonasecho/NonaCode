@@ -1,0 +1,8 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend pre-development and full-scope quality gates."}
+{"file":".trellis/spec/backend/rust-structure.md","reason":"AppState ownership, store transactions, migrations, serialization, and Rust tests."}
+{"file":".trellis/spec/backend/ipc-convention.md","reason":"Command naming, camelCase wire DTOs, unknown-response mappers, and error normalization."}
+{"file":".trellis/spec/backend/feature-routing.md","reason":"Independent providerModelSettings feature route and Mock rollback requirements."}
+{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Secret redaction, policy allowlists, and safe frontend error display."}
+{"file":".trellis/spec/backend/migration-recovery.md","reason":"Config v1 upgrade fixture, latest/supported versions, and recovery evidence."}
+{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"End-to-end slice order, expected boundaries, test matrix, and rollback."}
+{"file":".trellis/tasks/07-27-provider-model-settings-slice/research/current-provider-model-settings-baseline.md","reason":"Frozen contract, Mock parity, persistence baseline, and security decisions."}

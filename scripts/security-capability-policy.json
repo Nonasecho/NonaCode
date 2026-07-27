@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["chatTranscript", "conversationCatalog", "health", "historySearch", "pipeline", "workspace"],
+    "runtimeFeatureKeys": ["chatTranscript", "conversationCatalog", "health", "historySearch", "pipeline", "providerModelSettings", "workspace"],
     "compositionImports": [
       "TauriChatTranscriptService",
       "TauriConversationCatalogService",
@@ -26,6 +26,7 @@
       "TauriHistorySearchService",
       "TauriPipelineService",
       "TauriPlatformPort",
+      "TauriProviderModelSettingsService",
       "TauriWorkspaceService"
     ],
     "forbiddenPermissionPrefixes": ["fs:", "shell:", "http:"],

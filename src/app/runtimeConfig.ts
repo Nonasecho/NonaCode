@@ -31,6 +31,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'conversationCatalog',
   'chatTranscript',
   'historySearch',
+  'providerModelSettings',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -53,6 +54,7 @@ export interface RuntimeConfig {
     conversationCatalog: DataSource;
     chatTranscript: DataSource;
     historySearch: DataSource;
+    providerModelSettings: DataSource;
   };
 
   /**
@@ -117,6 +119,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       conversationCatalog: featureSource('conversationCatalog'),
       chatTranscript: featureSource('chatTranscript'),
       historySearch: featureSource('historySearch'),
+      providerModelSettings: featureSource('providerModelSettings'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

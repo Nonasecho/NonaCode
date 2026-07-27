@@ -52,8 +52,10 @@ These are compatibility facts, not patterns to choose between. Existing mappers 
 
 - Define request/response wire types in `src/adapters/tauri/ipc/<service>.ts`.
 - DTO types document transport shape only. Do not import them into UI/domain code.
+- Project caller-owned request objects onto explicit DTO fields before `invoke`; do not use object spread at a trust boundary because runtime callers can attach unknown secret/private fields despite the static contract.
 - Do not use a domain type as the generic `invoke<T>` payload type unless the command literally returns that wire shape and a mapper still validates it.
 - Keep legacy and versioned aliases explicit when a transition needs dual shapes.
+- When Rust accepts and persists values that TypeScript later validates, both runtimes must use compatible syntax parsers and the contract's length unit. Current JavaScript string bounds are UTF-16 code-unit counts, so Rust parity uses `encode_utf16().count()` rather than Unicode scalar counts.
 
 ## Runtime Mappers
 
@@ -80,7 +82,7 @@ Mapper rules:
 - Wrap invoke and mapper failures with `AppError.fromUnknown(cause, 'IPC_ERROR')`.
 - Preserve more specific existing `AppError` codes where `fromUnknown` already does so; do not stringify and rethrow.
 - Multi-command workflows must short-circuit after the first failure and be covered by ordered transport tests.
-- Clone or map caller-owned inputs when mutation could cross an async boundary.
+- Clone or explicitly map caller-owned inputs when mutation could cross an async boundary; secret-bearing inputs always use a closed field projection.
 - A Tauri service must implement the exact current contract. Do not invent methods from UI labels or a planned roadmap.
 
 ## Error Transition
@@ -95,6 +97,7 @@ Task 0.3.1 migrated the registered custom Rust commands to `CommandResult<T>` an
 - `CommandError::from_anyhow` maps typed service, I/O, SQLite, and permission sources to stable codes. Unknown sources use a safe `UNKNOWN_ERROR` fallback.
 - The envelope never serializes the raw error chain, user path, identifier, SQL, or private payload. Context contains only code-owned operation, field, and resource labels.
 - TypeScript validates structured codes against `APP_ERROR_CODES` and normalizes through `AppError.fromUnknown(..., 'IPC_ERROR')`.
+- Secret-bearing services may preserve the validated code while replacing every message with a code-owned constant and dropping context. Their UI surfaces use a fixed fallback with no displayable error codes.
 - String errors remain a supported legacy wire format for older backend builds and are normalized to the caller's default code.
 - Never parse arbitrary human-readable strings to recover an error code.
 
@@ -120,8 +123,9 @@ Mapper tests:
 Tauri service transport tests:
 
 - Exact command name and camelCase argument payload.
+- Unknown top-level and nested request properties are not forwarded across IPC, especially `secret`, `sourceText`, headers, paths, and private payload fields outside the declared DTO.
 - Mapper output is returned, not raw DTO.
-- Structured invoke rejection preserves its valid code/message/context; legacy string, native transport, and mapper rejection normalize to `IPC_ERROR`.
+- Structured invoke rejection preserves its valid code/message/context by default; secret-bearing services instead preserve only the code and assert fixed message/context redaction. Legacy string, native transport, and mapper rejection normalize to `IPC_ERROR`.
 - Multi-command call order and failure short-circuit.
 - Unsupported operations do not invoke transport.
 

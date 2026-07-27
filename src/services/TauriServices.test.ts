@@ -6,9 +6,11 @@ import { TauriWorkspaceService } from './TauriWorkspaceService';
 import { TauriConversationCatalogService } from './TauriConversationCatalogService';
 import { TauriChatTranscriptService } from './TauriChatTranscriptService';
 import { TauriHistorySearchService } from './TauriHistorySearchService';
+import { TauriProviderModelSettingsService } from './TauriProviderModelSettingsService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
+import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import {
   conversationListInput,
   conversationScopedInput,
@@ -547,4 +549,158 @@ describe('Tauri service transport boundaries', () => {
       historySearchInput('D:/code/NonaCode', 'test'),
     )).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
+
+  it('maps provider settings loads and locks every command payload', async () => {
+    const snapshot = createProviderModelSettingsFixture();
+    const preview = createProviderImportPreviewPayload();
+    const service = new TauriProviderModelSettingsService();
+    const mutation = {
+      action: 'update-provider' as const,
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      displayName: 'Anthropic Updated',
+      baseUrl: 'https://api.anthropic.com',
+      enabled: true,
+    };
+    const sourceText = '{"version":1,"providers":[]}';
+    invokeMock
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ ...snapshot, revision: 2 })
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce({ ...snapshot, revision: 2 });
+
+    await expect(service.loadSettings()).resolves.toEqual(snapshot);
+    await expect(service.mutateSettings(mutation)).resolves.toMatchObject({ revision: 2 });
+    await expect(service.previewImport({ sourceText })).resolves.toEqual(preview);
+    await expect(service.applyImport({
+      previewId: preview.id,
+      expectedRevision: 1,
+    })).resolves.toMatchObject({ revision: 2 });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ['provider_model_settings_load'],
+      ['provider_model_settings_mutate', { input: mutation }],
+      ['provider_model_settings_preview_import', { input: { sourceText } }],
+      ['provider_model_settings_apply_import', {
+        input: { previewId: preview.id, expectedRevision: 1 },
+      }],
+    ]);
+  });
+
+  it('projects provider mutations onto closed IPC DTOs', async () => {
+    const snapshot = createProviderModelSettingsFixture();
+    const service = new TauriProviderModelSettingsService();
+    invokeMock.mockResolvedValue(snapshot);
+
+    await service.mutateSettings({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      displayName: 'Anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      enabled: true,
+      sourceText: 'must-not-cross-ipc',
+      secret: 'must-not-cross-ipc',
+    } as never);
+    await service.mutateSettings({
+      action: 'create-provider',
+      expectedRevision: 1,
+      provider: {
+        id: 'custom-provider',
+        displayName: 'Custom Provider',
+        baseUrl: 'https://custom.example.test',
+        enabled: true,
+        secret: 'nested-must-not-cross-ipc',
+      },
+    } as never);
+
+    expect(invokeMock.mock.calls).toEqual([
+      ['provider_model_settings_mutate', {
+        input: {
+          action: 'update-provider',
+          expectedRevision: 1,
+          providerId: 'anthropic',
+          displayName: 'Anthropic',
+          baseUrl: 'https://api.anthropic.com',
+          enabled: true,
+        },
+      }],
+      ['provider_model_settings_mutate', {
+        input: {
+          action: 'create-provider',
+          expectedRevision: 1,
+          provider: {
+            id: 'custom-provider',
+            displayName: 'Custom Provider',
+            baseUrl: 'https://custom.example.test',
+            enabled: true,
+          },
+        },
+      }],
+    ]);
+  });
+
+  it('normalizes malformed provider settings payloads as redacted IPC errors', async () => {
+    const payload = createProviderModelSettingsFixture();
+    invokeMock.mockResolvedValueOnce({ ...payload, defaultModelId: 'claude-opus' });
+
+    await expect(new TauriProviderModelSettingsService().loadSettings()).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Provider settings command failed',
+    });
+  });
+
+  it('preserves provider settings error codes while redacting structured and legacy text', async () => {
+    const service = new TauriProviderModelSettingsService();
+    const secret = 'credential-secret-from-legacy-backend';
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: `Invalid credential ${secret}`,
+      context: { field: secret },
+    });
+    const structured = await service.mutateSettings({
+      action: 'set-credential',
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      secret,
+    }).catch((error: unknown) => error);
+    expect(structured).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Command input is invalid',
+    });
+    expect(structured).toHaveProperty('context', undefined);
+    expect(String(structured)).not.toContain(secret);
+
+    invokeMock.mockRejectedValueOnce(`legacy provider failure ${secret}`);
+    const legacy = await service.previewImport({ sourceText: secret }).catch((error: unknown) => error);
+    expect(legacy).toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Provider settings command failed',
+    });
+    expect(String(legacy)).not.toContain(secret);
+  });
 });
+
+function createProviderImportPreviewPayload() {
+  return {
+    id: 'provider-import-1',
+    baseRevision: 1,
+    canApply: true,
+    hasChanges: true,
+    counts: {
+      providersCreated: 1,
+      providersUpdated: 0,
+      modelsCreated: 1,
+      modelsUpdated: 0,
+      unchanged: 0,
+      credentialChanges: 0,
+    },
+    conflicts: [],
+    warnings: [{
+      code: 'non-destructive',
+      message: 'Omitted entries remain unchanged.',
+      providerId: null,
+      modelId: null,
+    }],
+  };
+}

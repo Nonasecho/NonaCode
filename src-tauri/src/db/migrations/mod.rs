@@ -19,9 +19,10 @@ pub fn chat_history_migrations() -> Migrations<'static> {
 }
 
 pub fn config_migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!(
-        "config/001_workspace_catalog.sql"
-    ))])
+    Migrations::new(vec![
+        M::up(include_str!("config/001_workspace_catalog.sql")),
+        M::up(include_str!("config/002_provider_model_settings.sql")),
+    ])
 }
 
 pub fn memory_migrations() -> Migrations<'static> {
@@ -242,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn config_migrations_create_workspace_schema() {
+    fn config_migrations_create_workspace_and_provider_model_schema() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -254,9 +255,90 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
+        assert!(table_exists(&conn, "provider_model_provider"));
+        assert!(table_exists(&conn, "provider_model_model"));
+        assert!(table_exists(&conn, "provider_model_settings_state"));
+
+        let (revision, default_model_id): (i64, String) = conn
+            .query_row(
+                "SELECT revision, default_model_id
+                 FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded provider settings state");
+        assert_eq!(revision, 1);
+        assert_eq!(default_model_id, "claude-sonnet");
+        let provider_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_provider", [], |row| {
+                row.get(0)
+            })
+            .expect("count seeded providers");
+        let model_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_model", [], |row| {
+                row.get(0)
+            })
+            .expect("count seeded models");
+        assert_eq!(provider_count, 4);
+        assert_eq!(model_count, 5);
+    }
+
+    #[test]
+    fn config_v1_fixture_upgrades_to_v2_preserving_workspace_rows() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 1)
+            .expect("create config v1 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, 'managed', ?5, ?5)",
+            params![
+                "workspace-v1",
+                "Workspace v1",
+                "fixture-path",
+                "fixture-path-key",
+                "2026-07-27T00:00:00Z"
+            ],
+        )
+        .expect("insert config v1 workspace");
+        conn.execute(
+            "INSERT INTO workspace_state (singleton_id, active_workspace_id, updated_at)
+             VALUES (1, ?1, ?2)",
+            params!["workspace-v1", "2026-07-27T00:00:00Z"],
+        )
+        .expect("insert config v1 state");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config user_version");
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved workspace");
+        let active_workspace_id: String = conn
+            .query_row(
+                "SELECT active_workspace_id FROM workspace_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read preserved workspace state");
+        assert_eq!(version, 2);
+        assert_eq!(workspace_count, 1);
+        assert_eq!(active_workspace_id, "workspace-v1");
+        assert!(table_exists(&conn, "provider_model_settings_state"));
     }
 
     #[test]
