@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend pre-development and quality gates for the integration slice."}
+{"file": ".trellis/spec/backend/chat-history-data.md", "reason": "Authoritative test-fixture messages_json schema and writer ownership."}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Shared connection, store boundaries, transactions, and Rust test conventions."}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Independent feature routing and Mock rollback requirements."}
+{"file": ".trellis/spec/backend/history-search.md", "reason": "FTS fixture fields, query behavior, and accepted Mock divergences."}
+{"file": ".trellis/tasks/07-27-chat-history-integration-gate/research/current-gate-baseline.md", "reason": "Current shared-state evidence and exact integration/composition gaps."}

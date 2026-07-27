@@ -6,11 +6,32 @@ import ts from 'typescript';
 const root = process.cwd();
 const contractsDir = path.join(root, 'src', 'contracts');
 const appServicesPath = path.join(root, 'src', 'app', 'createAppServices.ts');
+const roadmapTaskName = '07-26-backend-roadmap-v1-2-atomic';
+
+function resolveRoadmapTaskDir() {
+  const activeTaskDir = path.join(root, '.trellis', 'tasks', roadmapTaskName);
+  if (fs.existsSync(path.join(activeTaskDir, 'task.json'))) return activeTaskDir;
+
+  const archiveRoot = path.join(root, '.trellis', 'tasks', 'archive');
+  if (fs.existsSync(archiveRoot)) {
+    const archiveMonths = fs
+      .readdirSync(archiveRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+      .reverse();
+    for (const archiveMonth of archiveMonths) {
+      const archivedTaskDir = path.join(archiveRoot, archiveMonth, roadmapTaskName);
+      if (fs.existsSync(path.join(archivedTaskDir, 'task.json'))) return archivedTaskDir;
+    }
+  }
+
+  console.error(`Contract verification failed: roadmap task not found: ${roadmapTaskName}`);
+  process.exit(1);
+}
+
 const outputPath = path.join(
-  root,
-  '.trellis',
-  'tasks',
-  '07-26-backend-roadmap-v1-2-atomic',
+  resolveRoadmapTaskDir(),
   'research',
   'contract-methods.md',
 );
@@ -117,7 +138,13 @@ for (const { slot, contract } of slots) {
 }
 
 lines.push('');
-fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-fs.writeFileSync(outputPath, `${lines.join('\n')}\n`, 'utf8');
+const output = `${lines.join('\n')}\n`;
+const currentOutput = fs.existsSync(outputPath)
+  ? fs.readFileSync(outputPath, 'utf8').replaceAll('\r\n', '\n')
+  : null;
+if (currentOutput !== output) {
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  fs.writeFileSync(outputPath, output, 'utf8');
+}
 console.log(`Verified ${contractFiles.length} contract files and ${slots.length} AppServices slots.`);
-console.log(`Wrote ${path.relative(root, outputPath).replaceAll('\\', '/')}`);
+console.log(`${currentOutput === output ? 'Unchanged' : 'Wrote'} ${path.relative(root, outputPath).replaceAll('\\', '/')}`);

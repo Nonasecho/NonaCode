@@ -1,5 +1,5 @@
-use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use anyhow::{anyhow, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
@@ -231,6 +231,12 @@ impl HistorySearchStore {
             let message_index: i64 = row.get("message_index")?;
             let conversation_title: String = row.get("conversation_title")?;
             let snippet_text: String = row.get("snippet_text")?;
+            let sequence =
+                persisted_message_sequence(&conn, &conversation_id, segment_index, &message_id)?
+                    // Early/stale FTS rows may predate their segment projection. Keep
+                    // their legacy locator until a segment exists; once it does, the
+                    // persisted message sequence is authoritative.
+                    .unwrap_or(segment_index * 1000 + message_index);
 
             let snippet = parse_snippet(&snippet_text);
 
@@ -244,7 +250,7 @@ impl HistorySearchStore {
                 locator: HistoryMessageLocatorDto {
                     conversation_id,
                     message_id,
-                    sequence: segment_index * 1000 + message_index,
+                    sequence,
                 },
             });
         }
@@ -391,6 +397,43 @@ impl HistorySearchStore {
     }
 }
 
+fn persisted_message_sequence(
+    conn: &Connection,
+    conversation_id: &str,
+    segment_index: i64,
+    message_id: &str,
+) -> Result<Option<i64>> {
+    let messages_json: Option<String> = conn
+        .query_row(
+            "SELECT messages_json FROM chatHistorySegment
+             WHERE conversation_id = ?1 AND segment_index = ?2",
+            params![conversation_id, segment_index],
+            |row| row.get(0),
+        )
+        .optional()
+        .context("failed to load history search segment")?;
+    let Some(messages_json) = messages_json else {
+        return Ok(None);
+    };
+
+    let messages: Vec<PersistedChatMessage> = serde_json::from_str(&messages_json).map_err(|_| {
+        anyhow!(
+            "failed to parse history search segment {segment_index} of conversation {conversation_id}"
+        )
+    })?;
+    messages
+        .into_iter()
+        .find(|message| message.id == message_id)
+        .map(|message| Some(message.sequence))
+        .ok_or_else(|| {
+            ServiceError::not_found(
+                "message",
+                format!("History message not found: {message_id}"),
+            )
+            .into()
+        })
+}
+
 fn parse_snippet(raw: &str) -> HistorySearchSnippetDto {
     let start_tag = "<mark>";
     let end_tag = "</mark>";
@@ -527,6 +570,24 @@ mod tests {
                 ],
             )
             .unwrap();
+            c.execute(
+                "INSERT INTO chatHistorySegment (
+                    id, conversation_id, segment_index, segment_id, cwd,
+                    messages_json, message_count, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    "segment-row-1",
+                    "conv1",
+                    0,
+                    "seg1",
+                    &workspace,
+                    r#"[{"id":"msg1","role":"user","content":"Hello world","createdAt":"2024-01-01T00:00:00Z","sequence":7}]"#,
+                    1,
+                    "2024-01-01T00:00:00Z",
+                    "2024-01-01T00:00:00Z"
+                ],
+            )
+            .unwrap();
         }
 
         let result = store.search(&workspace, "world", None, None, None).unwrap();
@@ -538,6 +599,7 @@ mod tests {
         assert_eq!(result.items[0].message_id, "msg1");
         assert_eq!(result.items[0].conversation_title, "Test Conversation");
         assert_eq!(result.items[0].role, "user");
+        assert_eq!(result.items[0].locator.sequence, 7);
         assert!(result.items[0].snippet.text.contains("world"));
         assert_eq!(result.next_cursor, None);
     }

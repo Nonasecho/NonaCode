@@ -68,6 +68,12 @@ LEFT JOIN chatHistory ON chatHistory.id = chatHistoryMessageFts.conversation_id
 
 Fallback to first message title when `chatHistory` row doesn't exist (early data or not yet persisted).
 
+### Locator Sequence Resolution
+
+`chatHistoryMessageFts.message_index` is a segment-local index and is not the domain message `sequence`. For each result whose `chatHistorySegment` exists, the store reads that segment's `messages_json`, matches `message_id`, and uses the persisted message `sequence` in `HistoryMessageLocator`.
+
+Early or stale FTS-only rows may have no segment projection. Search preserves their legacy `segment_index * 1000 + message_index` locator for compatibility, but `loadSegment` remains unavailable until a matching segment exists. If a segment exists but its JSON is corrupt or lacks the indexed message, search fails safely instead of manufacturing a locator.
+
 ### Empty FTS Tables
 
 Until Task 5.1.1 (Chat Message Persistence) completes FTS population, tables are empty except test fixtures.

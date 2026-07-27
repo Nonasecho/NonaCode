@@ -5,7 +5,7 @@
 Feature routing decides, per service slot, whether the composition instantiates the Mock or the Tauri implementation. It lives entirely in TypeScript:
 
 - `src/app/runtimeConfig.ts`
-  - `RUNTIME_FEATURE_KEYS` (`['health', 'pipeline', 'workspace', 'conversationCatalog'] as const`) plus `RuntimeFeatureKey` are the single source of truth for feature keys. The constant is checked with `satisfies readonly (keyof RuntimeConfig['features'])[]`, and `createDefaultRuntimeConfig` builds `features` with `satisfies Record<RuntimeFeatureKey, DataSource>`, so a missing or extra key fails `tsc` in either direction.
+  - `RUNTIME_FEATURE_KEYS` (`health`, `pipeline`, `workspace`, `conversationCatalog`, `chatTranscript`, `historySearch`) plus `RuntimeFeatureKey` are the single source of truth for feature keys. The constant is checked with `satisfies readonly (keyof RuntimeConfig['features'])[]`, and `createDefaultRuntimeConfig` builds `features` with `satisfies Record<RuntimeFeatureKey, DataSource>`, so a missing or extra key fails `tsc` in either direction.
   - `RuntimeConfig.features` must stay an inline type literal. The security gate (`scripts/security-capability-gate.mjs`, `collectRuntimeFeatureKeys`) AST-parses exactly that shape and compares the keys against the `runtimeFeatureKeys` allowlist in `scripts/security-capability-policy.json`.
   - `RuntimeConfigOverrides` supports `features?: Partial<RuntimeConfig['features']>`; each key falls back to the centralized default (`overrides?.dataSource ?? (isTauriAvailable() ? 'tauri' : 'mock')`).
   - `resolveEffectiveDataSource(requested)` returns `'mock'` when `'tauri'` is requested but `isTauriAvailable()` is false, otherwise the requested value.
@@ -16,7 +16,7 @@ Feature routing decides, per service slot, whether the composition instantiates 
 
 ## Default Policy
 
-All current keys (`health`, `pipeline`, `workspace`, `conversationCatalog`) and `platform` default to `'tauri'` in a Tauri desktop environment and `'mock'` in a browser. If a future key needs "mock until parity", extend the per-key default inside `createDefaultRuntimeConfig`; do not scatter defaults elsewhere.
+All six current keys (`health`, `pipeline`, `workspace`, `conversationCatalog`, `chatTranscript`, `historySearch`) and the separate `platform` source default to `'tauri'` in a Tauri desktop environment and `'mock'` in a browser. If a future key needs "mock until parity", extend the per-key default inside `createDefaultRuntimeConfig`; do not scatter defaults elsewhere.
 
 ## Adding A New Feature Key (new Tauri service)
 

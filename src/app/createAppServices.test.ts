@@ -256,6 +256,7 @@ describe('createAppServices', () => {
     expect(conversationCatalogOnly.pipeline).toBeInstanceOf(MockPipelineService);
     expect(conversationCatalogOnly.conversationCatalog).toBeInstanceOf(TauriConversationCatalogService);
     expect(conversationCatalogOnly.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(conversationCatalogOnly.historySearch).toBeInstanceOf(MockHistorySearchService);
 
     const chatTranscriptOnly = createAppServices({
       dataSource: 'mock',
@@ -327,6 +328,7 @@ describe('createAppServices', () => {
     expect(conversationCatalogRolledBack.pipeline).toBeInstanceOf(TauriPipelineService);
     expect(conversationCatalogRolledBack.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(conversationCatalogRolledBack.chatTranscript).toBeInstanceOf(TauriChatTranscriptService);
+    expect(conversationCatalogRolledBack.historySearch).toBeInstanceOf(TauriHistorySearchService);
     expect(conversationCatalogRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
 
     const chatTranscriptRolledBack = createAppServices({
@@ -339,6 +341,7 @@ describe('createAppServices', () => {
     expect(chatTranscriptRolledBack.pipeline).toBeInstanceOf(TauriPipelineService);
     expect(chatTranscriptRolledBack.conversationCatalog).toBeInstanceOf(TauriConversationCatalogService);
     expect(chatTranscriptRolledBack.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(chatTranscriptRolledBack.historySearch).toBeInstanceOf(TauriHistorySearchService);
     expect(chatTranscriptRolledBack.platform).toBeInstanceOf(TauriPlatformPort);
 
     const historySearchRolledBack = createAppServices({
@@ -379,23 +382,39 @@ describe('createAppServices', () => {
     expect(services.pipeline).toBeInstanceOf(MockPipelineService);
     expect(services.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
     expect(services.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(services.historySearch).toBeInstanceOf(MockHistorySearchService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
   });
 
-  it('falls back a single tauri feature key without a Tauri runtime', () => {
+  it('falls back each chat-history Tauri feature independently without a Tauri runtime', () => {
     delete (window as any).__TAURI__;
 
-    const services = createAppServices({
+    const conversationCatalogOnly = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'tauri', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri' },
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'tauri', chatTranscript: 'mock', historySearch: 'mock' },
       platform: 'mock',
     });
+    expect(conversationCatalogOnly.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
+    expect(conversationCatalogOnly.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(conversationCatalogOnly.historySearch).toBeInstanceOf(MockHistorySearchService);
 
-    expect(services.workspace).toBeInstanceOf(MockWorkspaceService);
-    expect(services.health).toBeInstanceOf(MockHealthService);
-    expect(services.pipeline).toBeInstanceOf(MockPipelineService);
-    expect(services.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
-    expect(services.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    const chatTranscriptOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'tauri', historySearch: 'mock' },
+      platform: 'mock',
+    });
+    expect(chatTranscriptOnly.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
+    expect(chatTranscriptOnly.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(chatTranscriptOnly.historySearch).toBeInstanceOf(MockHistorySearchService);
+
+    const historySearchOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'tauri' },
+      platform: 'mock',
+    });
+    expect(historySearchOnly.conversationCatalog).toBeInstanceOf(MockConversationCatalogService);
+    expect(historySearchOnly.chatTranscript).toBeInstanceOf(MockChatTranscriptService);
+    expect(historySearchOnly.historySearch).toBeInstanceOf(MockHistorySearchService);
   });
 
   it('keeps system-tool and Hook revisions independent in each application composition', async () => {

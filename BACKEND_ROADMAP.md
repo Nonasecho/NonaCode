@@ -245,6 +245,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **覆盖**：Tasks 1.1.1-1.3.1。
 **依赖**：Task 1.1.1, Task 1.2.1, Task 1.3.1
 **验收**：创建会话 -> 写入 fixture -> transcript/search -> 删除；逐服务 Mock rollback 通过。
+**状态**：已完成（2026-07-27）
 **估时**：S (1-2 人日)
 
 ## Phase 2: Provider, Agent And Skill
@@ -720,4 +721,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1 和 1.3.1 已完成。下一个实施任务是 **Task 1.4.1 Chat History Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1 和 1.4.1 已完成。下一个实施任务是 **Task 2.1.1 Provider Model Settings Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

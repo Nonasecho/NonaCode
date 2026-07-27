@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod chat_history_integration_tests;
 pub mod conversation;
 pub(crate) mod error;
 pub mod history_search;

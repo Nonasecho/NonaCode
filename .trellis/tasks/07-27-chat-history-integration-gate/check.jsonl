@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Full backend quality checklist and required commands."}
+{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Integration, composition, rollback, and security evidence matrix."}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "TypeScript test conventions and project-wide build/security gates."}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Strict TypeScript and test-only cast policy."}
+{"file": ".trellis/tasks/07-27-chat-history-integration-gate/research/current-gate-baseline.md", "reason": "Acceptance gaps that the final review must close."}
