@@ -3,7 +3,7 @@
   "name": "backend-roadmap-v1-2-atomic",
   "title": "重构后端路线图为原子化任务粒度 (v1.2)",
   "description": "",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "master",
   "assignee": "master",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-27",
   "branch": "doc/backend-roadmap-v1.2-atomic",
   "base_branch": "master",
   "worktree_path": null,
@@ -25,7 +25,8 @@
     "07-26-migration-upgrade-recovery-harness",
     "07-26-per-service-runtime-feature-routing",
     "07-26-lifecycle-cancellation-observability",
-    "07-26-phase0-readiness-gate"
+    "07-26-phase0-readiness-gate",
+    "07-27-chat-history-integration-gate"
   ],
   "parent": null,
   "relatedFiles": [],
