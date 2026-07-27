@@ -4,7 +4,9 @@ import { TauriHealthService } from './TauriHealthService';
 import { TauriPipelineService } from './TauriPipelineService';
 import { TauriWorkspaceService } from './TauriWorkspaceService';
 import { TauriConversationCatalogService } from './TauriConversationCatalogService';
+import { TauriChatTranscriptService } from './TauriChatTranscriptService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
+import { chatTranscriptInput } from '../domain/chatTranscript';
 import {
   conversationListInput,
   conversationScopedInput,
@@ -17,6 +19,7 @@ import {
   createConversationDeleteResultPayload,
   createConversationPagePayload,
   createConversationSummaryPayload,
+  createChatTranscriptPagePayload,
   createHealthPayload,
   createPipelineDetailPayload,
   createPipelineSummaryPayload,
@@ -347,6 +350,83 @@ describe('Tauri service transport boundaries', () => {
     )).rejects.toMatchObject({
       code: 'IPC_ERROR',
       message: 'legacy conversation failure',
+    });
+  });
+
+  it('maps chat transcript pages and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTranscriptPagePayload());
+
+    const page = await new TauriChatTranscriptService().listMessages(
+      chatTranscriptInput('D:/code/NonaCode', 'conversation-1', '4', 10),
+    );
+    expect(page).toEqual(createChatTranscriptPagePayload());
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith('chat_transcript_list_messages', {
+      workspacePath: 'D:/code/NonaCode',
+      conversationId: 'conversation-1',
+      cursor: '4',
+      limit: 10,
+    });
+  });
+
+  it('normalizes omitted chat transcript cursor and limit to null arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTranscriptPagePayload());
+
+    await new TauriChatTranscriptService().listMessages(
+      chatTranscriptInput('D:/code/NonaCode', 'conversation-1'),
+    );
+    expect(invokeMock).toHaveBeenCalledWith('chat_transcript_list_messages', {
+      workspacePath: 'D:/code/NonaCode',
+      conversationId: 'conversation-1',
+      cursor: null,
+      limit: null,
+    });
+  });
+
+  it('normalizes malformed chat transcript payloads as stable IPC errors', async () => {
+    const payload = createChatTranscriptPagePayload();
+    invokeMock.mockResolvedValueOnce({
+      ...payload,
+      items: [{ ...payload.items[0], role: 'system' }],
+    });
+
+    await expect(new TauriChatTranscriptService().listMessages(
+      chatTranscriptInput('D:/code/NonaCode', 'conversation-1'),
+    )).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('preserves structured chat transcript rejections and normalizes legacy strings', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: 'Command input is invalid',
+      context: { operation: 'chat_transcript_list_messages', field: 'cursor' },
+    });
+    await expect(new TauriChatTranscriptService().listMessages(
+      chatTranscriptInput('D:/code/NonaCode', 'conversation-1', 'bad-cursor'),
+    )).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Command input is invalid',
+      context: { operation: 'chat_transcript_list_messages', field: 'cursor' },
+    });
+
+    invokeMock.mockRejectedValueOnce({
+      code: 'UNKNOWN_ERROR',
+      message: 'Command failed',
+      context: { operation: 'chat_transcript_list_messages' },
+    });
+    await expect(new TauriChatTranscriptService().listMessages(
+      chatTranscriptInput('D:/code/NonaCode', 'conversation-corrupt'),
+    )).rejects.toMatchObject({
+      code: 'UNKNOWN_ERROR',
+      context: { operation: 'chat_transcript_list_messages' },
+    });
+
+    invokeMock.mockRejectedValueOnce('legacy transcript failure');
+    await expect(new TauriChatTranscriptService().listMessages(
+      chatTranscriptInput('D:/code/NonaCode', 'conversation-1'),
+    )).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'legacy transcript failure',
     });
   });
 });

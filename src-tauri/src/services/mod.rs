@@ -8,4 +8,5 @@ pub mod memory;
 // Task 0.4.1 establishes this boundary before the first real filesystem consumer.
 #[allow(dead_code)]
 pub mod security;
+pub mod transcript;
 pub mod workspace;

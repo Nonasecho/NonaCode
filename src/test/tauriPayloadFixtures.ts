@@ -9,6 +9,10 @@ import type {
   PipelineSummaryIpcDto,
 } from '../adapters/tauri/ipc/pipeline';
 import type { WorkspaceCatalogIpcDto } from '../adapters/tauri/ipc/workspace';
+import type {
+  ChatMessageIpcDto,
+  ChatTranscriptPageIpcDto,
+} from '../adapters/tauri/ipc/chatTranscript';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -81,6 +85,71 @@ export function createConversationDeleteResultPayload(): ConversationDeleteResul
   return {
     removedConversationId: 'conversation-1',
     activeConversationId: null,
+  };
+}
+
+export function createChatUserMessagePayload(): ChatMessageIpcDto {
+  return {
+    id: 'message-1',
+    workspacePath: 'D:/code/NonaCode',
+    conversationId: 'conversation-1',
+    role: 'user',
+    content: 'How does the adapter map payloads?',
+    createdAt: '2026-07-26T00:00:00+00:00',
+    sequence: 1,
+  };
+}
+
+export function createChatAssistantMessagePayload(): ChatMessageIpcDto {
+  return {
+    id: 'message-2',
+    workspacePath: 'D:/code/NonaCode',
+    conversationId: 'conversation-1',
+    role: 'assistant',
+    content: 'Through the runtime mapper.',
+    createdAt: '2026-07-26T00:00:05+00:00',
+    sequence: 2,
+    assistant: {
+      triggerMessageId: 'message-1',
+      runId: 'run-1',
+      attempt: 1,
+      status: 'completed',
+      thinking: 'Considering the transcript contract.',
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30, elapsedMs: 1200 },
+      startedAt: '2026-07-26T00:00:01+00:00',
+      updatedAt: '2026-07-26T00:00:05+00:00',
+      endedAt: '2026-07-26T00:00:05+00:00',
+      error: null,
+      toolCalls: [
+        {
+          id: 'call-1',
+          assistantMessageId: 'message-2',
+          runId: 'run-1',
+          attempt: 1,
+          tool: { id: 'fs.read', label: 'Read', description: 'Read a file' },
+          inputFields: [{ name: 'path', label: 'Path', value: 'README.md', sensitive: false }],
+          approvalReason: 'Reads workspace data',
+          status: 'succeeded',
+          requestedAt: '2026-07-26T00:00:02+00:00',
+          decidedAt: '2026-07-26T00:00:02+00:00',
+          startedAt: '2026-07-26T00:00:03+00:00',
+          endedAt: '2026-07-26T00:00:04+00:00',
+          result: { kind: 'success', summary: 'ok', output: null, error: null, durationMs: 40 },
+        },
+      ],
+    },
+  };
+}
+
+export function createChatTranscriptPagePayload(): ChatTranscriptPageIpcDto {
+  return {
+    workspacePath: 'D:/code/NonaCode',
+    conversationId: 'conversation-1',
+    items: [createChatUserMessagePayload(), createChatAssistantMessagePayload()],
+    olderCursor: null,
+    total: 2,
   };
 }
 

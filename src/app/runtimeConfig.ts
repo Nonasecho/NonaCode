@@ -29,6 +29,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'pipeline',
   'workspace',
   'conversationCatalog',
+  'chatTranscript',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -49,6 +50,7 @@ export interface RuntimeConfig {
     pipeline: DataSource;
     health: DataSource;
     conversationCatalog: DataSource;
+    chatTranscript: DataSource;
   };
 
   /**
@@ -111,6 +113,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       pipeline: featureSource('pipeline'),
       health: featureSource('health'),
       conversationCatalog: featureSource('conversationCatalog'),
+      chatTranscript: featureSource('chatTranscript'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

@@ -4,13 +4,14 @@ mod services;
 
 use std::{sync::Mutex, time::Duration};
 
-use commands::{conversation, health_check, ledger, workspace};
+use commands::{conversation, health_check, ledger, transcript, workspace};
 use db::AppDatabase;
 use services::{
     conversation::store::ConversationCatalogStore,
     ledger::store::PipelineLedgerStore,
     lifecycle::{LifecycleSupervisor, SupervisorConfig},
     memory::store::MemoryStore,
+    transcript::store::ChatTranscriptStore,
     workspace::store::WorkspaceStore,
 };
 use tauri::Manager;
@@ -25,6 +26,7 @@ pub struct AppState {
     pub memory_store: MemoryStore,
     pub ledger_store: PipelineLedgerStore,
     pub conversation_store: ConversationCatalogStore,
+    pub transcript_store: ChatTranscriptStore,
     pub workspace_store: WorkspaceStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
@@ -40,6 +42,7 @@ pub fn run() {
     let memory_store = MemoryStore::new(db.data_dir());
     let ledger_store = PipelineLedgerStore::new(db.chat_history_path());
     let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
+    let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
     let workspace_store = WorkspaceStore::new(db.data_dir());
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
@@ -52,6 +55,7 @@ pub fn run() {
             memory_store,
             ledger_store,
             conversation_store,
+            transcript_store,
             workspace_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
@@ -77,7 +81,8 @@ pub fn run() {
             conversation::conversation_rename,
             conversation::conversation_delete,
             conversation::conversation_set_pinned,
-            conversation::conversation_set_shared
+            conversation::conversation_set_shared,
+            transcript::chat_transcript_list_messages
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

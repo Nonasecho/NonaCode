@@ -18,8 +18,9 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["conversationCatalog", "health", "pipeline", "workspace"],
+    "runtimeFeatureKeys": ["chatTranscript", "conversationCatalog", "health", "pipeline", "workspace"],
     "compositionImports": [
+      "TauriChatTranscriptService",
       "TauriConversationCatalogService",
       "TauriHealthService",
       "TauriPipelineService",

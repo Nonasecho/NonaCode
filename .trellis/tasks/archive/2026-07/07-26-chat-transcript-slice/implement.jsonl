@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend pre-dev checklist and quality gates."}
+{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Slice layer expectations and test matrix."}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "New-DTO camelCase, mapper unknown-input, transport-test rules."}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Store/command structure and ServiceError rules."}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Steps to add the chatTranscript feature key with policy sync."}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Allowlist constraints; error/tracing redaction rules for corrupt-segment handling."}
+{"file": ".trellis/tasks/07-26-chat-transcript-slice/research/chat-transcript-baseline.md", "reason": "Contract/Mock/schema baseline with file:line references and open decisions."}
