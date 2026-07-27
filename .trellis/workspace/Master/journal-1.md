@@ -26,3 +26,25 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 2: Restore real Tauri backend routes and audit fixes
+
+**Date**: 2026-07-28
+**Task**: Restore real Tauri backend routes and audit fixes
+**Branch**: `fix/tauri-runtime-routing-audit`
+
+### Summary
+
+Restored Tauri v2 runtime routing, fixed audited backend correctness gaps, verified full gates, and fast-forwarded the work into local master without pushing.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ece80ef` | (see git log) |
+| `7dd5b04` | (see git log) |
+
+### Status
+
+[OK] **Completed**
