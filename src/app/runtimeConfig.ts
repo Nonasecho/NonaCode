@@ -36,6 +36,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'providerModelSettings',
   'agentCatalog',
   'delegation',
+  'skillLibrary',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -61,6 +62,7 @@ export interface RuntimeConfig {
     providerModelSettings: DataSource;
     agentCatalog: DataSource;
     delegation: DataSource;
+    skillLibrary: DataSource;
   };
 
   /**
@@ -139,6 +141,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       providerModelSettings: featureSource('providerModelSettings'),
       agentCatalog: featureSource('agentCatalog'),
       delegation: featureSource('delegation'),
+      skillLibrary: featureSource('skillLibrary'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

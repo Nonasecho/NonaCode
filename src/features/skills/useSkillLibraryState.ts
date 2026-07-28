@@ -17,6 +17,7 @@ import {
   mergeSkillLibraryEnablementResult,
   mergeSkillLibraryImportResult,
   skillLibraryItemMatchesFilters,
+  skillLibrarySurfaceCapabilities,
 } from '../../domain/skillLibrary';
 import type {
   SkillValidationReport,
@@ -58,6 +59,8 @@ export function useSkillLibraryState(
   confirmPort?: ConfirmPort,
 ): SkillLibraryState {
   const controller = useMemo(() => new SkillLibraryController(service), [service]);
+  const capabilities = useMemo(() => service.getCapabilities(), [service]);
+  const surfaces = useMemo(() => skillLibrarySurfaceCapabilities(capabilities), [capabilities]);
   const [snapshot, setSnapshot] = useState<SkillLibrarySnapshot | null>(null);
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -259,7 +262,8 @@ export function useSkillLibraryState(
   const createSkill = useCallback(async (draft: SkillLibraryCreateDraft): Promise<boolean> => {
     const current = snapshotRef.current;
     if (
-      !activeRef.current
+      !surfaces.authoring
+      || !activeRef.current
       || !current
       || createTokenRef.current
       || deleteTokenRef.current
@@ -317,7 +321,7 @@ export function useSkillLibraryState(
         setCreatePending(false);
       }
     }
-  }, [applySnapshot, controller, refresh]);
+  }, [applySnapshot, controller, refresh, surfaces.authoring]);
 
   const retryCreate = useCallback(
     (): Promise<boolean> => createRetryDraftRef.current
@@ -336,7 +340,8 @@ export function useSkillLibraryState(
     const current = snapshotRef.current;
     const skill = current?.skills.find((candidate) => candidate.id === skillId);
     if (
-      !activeRef.current
+      !surfaces.validation
+      || !activeRef.current
       || !current
       || !skill
       || targetTokensRef.current.has(skillId)
@@ -400,7 +405,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [applySnapshot, controller, updateTargetOperation]);
+  }, [applySnapshot, controller, surfaces.validation, updateTargetOperation]);
 
   const retryValidation = useCallback((skillId: string): Promise<boolean> => (
     retryActionsRef.current.get(skillId) === 'validate'
@@ -415,7 +420,7 @@ export function useSkillLibraryState(
       && previewDataRef.current.skillRevision === skill?.revision
       ? previewDataRef.current
       : null;
-    if (!activeRef.current || !current || !skill || targetTokensRef.current.has(skillId)) return false;
+    if (!surfaces.packaging || !activeRef.current || !current || !skill || targetTokensRef.current.has(skillId)) return false;
     if (!previewForSkill) {
       updateTargetOperation(
         skillId,
@@ -468,7 +473,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [controller, updateTargetOperation]);
+  }, [controller, surfaces.packaging, updateTargetOperation]);
 
   const retryPackage = useCallback((skillId: string): Promise<boolean> => (
     retryActionsRef.current.get(skillId) === 'package'
@@ -480,7 +485,8 @@ export function useSkillLibraryState(
     const current = snapshotRef.current;
     const skill = current?.skills.find((candidate) => candidate.id === skillId);
     if (
-      !activeRef.current
+      !surfaces.authoring
+      || !activeRef.current
       || !current
       || !skill
       || createTokenRef.current
@@ -566,7 +572,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [applySnapshot, confirmPort, controller, updateTargetOperation]);
+  }, [applySnapshot, confirmPort, controller, surfaces.authoring, updateTargetOperation]);
 
   const retryDelete = useCallback((skillId: string): Promise<boolean> => (
     retryActionsRef.current.get(skillId) === 'delete'
@@ -575,7 +581,7 @@ export function useSkillLibraryState(
   ), [deleteSkill]);
 
   const loadPreview = useCallback(async (skill: SkillLibraryItem): Promise<boolean> => {
-    if (!activeRef.current || selectedSkillIdRef.current !== skill.id) return false;
+    if (!surfaces.preview || !activeRef.current || selectedSkillIdRef.current !== skill.id) return false;
     const retained = previewDataRef.current?.skillId === skill.id
       && previewDataRef.current.skillRevision === skill.revision
       ? previewDataRef.current
@@ -619,11 +625,15 @@ export function useSkillLibraryState(
     } finally {
       if (previewTokenRef.current === token) previewTokenRef.current = null;
     }
-  }, [controller]);
+  }, [controller, surfaces.preview]);
 
   const runImport = useCallback(async (sourcePath: string): Promise<boolean> => {
     const current = snapshotRef.current;
-    if (!current || importTokenRef.current || createTokenRef.current || deleteTokenRef.current) return false;
+    if (!surfaces.import
+      || !current
+      || importTokenRef.current
+      || createTokenRef.current
+      || deleteTokenRef.current) return false;
     const selectionAtStart = selectedSkillIdRef.current;
     const selectionEpochAtStart = selectionEpochRef.current;
     const input = createSkillLibraryImportInput(sourcePath, current.catalogRevision);
@@ -667,10 +677,11 @@ export function useSkillLibraryState(
         setImportPending(false);
       }
     }
-  }, [applySnapshot, controller, refresh]);
+  }, [applySnapshot, controller, refresh, surfaces.import]);
 
   const importFromDirectory = useCallback(async (): Promise<boolean> => {
-    if (!activeRef.current
+    if (!surfaces.import
+      || !activeRef.current
       || directoryTokenRef.current
       || importTokenRef.current
       || createTokenRef.current
@@ -703,7 +714,7 @@ export function useSkillLibraryState(
         setDirectorySelecting(false);
       }
     }
-  }, [directoryPort, runImport]);
+  }, [directoryPort, runImport, surfaces.import]);
 
   const retryImport = useCallback((): Promise<boolean> => {
     const sourcePath = importRetryPathRef.current;
@@ -810,8 +821,8 @@ export function useSkillLibraryState(
   const selectedSkillRevision = selectedSkill?.revision ?? null;
 
   useEffect(() => {
-    if (!active || !selectedSkillId || selectedSkillRevision === null) {
-      if (!selectedSkillId) {
+    if (!surfaces.preview || !active || !selectedSkillId || selectedSkillRevision === null) {
+      if (!surfaces.preview || !selectedSkillId) {
         previewDataRef.current = null;
         setPreview(createEmptySkillLibraryPreviewState());
       }
@@ -826,15 +837,17 @@ export function useSkillLibraryState(
       && previewDataRef.current.skillRevision === currentSkill.revision
     ) return;
     void loadPreview(currentSkill);
-  }, [active, loadPreview, selectedSkillId, selectedSkillRevision]);
+  }, [active, loadPreview, selectedSkillId, selectedSkillRevision, surfaces.preview]);
 
   const visibleSkills = useMemo(() => snapshot?.skills.filter((skill) => (
     skillLibraryItemMatchesFilters(skill, query, sourceFilter, enablementFilter, healthFilter)
   )) ?? [], [enablementFilter, healthFilter, query, snapshot, sourceFilter]);
 
   const retryPreview = useCallback(
-    (): Promise<boolean> => selectedSkill ? loadPreview(selectedSkill) : Promise.resolve(false),
-    [loadPreview, selectedSkill],
+    (): Promise<boolean> => surfaces.preview && selectedSkill
+      ? loadPreview(selectedSkill)
+      : Promise.resolve(false),
+    [loadPreview, selectedSkill, surfaces.preview],
   );
 
   const selectedValidationReport = selectedSkillId
@@ -865,6 +878,7 @@ export function useSkillLibraryState(
 
   return createSkillLibraryState(
     snapshot,
+    capabilities,
     visibleSkills,
     selectedSkillId,
     selectedSkill,

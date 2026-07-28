@@ -5,6 +5,7 @@ import { projectStageWorkflowSnapshot } from '../../domain/stageWorkflow';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
 import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
+import { skillLibraryCapabilities, skillLibrarySurfaceCapabilities } from '../../domain/skillLibrary';
 import type { ClawHubState } from '../../shared/clawHubState';
 import {
   createClawHubTestBrowseResult,
@@ -98,6 +99,8 @@ function libraryState(): SkillLibraryState {
   const selected = fixture.snapshot.skills[0]!;
   return {
     snapshot: fixture.snapshot,
+    capabilities: skillLibraryCapabilities,
+    surfaces: skillLibrarySurfaceCapabilities(skillLibraryCapabilities),
     visibleSkills: fixture.snapshot.skills,
     selectedSkillId: selected.id,
     selectedSkill: selected,

@@ -28,8 +28,12 @@ import {
   SKILL_LIBRARY_HEALTH_FILTER_OPTIONS,
   SKILL_LIBRARY_QUERY_MAX_LENGTH,
   SKILL_LIBRARY_SOURCE_FILTER_OPTIONS,
+  skillLibraryAdapterLabel,
+  skillLibraryEmptyDescription,
   skillLibraryEnablementLabel,
   skillLibraryHealthLabel,
+  skillLibraryPersistenceLabel,
+  skillLibraryScopeDescription,
   skillLibrarySourceLabel,
 } from '../../domain/skillLibrary';
 import type {
@@ -72,6 +76,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
   const [authoringDraft, setAuthoringDraft] = useState<SkillAuthoringFormDraft>(
     createEmptySkillAuthoringFormDraft,
   );
+  const surfaces = state.surfaces;
   const hasFilters = state.query.length > 0
     || state.sourceFilter !== 'all'
     || state.enablementFilter !== 'all'
@@ -121,11 +126,11 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
             <div className="flex flex-wrap items-center gap-2">
               <BookOpenText size={19} className="shrink-0 text-sky-600" aria-hidden="true" />
               <h1 className="text-[18px] font-semibold text-slate-900">Skills</h1>
-              <StatusChip tone="sky">Mock</StatusChip>
-              <StatusChip tone="slate">会话内</StatusChip>
+              <StatusChip tone="sky">{skillLibraryAdapterLabel(state.capabilities)}</StatusChip>
+              <StatusChip tone="slate">{skillLibraryPersistenceLabel(state.capabilities)}</StatusChip>
             </div>
             <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
-              应用级 Skill 库。文件系统、网络与包执行均未启用；健康状态来自已存储记录。
+              {skillLibraryScopeDescription(state.capabilities)}
             </p>
           </div>
 
@@ -139,32 +144,36 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
               {state.loading ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
               刷新
             </button>
-            <button
-              type="button"
-              className="inline-flex h-9 items-center gap-2 rounded-[7px] bg-slate-900 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
-              onClick={() => void state.importFromDirectory()}
-              disabled={state.snapshot === null || state.loading || membershipBusy}
-            >
-              {importBusy ? <LoaderCircle size={15} className="animate-spin" /> : <FolderInput size={15} />}
-              {state.directorySelecting ? '选择目录中' : state.importPending ? '导入中' : '从目录导入'}
-            </button>
-            <button
-              type="button"
-              className="inline-flex h-9 items-center gap-2 rounded-[7px] bg-sky-600 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-sky-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
-              onClick={() => {
-                state.clearCreateError();
-                setAuthoringOpen(!authoringOpen);
-              }}
-              disabled={membershipBusy}
-            >
-              {authoringBusy ? <LoaderCircle size={15} className="animate-spin" /> : <Plus size={15} />}
-              {authoringOpen ? '关闭创建' : '创建 Skill'}
-            </button>
+            {surfaces.import ? (
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-2 rounded-[7px] bg-slate-900 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => void state.importFromDirectory()}
+                disabled={state.snapshot === null || state.loading || membershipBusy}
+              >
+                {importBusy ? <LoaderCircle size={15} className="animate-spin" /> : <FolderInput size={15} />}
+                {state.directorySelecting ? '选择目录中' : state.importPending ? '导入中' : '从目录导入'}
+              </button>
+            ) : null}
+            {surfaces.authoring ? (
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-2 rounded-[7px] bg-sky-600 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-sky-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => {
+                  state.clearCreateError();
+                  setAuthoringOpen(!authoringOpen);
+                }}
+                disabled={membershipBusy}
+              >
+                {authoringBusy ? <LoaderCircle size={15} className="animate-spin" /> : <Plus size={15} />}
+                {authoringOpen ? '关闭创建' : '创建 Skill'}
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
 
-      {authoringOpen ? (
+      {surfaces.authoring && authoringOpen ? (
         <SkillAuthoringForm
           draft={authoringDraft}
           busy={authoringBusy}
@@ -245,9 +254,9 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
         <CenteredState
           icon={<PackageOpen size={30} className="text-slate-300" />}
           title="Skill 库为空"
-          description="当前 Mock 场景没有已登记的 Skill。"
-          actionLabel="创建 Skill"
-          onAction={openAuthoring}
+          description={skillLibraryEmptyDescription(state.capabilities)}
+          actionLabel={surfaces.authoring ? '创建 Skill' : '刷新'}
+          onAction={surfaces.authoring ? openAuthoring : () => void state.refresh()}
         />
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,0.78fr)_minmax(0,1.42fr)] lg:divide-x lg:divide-slate-200">
@@ -272,14 +281,16 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
                         <RotateCcw size={13} aria-hidden="true" />
                         清除筛选
                       </button>
-                      <button
-                        type="button"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-sky-600 px-3 text-[11px] font-medium text-white hover:bg-sky-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-                        onClick={openAuthoring}
-                      >
-                        <Plus size={13} aria-hidden="true" />
-                        创建 Skill
-                      </button>
+                      {surfaces.authoring ? (
+                        <button
+                          type="button"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-sky-600 px-3 text-[11px] font-medium text-white hover:bg-sky-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                          onClick={openAuthoring}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                          创建 Skill
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -463,6 +474,8 @@ function SkillDetail({
   stageBinding?: SkillLibraryStageBindingProps;
 }) {
   const action: SkillLibraryEnablementAction = skill.enabled ? 'disable' : 'enable';
+  const surfaces = state.surfaces;
+  const authoringSectionVisible = surfaces.validation || surfaces.packaging || surfaces.authoring;
   const enablementBlocked = skill.enablementPolicy === 'always-on'
     || (!skill.enabled && skill.health === 'invalid');
   const operationPending = operation?.pendingAction !== null && operation?.pendingAction !== undefined;
@@ -552,50 +565,56 @@ function SkillDetail({
         <Metadata label="来源" value={skillLibrarySourceLabel(skill.source)} />
       </dl>
 
-      <section className="mt-5 min-w-0 rounded-[8px] border border-slate-200 bg-white p-4" aria-labelledby={`skill-actions-${skill.id}`}>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-slate-800">Authoring 操作</h3>
-            <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">主动验证会更新当前 Skill 健康记录；打包只生成会话内的模拟 artifact。</p>
+      {authoringSectionVisible ? (
+        <section className="mt-5 min-w-0 rounded-[8px] border border-slate-200 bg-white p-4" aria-labelledby={`skill-actions-${skill.id}`}>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-slate-800">Authoring 操作</h3>
+              <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">主动验证会更新当前 Skill 健康记录；打包只生成会话内的模拟 artifact。</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {surfaces.validation ? (
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-sky-200 bg-sky-50 px-2.5 text-[11px] font-medium text-sky-700 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void state.validateSkill(skill.id)}
+                  disabled={operationPending}
+                >
+                  {validationPending ? <LoaderCircle size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+                  {validationPending ? '验证中' : '主动验证'}
+                </button>
+              ) : null}
+              {surfaces.packaging ? (
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-medium text-violet-700 hover:bg-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void state.packageSkill(skill.id)}
+                  disabled={operationPending || !packageReady}
+                  title={packageReady ? '生成模拟包 artifact' : '需要有效健康状态和当前预览'}
+                >
+                  {packagePending ? <LoaderCircle size={13} className="animate-spin" /> : <PackageOpen size={13} />}
+                  {packagePending ? '打包中' : '生成模拟包'}
+                </button>
+              ) : null}
+              {surfaces.authoring && skill.enablementPolicy !== 'always-on' ? (
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-white px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void state.deleteSkill(skill.id)}
+                  disabled={operationPending || deletePending}
+                >
+                  {deletePending ? <LoaderCircle size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                  {deletePending ? '删除中' : '删除 Skill'}
+                </button>
+              ) : null}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-sky-200 bg-sky-50 px-2.5 text-[11px] font-medium text-sky-700 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
-              onClick={() => void state.validateSkill(skill.id)}
-              disabled={operationPending}
-            >
-              {validationPending ? <LoaderCircle size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-              {validationPending ? '验证中' : '主动验证'}
-            </button>
-            <button
-              type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-medium text-violet-700 hover:bg-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
-              onClick={() => void state.packageSkill(skill.id)}
-              disabled={operationPending || !packageReady}
-              title={packageReady ? '生成模拟包 artifact' : '需要有效健康状态和当前预览'}
-            >
-              {packagePending ? <LoaderCircle size={13} className="animate-spin" /> : <PackageOpen size={13} />}
-              {packagePending ? '打包中' : '生成模拟包'}
-            </button>
-            {skill.enablementPolicy === 'always-on' ? null : (
-              <button
-                type="button"
-                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-white px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-50"
-                onClick={() => void state.deleteSkill(skill.id)}
-                disabled={operationPending || deletePending}
-              >
-                {deletePending ? <LoaderCircle size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                {deletePending ? '删除中' : '删除 Skill'}
-              </button>
-            )}
-          </div>
-        </div>
-        {state.selectedValidationReport ? <ValidationReport report={state.selectedValidationReport} /> : (
-          <p className="mt-3 text-[10px] text-slate-400">尚未运行主动验证。</p>
-        )}
-        {state.selectedPackageArtifact ? <PackageArtifactCard artifact={state.selectedPackageArtifact} /> : null}
-      </section>
+          {state.selectedValidationReport ? <ValidationReport report={state.selectedValidationReport} /> : (
+            <p className="mt-3 text-[10px] text-slate-400">尚未运行主动验证。</p>
+          )}
+          {state.selectedPackageArtifact ? <PackageArtifactCard artifact={state.selectedPackageArtifact} /> : null}
+        </section>
+      ) : null}
 
       <section className="mt-5 min-w-0" aria-labelledby={`skill-health-${skill.id}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -623,63 +642,67 @@ function SkillDetail({
         </div>
       </section>
 
-      <StageBindingSection
-        skill={skill}
-        stageBinding={stageBinding}
-      />
+      {surfaces.stageBinding ? (
+        <StageBindingSection
+          skill={skill}
+          stageBinding={stageBinding}
+        />
+      ) : null}
 
-      <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`skill-preview-${skill.id}`}>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <BookOpenText size={15} className="text-sky-600" aria-hidden="true" />
-            <h3 id={`skill-preview-${skill.id}`} className="text-[12px] font-semibold text-slate-800">只读预览</h3>
-            <StatusChip tone="slate">源文本</StatusChip>
-          </div>
-          {state.preview.loading ? (
-            <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500" role="status">
-              <LoaderCircle size={13} className="animate-spin" />
-              读取中
-            </span>
-          ) : null}
-        </div>
-
-        {state.preview.error ? (
-          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" role="alert">
-            <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">
-              {state.preview.showingRetainedData ? '预览刷新失败，正在显示上次内容。' : '无法读取预览。'}
-              {state.preview.error}
-            </span>
-            <button
-              type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-              onClick={() => void state.retryPreview()}
-            >
-              重试
-            </button>
-          </div>
-        ) : null}
-
-        {!state.preview.data && state.preview.loading ? (
-          <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-[11px] text-slate-500">
-            <LoaderCircle size={18} className="mr-2 animate-spin text-sky-600" aria-hidden="true" />
-            正在读取预览
-          </div>
-        ) : state.preview.data?.markdown === null ? (
-          <div className="mt-3 flex min-h-32 items-center justify-center rounded-[8px] border border-dashed border-slate-300 bg-white px-5 text-center">
-            <div className="min-w-0">
-              <PackageOpen size={24} className="mx-auto text-slate-300" aria-hidden="true" />
-              <p className="mt-2 text-[11px] font-medium text-slate-600">此 Skill 没有可预览的 Markdown 内容</p>
+      {surfaces.preview ? (
+        <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`skill-preview-${skill.id}`}>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <BookOpenText size={15} className="text-sky-600" aria-hidden="true" />
+              <h3 id={`skill-preview-${skill.id}`} className="text-[12px] font-semibold text-slate-800">只读预览</h3>
+              <StatusChip tone="slate">源文本</StatusChip>
             </div>
+            {state.preview.loading ? (
+              <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500" role="status">
+                <LoaderCircle size={13} className="animate-spin" />
+                读取中
+              </span>
+            ) : null}
           </div>
-        ) : state.preview.data?.markdown ? (
-          <pre className="mt-3 max-h-[420px] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-slate-200 bg-slate-950 p-4 font-mono text-[11px] leading-5 text-slate-100" data-testid="skill-preview-source">
-            {state.preview.data.markdown}
-          </pre>
-        ) : state.preview.error ? null : (
-          <div className="mt-3 min-h-24 rounded-[8px] border border-slate-200 bg-white" />
-        )}
-      </section>
+
+          {state.preview.error ? (
+            <div className="mt-3 flex min-w-0 flex-wrap items-center gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" role="alert">
+              <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 break-words">
+                {state.preview.showingRetainedData ? '预览刷新失败，正在显示上次内容。' : '无法读取预览。'}
+                {state.preview.error}
+              </span>
+              <button
+                type="button"
+                className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                onClick={() => void state.retryPreview()}
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
+
+          {!state.preview.data && state.preview.loading ? (
+            <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-[11px] text-slate-500">
+              <LoaderCircle size={18} className="mr-2 animate-spin text-sky-600" aria-hidden="true" />
+              正在读取预览
+            </div>
+          ) : state.preview.data?.markdown === null ? (
+            <div className="mt-3 flex min-h-32 items-center justify-center rounded-[8px] border border-dashed border-slate-300 bg-white px-5 text-center">
+              <div className="min-w-0">
+                <PackageOpen size={24} className="mx-auto text-slate-300" aria-hidden="true" />
+                <p className="mt-2 text-[11px] font-medium text-slate-600">此 Skill 没有可预览的 Markdown 内容</p>
+              </div>
+            </div>
+          ) : state.preview.data?.markdown ? (
+            <pre className="mt-3 max-h-[420px] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-slate-200 bg-slate-950 p-4 font-mono text-[11px] leading-5 text-slate-100" data-testid="skill-preview-source">
+              {state.preview.data.markdown}
+            </pre>
+          ) : state.preview.error ? null : (
+            <div className="mt-3 min-h-24 rounded-[8px] border border-slate-200 bg-white" />
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

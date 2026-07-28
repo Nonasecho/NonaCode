@@ -1,18 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { createSkillLibraryFixture } from '../mocks/fixtures/skillLibraryFixtures';
 import {
+  SKILL_LIBRARY_CAPABILITY_FIELDS,
+  SKILL_LIBRARY_SUPPORTED_CAPABILITIES,
   cloneSkillLibrarySnapshot,
   createSkillLibraryEnablementInput,
   createSkillLibraryImportInput,
   createSkillLibraryPreviewInput,
   mergeSkillLibraryEnablementResult,
   mergeSkillLibraryImportResult,
+  skillLibraryAdapterLabel,
+  skillLibraryCapabilities,
+  skillLibraryCapabilitiesMatch,
+  skillLibraryEmptyDescription,
   skillLibraryEnablementLabel,
   skillLibraryHealthLabel,
   skillLibraryItemMatchesFilters,
+  skillLibraryPersistenceLabel,
   skillLibraryPreviewValidationError,
+  skillLibraryScopeDescription,
   skillLibrarySnapshotValidationError,
   skillLibrarySourceLabel,
+  skillLibrarySurfaceCapabilities,
+  skillLibraryTauriCapabilities,
   type SkillLibraryItem,
 } from './skillLibrary';
 
@@ -132,5 +142,76 @@ describe('Skill library domain', () => {
     expect(afterImport.skills.at(-1)).toEqual(imported);
     expect(() => mergeSkillLibraryImportResult(original, { catalogRevision: 3, skill: imported }))
       .toThrow('revision');
+  });
+
+  it('accepts both supported capability combinations in one snapshot validator', () => {
+    const fixture = createSkillLibraryFixture();
+    expect(skillLibrarySnapshotValidationError(fixture.snapshot)).toBeNull();
+    expect(skillLibrarySnapshotValidationError({
+      ...fixture.snapshot,
+      capabilities: { ...skillLibraryTauriCapabilities },
+    })).toBeNull();
+    expect(SKILL_LIBRARY_SUPPORTED_CAPABILITIES).toEqual([
+      skillLibraryCapabilities,
+      skillLibraryTauriCapabilities,
+    ]);
+    expect(skillLibraryCapabilitiesMatch({ ...skillLibraryCapabilities }))
+      .toEqual(skillLibraryCapabilities);
+    expect(skillLibraryCapabilitiesMatch({ ...skillLibraryTauriCapabilities }))
+      .toEqual(skillLibraryTauriCapabilities);
+  });
+
+  it('rejects every single-field deviation from a supported capability combination', () => {
+    const fixture = createSkillLibraryFixture();
+    for (const field of SKILL_LIBRARY_CAPABILITY_FIELDS) {
+      const mixed = { ...skillLibraryTauriCapabilities, [field]: skillLibraryCapabilities[field] };
+      if (mixed[field] === skillLibraryTauriCapabilities[field]) continue;
+      expect(skillLibraryCapabilitiesMatch(mixed)).toBeNull();
+      expect(skillLibrarySnapshotValidationError({ ...fixture.snapshot, capabilities: mixed }))
+        .toContain('capabilities');
+    }
+    const { scope: _scope, ...partial } = skillLibraryTauriCapabilities;
+    expect(skillLibraryCapabilitiesMatch(partial)).toBeNull();
+    expect(skillLibraryCapabilitiesMatch(null)).toBeNull();
+    expect(skillLibraryCapabilitiesMatch([skillLibraryTauriCapabilities])).toBeNull();
+  });
+
+  it('projects capability-driven surfaces and labels per supported combination', () => {
+    expect(skillLibrarySurfaceCapabilities(skillLibraryCapabilities)).toEqual({
+      preview: true,
+      import: true,
+      authoring: true,
+      validation: true,
+      packaging: true,
+      stageBinding: true,
+      persistedEnablement: false,
+    });
+    expect(skillLibrarySurfaceCapabilities(skillLibraryTauriCapabilities)).toEqual({
+      preview: false,
+      import: false,
+      authoring: false,
+      validation: false,
+      packaging: false,
+      stageBinding: false,
+      persistedEnablement: true,
+    });
+    expect(skillLibrarySurfaceCapabilities(null)).toEqual({
+      preview: false,
+      import: false,
+      authoring: false,
+      validation: false,
+      packaging: false,
+      stageBinding: false,
+      persistedEnablement: false,
+    });
+
+    expect(skillLibraryAdapterLabel(skillLibraryCapabilities)).toBe('Mock');
+    expect(skillLibraryAdapterLabel(skillLibraryTauriCapabilities)).not.toBe('Mock');
+    expect(skillLibraryPersistenceLabel(skillLibraryCapabilities)).toBe('会话内');
+    expect(skillLibraryPersistenceLabel(skillLibraryTauriCapabilities)).not.toBe('会话内');
+    expect(skillLibraryScopeDescription(skillLibraryCapabilities))
+      .not.toBe(skillLibraryScopeDescription(skillLibraryTauriCapabilities));
+    expect(skillLibraryEmptyDescription(skillLibraryCapabilities)).toContain('Mock');
+    expect(skillLibraryEmptyDescription(skillLibraryTauriCapabilities)).not.toContain('Mock');
   });
 });

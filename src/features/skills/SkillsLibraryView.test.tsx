@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { SkillLibraryPreview, SkillLibrarySnapshot } from '../../domain/skillLibrary';
+import {
+  skillLibraryCapabilities,
+  skillLibrarySurfaceCapabilities,
+  skillLibraryTauriCapabilities,
+} from '../../domain/skillLibrary';
 import type { SkillPackageArtifact, SkillValidationReport } from '../../domain/skillAuthoring';
 import { projectStageWorkflowSnapshot } from '../../domain/stageWorkflow';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
@@ -429,8 +434,11 @@ describe('SkillsLibraryView', () => {
 
 function state(overrides: Partial<SkillLibraryState> = {}): SkillLibraryState {
   const selected = fixture.snapshot.skills[0];
+  const capabilities = overrides.capabilities ?? skillLibraryCapabilities;
   return {
     snapshot: fixture.snapshot,
+    capabilities,
+    surfaces: skillLibrarySurfaceCapabilities(capabilities),
     visibleSkills: fixture.snapshot.skills,
     selectedSkillId: selected.id,
     selectedSkill: selected,

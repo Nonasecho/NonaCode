@@ -28,7 +28,10 @@ export const SKILL_LIBRARY_QUERY_MAX_LENGTH = 200;
 export const SKILL_LIBRARY_MAX_SKILLS = 100;
 export const SKILL_LIBRARY_MAX_TAGS = 12;
 
-export interface SkillLibraryCapabilities {
+/**
+ * Mock 场景快照：全部 authoring/preview/import/Stage 面板均以模拟方式可用。
+ */
+export interface MockSkillLibraryCapabilities {
   adapter: 'mock-scenario';
   persistence: 'session-only';
   enablement: 'simulated';
@@ -43,6 +46,30 @@ export interface SkillLibraryCapabilities {
   stageBinding: 'workspace-simulated';
   scope: 'application';
 }
+
+/**
+ * Tauri 只读快照（Task 2.3.1）：应用自有目录读取 + config 持久化启用状态。
+ * preview/import/authoring/validation/packaging/stageBinding 由后续任务交付。
+ */
+export interface TauriSkillLibraryCapabilities {
+  adapter: 'tauri';
+  persistence: 'config';
+  enablement: 'persisted';
+  preview: 'unavailable';
+  import: 'unavailable';
+  filesystemAccess: 'app-owned-read';
+  packageExecution: 'disabled';
+  networkAccess: 'disabled';
+  authoring: 'unavailable';
+  validation: 'unavailable';
+  packaging: 'unavailable';
+  stageBinding: 'unavailable';
+  scope: 'application';
+}
+
+export type SkillLibraryCapabilities =
+  | MockSkillLibraryCapabilities
+  | TauriSkillLibraryCapabilities;
 
 export interface SkillLibraryItem {
   id: string;
@@ -132,7 +159,7 @@ export const SKILL_LIBRARY_HEALTH_FILTER_OPTIONS: readonly SkillLibraryFilterOpt
   { value: 'invalid', label: '无效' },
 ];
 
-export const skillLibraryCapabilities: SkillLibraryCapabilities = {
+export const skillLibraryCapabilities: MockSkillLibraryCapabilities = {
   adapter: 'mock-scenario',
   persistence: 'session-only',
   enablement: 'simulated',
@@ -147,6 +174,49 @@ export const skillLibraryCapabilities: SkillLibraryCapabilities = {
   stageBinding: 'workspace-simulated',
   scope: 'application',
 };
+
+export const skillLibraryTauriCapabilities: TauriSkillLibraryCapabilities = {
+  adapter: 'tauri',
+  persistence: 'config',
+  enablement: 'persisted',
+  preview: 'unavailable',
+  import: 'unavailable',
+  filesystemAccess: 'app-owned-read',
+  packageExecution: 'disabled',
+  networkAccess: 'disabled',
+  authoring: 'unavailable',
+  validation: 'unavailable',
+  packaging: 'unavailable',
+  stageBinding: 'unavailable',
+  scope: 'application',
+};
+
+/**
+ * 受支持的能力组合白名单
+ *
+ * 校验按“完整组合”进行，而不是逐字段取并集：混搭字段（例如 Tauri adapter 配
+ * Mock authoring）不属于任何已实现的实现方式，必须被拒绝。
+ */
+export const SKILL_LIBRARY_SUPPORTED_CAPABILITIES = [
+  skillLibraryCapabilities,
+  skillLibraryTauriCapabilities,
+] as const satisfies readonly SkillLibraryCapabilities[];
+
+export const SKILL_LIBRARY_CAPABILITY_FIELDS = [
+  'adapter',
+  'persistence',
+  'enablement',
+  'preview',
+  'import',
+  'filesystemAccess',
+  'packageExecution',
+  'networkAccess',
+  'authoring',
+  'validation',
+  'packaging',
+  'stageBinding',
+  'scope',
+] as const satisfies readonly (keyof SkillLibraryCapabilities)[];
 
 export function createSkillLibraryEnablementInput(
   action: SkillLibraryEnablementAction,
@@ -230,6 +300,74 @@ export function skillLibraryEnablementLabel(skill: SkillLibraryItem): string {
   return skill.enabled ? '已启用' : '已停用';
 }
 
+/**
+ * UI 只读能力投影
+ *
+ * 每个面板对应一个 capability 字段；能力为 'unavailable' 时对应入口必须不可达，
+ * 而不是渲染后再依赖服务端拒绝。
+ */
+export interface SkillLibrarySurfaceCapabilities {
+  preview: boolean;
+  import: boolean;
+  authoring: boolean;
+  validation: boolean;
+  packaging: boolean;
+  stageBinding: boolean;
+  persistedEnablement: boolean;
+}
+
+export function skillLibrarySurfaceCapabilities(
+  capabilities: SkillLibraryCapabilities | null,
+): SkillLibrarySurfaceCapabilities {
+  return {
+    preview: capabilities !== null && capabilities.preview !== 'unavailable',
+    import: capabilities !== null && capabilities.import !== 'unavailable',
+    authoring: capabilities !== null && capabilities.authoring !== 'unavailable',
+    validation: capabilities !== null && capabilities.validation !== 'unavailable',
+    packaging: capabilities !== null && capabilities.packaging !== 'unavailable',
+    stageBinding: capabilities !== null && capabilities.stageBinding !== 'unavailable',
+    persistedEnablement: capabilities?.enablement === 'persisted',
+  };
+}
+
+export function skillLibraryAdapterLabel(capabilities: SkillLibraryCapabilities): string {
+  switch (capabilities.adapter) {
+    case 'mock-scenario': return 'Mock';
+    case 'tauri': return '本地目录';
+    default: return assertNever(capabilities);
+  }
+}
+
+export function skillLibraryPersistenceLabel(capabilities: SkillLibraryCapabilities): string {
+  switch (capabilities.persistence) {
+    case 'session-only': return '会话内';
+    case 'config': return '已持久化';
+    default: return assertNever(capabilities);
+  }
+}
+
+export function skillLibraryScopeDescription(capabilities: SkillLibraryCapabilities): string {
+  switch (capabilities.adapter) {
+    case 'mock-scenario':
+      return '应用级 Skill 库。文件系统、网络与包执行均未启用；健康状态来自已存储记录。';
+    case 'tauri':
+      return '应用级 Skill 库，读取应用自有 Skill 目录。网络与包执行未启用；启用状态持久保存。';
+    default:
+      return assertNever(capabilities);
+  }
+}
+
+export function skillLibraryEmptyDescription(capabilities: SkillLibraryCapabilities): string {
+  switch (capabilities.adapter) {
+    case 'mock-scenario':
+      return '当前 Mock 场景没有已登记的 Skill。';
+    case 'tauri':
+      return '应用 Skill 目录中还没有可用的 Skill。放入 Skill 目录后刷新即可读取。';
+    default:
+      return assertNever(capabilities);
+  }
+}
+
 export function cloneSkillLibraryItem(skill: SkillLibraryItem): SkillLibraryItem {
   return { ...skill, tags: [...skill.tags] };
 }
@@ -237,7 +375,7 @@ export function cloneSkillLibraryItem(skill: SkillLibraryItem): SkillLibraryItem
 export function cloneSkillLibrarySnapshot(snapshot: SkillLibrarySnapshot): SkillLibrarySnapshot {
   return {
     catalogRevision: snapshot.catalogRevision,
-    capabilities: { ...snapshot.capabilities },
+    capabilities: cloneSkillLibraryCapabilities(snapshot.capabilities),
     skills: snapshot.skills.map(cloneSkillLibraryItem),
   };
 }
@@ -340,7 +478,7 @@ export function mergeSkillLibraryImportResult(
   }
   const next: SkillLibrarySnapshot = {
     catalogRevision: result.catalogRevision,
-    capabilities: { ...snapshot.capabilities },
+    capabilities: cloneSkillLibraryCapabilities(snapshot.capabilities),
     skills: [...snapshot.skills.map(cloneSkillLibraryItem), cloneSkillLibraryItem(result.skill)]
       .sort((left, right) => left.sortOrder - right.sortOrder),
   };
@@ -487,20 +625,23 @@ export function skillLibraryImportResultValidationError(value: unknown): string 
 }
 
 function skillLibraryCapabilitiesEqual(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  return value.adapter === skillLibraryCapabilities.adapter
-    && value.persistence === skillLibraryCapabilities.persistence
-    && value.enablement === skillLibraryCapabilities.enablement
-    && value.preview === skillLibraryCapabilities.preview
-    && value.import === skillLibraryCapabilities.import
-    && value.filesystemAccess === skillLibraryCapabilities.filesystemAccess
-    && value.packageExecution === skillLibraryCapabilities.packageExecution
-    && value.networkAccess === skillLibraryCapabilities.networkAccess
-    && value.authoring === skillLibraryCapabilities.authoring
-    && value.validation === skillLibraryCapabilities.validation
-    && value.packaging === skillLibraryCapabilities.packaging
-    && value.stageBinding === skillLibraryCapabilities.stageBinding
-    && value.scope === skillLibraryCapabilities.scope;
+  return skillLibraryCapabilitiesMatch(value) !== null;
+}
+
+/**
+ * 返回与载荷完全一致的受支持组合；没有任何组合完全匹配时返回 null。
+ */
+export function skillLibraryCapabilitiesMatch(value: unknown): SkillLibraryCapabilities | null {
+  if (!isRecord(value)) return null;
+  return SKILL_LIBRARY_SUPPORTED_CAPABILITIES.find((candidate) => (
+    SKILL_LIBRARY_CAPABILITY_FIELDS.every((field) => value[field] === candidate[field])
+  )) ?? null;
+}
+
+export function cloneSkillLibraryCapabilities(
+  capabilities: SkillLibraryCapabilities,
+): SkillLibraryCapabilities {
+  return { ...capabilities };
 }
 
 export function skillLibraryIdValidationError(value: unknown, label = 'Skill ID'): string | null {

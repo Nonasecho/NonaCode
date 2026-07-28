@@ -442,6 +442,8 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             "agent_settings_template",
             "agent_settings_route",
             "agent_settings_state",
+            "skill_library_state",
+            "skill_library_entry_state",
         ] {
             if !table_exists(connection, table)? {
                 bail!("config upgrade did not create required table");
@@ -518,6 +520,22 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             [],
             |row| row.get(0),
         )?;
+        let invalid = connection.execute(
+            "INSERT INTO skill_library_entry_state (
+                skill_id, revision, content_fingerprint, enabled, installed_at, updated_at
+            ) VALUES ('invalid-skill', 0, '0123456789abcdef', 1, ?1, ?1)",
+            params!["2026-07-26T00:00:00Z"],
+        );
+        if invalid.is_ok() {
+            bail!("config constraints accepted a non-positive Skill revision");
+        }
+        let (skill_catalog_revision, skill_entry_count): (i64, i64) = connection.query_row(
+            "SELECT state.catalog_revision,
+                    (SELECT COUNT(*) FROM skill_library_entry_state)
+             FROM skill_library_state state WHERE state.singleton_id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         let expected_active_workspace_id = if Path::new(&fixture_workspace.path).is_dir() {
             "fixture-workspace"
         } else {
@@ -534,6 +552,8 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             || template_ids.len() != 5
             || template_ids.first().map(String::as_str) != Some("orchestrator-main")
             || route_ids != ["route-research", "route-implementation", "route-review"]
+            || skill_catalog_revision != 1
+            || skill_entry_count != 0
         {
             bail!("config upgrade did not preserve rows and seed valid settings aggregates");
         }
@@ -610,7 +630,7 @@ mod tests {
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 14,
-        config: 3,
+        config: 4,
         memory_index: 3,
     };
 
@@ -754,7 +774,7 @@ mod tests {
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 14,
-                config: 3,
+                config: 4,
                 memory_index: 4,
             }
         );

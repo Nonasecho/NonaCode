@@ -22,18 +22,18 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`、`agentCatalog`、`delegation`。
+- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`、`agentCatalog`、`delegation`、`skillLibrary`。
 - IPC partial：`pipeline`。当前 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake，active/detail query 和兼容 ledger 写入可用；兼容 `start_pipeline` 对已 dispatched/running 状态幂等且不会降级 running；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
 - 其余 30 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 32 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个。
+- Rust invoke handler 当前注册 34 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 2 个。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
 | `chat-history.sqlite3` | 14 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行 | 会话、消息/搜索、subagent run、pipeline ledger |
-| `config.sqlite3` | 3 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route` | 工作区目录和用户配置/catalog aggregates |
+| `config.sqlite3` | 4 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state` | 工作区目录和用户配置/catalog aggregates |
 | `memory/memory-index.sqlite3` | 3 | `memory_meta`, `memory_fts`, `memory_fts_tri` | 记忆元数据与全文索引 |
 
 规则：
@@ -42,7 +42,7 @@
 - 不预占未来 migration 编号。任务开始时读取 `mod.rs`，分配目标数据库的下一空闲连续编号，防止并行路线图长期产生编号冲突。
 - 当前 migration 只有 up path。rollback 指发布前备份、旧数据升级 fixture、兼容读取/feature fallback 和恢复说明，不声称存在 down migration。
 - 不假设跨 SQLite 文件事务。跨库流程必须可重试，并提供补偿或 repair check。
-- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；后续 config migrations 保持该 v1 fixture 并升级到当前 v3，chat 另有 legacy v13 message FTS 缺列升级回归。它是 test harness，不改变应用启动时迁移行为。
+- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；后续 config migrations 保持该 v1 fixture 并升级到当前 v4，chat 另有 legacy v13 message FTS 缺列升级回归。它是 test harness，不改变应用启动时迁移行为。
 
 ### 2.3 共享状态边界
 
@@ -170,7 +170,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 ### Task 0.5.1: Migration Upgrade And Recovery Harness
 
 **目标**：为三库提供可重复的升级、备份和恢复验证。
-**覆盖**：chat-history v11 -> v14、config v1 -> 当前 v3、memory v2 -> v3；另含 legacy v13 message FTS 缺 `cwd_key` 的升级回归。
+**覆盖**：chat-history v11 -> v14、config v1 -> 当前 v4、memory v2 -> v3；另含 legacy v13 message FTS 缺 `cwd_key` 的升级回归。
 **交付物**：旧版本 fixtures、upgrade test helper、备份/恢复说明、cross-DB repair checklist。
 **依赖**：Task 0.2.1
 **验收**：每库可从受支持旧版本升级并保留数据；失败不覆盖原始备份；不声称支持 down migration。
@@ -277,6 +277,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：safe filesystem catalog/config state、commands、adapter/mapper、tests。
 **依赖**：Task 0.8.1
 **验收**：损坏 skill 隔离、路径边界、enablement 持久化和 dependency diagnostics 有覆盖。
+**状态**：已完成（2026-07-28）
 **估时**：M (2-4 人日)
 
 ### Task 2.3.2: Skill Preview And Import
@@ -666,7 +667,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `tunnel` | `TunnelService` | Mock-only | tunnel store | Task 9.2.1 |
 | `mcpHub` | `McpHubService` | Mock-only | shared hub catalog | Task 8.1.1 |
 | `mcpServer` | `McpServerService` | Mock-only | reads hub catalog source | Tasks 8.2.1, 8.2.2 |
-| `skillLibrary` | `SkillLibraryService` | Mock-only | shared skill store | Tasks 2.3.1-2.3.3 |
+| `skillLibrary` | `SkillLibraryService` | IPC complete | config DB aggregate (read + enablement)；保留独立 Mock fallback | Task 2.3.1 |
 | `clawHub` | `ClawHubService` | Mock-only | mutates skill registry | Task 8.3.1 |
 | `memoryBrowser` | `MemoryBrowserService` | Mock-only | shared memory store | Task 3.1.1 |
 | `memoryMutation` | `MemoryMutationService` | Mock-only | shared memory store | Task 3.1.1 |
@@ -723,4 +724,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1 和 2.2.1 已完成。下一个实施任务是 **Task 2.3.1 Skill Library Read And Enablement**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1 和 2.3.1 已完成。下一个实施任务是 **Task 2.3.2 Skill Preview And Import**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

@@ -1,0 +1,14 @@
+{"file":".trellis/spec/backend/index.md","reason":"Review the complete backend quality checklist and required gates."}
+{"file":".trellis/spec/backend/rust-structure.md","reason":"Review store ownership, transactions, errors, bounded parsing, and tests."}
+{"file":".trellis/spec/backend/ipc-convention.md","reason":"Review command, DTO, mapper, transport, unsupported methods, and privacy boundaries."}
+{"file":".trellis/spec/backend/feature-routing.md","reason":"Review runtime key, production composition, browser fallback, policy synchronization, and rollback."}
+{"file":".trellis/spec/backend/migration-recovery.md","reason":"Review config v4 upgrade, representative rows, backup/restore, and no-down claims."}
+{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Review app-owned path/link boundary, denial tests, and exact allowlists."}
+{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Review end-to-end slice completeness and parity matrix."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review capability truth, no unsupported UI calls, hardcoding, and colocated tests."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Review strict capability unions and unknown wire decoding."}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Review accessible conditional controls and empty/error states."}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"Review capability-gated effects and async race handling."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review filesystem/config/IPC/composition/UI coherence and Mock separation."}
+{"file":".trellis/tasks/07-28-skill-library-read-enablement/research/skill-library-baseline.md","reason":"Review against frozen scope, selected safety semantics, and test targets."}
+

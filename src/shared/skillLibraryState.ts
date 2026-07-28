@@ -1,4 +1,5 @@
 import type {
+  SkillLibraryCapabilities,
   SkillLibraryEnablementAction,
   SkillLibraryEnablementFilter,
   SkillLibraryHealthFilter,
@@ -6,7 +7,9 @@ import type {
   SkillLibraryPreview,
   SkillLibrarySnapshot,
   SkillLibrarySourceFilter,
+  SkillLibrarySurfaceCapabilities,
 } from '../domain/skillLibrary';
+import { skillLibrarySurfaceCapabilities } from '../domain/skillLibrary';
 import type {
   SkillLibraryCreateInput,
   SkillValidationReport,
@@ -36,6 +39,10 @@ export interface SkillLibraryPreviewState {
 
 export interface SkillLibraryState {
   snapshot: SkillLibrarySnapshot | null;
+  /** 当前组合实现声明的能力；决定哪些面板可达。 */
+  capabilities: SkillLibraryCapabilities;
+  /** 由 capabilities 推导，永远不会与其不一致。 */
+  surfaces: SkillLibrarySurfaceCapabilities;
   visibleSkills: SkillLibraryItem[];
   selectedSkillId: string | null;
   selectedSkill: SkillLibraryItem | null;
@@ -142,6 +149,7 @@ export function createEmptySkillLibraryStateExtras(): SkillLibraryStateExtras {
 
 export function createSkillLibraryState(
   snapshot: SkillLibrarySnapshot | null,
+  capabilities: SkillLibraryCapabilities,
   visibleSkills: SkillLibraryItem[],
   selectedSkillId: string | null,
   selectedSkill: SkillLibraryItem | null,
@@ -176,6 +184,8 @@ export function createSkillLibraryState(
 ): SkillLibraryState {
   return {
     snapshot,
+    capabilities,
+    surfaces: skillLibrarySurfaceCapabilities(capabilities),
     visibleSkills,
     selectedSkillId,
     selectedSkill,

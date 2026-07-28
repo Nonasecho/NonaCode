@@ -75,6 +75,7 @@ import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
+import { TauriSkillLibraryService } from '../services/TauriSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
@@ -245,11 +246,11 @@ export function createAppServices(
     runtime,
     new MockMcpServerStore(() => mcpHubStore.read()),
   );
-  const skillLibraryService: SkillLibraryService = new MockSkillLibraryService(
-    runtime,
-    skillLibraryStore,
-    stageWorkflowStore,
-  );
+  // Skill Library 独立路由。Mock Stage Workflow 与 ClawHub 始终保留自己的共享
+  // Mock store，真实目录不会写入该 store，也不会隐含 Stage 绑定能力。
+  const skillLibraryService: SkillLibraryService = isMock(config.features.skillLibrary)
+    ? new MockSkillLibraryService(runtime, skillLibraryStore, stageWorkflowStore)
+    : new TauriSkillLibraryService();
   const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
   const memoryBrowserService: MemoryBrowserService = new MockMemoryBrowserService(
     runtime,
