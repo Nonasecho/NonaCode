@@ -1,7 +1,9 @@
 import type {
   SkillLibraryCapabilities,
   SkillLibraryEnablementResult,
+  SkillLibraryImportResult,
   SkillLibraryItem,
+  SkillLibraryPreview,
   SkillLibrarySnapshot,
 } from '../../../domain/skillLibrary';
 import {
@@ -11,6 +13,8 @@ import {
   SKILL_LIBRARY_SOURCES,
   skillLibraryCapabilitiesMatch,
   skillLibraryEnablementResultValidationError,
+  skillLibraryImportResultValidationError,
+  skillLibraryPreviewValidationError,
   skillLibrarySnapshotValidationError,
 } from '../../../domain/skillLibrary';
 import { AppError } from '../../../shared/types';
@@ -48,6 +52,34 @@ export function mapSkillLibraryEnablementResultIpc(value: unknown): SkillLibrary
     skill: mapSkill(expectRecordField(dto, 'skill', context), 0),
   };
   const validationError = skillLibraryEnablementResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapSkillLibraryPreviewIpc(value: unknown): SkillLibraryPreview {
+  const context = 'skill library preview';
+  const dto = expectRecord(value, context);
+  const preview: SkillLibraryPreview = {
+    skillId: expectString(dto, 'skillId', context),
+    skillRevision: expectNumber(dto, 'skillRevision', context),
+    name: expectString(dto, 'name', context),
+    description: expectString(dto, 'description', context),
+    version: expectString(dto, 'version', context),
+    markdown: expectNullableString(dto, 'markdown', context),
+  };
+  const validationError = skillLibraryPreviewValidationError(preview);
+  if (validationError) throw invalidDomain(context, validationError);
+  return preview;
+}
+
+export function mapSkillLibraryImportResultIpc(value: unknown): SkillLibraryImportResult {
+  const context = 'skill library import result';
+  const dto = expectRecord(value, context);
+  const result: SkillLibraryImportResult = {
+    catalogRevision: expectNumber(dto, 'catalogRevision', context),
+    skill: mapSkill(expectRecordField(dto, 'skill', context), 0),
+  };
+  const validationError = skillLibraryImportResultValidationError(result);
   if (validationError) throw invalidDomain(context, validationError);
   return result;
 }

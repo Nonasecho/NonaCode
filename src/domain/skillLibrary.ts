@@ -48,16 +48,16 @@ export interface MockSkillLibraryCapabilities {
 }
 
 /**
- * Tauri 只读快照（Task 2.3.1）：应用自有目录读取 + config 持久化启用状态。
- * preview/import/authoring/validation/packaging/stageBinding 由后续任务交付。
+ * Tauri 快照（Task 2.3.2）：应用自有目录读写 + config 持久化启用状态。
+ * preview/import 已交付；authoring/validation/packaging/stageBinding 由后续任务交付。
  */
 export interface TauriSkillLibraryCapabilities {
   adapter: 'tauri';
   persistence: 'config';
   enablement: 'persisted';
-  preview: 'unavailable';
-  import: 'unavailable';
-  filesystemAccess: 'app-owned-read';
+  preview: 'filesystem';
+  import: 'filesystem';
+  filesystemAccess: 'app-owned-read-write';
   packageExecution: 'disabled';
   networkAccess: 'disabled';
   authoring: 'unavailable';
@@ -179,9 +179,9 @@ export const skillLibraryTauriCapabilities: TauriSkillLibraryCapabilities = {
   adapter: 'tauri',
   persistence: 'config',
   enablement: 'persisted',
-  preview: 'unavailable',
-  import: 'unavailable',
-  filesystemAccess: 'app-owned-read',
+  preview: 'filesystem',
+  import: 'filesystem',
+  filesystemAccess: 'app-owned-read-write',
   packageExecution: 'disabled',
   networkAccess: 'disabled',
   authoring: 'unavailable',
@@ -320,8 +320,8 @@ export function skillLibrarySurfaceCapabilities(
   capabilities: SkillLibraryCapabilities | null,
 ): SkillLibrarySurfaceCapabilities {
   return {
-    preview: capabilities !== null && capabilities.preview !== 'unavailable',
-    import: capabilities !== null && capabilities.import !== 'unavailable',
+    preview: capabilities !== null && capabilities.preview !== 'unavailable' as string,
+    import: capabilities !== null && capabilities.import !== 'unavailable' as string,
     authoring: capabilities !== null && capabilities.authoring !== 'unavailable',
     validation: capabilities !== null && capabilities.validation !== 'unavailable',
     packaging: capabilities !== null && capabilities.packaging !== 'unavailable',

@@ -449,6 +449,9 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
                 bail!("config upgrade did not create required table");
             }
         }
+        if !column_exists(connection, "skill_library_entry_state", "source")? {
+            bail!("config upgrade did not add the Skill source column");
+        }
         if !index_exists(connection, "idx_workspace_project_visible_recent")? {
             bail!("config upgrade did not create required index");
         }
@@ -630,7 +633,7 @@ mod tests {
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 14,
-        config: 4,
+        config: 5,
         memory_index: 3,
     };
 
@@ -774,7 +777,7 @@ mod tests {
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 14,
-                config: 4,
+                config: 5,
                 memory_index: 4,
             }
         );

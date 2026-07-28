@@ -23,6 +23,8 @@ import type {
 } from '../domain/skillAuthoring';
 import {
   mapSkillLibraryEnablementResultIpc,
+  mapSkillLibraryImportResultIpc,
+  mapSkillLibraryPreviewIpc,
   mapSkillLibrarySnapshotIpc,
 } from '../adapters/tauri/mappers/skillLibraryMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
@@ -72,12 +74,33 @@ export class TauriSkillLibraryService implements SkillLibraryService {
     }
   }
 
-  loadPreview(_input: SkillLibraryPreviewInput): Promise<SkillLibraryPreview> {
-    return Promise.reject(AppError.unsupported('skillLibrary.loadPreview'));
+  async loadPreview(input: SkillLibraryPreviewInput): Promise<SkillLibraryPreview> {
+    try {
+      const response: unknown = await invoke('skill_library_load_preview', {
+        input: {
+          skillId: input.skillId,
+          expectedSkillRevision: input.expectedSkillRevision,
+        },
+      });
+      return mapSkillLibraryPreviewIpc(response);
+    } catch (error) {
+      throw normalizeSkillLibraryError(error);
+    }
   }
 
-  importSkill(_input: SkillLibraryImportInput): Promise<SkillLibraryImportResult> {
-    return Promise.reject(AppError.unsupported('skillLibrary.importSkill'));
+  async importSkill(input: SkillLibraryImportInput): Promise<SkillLibraryImportResult> {
+    try {
+      const response: unknown = await invoke('skill_library_import_skill', {
+        input: {
+          action: input.action,
+          expectedCatalogRevision: input.expectedCatalogRevision,
+          sourcePath: input.sourcePath,
+        },
+      });
+      return mapSkillLibraryImportResultIpc(response);
+    } catch (error) {
+      throw normalizeSkillLibraryError(error);
+    }
   }
 
   createSkill(_input: SkillLibraryCreateInput): Promise<SkillLibraryCreateResult> {

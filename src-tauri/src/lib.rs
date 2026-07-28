@@ -116,7 +116,9 @@ pub fn run() {
             agent_settings::agent_catalog_mutate,
             agent_settings::delegation_test,
             skill_library::skill_library_load,
-            skill_library::skill_library_set_enablement
+            skill_library::skill_library_set_enablement,
+            skill_library::skill_library_load_preview,
+            skill_library::skill_library_import_skill
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

@@ -51,3 +51,32 @@ export interface SkillLibraryEnablementIpcArgs extends Record<string, unknown> {
     expectedSkillRevision: number;
   };
 }
+
+export interface SkillLibraryPreviewIpcDto {
+  skillId: string;
+  skillRevision: number;
+  name: string;
+  description: string;
+  version: string;
+  markdown: string | null;
+}
+
+export interface SkillLibraryPreviewIpcArgs extends Record<string, unknown> {
+  input: {
+    skillId: string;
+    expectedSkillRevision: number;
+  };
+}
+
+export interface SkillLibraryImportResultIpcDto {
+  catalogRevision: number;
+  skill: SkillLibraryItemIpcDto;
+}
+
+export interface SkillLibraryImportIpcArgs extends Record<string, unknown> {
+  input: {
+    action: string;
+    expectedCatalogRevision: number;
+    sourcePath: string;
+  };
+}

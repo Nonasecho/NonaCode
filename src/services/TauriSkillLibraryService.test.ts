@@ -22,9 +22,9 @@ describe('TauriSkillLibraryService', () => {
       adapter: 'tauri',
       persistence: 'config',
       enablement: 'persisted',
-      filesystemAccess: 'app-owned-read',
-      preview: 'unavailable',
-      import: 'unavailable',
+      filesystemAccess: 'app-owned-read-write',
+      preview: 'filesystem',
+      import: 'filesystem',
       authoring: 'unavailable',
       validation: 'unavailable',
       packaging: 'unavailable',
@@ -88,15 +88,6 @@ describe('TauriSkillLibraryService', () => {
   });
 
   it.each([
-    ['loadPreview', (service: TauriSkillLibraryService) => service.loadPreview({
-      skillId: 'release-notes',
-      expectedSkillRevision: 1,
-    })],
-    ['importSkill', (service: TauriSkillLibraryService) => service.importSkill({
-      action: 'import',
-      expectedCatalogRevision: 1,
-      sourcePath: 'C:/private/skills/release-notes',
-    })],
     ['createSkill', (service: TauriSkillLibraryService) => service.createSkill({
       action: 'create',
       expectedCatalogRevision: 1,
@@ -131,6 +122,69 @@ describe('TauriSkillLibraryService', () => {
     expect(String(error)).toContain(`skillLibrary.${operation}`);
     expect(String(error)).not.toContain('private');
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('invokes loadPreview with the exact camelCase arguments', async () => {
+    const previewPayload = {
+      skillId: 'release-notes',
+      skillRevision: 1,
+      name: 'Release Notes',
+      description: 'Summarises merged work into a release-ready changelog.',
+      version: '0.9.2',
+      markdown: '# Release Notes\nBody text.',
+    };
+    invokeMock.mockResolvedValueOnce(previewPayload);
+
+    const preview = await new TauriSkillLibraryService().loadPreview({
+      skillId: 'release-notes',
+      expectedSkillRevision: 1,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('skill_library_load_preview', {
+      input: { skillId: 'release-notes', expectedSkillRevision: 1 },
+    });
+    expect(preview).toMatchObject({ skillId: 'release-notes', skillRevision: 1 });
+    expect(preview.markdown).toBe('# Release Notes\nBody text.');
+  });
+
+  it('invokes importSkill with the exact camelCase arguments and closes the DTO', async () => {
+    const importPayload = {
+      catalogRevision: 3,
+      skill: {
+        id: 'imported-skill',
+        revision: 1,
+        sortOrder: 3,
+        name: 'Imported Skill',
+        description: 'An imported skill.',
+        version: '1.0.0',
+        source: 'imported',
+        enablementPolicy: 'user-controlled',
+        enabled: false,
+        health: 'ready',
+        healthDetail: null,
+        tags: ['imported'],
+        installedAt: '2026-07-28T00:00:00.000Z',
+        updatedAt: '2026-07-28T00:00:00.000Z',
+        checkedAt: '2026-07-28T00:00:00.000Z',
+      },
+    };
+    invokeMock.mockResolvedValueOnce(importPayload);
+
+    const result = await new TauriSkillLibraryService().importSkill({
+      action: 'import',
+      expectedCatalogRevision: 2,
+      sourcePath: 'C:/source/imported-skill',
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('skill_library_import_skill', {
+      input: {
+        action: 'import',
+        expectedCatalogRevision: 2,
+        sourcePath: 'C:/source/imported-skill',
+      },
+    });
+    expect(result).toMatchObject({ catalogRevision: 3 });
+    expect(result.skill.source).toBe('imported');
   });
 
   it('preserves the validated code but replaces backend text for structured failures', async () => {

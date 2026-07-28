@@ -187,8 +187,8 @@ describe('Skill library domain', () => {
       persistedEnablement: false,
     });
     expect(skillLibrarySurfaceCapabilities(skillLibraryTauriCapabilities)).toEqual({
-      preview: false,
-      import: false,
+      preview: true,
+      import: true,
       authoring: false,
       validation: false,
       packaging: false,
