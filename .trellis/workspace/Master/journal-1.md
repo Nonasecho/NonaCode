@@ -119,3 +119,36 @@ Restored Tauri v2 runtime routing, fixed audited backend correctness gaps, verif
 ### Next Steps
 
 - 创建并规划 BACKEND_ROADMAP Task 2.3.2 Skill Preview And Import(契约方法 `loadPreview`、`importSkill`)。
+
+## Session 5: 完成 Skill Preview 与 Import 纵向切片 (Task 2.3.2)
+
+### Summary
+
+实现 BACKEND_ROADMAP Task 2.3.2:在桌面/Tauri 模式下让 Skill 预览和导入真正读写 `~/.nonacode/skills` 文件系统目录。预览从磁盘返回有界 Markdown(≤24KB);导入接受目录或单文件 `.md` 源,校验后原子安装到 `~/.nonacode/skills/<id>/SKILL.md`。能力面从 `unavailable` 翻为 `filesystem`,组合测试断言具体服务类型。
+
+### Main Changes
+
+- **Rust 后端**:迁移 `005_skill_library_source.sql`(config v4→v5,添加 `source` 列);`SkillLibraryStore` 新增 `load_preview`(复用 2.3.1 有界读取/规范路径校验,返回有界 Markdown 或 None)和 `import_skill`(目录/单文件双路径、路径叶子导出 id、manifest 校验、id/name 冲突拒绝、自引用依赖拒绝、原子写入 temp+rename、reconcile 后标记 `source='imported'`);`StoredEntry`/`load_entries`/`persist_entry`/`project_entries` 全链路读取 `source` 列;`tauri_capabilities()` 更新 preview/import 为 `"filesystem"`、filesystemAccess 为 `"app-owned-read-write"`;`commands/skill_library.rs` 新增 `skill_library_load_preview` 和 `skill_library_import_skill` 命令;`lib.rs` 注册。
+- **前端**:`TauriSkillLibraryCapabilities` 接口更新 preview/import 为 `'filesystem'`;IPC DTO + mapper 新增 `SkillLibraryPreview`/`SkillLibraryImportResult`;`TauriSkillLibraryService` 实现 `loadPreview`/`importSkill`(invoke IPC + mapper);测试更新:不再期望 UNSUPPORTED,改为验证 IPC 调用和参数 casing。
+- **安全/恢复/文档**:recovery 演练升级到 config v5;`BACKEND_ROADMAP.md` 更新状态/计数(34→36 commands)/服务矩阵/下一任务指针(Task 2.3.3);`feature-routing.md` 已含 skillLibrary 键(2.3.1 已更新)。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3348508` | feat(backend): 实现 Skill Preview 与 Import 纵向切片 (Task 2.3.2) |
+| `7e2a3c5` | chore(task): archive 07-28-skill-preview-import |
+
+### Testing
+
+- [OK] `cargo test`:142 个 lib 测试通过(含 25 个 skill_library 测试);`cargo fmt --check`、`cargo clippy -D warnings` 干净。
+- [OK] `pnpm test --run`:205 文件 / 1462 测试通过;`pnpm build`、`pnpm check:security`、`pnpm check:hardcoding`、`npx tsc --noEmit` 全过。
+- [OK] contract、roadmap verifiers 通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 创建并规划 BACKEND_ROADMAP Task 2.3.3 Skill Authoring And Packaging(契约方法 `createSkill`、`validateSkill`、`packageSkill`、`deleteSkill`)。
