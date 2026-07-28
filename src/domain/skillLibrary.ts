@@ -48,8 +48,8 @@ export interface MockSkillLibraryCapabilities {
 }
 
 /**
- * Tauri 快照（Task 2.3.2）：应用自有目录读写 + config 持久化启用状态。
- * preview/import 已交付；authoring/validation/packaging/stageBinding 由后续任务交付。
+ * Tauri 快照（Task 2.3.3）：应用自有目录读写 + config 持久化状态。
+ * StageWorkflow 仍是 Mock-only，因此 stageBinding 保持不可用。
  */
 export interface TauriSkillLibraryCapabilities {
   adapter: 'tauri';
@@ -60,9 +60,9 @@ export interface TauriSkillLibraryCapabilities {
   filesystemAccess: 'app-owned-read-write';
   packageExecution: 'disabled';
   networkAccess: 'disabled';
-  authoring: 'unavailable';
-  validation: 'unavailable';
-  packaging: 'unavailable';
+  authoring: 'filesystem';
+  validation: 'filesystem';
+  packaging: 'filesystem-artifact';
   stageBinding: 'unavailable';
   scope: 'application';
 }
@@ -184,9 +184,9 @@ export const skillLibraryTauriCapabilities: TauriSkillLibraryCapabilities = {
   filesystemAccess: 'app-owned-read-write',
   packageExecution: 'disabled',
   networkAccess: 'disabled',
-  authoring: 'unavailable',
-  validation: 'unavailable',
-  packaging: 'unavailable',
+  authoring: 'filesystem',
+  validation: 'filesystem',
+  packaging: 'filesystem-artifact',
   stageBinding: 'unavailable',
   scope: 'application',
 };
@@ -322,12 +322,40 @@ export function skillLibrarySurfaceCapabilities(
   return {
     preview: capabilities !== null && capabilities.preview !== 'unavailable' as string,
     import: capabilities !== null && capabilities.import !== 'unavailable' as string,
-    authoring: capabilities !== null && capabilities.authoring !== 'unavailable',
-    validation: capabilities !== null && capabilities.validation !== 'unavailable',
-    packaging: capabilities !== null && capabilities.packaging !== 'unavailable',
+    authoring: capabilities !== null,
+    validation: capabilities !== null,
+    packaging: capabilities !== null,
     stageBinding: capabilities !== null && capabilities.stageBinding !== 'unavailable',
     persistedEnablement: capabilities?.enablement === 'persisted',
   };
+}
+
+export interface SkillLibraryPackagingPresentation {
+  actionLabel: string;
+  actionTitle: string;
+  description: string;
+}
+
+export function skillLibraryPackagingPresentation(
+  capabilities: SkillLibraryCapabilities,
+): SkillLibraryPackagingPresentation {
+  const packaging = capabilities.packaging;
+  switch (packaging) {
+    case 'simulated-artifact':
+      return {
+        actionLabel: '生成模拟包',
+        actionTitle: '生成模拟包 artifact',
+        description: '主动验证会更新当前 Skill 健康记录；打包只生成会话内的模拟 artifact。',
+      };
+    case 'filesystem-artifact':
+      return {
+        actionLabel: '生成本地包',
+        actionTitle: '生成持久化本地 artifact',
+        description: '主动验证会更新当前 Skill 健康记录；打包会生成应用自有位置持久化的本地 artifact。',
+      };
+    default:
+      return assertNever(packaging);
+  }
 }
 
 export function skillLibraryAdapterLabel(capabilities: SkillLibraryCapabilities): string {
@@ -351,7 +379,7 @@ export function skillLibraryScopeDescription(capabilities: SkillLibraryCapabilit
     case 'mock-scenario':
       return '应用级 Skill 库。文件系统、网络与包执行均未启用；健康状态来自已存储记录。';
     case 'tauri':
-      return '应用级 Skill 库，读取应用自有 Skill 目录。网络与包执行未启用；启用状态持久保存。';
+      return '应用级 Skill 库，作者、验证、导入和打包均在应用自有本地目录中持久处理。网络与包执行未启用，artifact 位置不会公开。';
     default:
       return assertNever(capabilities);
   }
@@ -362,7 +390,7 @@ export function skillLibraryEmptyDescription(capabilities: SkillLibraryCapabilit
     case 'mock-scenario':
       return '当前 Mock 场景没有已登记的 Skill。';
     case 'tauri':
-      return '应用 Skill 目录中还没有可用的 Skill。放入 Skill 目录后刷新即可读取。';
+      return '应用自有 Skill 目录中还没有可用的 Skill。可创建新的 Skill 或从目录导入。';
     default:
       return assertNever(capabilities);
   }

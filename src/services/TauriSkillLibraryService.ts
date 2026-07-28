@@ -21,11 +21,21 @@ import type {
   SkillLibraryValidationResult,
   SkillPackageArtifact,
 } from '../domain/skillAuthoring';
+import type {
+  SkillLibraryCreateIpcArgs,
+  SkillLibraryDeleteIpcArgs,
+  SkillLibraryPackageIpcArgs,
+  SkillLibraryValidationIpcArgs,
+} from '../adapters/tauri/ipc/skillLibrary';
 import {
+  mapSkillLibraryCreateResultIpc,
+  mapSkillLibraryDeleteResultIpc,
   mapSkillLibraryEnablementResultIpc,
   mapSkillLibraryImportResultIpc,
   mapSkillLibraryPreviewIpc,
   mapSkillLibrarySnapshotIpc,
+  mapSkillLibraryValidationResultIpc,
+  mapSkillPackageArtifactIpc,
 } from '../adapters/tauri/mappers/skillLibraryMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
 
@@ -103,20 +113,75 @@ export class TauriSkillLibraryService implements SkillLibraryService {
     }
   }
 
-  createSkill(_input: SkillLibraryCreateInput): Promise<SkillLibraryCreateResult> {
-    return Promise.reject(AppError.unsupported('skillLibrary.createSkill'));
+  async createSkill(input: SkillLibraryCreateInput): Promise<SkillLibraryCreateResult> {
+    const args: SkillLibraryCreateIpcArgs = {
+      input: {
+        action: input.action,
+        expectedCatalogRevision: input.expectedCatalogRevision,
+        id: input.id,
+        name: input.name,
+        description: input.description,
+        version: input.version,
+        tags: [...input.tags],
+        markdown: input.markdown,
+      },
+    };
+    try {
+      const response: unknown = await invoke('skill_library_create_skill', args);
+      return mapSkillLibraryCreateResultIpc(response);
+    } catch (error) {
+      throw normalizeSkillLibraryError(error);
+    }
   }
 
-  validateSkill(_input: SkillLibraryValidationInput): Promise<SkillLibraryValidationResult> {
-    return Promise.reject(AppError.unsupported('skillLibrary.validateSkill'));
+  async validateSkill(input: SkillLibraryValidationInput): Promise<SkillLibraryValidationResult> {
+    const args: SkillLibraryValidationIpcArgs = {
+      input: {
+        action: input.action,
+        skillId: input.skillId,
+        expectedSkillRevision: input.expectedSkillRevision,
+      },
+    };
+    try {
+      const response: unknown = await invoke('skill_library_validate_skill', args);
+      return mapSkillLibraryValidationResultIpc(response);
+    } catch (error) {
+      throw normalizeSkillLibraryError(error);
+    }
   }
 
-  packageSkill(_input: SkillLibraryPackageInput): Promise<SkillPackageArtifact> {
-    return Promise.reject(AppError.unsupported('skillLibrary.packageSkill'));
+  async packageSkill(input: SkillLibraryPackageInput): Promise<SkillPackageArtifact> {
+    const args: SkillLibraryPackageIpcArgs = {
+      input: {
+        action: input.action,
+        skillId: input.skillId,
+        expectedSkillRevision: input.expectedSkillRevision,
+        expectedPreviewRevision: input.expectedPreviewRevision,
+      },
+    };
+    try {
+      const response: unknown = await invoke('skill_library_package_skill', args);
+      return mapSkillPackageArtifactIpc(response);
+    } catch (error) {
+      throw normalizeSkillLibraryError(error);
+    }
   }
 
-  deleteSkill(_input: SkillLibraryDeleteInput): Promise<SkillLibraryDeleteResult> {
-    return Promise.reject(AppError.unsupported('skillLibrary.deleteSkill'));
+  async deleteSkill(input: SkillLibraryDeleteInput): Promise<SkillLibraryDeleteResult> {
+    const args: SkillLibraryDeleteIpcArgs = {
+      input: {
+        action: input.action,
+        skillId: input.skillId,
+        expectedCatalogRevision: input.expectedCatalogRevision,
+        expectedSkillRevision: input.expectedSkillRevision,
+      },
+    };
+    try {
+      const response: unknown = await invoke('skill_library_delete_skill', args);
+      return mapSkillLibraryDeleteResultIpc(response);
+    } catch (error) {
+      throw normalizeSkillLibraryError(error);
+    }
   }
 }
 

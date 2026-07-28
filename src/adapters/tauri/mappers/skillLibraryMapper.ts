@@ -17,6 +17,25 @@ import {
   skillLibraryPreviewValidationError,
   skillLibrarySnapshotValidationError,
 } from '../../../domain/skillLibrary';
+import type {
+  SkillLibraryCreateResult,
+  SkillLibraryDeleteResult,
+  SkillLibraryValidationResult,
+  SkillPackageArtifact,
+  SkillValidationDiagnostic,
+  SkillValidationReport,
+} from '../../../domain/skillAuthoring';
+import {
+  SKILL_PACKAGE_FORMATS,
+  SKILL_VALIDATION_DIAGNOSTIC_CODES,
+  SKILL_VALIDATION_SEVERITIES,
+  SKILL_VALIDATION_STATUSES,
+  skillLibraryCreateResultValidationError,
+  skillLibraryDeleteResultValidationError,
+  skillLibraryValidationResultValidationError,
+  skillPackageArtifactValidationError,
+  skillValidationReportValidationError,
+} from '../../../domain/skillAuthoring';
 import { AppError } from '../../../shared/types';
 import {
   expectArray,
@@ -84,6 +103,82 @@ export function mapSkillLibraryImportResultIpc(value: unknown): SkillLibraryImpo
   return result;
 }
 
+export function mapSkillLibraryCreateResultIpc(value: unknown): SkillLibraryCreateResult {
+  const context = 'skill library create result';
+  const dto = expectRecord(value, context);
+  const result: SkillLibraryCreateResult = {
+    catalogRevision: expectNumber(dto, 'catalogRevision', context),
+    skill: mapSkill(expectRecordField(dto, 'skill', context), 0),
+    preview: mapSkillLibraryPreviewIpc(expectRecordField(dto, 'preview', context)),
+  };
+  const validationError = skillLibraryCreateResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapSkillValidationReportIpc(value: unknown): SkillValidationReport {
+  const context = 'skill validation report';
+  const dto = expectRecord(value, context);
+  const report: SkillValidationReport = {
+    skillId: expectString(dto, 'skillId', context),
+    skillRevision: expectNumber(dto, 'skillRevision', context),
+    status: expectEnum(dto, 'status', SKILL_VALIDATION_STATUSES, context),
+    checkedAt: expectString(dto, 'checkedAt', context),
+    diagnostics: expectArray(dto, 'diagnostics', context)
+      .map((diagnostic, index) => mapSkillValidationDiagnostic(diagnostic, index)),
+  };
+  const validationError = skillValidationReportValidationError(report);
+  if (validationError) throw invalidDomain(context, validationError);
+  return report;
+}
+
+export function mapSkillLibraryValidationResultIpc(value: unknown): SkillLibraryValidationResult {
+  const context = 'skill library validation result';
+  const dto = expectRecord(value, context);
+  const result: SkillLibraryValidationResult = {
+    catalogRevision: expectNumber(dto, 'catalogRevision', context),
+    skill: mapSkill(expectRecordField(dto, 'skill', context), 0),
+    preview: mapSkillLibraryPreviewIpc(expectRecordField(dto, 'preview', context)),
+    report: mapSkillValidationReportIpc(expectRecordField(dto, 'report', context)),
+  };
+  const validationError = skillLibraryValidationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapSkillPackageArtifactIpc(value: unknown): SkillPackageArtifact {
+  const context = 'skill package artifact';
+  const dto = expectRecord(value, context);
+  const artifact: SkillPackageArtifact = {
+    artifactId: expectString(dto, 'artifactId', context),
+    skillId: expectString(dto, 'skillId', context),
+    skillRevision: expectNumber(dto, 'skillRevision', context),
+    previewRevision: expectNumber(dto, 'previewRevision', context),
+    name: expectString(dto, 'name', context),
+    format: expectEnum(dto, 'format', SKILL_PACKAGE_FORMATS, context),
+    entryCount: expectNumber(dto, 'entryCount', context),
+    byteCount: expectNumber(dto, 'byteCount', context),
+    checksum: expectString(dto, 'checksum', context),
+    createdAt: expectString(dto, 'createdAt', context),
+  };
+  const validationError = skillPackageArtifactValidationError(artifact);
+  if (validationError) throw invalidDomain(context, validationError);
+  return artifact;
+}
+
+export function mapSkillLibraryDeleteResultIpc(value: unknown): SkillLibraryDeleteResult {
+  const context = 'skill library delete result';
+  const dto = expectRecord(value, context);
+  const result: SkillLibraryDeleteResult = {
+    catalogRevision: expectNumber(dto, 'catalogRevision', context),
+    removedSkillId: expectString(dto, 'removedSkillId', context),
+    removedSkillRevision: expectNumber(dto, 'removedSkillRevision', context),
+  };
+  const validationError = skillLibraryDeleteResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
 /**
  * 能力按“完整受支持组合”解码：任何混搭字段都不属于已实现的实现方式。
  */
@@ -106,6 +201,16 @@ function mapCapabilities(dto: Record<string, unknown>): SkillLibraryCapabilities
   });
   if (!matched) return invalidEnum(context, 'capabilities', 'unsupported-combination');
   return { ...matched };
+}
+
+function mapSkillValidationDiagnostic(value: unknown, index: number): SkillValidationDiagnostic {
+  const context = 'skill validation diagnostic ' + String(index);
+  const dto = expectRecord(value, context);
+  return {
+    severity: expectEnum(dto, 'severity', SKILL_VALIDATION_SEVERITIES, context),
+    code: expectEnum(dto, 'code', SKILL_VALIDATION_DIAGNOSTIC_CODES, context),
+    message: expectString(dto, 'message', context),
+  };
 }
 
 function mapSkill(value: unknown, index: number): SkillLibraryItem {

@@ -36,7 +36,7 @@ export const SKILL_VALIDATION_DIAGNOSTIC_CODES = [
 ] as const;
 export type SkillValidationDiagnosticCode = (typeof SKILL_VALIDATION_DIAGNOSTIC_CODES)[number];
 
-export const SKILL_PACKAGE_FORMATS = ['mock-skill-package'] as const;
+export const SKILL_PACKAGE_FORMATS = ['mock-skill-package', 'local-skill-directory'] as const;
 export type SkillPackageFormat = (typeof SKILL_PACKAGE_FORMATS)[number];
 
 export const SKILL_AUTHORING_MARKDOWN_MIN_LENGTH = 24;
@@ -109,6 +109,36 @@ export interface SkillPackageArtifact {
   byteCount: number;
   checksum: string;
   createdAt: string;
+}
+
+export interface SkillPackageArtifactPresentation {
+  artifactLabel: string;
+  storageLabel: string;
+  detail: string;
+  successLabel: string;
+}
+
+export function skillPackageArtifactPresentation(
+  format: SkillPackageFormat,
+): SkillPackageArtifactPresentation {
+  switch (format) {
+    case 'mock-skill-package':
+      return {
+        artifactLabel: '模拟 artifact',
+        storageLabel: '仅当前会话',
+        detail: '未写入文件，也没有触发下载、网络或包执行。',
+        successLabel: '模拟包 artifact',
+      };
+    case 'local-skill-directory':
+      return {
+        artifactLabel: '本地 artifact',
+        storageLabel: '已持久化',
+        detail: '已在应用自有位置持久化；未公开其位置，也没有触发下载、网络或包执行。',
+        successLabel: '持久化本地包 artifact',
+      };
+    default:
+      return assertNever(format);
+  }
 }
 
 export interface SkillLibraryDeleteInput {
@@ -480,8 +510,9 @@ export function skillLibraryCreateInputValidationError(value: unknown): string |
   if (value.action !== 'create') return 'Skill create action is invalid';
   return positiveRevisionError(value.expectedCatalogRevision, 'Expected Skill catalog revision')
     ?? skillIdValidationError(value.id)
-    ?? canonicalTextError(value.name, SKILL_LIBRARY_NAME_MAX_LENGTH, 'Skill name')
-    ?? canonicalTextError(value.description, SKILL_LIBRARY_DESCRIPTION_MAX_LENGTH, 'Skill description')
+    ?? frontmatterScalarError(value.name, SKILL_LIBRARY_NAME_MAX_LENGTH, 'Skill name')
+    ?? frontmatterScalarError(value.description, SKILL_LIBRARY_DESCRIPTION_MAX_LENGTH, 'Skill description')
+    ?? frontmatterScalarError(value.version, SKILL_LIBRARY_VERSION_MAX_LENGTH, 'Skill version')
     ?? skillVersionValidationError(value.version)
     ?? tagsValidationError(value.tags)
     ?? markdownValidationError(value.markdown);
@@ -660,7 +691,8 @@ function tagsValidationError(value: unknown): string | null {
   }
   const normalized = new Set<string>();
   for (const tag of value) {
-    if (!canonicalText(tag, SKILL_LIBRARY_TAG_MAX_LENGTH)) return 'Skill tag is invalid';
+    const scalarError = frontmatterScalarError(tag, SKILL_LIBRARY_TAG_MAX_LENGTH, 'Skill tag');
+    if (scalarError || typeof tag !== 'string' || tag.includes(',')) return 'Skill tag is invalid';
     const key = normalizeSkillLibraryQuery(tag);
     if (normalized.has(key)) return `Duplicate Skill tag: ${String(tag)}`;
     normalized.add(key);
@@ -673,8 +705,22 @@ function markdownValidationError(value: unknown): string | null {
     && value.length >= SKILL_AUTHORING_MARKDOWN_MIN_LENGTH
     && value.length <= SKILL_LIBRARY_PREVIEW_MAX_LENGTH
     && value === value.trim()
+    && !value.includes('\0')
     ? null
     : 'Skill Markdown is required, trimmed, and bounded';
+}
+
+function frontmatterScalarError(value: unknown, maximumLength: number, label: string): string | null {
+  const textError = canonicalTextError(value, maximumLength, label);
+  if (textError) return textError;
+  if (typeof value !== 'string') return label + ' contains unsupported frontmatter characters';
+  return value.includes('\0')
+    || value.includes('\n')
+    || value.includes('\r')
+    || value.includes('"')
+    || value.includes('\\')
+    ? label + ' contains unsupported frontmatter characters'
+    : null;
 }
 
 function canonicalTextError(value: unknown, maximumLength: number, label: string): string | null {

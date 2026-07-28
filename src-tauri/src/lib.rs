@@ -118,7 +118,11 @@ pub fn run() {
             skill_library::skill_library_load,
             skill_library::skill_library_set_enablement,
             skill_library::skill_library_load_preview,
-            skill_library::skill_library_import_skill
+            skill_library::skill_library_import_skill,
+            skill_library::skill_library_create_skill,
+            skill_library::skill_library_validate_skill,
+            skill_library::skill_library_package_skill,
+            skill_library::skill_library_delete_skill
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

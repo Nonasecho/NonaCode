@@ -186,6 +186,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/003_agent_settings.sql")),
         M::up(include_str!("config/004_skill_library.sql")),
         M::up(include_str!("config/005_skill_library_source.sql")),
+        M::up(include_str!("config/006_skill_library_validation.sql")),
     ])
 }
 
@@ -639,7 +640,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "provider_model_provider"));
@@ -651,6 +652,21 @@ mod tests {
         assert!(table_exists(&conn, "skill_library_state"));
         assert!(table_exists(&conn, "skill_library_entry_state"));
         assert!(column_exists(&conn, "skill_library_entry_state", "source"));
+        assert!(column_exists(
+            &conn,
+            "skill_library_entry_state",
+            "validation_fingerprint"
+        ));
+        assert!(column_exists(
+            &conn,
+            "skill_library_entry_state",
+            "validation_status"
+        ));
+        assert!(column_exists(
+            &conn,
+            "skill_library_entry_state",
+            "validation_checked_at"
+        ));
 
         let (revision, default_model_id): (i64, String) = conn
             .query_row(
@@ -707,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn config_v1_fixture_upgrades_to_v5_preserving_workspace_rows() {
+    fn config_v1_fixture_upgrades_to_v6_preserving_workspace_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -755,7 +771,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -785,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn config_v2_fixture_upgrades_to_v5_preserving_workspace_and_provider_rows() {
+    fn config_v2_fixture_upgrades_to_v6_preserving_workspace_and_provider_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -856,7 +872,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);

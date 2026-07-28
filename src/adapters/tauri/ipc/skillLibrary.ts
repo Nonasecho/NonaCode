@@ -80,3 +80,88 @@ export interface SkillLibraryImportIpcArgs extends Record<string, unknown> {
     sourcePath: string;
   };
 }
+
+export interface SkillLibraryCreateIpcArgs extends Record<string, unknown> {
+  input: {
+    action: string;
+    expectedCatalogRevision: number;
+    id: string;
+    name: string;
+    description: string;
+    version: string;
+    tags: string[];
+    markdown: string;
+  };
+}
+
+export interface SkillLibraryCreateResultIpcDto {
+  catalogRevision: number;
+  skill: SkillLibraryItemIpcDto;
+  preview: SkillLibraryPreviewIpcDto;
+}
+
+export interface SkillLibraryValidationIpcArgs extends Record<string, unknown> {
+  input: {
+    action: string;
+    skillId: string;
+    expectedSkillRevision: number;
+  };
+}
+
+export interface SkillValidationDiagnosticIpcDto {
+  severity: string;
+  code: string;
+  message: string;
+}
+
+export interface SkillValidationReportIpcDto {
+  skillId: string;
+  skillRevision: number;
+  status: string;
+  checkedAt: string;
+  diagnostics: SkillValidationDiagnosticIpcDto[];
+}
+
+export interface SkillLibraryValidationResultIpcDto {
+  catalogRevision: number;
+  skill: SkillLibraryItemIpcDto;
+  preview: SkillLibraryPreviewIpcDto;
+  report: SkillValidationReportIpcDto;
+}
+
+export interface SkillLibraryPackageIpcArgs extends Record<string, unknown> {
+  input: {
+    action: string;
+    skillId: string;
+    expectedSkillRevision: number;
+    expectedPreviewRevision: number;
+  };
+}
+
+export interface SkillPackageArtifactIpcDto {
+  artifactId: string;
+  skillId: string;
+  skillRevision: number;
+  previewRevision: number;
+  name: string;
+  format: string;
+  entryCount: number;
+  byteCount: number;
+  checksum: string;
+  createdAt: string;
+}
+
+export interface SkillLibraryDeleteIpcArgs extends Record<string, unknown> {
+  input: {
+    action: string;
+    skillId: string;
+    expectedCatalogRevision: number;
+    expectedSkillRevision: number;
+  };
+}
+
+export interface SkillLibraryDeleteResultIpcDto {
+  catalogRevision: number;
+  removedSkillId: string;
+  removedSkillRevision: number;
+}

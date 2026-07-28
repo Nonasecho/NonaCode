@@ -31,6 +31,7 @@ import {
   mergeSkillLibraryCreateResult,
   mergeSkillLibraryDeleteResult,
   mergeSkillLibraryValidationResult,
+  skillPackageArtifactPresentation,
 } from '../../domain/skillAuthoring';
 import {
   createEmptySkillLibraryPreviewState,
@@ -449,7 +450,7 @@ export function useSkillLibraryState(
         || serviceEpochRef.current !== serviceEpoch
       ) return false;
       setPackageArtifacts((artifacts) => ({ ...artifacts, [skillId]: artifact }));
-      setSuccessMessage(`已生成 ${skill.name} 的模拟包 artifact。`);
+      setSuccessMessage('已生成 ' + skill.name + ' 的' + skillPackageArtifactPresentation(artifact.format).successLabel + '。');
       updateTargetOperation(skillId, null);
       return true;
     } catch (cause) {

@@ -25,9 +25,9 @@ describe('TauriSkillLibraryService', () => {
       filesystemAccess: 'app-owned-read-write',
       preview: 'filesystem',
       import: 'filesystem',
-      authoring: 'unavailable',
-      validation: 'unavailable',
-      packaging: 'unavailable',
+      authoring: 'filesystem',
+      validation: 'filesystem',
+      packaging: 'filesystem-artifact',
       stageBinding: 'unavailable',
       packageExecution: 'disabled',
       networkAccess: 'disabled',
@@ -87,6 +87,183 @@ describe('TauriSkillLibraryService', () => {
     expect(JSON.stringify(invokeMock.mock.calls)).not.toContain('C:/private');
   });
 
+  it('invokes createSkill with the exact camelCase arguments and closes the DTO', async () => {
+    const createPayload = {
+      catalogRevision: 3,
+      skill: {
+        id: 'release-notes',
+        revision: 1,
+        sortOrder: 3,
+        name: 'Release Notes',
+        description: 'Summarises merged work into a release-ready changelog.',
+        version: '1.0.0',
+        source: 'local',
+        enablementPolicy: 'user-controlled',
+        enabled: false,
+        health: 'ready',
+        healthDetail: null,
+        tags: ['release'],
+        installedAt: '2026-07-28T00:00:00.000Z',
+        updatedAt: '2026-07-28T00:00:00.000Z',
+        checkedAt: '2026-07-28T00:00:00.000Z',
+      },
+      preview: {
+        skillId: 'release-notes',
+        skillRevision: 1,
+        name: 'Release Notes',
+        description: 'Summarises merged work into a release-ready changelog.',
+        version: '1.0.0',
+        markdown: '# Release Notes\nBody text.',
+      },
+    };
+    invokeMock.mockResolvedValueOnce(createPayload);
+
+    const result = await new TauriSkillLibraryService().createSkill({
+      action: 'create',
+      expectedCatalogRevision: 2,
+      id: 'release-notes',
+      name: 'Release Notes',
+      description: 'Summarises merged work into a release-ready changelog.',
+      version: '1.0.0',
+      tags: ['release'],
+      markdown: '# Release Notes\nBody text.',
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('skill_library_create_skill', {
+      input: {
+        action: 'create',
+        expectedCatalogRevision: 2,
+        id: 'release-notes',
+        name: 'Release Notes',
+        description: 'Summarises merged work into a release-ready changelog.',
+        version: '1.0.0',
+        tags: ['release'],
+        markdown: '# Release Notes\nBody text.',
+      },
+    });
+    expect(result).toMatchObject({ catalogRevision: 3, skill: { id: 'release-notes', revision: 1 } });
+    expect(result.preview.markdown).toBe('# Release Notes\nBody text.');
+  });
+
+  it('invokes validateSkill with the exact camelCase arguments and closes the DTO', async () => {
+    const validatePayload = {
+      catalogRevision: 2,
+      skill: {
+        id: 'release-notes',
+        revision: 2,
+        sortOrder: 2,
+        name: 'Release Notes',
+        description: 'Summarises merged work into a release-ready changelog.',
+        version: '0.9.2',
+        source: 'local',
+        enablementPolicy: 'user-controlled',
+        enabled: false,
+        health: 'ready',
+        healthDetail: null,
+        tags: ['release'],
+        installedAt: '2026-07-02T00:00:00.000Z',
+        updatedAt: '2026-07-28T00:00:00.000Z',
+        checkedAt: '2026-07-28T00:00:00.000Z',
+      },
+      preview: {
+        skillId: 'release-notes',
+        skillRevision: 2,
+        name: 'Release Notes',
+        description: 'Summarises merged work into a release-ready changelog.',
+        version: '0.9.2',
+        markdown: '# Release Notes\nBody text.',
+      },
+      report: {
+        skillId: 'release-notes',
+        skillRevision: 2,
+        status: 'valid',
+        checkedAt: '2026-07-28T00:00:00.000Z',
+        diagnostics: [],
+      },
+    };
+    invokeMock.mockResolvedValueOnce(validatePayload);
+
+    const result = await new TauriSkillLibraryService().validateSkill({
+      action: 'validate',
+      skillId: 'release-notes',
+      expectedSkillRevision: 1,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('skill_library_validate_skill', {
+      input: {
+        action: 'validate',
+        skillId: 'release-notes',
+        expectedSkillRevision: 1,
+      },
+    });
+    expect(result).toMatchObject({ skill: { revision: 2, health: 'ready' }, report: { status: 'valid' } });
+  });
+
+  it('invokes packageSkill with the exact camelCase arguments and closes the DTO', async () => {
+    const packagePayload = {
+      artifactId: 'artifact-1',
+      skillId: 'release-notes',
+      skillRevision: 2,
+      previewRevision: 2,
+      name: 'release-notes-0.9.2.local-skill-directory',
+      format: 'local-skill-directory',
+      entryCount: 2,
+      byteCount: 128,
+      checksum: 'sha256:abc',
+      createdAt: '2026-07-28T00:00:00.000Z',
+    };
+    invokeMock.mockResolvedValueOnce(packagePayload);
+
+    const artifact = await new TauriSkillLibraryService().packageSkill({
+      action: 'package',
+      skillId: 'release-notes',
+      expectedSkillRevision: 2,
+      expectedPreviewRevision: 2,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('skill_library_package_skill', {
+      input: {
+        action: 'package',
+        skillId: 'release-notes',
+        expectedSkillRevision: 2,
+        expectedPreviewRevision: 2,
+      },
+    });
+    expect(artifact).toMatchObject({
+      skillId: 'release-notes',
+      skillRevision: 2,
+      previewRevision: 2,
+      format: 'local-skill-directory',
+    });
+    expect(String(artifact)).not.toContain('C:/private');
+  });
+
+  it('invokes deleteSkill with the exact camelCase arguments and closes the DTO', async () => {
+    const deletePayload = {
+      catalogRevision: 3,
+      removedSkillId: 'release-notes',
+      removedSkillRevision: 2,
+    };
+    invokeMock.mockResolvedValueOnce(deletePayload);
+
+    const result = await new TauriSkillLibraryService().deleteSkill({
+      action: 'delete',
+      skillId: 'release-notes',
+      expectedCatalogRevision: 2,
+      expectedSkillRevision: 2,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('skill_library_delete_skill', {
+      input: {
+        action: 'delete',
+        skillId: 'release-notes',
+        expectedCatalogRevision: 2,
+        expectedSkillRevision: 2,
+      },
+    });
+    expect(result).toEqual({ catalogRevision: 3, removedSkillId: 'release-notes', removedSkillRevision: 2 });
+  });
+
   it.each([
     ['createSkill', (service: TauriSkillLibraryService) => service.createSkill({
       action: 'create',
@@ -115,13 +292,17 @@ describe('TauriSkillLibraryService', () => {
       expectedCatalogRevision: 1,
       expectedSkillRevision: 1,
     })],
-  ])('rejects %s locally without invoking any command', async (operation, call) => {
+  ])('closes the %s DTO against hostile extra fields and redacts errors', async (operation, call) => {
+    const privateText = 'private-authored-skill-directory';
+    invokeMock.mockRejectedValueOnce({ code: 'NOT_FOUND', message: `Missing Skill ${privateText}` });
     const error = await call(new TauriSkillLibraryService()).catch((cause: unknown) => cause);
 
-    expect(error).toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    expect(String(error)).toContain(`skillLibrary.${operation}`);
-    expect(String(error)).not.toContain('private');
-    expect(invokeMock).not.toHaveBeenCalled();
+    expect(error).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Requested Skill library resource was not found',
+    });
+    expect(error).toHaveProperty('context', undefined);
+    expect(String(error)).not.toContain(privateText);
   });
 
   it('invokes loadPreview with the exact camelCase arguments', async () => {

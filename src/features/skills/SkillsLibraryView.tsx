@@ -32,6 +32,7 @@ import {
   skillLibraryEmptyDescription,
   skillLibraryEnablementLabel,
   skillLibraryHealthLabel,
+  skillLibraryPackagingPresentation,
   skillLibraryPersistenceLabel,
   skillLibraryScopeDescription,
   skillLibrarySourceLabel,
@@ -56,6 +57,7 @@ import type {
   SkillPackageArtifact,
   SkillValidationReport,
 } from '../../domain/skillAuthoring';
+import { skillPackageArtifactPresentation } from '../../domain/skillAuthoring';
 
 export interface SkillsLibraryViewProps {
   state: SkillLibraryState;
@@ -488,6 +490,7 @@ function SkillDetail({
     && state.preview.data.skillRevision === skill.revision
     && state.preview.data.markdown !== null
     && skill.health === 'ready';
+  const packagingPresentation = skillLibraryPackagingPresentation(state.capabilities);
 
   return (
     <div className="min-w-0 px-5 py-4">
@@ -570,7 +573,7 @@ function SkillDetail({
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-slate-800">Authoring 操作</h3>
-              <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">主动验证会更新当前 Skill 健康记录；打包只生成会话内的模拟 artifact。</p>
+              <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{packagingPresentation.description}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {surfaces.validation ? (
@@ -590,10 +593,10 @@ function SkillDetail({
                   className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-medium text-violet-700 hover:bg-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => void state.packageSkill(skill.id)}
                   disabled={operationPending || !packageReady}
-                  title={packageReady ? '生成模拟包 artifact' : '需要有效健康状态和当前预览'}
+                  title={packageReady ? packagingPresentation.actionTitle : '需要有效健康状态和当前预览'}
                 >
                   {packagePending ? <LoaderCircle size={13} className="animate-spin" /> : <PackageOpen size={13} />}
-                  {packagePending ? '打包中' : '生成模拟包'}
+                  {packagePending ? '打包中' : packagingPresentation.actionLabel}
                 </button>
               ) : null}
               {surfaces.authoring && skill.enablementPolicy !== 'always-on' ? (

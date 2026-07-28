@@ -18,7 +18,9 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "07-28-skill-authoring-and-packaging"
+  ],
   "parent": null,
   "relatedFiles": [],
   "notes": "",

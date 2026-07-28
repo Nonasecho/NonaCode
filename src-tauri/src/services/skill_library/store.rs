@@ -1,8 +1,12 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs::{self, File, Metadata},
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard,
+    },
 };
 
 use anyhow::{Context, Result};
@@ -13,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::{db::AppDatabase, services::error::ServiceError};
 
 const SKILL_ROOT_DIR: &str = "skills";
+const SKILL_PACKAGE_ROOT_DIR: &str = "skill-packages";
 const SKILL_MANIFEST_FILE: &str = "SKILL.md";
 const MAX_SKILLS: usize = 100;
 const MAX_MANIFEST_BYTES: u64 = 24_000;
@@ -23,6 +28,7 @@ const MAX_VERSION_LENGTH: usize = 48;
 const MAX_TAG_LENGTH: usize = 60;
 const MAX_TAGS: usize = 12;
 const MAX_DEPENDENCIES: usize = 12;
+const MAX_STAGING_ATTEMPTS: usize = 128;
 
 const DEFAULT_VERSION: &str = "1.0.0";
 const DEFAULT_TAG: &str = "local";
@@ -33,10 +39,24 @@ const INVALID_DESCRIPTION: &str = "This Skill cannot be used until its manifest 
 const INVALID_MANIFEST_DETAIL: &str = "Skill manifest is invalid or unavailable.";
 const DUPLICATE_NAME_DETAIL: &str = "Skill name conflicts with another catalog entry.";
 const DEPENDENCY_CYCLE_DETAIL: &str = "Skill dependency cycle detected.";
+const VALIDATION_WARNING_DETAIL: &str = "Skill validation reported a warning.";
+const VALIDATION_INVALID_DETAIL: &str = "Skill validation reported errors.";
+const VALIDATION_MISSING_HEADING_MESSAGE: &str = "Skill Markdown requires a top-level heading.";
+const VALIDATION_MISSING_INSTRUCTIONS_MESSAGE: &str =
+    "Skill Markdown requires bounded instructions after its heading.";
+const VALIDATION_FIXTURE_WARNING_MESSAGE: &str =
+    "The deterministic Mock fixture marks this Skill for attention.";
+const VALIDATION_FIXTURE_INVALID_MESSAGE: &str =
+    "The deterministic Mock fixture marks this Skill invalid.";
+const VALIDATION_FIXTURE_WARNING_MARKER: &str = "<!-- mock-validation:warning -->";
+const VALIDATION_FIXTURE_INVALID_MARKER: &str = "<!-- mock-validation:invalid -->";
 
 #[derive(Debug)]
 pub struct SkillLibraryStore {
     root: PathBuf,
+    package_root: PathBuf,
+    mutation_guard: Mutex<()>,
+    next_mutation_id: AtomicU64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -134,6 +154,103 @@ pub struct SkillLibraryImportResult {
     pub skill: SkillLibraryItem,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryCreateInput {
+    pub action: String,
+    pub expected_catalog_revision: i64,
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub version: String,
+    pub tags: Vec<String>,
+    pub markdown: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryCreateResult {
+    pub catalog_revision: i64,
+    pub skill: SkillLibraryItem,
+    pub preview: SkillLibraryPreview,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryValidationInput {
+    pub action: String,
+    pub skill_id: String,
+    pub expected_skill_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillValidationDiagnostic {
+    pub severity: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillValidationReport {
+    pub skill_id: String,
+    pub skill_revision: i64,
+    pub status: String,
+    pub checked_at: String,
+    pub diagnostics: Vec<SkillValidationDiagnostic>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryValidationResult {
+    pub catalog_revision: i64,
+    pub skill: SkillLibraryItem,
+    pub preview: SkillLibraryPreview,
+    pub report: SkillValidationReport,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryPackageInput {
+    pub action: String,
+    pub skill_id: String,
+    pub expected_skill_revision: i64,
+    pub expected_preview_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillPackageArtifact {
+    pub artifact_id: String,
+    pub skill_id: String,
+    pub skill_revision: i64,
+    pub preview_revision: i64,
+    pub name: String,
+    pub format: &'static str,
+    pub entry_count: i64,
+    pub byte_count: i64,
+    pub checksum: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryDeleteInput {
+    pub action: String,
+    pub skill_id: String,
+    pub expected_catalog_revision: i64,
+    pub expected_skill_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryDeleteResult {
+    pub catalog_revision: i64,
+    pub removed_skill_id: String,
+    pub removed_skill_revision: i64,
+}
+
 #[derive(Debug, Clone)]
 struct ScannedSkill {
     id: String,
@@ -159,6 +276,9 @@ struct StoredEntry {
     source: String,
     installed_at: String,
     updated_at: String,
+    validation_fingerprint: Option<String>,
+    validation_status: Option<String>,
+    validation_checked_at: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -177,6 +297,9 @@ impl SkillLibraryStore {
     pub fn new(data_dir: impl AsRef<Path>) -> Self {
         Self {
             root: data_dir.as_ref().join(SKILL_ROOT_DIR),
+            package_root: data_dir.as_ref().join(SKILL_PACKAGE_ROOT_DIR),
+            mutation_guard: Mutex::new(()),
+            next_mutation_id: AtomicU64::new(1),
         }
     }
 
@@ -184,11 +307,14 @@ impl SkillLibraryStore {
     /// directory. The root is code-owned; IPC callers cannot supply a path.
     pub fn initialize(&self) -> Result<()> {
         self.ensure_root()?;
+        self.ensure_package_root()?;
         fs::read_dir(&self.root).context("read Skill catalog root")?;
+        fs::read_dir(&self.package_root).context("read Skill package root")?;
         Ok(())
     }
 
     pub fn load(&self, db: &AppDatabase) -> Result<SkillLibrarySnapshot> {
+        let _catalog_guard = self.lock_catalog()?;
         let scanned = self.scan()?;
         let now = now_iso();
         db.with_config_mut(|connection| {
@@ -217,6 +343,7 @@ impl SkillLibraryStore {
         input: SkillLibraryEnablementInput,
     ) -> Result<SkillLibraryEnablementResult> {
         validate_enablement_input(&input)?;
+        let _catalog_guard = self.lock_catalog()?;
         let next_enabled = input.action == "enable";
         let scanned = self.scan()?;
         let now = now_iso();
@@ -269,6 +396,7 @@ impl SkillLibraryStore {
         input: SkillLibraryPreviewInput,
     ) -> Result<SkillLibraryPreview> {
         validate_preview_input(&input)?;
+        let _catalog_guard = self.lock_catalog()?;
         let scanned = self.scan()?;
         let now = now_iso();
         let snapshot = db.with_config_mut(|connection| {
@@ -285,10 +413,14 @@ impl SkillLibraryStore {
         if target.item.revision != input.expected_skill_revision {
             return validation("expectedSkillRevision");
         }
-        // Re-read the manifest bytes for the preview. The scanner already proved
-        // the file is bounded, canonicalized, and beneath the root; reuse that path.
-        let manifest_path = self.root.join(&input.skill_id).join(SKILL_MANIFEST_FILE);
-        let markdown = read_manifest_markdown(&manifest_path);
+        // Re-read the manifest bytes for the preview through the same direct-child
+        // and no-link checks used by mutations. The preview never exposes a path.
+        let canonical_root = self.canonical_skill_root()?;
+        let markdown = self
+            .read_owned_manifest(&canonical_root, &input.skill_id)
+            .ok()
+            .and_then(|bytes| std::str::from_utf8(&bytes).ok().map(str::to_owned))
+            .filter(|text| parse_manifest(text).is_some());
         Ok(SkillLibraryPreview {
             skill_id: target.item.id.clone(),
             skill_revision: target.item.revision,
@@ -297,6 +429,352 @@ impl SkillLibraryStore {
             version: target.item.version.clone(),
             markdown,
         })
+    }
+
+    /// Renders a strict, scanner-valid manifest and publishes it through an
+    /// app-owned staging directory. The process-local catalog guard intentionally
+    /// spans only bounded local I/O plus the config transitions so concurrent
+    /// commands cannot observe a half-published Skill.
+    pub fn create_skill(
+        &self,
+        db: &AppDatabase,
+        input: SkillLibraryCreateInput,
+    ) -> Result<SkillLibraryCreateResult> {
+        validate_create_input(&input)?;
+        let _catalog_guard = self.lock_catalog()?;
+        let manifest_bytes = render_canonical_manifest(&input)?;
+        let canonical_root = self.canonical_skill_root()?;
+
+        let initial = self.reconcile_current(db, "create preflight")?;
+        check_create_preconditions(&initial, &input)?;
+        let staging = self.create_staging_directory(&canonical_root, "skill-create")?;
+        let destination = canonical_root.join(&input.id);
+        let mut published = false;
+        let result = (|| -> Result<SkillLibraryCreateResult> {
+            write_new_manifest(&staging, &manifest_bytes)?;
+
+            // Reconcile once more immediately before publication. This catches
+            // catalog changes made outside this process while the bounded staging
+            // write was in progress without exposing any filesystem details.
+            let current = self.reconcile_current(db, "create publish preflight")?;
+            check_create_preconditions(&current, &input)?;
+            ensure_child_absent(&destination, "id")?;
+            self.publish_staged_directory(&canonical_root, &staging, &destination)?;
+            published = true;
+
+            let now = now_iso();
+            db.with_config_mut(|connection| {
+                let transaction = connection
+                    .transaction()
+                    .context("start Skill create catalog reconciliation")?;
+                let scanned = self.scan()?;
+                let reconciled = reconcile(&transaction, &scanned, &now)?;
+                let skill = find_projected(&reconciled.projected, &input.id)?
+                    .item
+                    .clone();
+                transaction
+                    .commit()
+                    .context("commit Skill create catalog reconciliation")?;
+                Ok(SkillLibraryCreateResult {
+                    catalog_revision: reconciled.catalog_revision,
+                    skill: skill.clone(),
+                    // The create correspondence contract deliberately returns the
+                    // authored body. Subsequent previews return canonical SKILL.md.
+                    preview: SkillLibraryPreview {
+                        skill_id: skill.id,
+                        skill_revision: skill.revision,
+                        name: skill.name,
+                        description: skill.description,
+                        version: skill.version,
+                        markdown: Some(input.markdown.clone()),
+                    },
+                })
+            })
+        })();
+
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                if published {
+                    self.cleanup_owned_directory(
+                        &canonical_root,
+                        &destination,
+                        "create-compensation",
+                    );
+                } else {
+                    self.cleanup_owned_directory(&canonical_root, &staging, "create-staging");
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Runs structural validation over the current persisted manifest. Only the
+    /// code-owned status/fingerprint/timestamp are retained; authored Markdown
+    /// and diagnostic payloads remain on disk and never enter config state.
+    pub fn validate_skill(
+        &self,
+        db: &AppDatabase,
+        input: SkillLibraryValidationInput,
+    ) -> Result<SkillLibraryValidationResult> {
+        validate_validation_input(&input)?;
+        let _catalog_guard = self.lock_catalog()?;
+        let canonical_root = self.canonical_skill_root()?;
+        let manifest_bytes = self.read_owned_manifest(&canonical_root, &input.skill_id)?;
+        let manifest_text = std::str::from_utf8(&manifest_bytes)
+            .map_err(|_| validation::<()>("manifest").unwrap_err())?
+            .to_owned();
+        if parse_manifest(&manifest_text).is_none() {
+            return validation("manifest");
+        }
+        let observed_fingerprint = fingerprint(&manifest_bytes);
+        let diagnostics = derive_validation_diagnostics(&manifest_text);
+        let status = validation_status(&diagnostics);
+        let scanned = self.scan()?;
+        let now = now_iso();
+
+        db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start Skill validation transaction")?;
+            let mut reconciled = reconcile(&transaction, &scanned, &now)?;
+            let target = find_projected(&reconciled.projected, &input.skill_id)?.clone();
+            if target.item.revision != input.expected_skill_revision {
+                return validation("expectedSkillRevision");
+            }
+            let scanned_target = scanned
+                .iter()
+                .find(|candidate| candidate.id == input.skill_id)
+                .ok_or_else(|| ServiceError::not_found("skill", "requested Skill was not found"))?;
+            if scanned_target.manifest.is_none()
+                || scanned_target.fingerprint != observed_fingerprint
+            {
+                return validation("manifest");
+            }
+
+            // A previous invalid manual validation must not prevent a corrected
+            // body from being validated again. All other inherent/dependency
+            // health conditions remain guards because the result contract maps a
+            // validation status to exactly one projected health state.
+            let mut baseline_entries = reconciled.entries.clone();
+            if let Some(entry) = baseline_entries.get_mut(&input.skill_id) {
+                entry.validation_fingerprint = None;
+                entry.validation_status = None;
+                entry.validation_checked_at = None;
+            }
+            let baseline = project_entries(&scanned, &baseline_entries);
+            if find_projected(&baseline, &input.skill_id)?.item.health != "ready" {
+                return validation("skill");
+            }
+
+            let stored = reconciled
+                .entries
+                .get_mut(&input.skill_id)
+                .ok_or_else(|| ServiceError::not_found("skill", "Skill state is missing"))?;
+            if stored.fingerprint != observed_fingerprint {
+                return validation("expectedSkillRevision");
+            }
+            stored.revision += 1;
+            stored.updated_at = now.clone();
+            stored.validation_fingerprint = Some(observed_fingerprint.clone());
+            stored.validation_status = Some(status.to_owned());
+            stored.validation_checked_at = Some(now.clone());
+            if status == "invalid" {
+                stored.enabled = false;
+            }
+            persist_entry(&transaction, &input.skill_id, stored)?;
+
+            reconciled.projected = project_entries(&scanned, &reconciled.entries);
+            let skill = find_projected(&reconciled.projected, &input.skill_id)?
+                .item
+                .clone();
+            let report = SkillValidationReport {
+                skill_id: skill.id.clone(),
+                skill_revision: skill.revision,
+                status: status.to_owned(),
+                checked_at: now.clone(),
+                diagnostics,
+            };
+            transaction
+                .commit()
+                .context("commit Skill validation transaction")?;
+            Ok(SkillLibraryValidationResult {
+                catalog_revision: reconciled.catalog_revision,
+                preview: SkillLibraryPreview {
+                    skill_id: skill.id.clone(),
+                    skill_revision: skill.revision,
+                    name: skill.name.clone(),
+                    description: skill.description.clone(),
+                    version: skill.version.clone(),
+                    markdown: Some(manifest_text.clone()),
+                },
+                skill,
+                report,
+            })
+        })
+    }
+
+    /// Writes a directory package below the app-owned package root. The wire
+    /// result intentionally carries metadata only; no artifact path is exposed.
+    pub fn package_skill(
+        &self,
+        db: &AppDatabase,
+        input: SkillLibraryPackageInput,
+    ) -> Result<SkillPackageArtifact> {
+        validate_package_input(&input)?;
+        let _catalog_guard = self.lock_catalog()?;
+        let canonical_root = self.canonical_skill_root()?;
+        let canonical_package_root = self.canonical_package_root()?;
+        let scanned = self.scan()?;
+        let now = now_iso();
+        let catalog = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start Skill package reconciliation")?;
+            let reconciled = reconcile(&transaction, &scanned, &now)?;
+            transaction
+                .commit()
+                .context("commit Skill package reconciliation")?;
+            Ok::<_, anyhow::Error>(reconciled)
+        })?;
+        let target = find_projected(&catalog.projected, &input.skill_id)?.clone();
+        if target.item.revision != input.expected_skill_revision {
+            return validation("expectedSkillRevision");
+        }
+        if input.expected_preview_revision != target.item.revision || target.item.health != "ready"
+        {
+            return validation("skill");
+        }
+        let manifest_bytes = self.read_owned_manifest(&canonical_root, &input.skill_id)?;
+        let manifest_text = std::str::from_utf8(&manifest_bytes)
+            .map_err(|_| validation::<()>("manifest").unwrap_err())?;
+        if parse_manifest(manifest_text).is_none() {
+            return validation("manifest");
+        }
+        let stored = catalog
+            .entries
+            .get(&input.skill_id)
+            .ok_or_else(|| ServiceError::not_found("skill", "Skill state is missing"))?;
+        if fingerprint(&manifest_bytes) != stored.fingerprint {
+            return validation("expectedSkillRevision");
+        }
+
+        let artifact_id = self.next_artifact_id(&canonical_package_root)?;
+        let destination = canonical_package_root.join(&artifact_id);
+        let staging = self.create_staging_directory(&canonical_package_root, "skill-package")?;
+        let artifact = SkillPackageArtifact {
+            artifact_id,
+            skill_id: target.item.id.clone(),
+            skill_revision: target.item.revision,
+            preview_revision: input.expected_preview_revision,
+            name: format!(
+                "{}-{}.local-skill-directory",
+                target.item.id, target.item.version
+            ),
+            format: "local-skill-directory",
+            entry_count: 1,
+            byte_count: manifest_bytes.len() as i64,
+            checksum: fingerprint(&manifest_bytes),
+            created_at: now,
+        };
+        let result = (|| -> Result<()> {
+            let package_skill_directory = staging.join(&target.item.id);
+            fs::create_dir(&package_skill_directory).context("create Skill package directory")?;
+            validate_existing_direct_child(&staging, &package_skill_directory, "package")?;
+            write_new_manifest(&package_skill_directory, &manifest_bytes)?;
+            ensure_child_absent(&destination, "package")?;
+            self.publish_staged_directory(&canonical_package_root, &staging, &destination)
+        })();
+        if let Err(error) = result {
+            self.cleanup_owned_directory(&canonical_package_root, &staging, "package-staging");
+            return Err(error);
+        }
+        Ok(artifact)
+    }
+
+    /// Removes a user-controlled local/imported Skill only after the on-disk
+    /// member has moved out of the scanner root. Config failure restores that
+    /// code-owned staging directory where possible; package artifacts stay put.
+    pub fn delete_skill(
+        &self,
+        db: &AppDatabase,
+        input: SkillLibraryDeleteInput,
+    ) -> Result<SkillLibraryDeleteResult> {
+        validate_delete_input(&input)?;
+        let _catalog_guard = self.lock_catalog()?;
+        let canonical_root = self.canonical_skill_root()?;
+        let scanned = self.scan()?;
+        let now = now_iso();
+        let catalog = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start Skill delete preflight reconciliation")?;
+            let reconciled = reconcile(&transaction, &scanned, &now)?;
+            transaction
+                .commit()
+                .context("commit Skill delete preflight reconciliation")?;
+            Ok::<_, anyhow::Error>(reconciled)
+        })?;
+        if catalog.catalog_revision != input.expected_catalog_revision {
+            return validation("expectedCatalogRevision");
+        }
+        let target = find_projected(&catalog.projected, &input.skill_id)?.clone();
+        if target.item.revision != input.expected_skill_revision {
+            return validation("expectedSkillRevision");
+        }
+        let stored = catalog
+            .entries
+            .get(&input.skill_id)
+            .ok_or_else(|| ServiceError::not_found("skill", "Skill state is missing"))?;
+        if !matches!(stored.source.as_str(), "local" | "imported")
+            || target.item.enablement_policy != "user-controlled"
+        {
+            return validation("source");
+        }
+        if catalog.projected.iter().any(|candidate| {
+            candidate.item.id != input.skill_id && candidate.dependencies.contains(&input.skill_id)
+        }) {
+            return validation("dependency");
+        }
+
+        let source = self.owned_skill_directory(&canonical_root, &input.skill_id)?;
+        let deletion_staging = self.next_available_child_path(&canonical_root, "skill-delete")?;
+        fs::rename(&source, &deletion_staging).context("stage Skill deletion")?;
+        if let Err(error) =
+            validate_existing_direct_child(&canonical_root, &deletion_staging, "skill")
+        {
+            self.restore_deleted_directory(&canonical_root, &deletion_staging, &source);
+            return Err(error);
+        }
+
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start Skill delete catalog reconciliation")?;
+            let re_scanned = self.scan()?;
+            let reconciled = reconcile(&transaction, &re_scanned, &now)?;
+            if reconciled.entries.contains_key(&input.skill_id) {
+                return validation("skill");
+            }
+            transaction
+                .commit()
+                .context("commit Skill delete catalog reconciliation")?;
+            Ok::<_, anyhow::Error>(SkillLibraryDeleteResult {
+                catalog_revision: reconciled.catalog_revision,
+                removed_skill_id: input.skill_id.clone(),
+                removed_skill_revision: input.expected_skill_revision,
+            })
+        });
+        match result {
+            Ok(result) => {
+                self.cleanup_owned_directory(&canonical_root, &deletion_staging, "delete-staging");
+                Ok(result)
+            }
+            Err(error) => {
+                self.restore_deleted_directory(&canonical_root, &deletion_staging, &source);
+                Err(error)
+            }
+        }
     }
 
     /// Validates and atomically installs a local Skill source (directory or
@@ -309,148 +787,282 @@ impl SkillLibraryStore {
         input: SkillLibraryImportInput,
     ) -> Result<SkillLibraryImportResult> {
         validate_import_input(&input)?;
-        let source =
-            fs::canonicalize(&input.source_path).context("resolve Skill import source path")?;
-        let source_metadata =
-            fs::symlink_metadata(&source).context("inspect Skill import source")?;
-        if is_link_like(&source_metadata) {
-            return validation("sourcePath");
-        }
-        let (skill_id, manifest_bytes) = if source_metadata.is_file() {
-            // Single-file source: the file itself is the manifest.
-            let file_name = source
-                .file_stem()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| validation::<()>("sourcePath").unwrap_err())?;
-            if validate_skill_id(file_name).is_err() {
-                return validation("sourcePath");
-            }
-            let metadata =
-                fs::symlink_metadata(&source).context("inspect Skill import manifest file")?;
-            if metadata.len() > MAX_MANIFEST_BYTES {
-                return validation("manifest");
-            }
-            let bytes = read_bounded_manifest(&source, &metadata)
-                .ok_or_else(|| validation::<()>("manifest").unwrap_err())?;
-            (file_name.to_owned(), bytes)
-        } else if source_metadata.is_dir() {
-            // Directory source: expect <dir>/SKILL.md.
-            let dir_name = source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| validation::<()>("sourcePath").unwrap_err())?;
-            if validate_skill_id(dir_name).is_err() {
-                return validation("sourcePath");
-            }
-            let manifest_path = source.join(SKILL_MANIFEST_FILE);
-            let manifest_metadata =
-                fs::symlink_metadata(&manifest_path).context("inspect Skill import manifest")?;
-            if !manifest_metadata.is_file() || is_link_like(&manifest_metadata) {
-                return validation("manifest");
-            }
-            let canonical_manifest =
-                fs::canonicalize(&manifest_path).context("canonicalize Skill import manifest")?;
-            if canonical_manifest.strip_prefix(&source).is_err() {
-                return validation("sourcePath");
-            }
-            if manifest_metadata.len() > MAX_MANIFEST_BYTES {
-                return validation("manifest");
-            }
-            let bytes = read_bounded_manifest(&canonical_manifest, &manifest_metadata)
-                .ok_or_else(|| validation::<()>("manifest").unwrap_err())?;
-            (dir_name.to_owned(), bytes)
-        } else {
-            return validation("sourcePath");
-        };
-
-        // Validate the manifest content before touching the destination.
+        let _catalog_guard = self.lock_catalog()?;
+        let (skill_id, manifest_bytes) = read_import_source(&input.source_path)?;
         let manifest_text = std::str::from_utf8(&manifest_bytes)
             .map_err(|_| validation::<()>("manifest").unwrap_err())?;
         let manifest = parse_manifest(manifest_text)
             .ok_or_else(|| validation::<()>("manifest").unwrap_err())?;
-
-        // Ensure the root exists and resolve the destination.
-        self.ensure_root()?;
-        let canonical_root =
-            fs::canonicalize(&self.root).context("canonicalize Skill catalog root")?;
-        let dest_dir = canonical_root.join(&skill_id);
-        let dest_manifest = dest_dir.join(SKILL_MANIFEST_FILE);
-
-        // Collision check: reject if the destination already exists.
-        if dest_dir.exists() {
-            return validation("sourcePath");
+        if manifest
+            .dependencies
+            .iter()
+            .any(|dependency| dependency == &skill_id)
+        {
+            return validation("manifest");
         }
 
-        // Name collision check against the current catalog.
+        let canonical_root = self.canonical_skill_root()?;
+        let destination = canonical_root.join(&skill_id);
+        let initial = self.reconcile_current(db, "import preflight")?;
+        check_import_preconditions(&initial, &input, &skill_id, &manifest)?;
+        ensure_child_absent(&destination, "sourcePath")?;
+
+        let staging = self.create_staging_directory(&canonical_root, "skill-import")?;
+        let mut published = false;
+        let result = (|| -> Result<SkillLibraryImportResult> {
+            write_new_manifest(&staging, &manifest_bytes)?;
+            let current = self.reconcile_current(db, "import publish preflight")?;
+            check_import_preconditions(&current, &input, &skill_id, &manifest)?;
+            ensure_child_absent(&destination, "sourcePath")?;
+            self.publish_staged_directory(&canonical_root, &staging, &destination)?;
+            published = true;
+
+            let now = now_iso();
+            db.with_config_mut(|connection| {
+                let transaction = connection
+                    .transaction()
+                    .context("start Skill import catalog reconciliation")?;
+                let re_scanned = self.scan()?;
+                let mut reconciled = reconcile(&transaction, &re_scanned, &now)?;
+                let entry = reconciled
+                    .entries
+                    .get_mut(&skill_id)
+                    .ok_or_else(|| ServiceError::not_found("skill", "Skill state is missing"))?;
+                entry.source = "imported".to_owned();
+                persist_entry(&transaction, &skill_id, entry)?;
+                reconciled.projected = project_entries(&re_scanned, &reconciled.entries);
+                let skill = find_projected(&reconciled.projected, &skill_id)?
+                    .item
+                    .clone();
+                transaction
+                    .commit()
+                    .context("commit Skill import catalog reconciliation")?;
+                Ok(SkillLibraryImportResult {
+                    catalog_revision: reconciled.catalog_revision,
+                    skill,
+                })
+            })
+        })();
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                if published {
+                    self.cleanup_owned_directory(
+                        &canonical_root,
+                        &destination,
+                        "import-compensation",
+                    );
+                } else {
+                    self.cleanup_owned_directory(&canonical_root, &staging, "import-staging");
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn lock_catalog(&self) -> Result<MutexGuard<'_, ()>> {
+        self.mutation_guard.lock().map_err(|_| {
+            ServiceError::conflict(
+                "skill_library",
+                "Skill catalog mutation state is unavailable",
+            )
+            .into()
+        })
+    }
+
+    fn reconcile_current(
+        &self,
+        db: &AppDatabase,
+        operation: &'static str,
+    ) -> Result<ReconciledCatalog> {
         let scanned = self.scan()?;
         let now = now_iso();
-        let snapshot = db.with_config_mut(|connection| {
+        db.with_config_mut(|connection| {
             let transaction = connection
                 .transaction()
-                .context("start Skill import reconciliation")?;
+                .with_context(|| format!("start Skill {operation} catalog reconciliation"))?;
             let reconciled = reconcile(&transaction, &scanned, &now)?;
             transaction
                 .commit()
-                .context("commit Skill import reconciliation")?;
+                .with_context(|| format!("commit Skill {operation} catalog reconciliation"))?;
             Ok::<_, anyhow::Error>(reconciled)
-        })?;
-        let normalized_name = normalize_name(&manifest.name);
-        for entry in &snapshot.projected {
-            if entry.item.id == skill_id || normalize_name(&entry.item.name) == normalized_name {
-                return validation("sourcePath");
-            }
-        }
+        })
+    }
 
-        // Dependency cycle check: the new skill's dependencies must not form a
-        // cycle with existing skills. Since this skill is not yet installed,
-        // a self-referential dependency is the only possible cycle.
-        for dependency in &manifest.dependencies {
-            if dependency == &skill_id {
-                return validation("manifest");
-            }
-        }
+    fn canonical_skill_root(&self) -> Result<PathBuf> {
+        self.ensure_root()?;
+        let canonical = fs::canonicalize(&self.root).context("canonicalize Skill catalog root")?;
+        let metadata =
+            fs::symlink_metadata(&canonical).context("inspect canonical Skill catalog root")?;
+        validate_real_directory(&metadata)?;
+        Ok(canonical)
+    }
 
-        // Atomic write: create the target directory, stage to a temp file, then
-        // rename. A crash leaves at most an empty dir or a temp file, neither of
-        // which the scanner recognizes as a valid skill.
-        fs::create_dir_all(&dest_dir).context("create Skill import target directory")?;
-        let temp_path = dest_dir.join(".SKILL.md.tmp");
-        fs::write(&temp_path, &manifest_bytes).context("stage Skill import manifest")?;
-        fs::rename(&temp_path, &dest_manifest).context("commit Skill import manifest")?;
+    fn canonical_package_root(&self) -> Result<PathBuf> {
+        self.ensure_package_root()?;
+        let canonical =
+            fs::canonicalize(&self.package_root).context("canonicalize Skill package root")?;
+        let metadata =
+            fs::symlink_metadata(&canonical).context("inspect canonical Skill package root")?;
+        validate_real_directory(&metadata)?;
+        Ok(canonical)
+    }
 
-        // Reconcile so the new entry appears in the catalog. The scanner now
-        // finds the freshly written SKILL.md on disk; reconcile inserts a new
-        // row at revision 1 and bumps catalog_revision +1 for the membership
-        // change. We then set source='imported' on the new row.
-        let import_result = db.with_config_mut(|connection| {
-            let transaction = connection
-                .transaction()
-                .context("start Skill import catalog reconciliation")?;
-            let re_scanned = self.scan()?;
-            let mut reconciled = reconcile(&transaction, &re_scanned, &now)?;
-            // The new entry was created by reconcile with source='local' (the
-            // column default). Override it to 'imported' so the projection
-            // distinguishes user-installed skills from app-scanned ones.
-            if let Some(entry) = reconciled.entries.get_mut(&skill_id) {
-                if entry.source != "imported" {
-                    entry.source = "imported".to_owned();
-                    persist_entry(&transaction, &skill_id, entry)?;
+    fn create_staging_directory(
+        &self,
+        canonical_root: &Path,
+        prefix: &'static str,
+    ) -> Result<PathBuf> {
+        for _ in 0..MAX_STAGING_ATTEMPTS {
+            let candidate = self.next_available_child_path(canonical_root, prefix)?;
+            match fs::create_dir(&candidate) {
+                Ok(()) => {
+                    validate_existing_direct_child(canonical_root, &candidate, "skill")?;
+                    return fs::canonicalize(&candidate)
+                        .context("canonicalize Skill staging directory");
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(anyhow::Error::new(error).context("create Skill staging directory"))
                 }
             }
-            reconciled.projected = project_entries(&re_scanned, &reconciled.entries);
-            let catalog_revision = reconciled.catalog_revision;
-            let skill = find_projected(&reconciled.projected, &skill_id)?
-                .item
-                .clone();
-            transaction
-                .commit()
-                .context("commit Skill import catalog reconciliation")?;
-            Ok::<_, anyhow::Error>(SkillLibraryImportResult {
-                catalog_revision,
-                skill,
-            })
+        }
+        Err(ServiceError::conflict(
+            "skill_library",
+            "Unable to create a Skill staging directory",
+        )
+        .into())
+    }
+
+    fn next_available_child_path(
+        &self,
+        canonical_root: &Path,
+        prefix: &'static str,
+    ) -> Result<PathBuf> {
+        for _ in 0..MAX_STAGING_ATTEMPTS {
+            let sequence = self.next_mutation_id.fetch_add(1, Ordering::Relaxed);
+            let candidate = canonical_root.join(format!(".{prefix}-{sequence}"));
+            match fs::symlink_metadata(&candidate) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(candidate),
+                Ok(_) => continue,
+                Err(error) => {
+                    return Err(anyhow::Error::new(error).context("inspect Skill staging target"));
+                }
+            }
+        }
+        Err(ServiceError::conflict(
+            "skill_library",
+            "Unable to reserve a Skill staging directory",
+        )
+        .into())
+    }
+
+    fn next_artifact_id(&self, canonical_package_root: &Path) -> Result<String> {
+        for _ in 0..MAX_STAGING_ATTEMPTS {
+            let sequence = self.next_mutation_id.fetch_add(1, Ordering::Relaxed);
+            let artifact_id = format!("skill-package-{sequence}");
+            let candidate = canonical_package_root.join(&artifact_id);
+            match fs::symlink_metadata(candidate) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(artifact_id)
+                }
+                Ok(_) => continue,
+                Err(error) => {
+                    return Err(anyhow::Error::new(error).context("inspect Skill package target"))
+                }
+            }
+        }
+        Err(ServiceError::conflict(
+            "skill_library",
+            "Unable to reserve a Skill package artifact",
+        )
+        .into())
+    }
+
+    fn owned_skill_directory(&self, canonical_root: &Path, skill_id: &str) -> Result<PathBuf> {
+        validate_skill_id(skill_id)?;
+        let directory = canonical_root.join(skill_id);
+        validate_existing_direct_child(canonical_root, &directory, "skill")?;
+        Ok(directory)
+    }
+
+    fn read_owned_manifest(&self, canonical_root: &Path, skill_id: &str) -> Result<Vec<u8>> {
+        let directory = self.owned_skill_directory(canonical_root, skill_id)?;
+        let manifest_path = directory.join(SKILL_MANIFEST_FILE);
+        let metadata = fs::symlink_metadata(&manifest_path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                validation::<()>("manifest").unwrap_err()
+            } else {
+                anyhow::Error::new(error).context("inspect Skill manifest")
+            }
         })?;
-        Ok(import_result)
+        if !metadata.is_file() || is_link_like(&metadata) || metadata.len() > MAX_MANIFEST_BYTES {
+            return validation("manifest");
+        }
+        let canonical_manifest =
+            fs::canonicalize(&manifest_path).context("canonicalize Skill manifest")?;
+        if canonical_manifest.strip_prefix(&directory).is_err()
+            || canonical_manifest.strip_prefix(canonical_root).is_err()
+        {
+            return validation("manifest");
+        }
+        read_bounded_manifest(&canonical_manifest, &metadata)
+            .ok_or_else(|| validation::<Vec<u8>>("manifest").unwrap_err())
+    }
+
+    fn publish_staged_directory(
+        &self,
+        canonical_root: &Path,
+        staging: &Path,
+        destination: &Path,
+    ) -> Result<()> {
+        validate_existing_direct_child(canonical_root, staging, "skill")?;
+        ensure_child_absent(destination, "skill")?;
+        fs::rename(staging, destination).context("publish staged Skill directory")?;
+        Ok(())
+    }
+
+    fn cleanup_owned_directory(
+        &self,
+        canonical_root: &Path,
+        directory: &Path,
+        operation: &'static str,
+    ) {
+        let exists = match fs::symlink_metadata(directory) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(_) => {
+                tracing::warn!(
+                    target: "skill_library",
+                    operation,
+                    status = "cleanup_inspection_failed",
+                );
+                return;
+            }
+        };
+        if exists && remove_owned_directory(canonical_root, directory, "skill").is_err() {
+            tracing::warn!(
+                target: "skill_library",
+                operation,
+                status = "cleanup_failed",
+            );
+        }
+    }
+
+    fn restore_deleted_directory(&self, canonical_root: &Path, staging: &Path, destination: &Path) {
+        let restored = (|| -> Result<()> {
+            validate_existing_direct_child(canonical_root, staging, "skill")?;
+            ensure_child_absent(destination, "skill")?;
+            fs::rename(staging, destination).context("restore staged Skill deletion")?;
+            validate_existing_direct_child(canonical_root, destination, "skill")
+        })();
+        if restored.is_err() {
+            tracing::warn!(
+                target: "skill_library",
+                operation = "delete-compensation",
+                status = "restore_failed",
+            );
+        }
     }
 
     fn ensure_root(&self) -> Result<()> {
@@ -463,6 +1075,19 @@ impl SkillLibraryStore {
                 validate_real_directory(&metadata)
             }
             Err(error) => Err(anyhow::Error::new(error).context("inspect Skill catalog root")),
+        }
+    }
+
+    fn ensure_package_root(&self) -> Result<()> {
+        match fs::symlink_metadata(&self.package_root) {
+            Ok(metadata) => validate_real_directory(&metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(&self.package_root).context("create Skill package root")?;
+                let metadata = fs::symlink_metadata(&self.package_root)
+                    .context("inspect created Skill package root")?;
+                validate_real_directory(&metadata)
+            }
+            Err(error) => Err(anyhow::Error::new(error).context("inspect Skill package root")),
         }
     }
 
@@ -519,6 +1144,49 @@ impl SkillLibraryStore {
     }
 }
 
+fn ensure_child_absent(path: &Path, field: &'static str) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(_) => validation(field),
+        Err(error) => Err(anyhow::Error::new(error).context("inspect Skill child target")),
+    }
+}
+
+/// Checks that an existing candidate is a real direct child of a canonical,
+/// app-owned root. This prevents cleanup/rename paths from ever targeting the
+/// root itself, a nested directory, or a reparse point.
+fn validate_existing_direct_child(
+    root: &Path,
+    candidate: &Path,
+    field: &'static str,
+) -> Result<()> {
+    let root_metadata = fs::symlink_metadata(root).context("inspect Skill operation root")?;
+    validate_real_directory(&root_metadata)?;
+    let metadata = fs::symlink_metadata(candidate).context("inspect Skill operation target")?;
+    if !metadata.is_dir() || is_link_like(&metadata) {
+        return validation(field);
+    }
+    let canonical = fs::canonicalize(candidate).context("canonicalize Skill operation target")?;
+    let relative = canonical
+        .strip_prefix(root)
+        .map_err(|_| validation::<()>(field).unwrap_err())?;
+    let mut components = relative.components();
+    if !matches!(components.next(), Some(std::path::Component::Normal(_)))
+        || components.next().is_some()
+    {
+        return validation(field);
+    }
+    Ok(())
+}
+
+/// `remove_dir_all` is used only after the direct-child/no-link validation
+/// above. Nested links are removed as links; the helper never follows or removes
+/// an app root or an arbitrary caller-provided path.
+fn remove_owned_directory(root: &Path, directory: &Path, field: &'static str) -> Result<()> {
+    validate_existing_direct_child(root, directory, field)?;
+    fs::remove_dir_all(directory).context("remove app-owned Skill directory")
+}
+
 /// Projects one candidate directory into a scanned entry. Every failure mode
 /// yields an entry without a manifest so a single broken Skill stays isolated;
 /// the synthetic fingerprint keeps its persisted revision stable until the
@@ -563,8 +1231,7 @@ fn read_bounded_manifest(path: &Path, observed: &Metadata) -> Option<Vec<u8>> {
         return None;
     }
     let mut bytes = Vec::with_capacity(opened.len() as usize);
-    let read = file
-        .by_ref()
+    let read = Read::by_ref(&mut file)
         .take(MAX_MANIFEST_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
@@ -572,6 +1239,216 @@ fn read_bounded_manifest(path: &Path, observed: &Metadata) -> Option<Vec<u8>> {
         return None;
     }
     Some(bytes)
+}
+
+fn write_new_manifest(directory: &Path, bytes: &[u8]) -> Result<()> {
+    if bytes.is_empty() || bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return validation("manifest");
+    }
+    let path = directory.join(SKILL_MANIFEST_FILE);
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .context("create staged Skill manifest")?;
+    file.write_all(bytes)
+        .context("write staged Skill manifest")?;
+    file.sync_all().context("sync staged Skill manifest")?;
+    Ok(())
+}
+
+fn read_import_source(source_path: &str) -> Result<(String, Vec<u8>)> {
+    let supplied = Path::new(source_path);
+    let supplied_metadata = fs::symlink_metadata(supplied).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            validation::<()>("sourcePath").unwrap_err()
+        } else {
+            anyhow::Error::new(error).context("inspect Skill import source")
+        }
+    })?;
+    if is_link_like(&supplied_metadata) {
+        return validation("sourcePath");
+    }
+    let source = fs::canonicalize(supplied).context("resolve Skill import source")?;
+    let source_metadata =
+        fs::symlink_metadata(&source).context("inspect resolved Skill import source")?;
+    if is_link_like(&source_metadata) {
+        return validation("sourcePath");
+    }
+    if source_metadata.is_file() {
+        let file_name = source
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| validation::<()>("sourcePath").unwrap_err())?;
+        if validate_skill_id(file_name).is_err() {
+            return validation("sourcePath");
+        }
+        if source_metadata.len() > MAX_MANIFEST_BYTES {
+            return validation("manifest");
+        }
+        let bytes = read_bounded_manifest(&source, &source_metadata)
+            .ok_or_else(|| validation::<Vec<u8>>("manifest").unwrap_err())?;
+        return Ok((file_name.to_owned(), bytes));
+    }
+    if !source_metadata.is_dir() {
+        return validation("sourcePath");
+    }
+    let skill_id = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| validation::<()>("sourcePath").unwrap_err())?;
+    if validate_skill_id(skill_id).is_err() {
+        return validation("sourcePath");
+    }
+    let manifest_path = source.join(SKILL_MANIFEST_FILE);
+    let manifest_metadata = fs::symlink_metadata(&manifest_path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            validation::<()>("manifest").unwrap_err()
+        } else {
+            anyhow::Error::new(error).context("inspect Skill import manifest")
+        }
+    })?;
+    if !manifest_metadata.is_file()
+        || is_link_like(&manifest_metadata)
+        || manifest_metadata.len() > MAX_MANIFEST_BYTES
+    {
+        return validation("manifest");
+    }
+    let canonical_manifest =
+        fs::canonicalize(&manifest_path).context("canonicalize Skill import manifest")?;
+    if canonical_manifest.strip_prefix(&source).is_err() {
+        return validation("sourcePath");
+    }
+    let bytes = read_bounded_manifest(&canonical_manifest, &manifest_metadata)
+        .ok_or_else(|| validation::<Vec<u8>>("manifest").unwrap_err())?;
+    Ok((skill_id.to_owned(), bytes))
+}
+
+fn render_canonical_manifest(input: &SkillLibraryCreateInput) -> Result<Vec<u8>> {
+    let mut manifest = String::with_capacity(input.markdown.len() + 256);
+    manifest.push_str("---\nname: \"");
+    manifest.push_str(&input.name);
+    manifest.push_str("\"\ndescription: \"");
+    manifest.push_str(&input.description);
+    manifest.push_str("\"\nversion: \"");
+    manifest.push_str(&input.version);
+    manifest.push_str("\"\ntags: [");
+    for (index, tag) in input.tags.iter().enumerate() {
+        if index > 0 {
+            manifest.push_str(", ");
+        }
+        manifest.push('"');
+        manifest.push_str(tag);
+        manifest.push('"');
+    }
+    manifest.push_str("]\nenabled-by-default: false\n---\n");
+    manifest.push_str(&input.markdown);
+    if manifest.len() as u64 > MAX_MANIFEST_BYTES || parse_manifest(&manifest).is_none() {
+        return validation("manifest");
+    }
+    Ok(manifest.into_bytes())
+}
+
+fn derive_validation_diagnostics(markdown: &str) -> Vec<SkillValidationDiagnostic> {
+    let normalized = markdown.replace("\r\n", "\n");
+    let lines = normalized.lines().map(str::trim).collect::<Vec<_>>();
+    let heading_index = lines.iter().position(is_top_level_heading);
+    let mut diagnostics = Vec::new();
+    if heading_index.is_none() {
+        diagnostics.push(SkillValidationDiagnostic {
+            severity: "error".to_owned(),
+            code: "missing-heading".to_owned(),
+            message: VALIDATION_MISSING_HEADING_MESSAGE.to_owned(),
+        });
+    }
+    let has_instructions = heading_index.is_some_and(|index| {
+        lines[index + 1..]
+            .iter()
+            .any(|line| !line.is_empty() && !line.starts_with("<!--") && !line.starts_with('#'))
+    });
+    if !has_instructions {
+        diagnostics.push(SkillValidationDiagnostic {
+            severity: "error".to_owned(),
+            code: "missing-instructions".to_owned(),
+            message: VALIDATION_MISSING_INSTRUCTIONS_MESSAGE.to_owned(),
+        });
+    }
+    if markdown.contains(VALIDATION_FIXTURE_INVALID_MARKER) {
+        diagnostics.push(SkillValidationDiagnostic {
+            severity: "error".to_owned(),
+            code: "fixture-invalid".to_owned(),
+            message: VALIDATION_FIXTURE_INVALID_MESSAGE.to_owned(),
+        });
+    } else if markdown.contains(VALIDATION_FIXTURE_WARNING_MARKER) {
+        diagnostics.push(SkillValidationDiagnostic {
+            severity: "warning".to_owned(),
+            code: "fixture-warning".to_owned(),
+            message: VALIDATION_FIXTURE_WARNING_MESSAGE.to_owned(),
+        });
+    }
+    diagnostics
+}
+
+fn is_top_level_heading(line: &&str) -> bool {
+    let Some(rest) = line.strip_prefix('#') else {
+        return false;
+    };
+    let mut characters = rest.chars();
+    matches!(characters.next(), Some(character) if character.is_whitespace())
+        && characters.any(|character| !character.is_whitespace())
+}
+
+fn validation_status(diagnostics: &[SkillValidationDiagnostic]) -> &'static str {
+    if diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == "error")
+    {
+        "invalid"
+    } else if diagnostics.is_empty() {
+        "valid"
+    } else {
+        "warning"
+    }
+}
+
+fn check_create_preconditions(
+    catalog: &ReconciledCatalog,
+    input: &SkillLibraryCreateInput,
+) -> Result<()> {
+    if catalog.catalog_revision != input.expected_catalog_revision {
+        return validation("expectedCatalogRevision");
+    }
+    if catalog.projected.len() >= MAX_SKILLS {
+        return validation("catalog");
+    }
+    let normalized_name = normalize_name(&input.name);
+    if catalog.projected.iter().any(|entry| {
+        entry.item.id == input.id || normalize_name(&entry.item.name) == normalized_name
+    }) {
+        return validation("id");
+    }
+    Ok(())
+}
+
+fn check_import_preconditions(
+    catalog: &ReconciledCatalog,
+    input: &SkillLibraryImportInput,
+    skill_id: &str,
+    manifest: &SkillManifest,
+) -> Result<()> {
+    if catalog.catalog_revision != input.expected_catalog_revision {
+        return validation("expectedCatalogRevision");
+    }
+    if catalog.projected.len() >= MAX_SKILLS {
+        return validation("catalog");
+    }
+    let normalized_name = normalize_name(&manifest.name);
+    if catalog.projected.iter().any(|entry| {
+        entry.item.id == skill_id || normalize_name(&entry.item.name) == normalized_name
+    }) {
+        return validation("sourcePath");
+    }
+    Ok(())
 }
 
 fn reconcile(
@@ -614,6 +1491,9 @@ fn reconcile(
                 stored.fingerprint = skill.fingerprint.clone();
                 stored.revision += 1;
                 stored.updated_at = now.to_owned();
+                stored.validation_fingerprint = None;
+                stored.validation_status = None;
+                stored.validation_checked_at = None;
                 dirty.insert(skill.id.clone());
             }
             Some(_) => {}
@@ -630,6 +1510,9 @@ fn reconcile(
                         source: "local".to_owned(),
                         installed_at: now.to_owned(),
                         updated_at: now.to_owned(),
+                        validation_fingerprint: None,
+                        validation_status: None,
+                        validation_checked_at: None,
                     },
                 );
                 dirty.insert(skill.id.clone());
@@ -684,7 +1567,8 @@ fn reconcile(
 fn load_entries(transaction: &Transaction<'_>) -> Result<BTreeMap<String, StoredEntry>> {
     let mut statement = transaction
         .prepare(
-            "SELECT skill_id, revision, content_fingerprint, enabled, source, installed_at, updated_at
+            "SELECT skill_id, revision, content_fingerprint, enabled, source, installed_at, updated_at,
+                    validation_fingerprint, validation_status, validation_checked_at
              FROM skill_library_entry_state ORDER BY skill_id ASC",
         )
         .context("prepare Skill state query")?;
@@ -699,6 +1583,9 @@ fn load_entries(transaction: &Transaction<'_>) -> Result<BTreeMap<String, Stored
                     source: row.get(4)?,
                     installed_at: row.get(5)?,
                     updated_at: row.get(6)?,
+                    validation_fingerprint: row.get(7)?,
+                    validation_status: row.get(8)?,
+                    validation_checked_at: row.get(9)?,
                 },
             ))
         })
@@ -712,15 +1599,19 @@ fn persist_entry(transaction: &Transaction<'_>, skill_id: &str, entry: &StoredEn
     transaction
         .execute(
             "INSERT INTO skill_library_entry_state (
-                skill_id, revision, content_fingerprint, enabled, source, installed_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                skill_id, revision, content_fingerprint, enabled, source, installed_at, updated_at,
+                validation_fingerprint, validation_status, validation_checked_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(skill_id) DO UPDATE SET
                 revision = excluded.revision,
                 content_fingerprint = excluded.content_fingerprint,
                 enabled = excluded.enabled,
                 source = excluded.source,
                 installed_at = excluded.installed_at,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at,
+                validation_fingerprint = excluded.validation_fingerprint,
+                validation_status = excluded.validation_status,
+                validation_checked_at = excluded.validation_checked_at",
             params![
                 skill_id,
                 entry.revision,
@@ -729,6 +1620,9 @@ fn persist_entry(transaction: &Transaction<'_>, skill_id: &str, entry: &StoredEn
                 entry.source,
                 entry.installed_at,
                 entry.updated_at,
+                entry.validation_fingerprint,
+                entry.validation_status,
+                entry.validation_checked_at,
             ],
         )
         .context("persist Skill state")?;
@@ -802,7 +1696,7 @@ fn project_entries(
                 .get(&skill.id)
                 .cloned()
                 .unwrap_or_else(|| invalid_display_name(&skill.id));
-            let (description, version, tags, dependencies, health, health_detail) =
+            let (description, version, tags, dependencies, mut health, mut health_detail) =
                 match &skill.manifest {
                     None => (
                         INVALID_DESCRIPTION.to_owned(),
@@ -832,6 +1726,35 @@ fn project_entries(
                         )
                     }
                 };
+            if health == "ready"
+                && stored.validation_fingerprint.as_deref() == Some(skill.fingerprint.as_str())
+            {
+                match stored.validation_status.as_deref() {
+                    Some("warning") => {
+                        health = "needs-attention";
+                        health_detail = Some(VALIDATION_WARNING_DETAIL.to_owned());
+                    }
+                    Some("invalid") => {
+                        health = "invalid";
+                        health_detail = Some(VALIDATION_INVALID_DETAIL.to_owned());
+                    }
+                    Some("valid") | None => {}
+                    Some(_) => {
+                        health = "invalid";
+                        health_detail = Some(VALIDATION_INVALID_DETAIL.to_owned());
+                    }
+                }
+            }
+            let checked_at =
+                if stored.validation_fingerprint.as_deref() == Some(skill.fingerprint.as_str()) {
+                    stored
+                        .validation_checked_at
+                        .as_ref()
+                        .unwrap_or(&stored.updated_at)
+                        .clone()
+                } else {
+                    stored.updated_at.clone()
+                };
             Some(ProjectedEntry {
                 item: SkillLibraryItem {
                     id: skill.id.clone(),
@@ -848,7 +1771,7 @@ fn project_entries(
                     tags,
                     installed_at: stored.installed_at.clone(),
                     updated_at: stored.updated_at.clone(),
-                    checked_at: stored.updated_at.clone(),
+                    checked_at,
                 },
                 dependencies,
             })
@@ -885,7 +1808,10 @@ fn derive_facts(scanned: &[ScannedSkill], entries: &BTreeMap<String, StoredEntry
         .map(|(id, entry)| (id.clone(), entry.enabled))
         .collect::<HashMap<_, _>>();
     for skill in scanned {
-        if skill.manifest.is_none() || duplicates.contains(&skill.id) || cycles.contains(&skill.id)
+        if skill.manifest.is_none()
+            || duplicates.contains(&skill.id)
+            || cycles.contains(&skill.id)
+            || entries.get(&skill.id).is_some_and(validation_is_invalid)
         {
             enabled.insert(skill.id.clone(), false);
         }
@@ -920,6 +1846,11 @@ fn derive_facts(scanned: &[ScannedSkill], entries: &BTreeMap<String, StoredEntry
         cycles,
         enabled,
     }
+}
+
+fn validation_is_invalid(entry: &StoredEntry) -> bool {
+    entry.validation_fingerprint.as_deref() == Some(entry.fingerprint.as_str())
+        && entry.validation_status.as_deref() == Some("invalid")
 }
 
 fn dependency_usable(
@@ -1013,9 +1944,9 @@ fn tauri_capabilities() -> SkillLibraryCapabilities {
         filesystem_access: "app-owned-read-write",
         package_execution: "disabled",
         network_access: "disabled",
-        authoring: "unavailable",
-        validation: "unavailable",
-        packaging: "unavailable",
+        authoring: "filesystem",
+        validation: "filesystem",
+        packaging: "filesystem-artifact",
         stage_binding: "unavailable",
         scope: "application",
     }
@@ -1030,34 +1961,90 @@ fn source_str(source: &str) -> &'static str {
     }
 }
 
-/// Reads the manifest Markdown content for preview, returning `None` if the
-/// file is missing, linked, oversized, unreadable, non-UTF-8, or has an
-/// unparseable frontmatter. The preview is metadata-only: no execution, no
-/// path leakage.
-fn read_manifest_markdown(manifest_path: &Path) -> Option<String> {
-    let metadata = fs::symlink_metadata(manifest_path).ok()?;
-    if !metadata.is_file() || is_link_like(&metadata) {
-        return None;
-    }
-    if metadata.len() > MAX_MANIFEST_BYTES {
-        return None;
-    }
-    let canonical = fs::canonicalize(manifest_path).ok()?;
-    let bytes = read_bounded_manifest(&canonical, &metadata)?;
-    let text = std::str::from_utf8(&bytes).ok()?;
-    // Only return markdown if the manifest frontmatter is valid; a broken
-    // manifest is already projected as health=invalid and the preview should
-    // not expose raw unparseable content.
-    if parse_manifest(text).is_some() {
-        Some(text.to_owned())
-    } else {
-        None
-    }
-}
-
 fn validate_preview_input(input: &SkillLibraryPreviewInput) -> Result<()> {
     if validate_skill_id(&input.skill_id).is_err() {
         return validation("skillId");
+    }
+    if input.expected_skill_revision < 1 {
+        return validation("expectedSkillRevision");
+    }
+    Ok(())
+}
+
+fn validate_create_input(input: &SkillLibraryCreateInput) -> Result<()> {
+    if input.action != "create" {
+        return validation("action");
+    }
+    if input.expected_catalog_revision < 1 {
+        return validation("expectedCatalogRevision");
+    }
+    if validate_skill_id(&input.id).is_err() {
+        return validation("id");
+    }
+    validate_frontmatter_scalar(&input.name, MAX_NAME_LENGTH, "name")?;
+    validate_frontmatter_scalar(&input.description, MAX_DESCRIPTION_LENGTH, "description")?;
+    validate_frontmatter_scalar(&input.version, MAX_VERSION_LENGTH, "version")?;
+    if !is_semantic_version(&input.version) {
+        return validation("version");
+    }
+    if input.tags.is_empty() || input.tags.len() > MAX_TAGS {
+        return validation("tags");
+    }
+    let mut normalized_tags = HashSet::new();
+    for tag in &input.tags {
+        validate_frontmatter_scalar(tag, MAX_TAG_LENGTH, "tags")?;
+        if tag.contains(',') || !normalized_tags.insert(normalize_name(tag)) {
+            return validation("tags");
+        }
+    }
+    if utf16_len(&input.markdown) < 24
+        || utf16_len(&input.markdown) > MAX_MANIFEST_BYTES as usize
+        || input.markdown != input.markdown.trim()
+        || input.markdown.contains('\0')
+    {
+        return validation("markdown");
+    }
+    Ok(())
+}
+
+fn validate_validation_input(input: &SkillLibraryValidationInput) -> Result<()> {
+    if input.action != "validate" {
+        return validation("action");
+    }
+    if validate_skill_id(&input.skill_id).is_err() {
+        return validation("skillId");
+    }
+    if input.expected_skill_revision < 1 {
+        return validation("expectedSkillRevision");
+    }
+    Ok(())
+}
+
+fn validate_package_input(input: &SkillLibraryPackageInput) -> Result<()> {
+    if input.action != "package" {
+        return validation("action");
+    }
+    if validate_skill_id(&input.skill_id).is_err() {
+        return validation("skillId");
+    }
+    if input.expected_skill_revision < 1 {
+        return validation("expectedSkillRevision");
+    }
+    if input.expected_preview_revision < 1 {
+        return validation("expectedPreviewRevision");
+    }
+    Ok(())
+}
+
+fn validate_delete_input(input: &SkillLibraryDeleteInput) -> Result<()> {
+    if input.action != "delete" {
+        return validation("action");
+    }
+    if validate_skill_id(&input.skill_id).is_err() {
+        return validation("skillId");
+    }
+    if input.expected_catalog_revision < 1 {
+        return validation("expectedCatalogRevision");
     }
     if input.expected_skill_revision < 1 {
         return validation("expectedSkillRevision");
@@ -1073,10 +2060,45 @@ fn validate_import_input(input: &SkillLibraryImportInput) -> Result<()> {
         return validation("expectedCatalogRevision");
     }
     let path = &input.source_path;
-    if path.is_empty() || path.len() > 1024 || path != path.trim() || path.contains('\0') {
+    if path.is_empty() || utf16_len(path) > 1024 || path != path.trim() || path.contains('\0') {
         return validation("sourcePath");
     }
     Ok(())
+}
+
+fn validate_frontmatter_scalar(value: &str, max_length: usize, field: &'static str) -> Result<()> {
+    if value.is_empty()
+        || value != value.trim()
+        || utf16_len(value) > max_length
+        || value.contains(['\0', '\n', '\r', '"', '\\'])
+    {
+        return validation(field);
+    }
+    Ok(())
+}
+
+fn is_semantic_version(value: &str) -> bool {
+    let (numeric, prerelease) = match value.split_once('-') {
+        Some((numeric, prerelease)) => (numeric, Some(prerelease)),
+        None => (value, None),
+    };
+    let numeric_parts = numeric.split('.').collect::<Vec<_>>();
+    if numeric_parts.len() != 3
+        || numeric_parts.iter().any(|part| {
+            part.is_empty() || !part.chars().all(|character| character.is_ascii_digit())
+        })
+    {
+        return false;
+    }
+    match prerelease {
+        None => true,
+        Some(value) => {
+            !value.is_empty()
+                && value.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '.' | '-')
+                })
+        }
+    }
 }
 
 fn invalid_display_name(id: &str) -> String {
@@ -1368,8 +2390,10 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{
-        normalize_name, parse_manifest, validate_skill_id, SkillLibraryEnablementInput,
-        SkillLibraryItem, SkillLibrarySnapshot, SkillLibraryStore, MAX_MANIFEST_BYTES, MAX_SKILLS,
+        normalize_name, parse_manifest, validate_skill_id, SkillLibraryCreateInput,
+        SkillLibraryDeleteInput, SkillLibraryEnablementInput, SkillLibraryItem,
+        SkillLibraryPackageInput, SkillLibrarySnapshot, SkillLibraryStore,
+        SkillLibraryValidationInput, MAX_MANIFEST_BYTES, MAX_SKILLS,
     };
     use crate::{db::AppDatabase, services::error::ServiceError};
 
@@ -1986,6 +3010,10 @@ mod tests {
             self.data_dir.join("skills")
         }
 
+        fn packages_dir(&self) -> PathBuf {
+            self.data_dir.join("skill-packages")
+        }
+
         fn write_skill(&self, id: &str, content: &str) -> Result<()> {
             let directory = self.skills_dir().join(id);
             fs::create_dir_all(&directory)?;
@@ -2046,6 +3074,89 @@ mod tests {
                     source_path: source_path.to_owned(),
                 },
             )
+        }
+
+        fn create_skill(
+            &self,
+            catalog_revision: i64,
+            id: &str,
+            name: &str,
+            description: &str,
+            markdown: &str,
+        ) -> Result<super::SkillLibraryCreateResult> {
+            self.store.create_skill(
+                &self.db,
+                SkillLibraryCreateInput {
+                    action: "create".to_owned(),
+                    expected_catalog_revision: catalog_revision,
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    description: description.to_owned(),
+                    version: "1.0.0".to_owned(),
+                    tags: vec!["local".to_owned()],
+                    markdown: markdown.to_owned(),
+                },
+            )
+        }
+
+        fn validate_skill(
+            &self,
+            id: &str,
+            revision: i64,
+        ) -> Result<super::SkillLibraryValidationResult> {
+            self.store.validate_skill(
+                &self.db,
+                SkillLibraryValidationInput {
+                    action: "validate".to_owned(),
+                    skill_id: id.to_owned(),
+                    expected_skill_revision: revision,
+                },
+            )
+        }
+
+        fn package_skill(&self, id: &str, revision: i64) -> Result<super::SkillPackageArtifact> {
+            self.store.package_skill(
+                &self.db,
+                SkillLibraryPackageInput {
+                    action: "package".to_owned(),
+                    skill_id: id.to_owned(),
+                    expected_skill_revision: revision,
+                    expected_preview_revision: revision,
+                },
+            )
+        }
+
+        fn delete_skill(
+            &self,
+            id: &str,
+            catalog_revision: i64,
+            skill_revision: i64,
+        ) -> Result<super::SkillLibraryDeleteResult> {
+            self.store.delete_skill(
+                &self.db,
+                SkillLibraryDeleteInput {
+                    action: "delete".to_owned(),
+                    skill_id: id.to_owned(),
+                    expected_catalog_revision: catalog_revision,
+                    expected_skill_revision: skill_revision,
+                },
+            )
+        }
+
+        fn validation_state(
+            &self,
+            id: &str,
+        ) -> Result<(Option<String>, Option<String>, Option<String>)> {
+            self.db.with_config(|connection| {
+                connection
+                    .query_row(
+                        "SELECT validation_fingerprint, validation_status, validation_checked_at
+                         FROM skill_library_entry_state WHERE skill_id = ?1",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .map_err(Into::into)
+            })
         }
 
         fn entry_rows(&self) -> Result<Vec<EntryRow>> {
@@ -2412,6 +3523,301 @@ mod tests {
 
         let preview = fixture.load_preview(&result.skill.id, result.skill.revision)?;
         assert_eq!(preview.markdown.as_deref(), Some(manifest));
+        Ok(())
+    }
+
+    #[test]
+    fn create_skill_publishes_canonical_manifest_but_returns_authored_body() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let snapshot = fixture.load()?;
+        let authored = "# Created Skill\nUse the supplied instructions exactly.";
+
+        let result = fixture.create_skill(
+            snapshot.catalog_revision,
+            "created-skill",
+            "Created Skill",
+            "A locally authored Skill.",
+            authored,
+        )?;
+        assert_eq!(result.catalog_revision, snapshot.catalog_revision + 1);
+        assert_eq!(result.skill.id, "created-skill");
+        assert_eq!(result.skill.revision, 1);
+        assert_eq!(result.skill.source, "local");
+        assert!(!result.skill.enabled);
+        assert_eq!(result.preview.markdown.as_deref(), Some(authored));
+
+        let persisted = fixture.load_preview(&result.skill.id, result.skill.revision)?;
+        let canonical = persisted
+            .markdown
+            .expect("created manifest must be previewable");
+        assert_ne!(canonical, authored);
+        assert!(canonical.starts_with("---\nname: \"Created Skill\"\n"));
+        assert!(canonical.contains("enabled-by-default: false\n---\n# Created Skill"));
+        assert!(parse_manifest(&canonical).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn create_skill_rejects_stale_colliding_capacity_and_unsafe_scalars_without_publication(
+    ) -> Result<()> {
+        let fixture = Fixture::new()?;
+        let snapshot = fixture.load()?;
+        let authored = "# Valid heading\nInstructions remain safely bounded.";
+        assert_validation(
+            fixture
+                .create_skill(
+                    snapshot.catalog_revision + 1,
+                    "stale-skill",
+                    "Stale Skill",
+                    "Must not be created.",
+                    authored,
+                )
+                .expect_err("stale catalog must block create"),
+            "expectedCatalogRevision",
+        );
+        assert!(!fixture.skills_dir().join("stale-skill").exists());
+
+        let unsafe_result = fixture.store.create_skill(
+            &fixture.db,
+            SkillLibraryCreateInput {
+                action: "create".to_owned(),
+                expected_catalog_revision: snapshot.catalog_revision,
+                id: "unsafe-skill".to_owned(),
+                name: "Unsafe \" Skill".to_owned(),
+                description: "Cannot round-trip through strict frontmatter.".to_owned(),
+                version: "1.0.0".to_owned(),
+                tags: vec!["local".to_owned()],
+                markdown: authored.to_owned(),
+            },
+        );
+        assert_validation(
+            unsafe_result.expect_err("unsafe scalar must be rejected"),
+            "name",
+        );
+        assert!(!fixture.skills_dir().join("unsafe-skill").exists());
+
+        fixture.write_skill("existing-skill", BASE_MANIFEST)?;
+        let current = fixture.load()?;
+        assert_validation(
+            fixture
+                .create_skill(
+                    current.catalog_revision,
+                    "existing-skill",
+                    "Different Name",
+                    "An identifier collision.",
+                    authored,
+                )
+                .expect_err("identifier collision must block create"),
+            "id",
+        );
+
+        for index in 0..(MAX_SKILLS - 1) {
+            fixture.write_skill(
+                &format!("capacity-{index:03}"),
+                &format!(
+                    "---\nname: Capacity {index:03}\ndescription: Capacity entry.\n---\n# Heading\nBody.\n"
+                ),
+            )?;
+        }
+        let full = fixture.load()?;
+        assert_eq!(full.skills.len(), MAX_SKILLS);
+        assert_validation(
+            fixture
+                .create_skill(
+                    full.catalog_revision,
+                    "overflow-skill",
+                    "Overflow Skill",
+                    "Must not exceed capacity.",
+                    authored,
+                )
+                .expect_err("capacity must block create"),
+            "catalog",
+        );
+        assert!(!fixture.skills_dir().join("overflow-skill").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn validation_persists_invalid_state_and_clears_it_after_content_change() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let snapshot = fixture.load()?;
+        let created = fixture.create_skill(
+            snapshot.catalog_revision,
+            "checked-skill",
+            "Checked Skill",
+            "Tracks validation state.",
+            "This body deliberately omits a Markdown heading and has instructions.",
+        )?;
+        let invalid = fixture.validate_skill(&created.skill.id, created.skill.revision)?;
+        assert_eq!(invalid.catalog_revision, created.catalog_revision);
+        assert_eq!(invalid.report.status, "invalid");
+        assert_eq!(invalid.skill.revision, created.skill.revision + 1);
+        assert_eq!(invalid.skill.health, "invalid");
+        assert!(!invalid.skill.enabled);
+        assert_eq!(invalid.report.checked_at, invalid.skill.checked_at);
+        assert_eq!(
+            invalid
+                .report
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code.as_str())
+                .collect::<Vec<_>>(),
+            ["missing-heading", "missing-instructions"]
+        );
+        let persisted_state = fixture.validation_state("checked-skill")?;
+        assert!(persisted_state.0.is_some());
+        assert_eq!(persisted_state.1.as_deref(), Some("invalid"));
+        assert_eq!(
+            persisted_state.2.as_deref(),
+            Some(invalid.report.checked_at.as_str())
+        );
+
+        let data_dir = fixture.data_dir.clone();
+        drop(fixture);
+        let db = AppDatabase::open_at(data_dir.clone())?;
+        let store = SkillLibraryStore::new(&data_dir);
+        store.initialize()?;
+        let reloaded = store.load(&db)?;
+        assert_contract_valid(&reloaded);
+        let reloaded_skill = skill(&reloaded, "checked-skill");
+        assert_eq!(reloaded_skill.health, "invalid");
+        assert_eq!(reloaded_skill.revision, invalid.skill.revision);
+
+        fs::write(
+            data_dir.join("skills/checked-skill/SKILL.md"),
+            "---\nname: Checked Skill\ndescription: Tracks validation state.\nversion: 1.0.0\ntags: [local]\nenabled-by-default: false\n---\n# Checked\nUse bounded instructions.\n",
+        )?;
+        let reset = store.load(&db)?;
+        assert_contract_valid(&reset);
+        let reset_skill = skill(&reset, "checked-skill");
+        assert_eq!(reset_skill.health, "ready");
+        assert_eq!(reset_skill.revision, invalid.skill.revision + 1);
+        let cleared: (Option<String>, Option<String>, Option<String>) =
+            db.with_config(|connection| {
+                connection
+                    .query_row(
+                        "SELECT validation_fingerprint, validation_status, validation_checked_at
+                     FROM skill_library_entry_state WHERE skill_id = 'checked-skill'",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .map_err(Into::into)
+            })?;
+        assert_eq!(cleared, (None, None, None));
+        Ok(())
+    }
+
+    #[test]
+    fn package_artifact_survives_delete_and_can_be_reimported() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let snapshot = fixture.load()?;
+        let created = fixture.create_skill(
+            snapshot.catalog_revision,
+            "packaged-skill",
+            "Packaged Skill",
+            "Can be stored as a local package.",
+            "# Package Skill\nUse this self-contained package safely.",
+        )?;
+        let artifact = fixture.package_skill(&created.skill.id, created.skill.revision)?;
+        assert_eq!(artifact.format, "local-skill-directory");
+        assert_eq!(artifact.entry_count, 1);
+        assert_eq!(artifact.skill_revision, created.skill.revision);
+        assert_eq!(artifact.preview_revision, created.skill.revision);
+        assert_eq!(artifact.checksum.len(), 16);
+        let serialized = serde_json::to_string(&artifact)?;
+        assert!(!serialized.contains("skill-packages"));
+        assert!(!serialized.contains(fixture.data_dir.to_string_lossy().as_ref()));
+
+        let package_source = fixture
+            .packages_dir()
+            .join(&artifact.artifact_id)
+            .join(&artifact.skill_id);
+        assert!(package_source.join("SKILL.md").is_file());
+        let deleted = fixture.delete_skill(
+            &created.skill.id,
+            created.catalog_revision,
+            created.skill.revision,
+        )?;
+        assert_eq!(deleted.catalog_revision, created.catalog_revision + 1);
+        assert!(package_source.join("SKILL.md").is_file());
+        assert!(!fixture.skills_dir().join("packaged-skill").exists());
+
+        let imported =
+            fixture.import_skill(&package_source.to_string_lossy(), deleted.catalog_revision)?;
+        assert_eq!(imported.skill.id, "packaged-skill");
+        assert_eq!(imported.skill.source, "imported");
+        assert!(fixture
+            .skills_dir()
+            .join("packaged-skill/SKILL.md")
+            .is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn delete_checks_stale_revisions_real_dependencies_and_protected_source() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write_skill("base-skill", BASE_MANIFEST)?;
+        fixture.write_skill(
+            "dependent-skill",
+            "---\nname: Dependent Skill\ndescription: References the base.\ndependencies: [base-skill]\n---\n# Dependent\nInstructions.\n",
+        )?;
+        let snapshot = fixture.load()?;
+        let base = skill(&snapshot, "base-skill").clone();
+        let dependent = skill(&snapshot, "dependent-skill").clone();
+        assert_validation(
+            fixture
+                .delete_skill(&base.id, snapshot.catalog_revision, base.revision + 1)
+                .expect_err("stale delete revision must fail"),
+            "expectedSkillRevision",
+        );
+        assert_validation(
+            fixture
+                .delete_skill(&base.id, snapshot.catalog_revision, base.revision)
+                .expect_err("disabled dependent still blocks deletion"),
+            "dependency",
+        );
+        let deleted_dependent =
+            fixture.delete_skill(&dependent.id, snapshot.catalog_revision, dependent.revision)?;
+        let after_dependent = fixture.load()?;
+        let base_after = skill(&after_dependent, "base-skill").clone();
+        fixture.db.with_config_mut(|connection| {
+            connection.execute(
+                "UPDATE skill_library_entry_state SET source = 'builtin' WHERE skill_id = 'base-skill'",
+                [],
+            )?;
+            Ok(())
+        })?;
+        assert_validation(
+            fixture
+                .delete_skill(
+                    &base_after.id,
+                    deleted_dependent.catalog_revision,
+                    base_after.revision,
+                )
+                .expect_err("protected source must not be deleted"),
+            "source",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn import_skill_rechecks_the_catalog_revision_before_publication() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let snapshot = fixture.load()?;
+        let source = fixture.root.path().join("stale-import");
+        fs::create_dir_all(&source)?;
+        fs::write(
+            source.join("SKILL.md"),
+            "---\nname: Stale Import\ndescription: Must see catalog change.\n---\n# Import\nInstructions.\n",
+        )?;
+        fixture.write_skill("external-change", BASE_MANIFEST)?;
+        assert_validation(
+            fixture
+                .import_skill(&source.to_string_lossy(), snapshot.catalog_revision)
+                .expect_err("import must reject a stale catalog revision"),
+            "expectedCatalogRevision",
+        );
+        assert!(!fixture.skills_dir().join("stale-import").exists());
         Ok(())
     }
 }

@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend completed-slice quality requirements."}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Audit filesystem, capability, and redaction behavior."}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "Audit migration/upgrade/recovery evidence."}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Audit desktop, browser, and per-feature rollback composition."}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Audit runtime mapper validation and strict TypeScript boundaries."}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Audit UI truthfulness, colocated tests, and guard compliance."}
