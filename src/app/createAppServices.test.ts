@@ -1343,6 +1343,36 @@ describe('createAppServices', () => {
     expect(diff.additions).toBeGreaterThan(0);
   });
 
+  it('coexists the four real provider/agent/delegation/skill Tauri routes without leaking Mock store state', async () => {
+    vi.stubGlobal('isTauri', true);
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const services = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri', agentCatalog: 'tauri', delegation: 'tauri', skillLibrary: 'tauri' },
+      platform: 'tauri',
+    }, runtime);
+
+    // Each Tauri route instantiates its own adapter; none is a Mock hybrid.
+    expect(services.providerModelSettings).toBeInstanceOf(TauriProviderModelSettingsService);
+    expect(services.agentCatalog).toBeInstanceOf(TauriAgentCatalogService);
+    expect(services.delegation).toBeInstanceOf(TauriDelegationService);
+    expect(services.delegation).not.toBe(services.agentCatalog);
+    expect(services.skillLibrary).toBeInstanceOf(TauriSkillLibraryService);
+
+    // The real Skill route advertises filesystem authoring but no stage binding;
+    // the Mock Stage/ClawHub stores are never hydrated into it.
+    expect(services.skillLibrary.getCapabilities()).toMatchObject({
+      adapter: 'tauri',
+      authoring: 'filesystem',
+      validation: 'filesystem',
+      packaging: 'filesystem-artifact',
+      stageBinding: 'unavailable',
+    });
+    expect(services.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
+    expect(services.clawHub).toBeInstanceOf(MockClawHubService);
+  });
+
   it('records Mock Pipeline Apply without changing Files, documents, Git, or review state', async () => {
     const services = createAppServices({
       dataSource: 'mock',

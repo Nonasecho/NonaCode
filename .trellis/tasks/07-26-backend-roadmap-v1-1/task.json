@@ -19,7 +19,8 @@
   "pr_url": null,
   "subtasks": [],
   "children": [
-    "07-28-skill-authoring-and-packaging"
+    "07-28-skill-authoring-and-packaging",
+    "07-29-provider-agent-skill-integration-gate"
   ],
   "parent": null,
   "relatedFiles": [],

@@ -306,6 +306,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **覆盖**：Tasks 2.1.1-2.3.3。
 **依赖**：Task 2.2.1, Task 2.3.3
 **验收**：provider -> agent -> skill workflow fixture 通过；各 feature 可独立回退。
+**状态**：已完成（2026-07-29）
 **估时**：S (1-2 人日)
 
 ## Phase 3: Memory
@@ -726,4 +727,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2 和 2.3.3 已完成。下一个实施任务是 **Task 2.4.1 Provider Agent Skill Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3 和 2.4.1 已完成。下一个实施任务是 **Task 3.1.1 Memory Browser And Mutation Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
