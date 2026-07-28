@@ -18,7 +18,7 @@
 - [x] 9. Update owning specs, roadmap counts/status/next pointer, and task research with actual behavior and validation evidence.
 - [x] 10. Run all frontend/Rust/security/hardcoding/verifier/Trellis/whitespace gates and a real Tauri smoke where the host permits it.
 - [x] 11. Dispatch independent read-only reviews for mutation parity, schema/recovery, IPC privacy, routing, and documentation; address findings and rerun affected gates.
-- [ ] 12. Stage only task-owned files, create one feature work commit, fast-forward local `master`, do not push, then archive/journal through Trellis bookkeeping.
+- [x] 12. Stage only task-owned files, create one feature work commit, fast-forward local `master`, do not push, then archive/journal through Trellis bookkeeping.
 
 ## Focused Validation
 

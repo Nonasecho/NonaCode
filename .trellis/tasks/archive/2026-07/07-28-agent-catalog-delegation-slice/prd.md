@@ -73,7 +73,7 @@ Make `AgentCatalogService` and `DelegationService` usable through the real Tauri
 - [x] Agent UI distinguishes config persistence from session-only Mock state while still declaring simulated delegation and unavailable execution.
 - [x] Recovery evidence reaches the new config version and validates representative Agent state after fresh-target restore; no down migration is claimed.
 - [x] Roadmap/spec/Trellis evidence is current, an independent review finds no unresolved blocker, and all full-scope gates pass.
-- [ ] One task-owned feature commit is fast-forwarded into local `master` without push or accidental inclusion of the pre-existing Cargo stat-only state.
+- [x] One task-owned feature commit is fast-forwarded into local `master` without push or accidental inclusion of the pre-existing Cargo stat-only state.
 
 ## Out Of Scope
 
