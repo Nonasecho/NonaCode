@@ -49,6 +49,8 @@ describe('runtimeConfig', () => {
       expect(config.features.chatTranscript).toBe('mock');
       expect(config.features.historySearch).toBe('mock');
       expect(config.features.providerModelSettings).toBe('mock');
+      expect(config.features.agentCatalog).toBe('mock');
+      expect(config.features.delegation).toBe('mock');
       expect(config.platform).toBe('mock');
     });
 
@@ -65,6 +67,8 @@ describe('runtimeConfig', () => {
       expect(config.features.chatTranscript).toBe('tauri');
       expect(config.features.historySearch).toBe('tauri');
       expect(config.features.providerModelSettings).toBe('tauri');
+      expect(config.features.agentCatalog).toBe('tauri');
+      expect(config.features.delegation).toBe('tauri');
       expect(config.platform).toBe('tauri');
     });
 
@@ -154,6 +158,18 @@ describe('runtimeConfig', () => {
       expect(config.features.historySearch).toBe('tauri');
     });
 
+    it('should allow overriding Agent Catalog and Delegation independently', () => {
+      vi.stubGlobal('isTauri', true);
+
+      const catalogRollback = createDefaultRuntimeConfig({ features: { agentCatalog: 'mock' } });
+      const delegationRollback = createDefaultRuntimeConfig({ features: { delegation: 'mock' } });
+
+      expect(catalogRollback.features.agentCatalog).toBe('mock');
+      expect(catalogRollback.features.delegation).toBe('tauri');
+      expect(delegationRollback.features.agentCatalog).toBe('tauri');
+      expect(delegationRollback.features.delegation).toBe('mock');
+    });
+
     it('keeps RUNTIME_FEATURE_KEYS consistent with the generated features keys', () => {
       const config = createDefaultRuntimeConfig();
 
@@ -172,13 +188,13 @@ describe('runtimeConfig', () => {
     it('should return a config with all fields for a full override', () => {
       const config = createDefaultRuntimeConfig({
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock' },
         platform: 'mock',
       });
 
       const expected: RuntimeConfig = {
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock' },
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock' },
         platform: 'mock',
       };
 

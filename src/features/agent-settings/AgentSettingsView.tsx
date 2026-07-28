@@ -152,6 +152,11 @@ export function AgentSettingsView({
   }, [delegationRouteId, onClearDelegation, testableRoutes]);
 
   const busy = loading || mutationPending || delegationPending;
+  const configPersistence = snapshot?.capabilities.persistence === 'config';
+  const persistenceBadge = configPersistence ? '配置数据库持久化' : '当前会话';
+  const persistenceDescription = configPersistence
+    ? '模板与路由保存在配置数据库；委派仍为模拟，不会运行 Agent、调用 Model 或写入工作空间。'
+    : '模板与路由仅保存在当前会话；委派仍为模拟，不会运行 Agent、调用 Model 或写入工作空间。';
 
   async function submitMutation(input: AgentSettingsMutationInput): Promise<boolean> {
     const validationError = agentSettingsMutationValidationError(input);
@@ -271,9 +276,9 @@ export function AgentSettingsView({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[16px] font-semibold text-slate-900">Agent 与委派</h1>
-            <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">仅 Mock 模拟</span>
+            <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">{persistenceBadge}</span>
           </div>
-          <p className="mt-1 text-[12px] text-slate-500">模板仅保存在当前会话；测试委派不会运行 Agent、调用 Model 或写入工作区。</p>
+          <p className="mt-1 text-[12px] text-slate-500">{persistenceDescription}</p>
         </div>
         <button type="button" className="icon-button" aria-label="刷新 Agent 设置" onClick={onRefresh} disabled={busy}>
           <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
@@ -370,7 +375,7 @@ export function AgentSettingsView({
             </section>
 
             <section className="border-b border-slate-200 p-5 lg:p-6" aria-label="委派路由">
-              <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">委派路由</h2><p className="mt-1 text-[11px] text-slate-500">路由只描述 Mock 交接关系，不启动后台任务。</p></div><button type="button" className="settings-secondary-button" onClick={beginCreateRoute} disabled={busy || orchestrators.length === 0 || subagents.length === 0}><Plus size={14} />添加路由</button></div>
+              <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">委派路由</h2><p className="mt-1 text-[11px] text-slate-500">路由只描述委派关系；测试仅验证配置，不启动后台任务。</p></div><button type="button" className="settings-secondary-button" onClick={beginCreateRoute} disabled={busy || orchestrators.length === 0 || subagents.length === 0}><Plus size={14} />添加路由</button></div>
               {snapshot.routes.length === 0 ? <div className="mt-4 border-t border-dashed border-slate-200 py-8 text-center text-[12px] text-slate-400">当前没有委派路由。</div> : <div className="mt-4 space-y-2">{snapshot.routes.map((route) => <DelegationRouteRow key={route.id} route={route} snapshot={snapshot} busy={busy} confirmingDelete={confirmRouteDeleteId === route.id} onEdit={() => beginEditRoute(route)} onToggle={() => toggleRoute(route)} onRemove={() => removeRoute(route.id)} />)}</div>}
               {routeEditor ? (
                 <form className="mt-4 grid gap-3 border-t border-slate-200 pt-4 lg:grid-cols-2" aria-label={routeEditor === 'create' ? '添加委派路由表单' : '编辑委派路由表单'} onSubmit={handleRouteSave}>
@@ -386,10 +391,10 @@ export function AgentSettingsView({
               ) : null}
             </section>
 
-            <section className="p-5 lg:p-6" aria-label="测试 Mock 委派">
-              <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitFork size={18} /></span><div><h2 className="text-[14px] font-semibold text-slate-900">测试 Mock 委派</h2><p className="mt-1 text-[11px] text-slate-500">生成一条确定性回执；executionOccurred 始终为 false。</p></div></div>
+            <section className="p-5 lg:p-6" aria-label="测试模拟委派">
+              <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitFork size={18} /></span><div><h2 className="text-[14px] font-semibold text-slate-900">测试模拟委派</h2><p className="mt-1 text-[11px] text-slate-500">仅验证路由并生成回执；不会执行 Agent 或 Model，不写入工作空间，executionOccurred 始终为 false。</p></div></div>
               {testableRoutes.length === 0 ? <div className="mt-4 border-t border-dashed border-slate-200 py-7 text-[12px] text-slate-500">没有端点均已启用的可测试路由。</div> : (
-                <form className="mt-4 grid gap-3" aria-label="测试 Mock 委派表单" onSubmit={handleDelegationTest}>
+                <form className="mt-4 grid gap-3" aria-label="测试模拟委派表单" onSubmit={handleDelegationTest}>
                   <Field label="委派路由"><select className="settings-input" value={delegationRouteId} onChange={(event) => { setDelegationRouteId(event.target.value); onClearDelegation(); }} disabled={busy}>{testableRoutes.map((route) => <option key={route.id} value={route.id}>{route.label}</option>)}</select></Field>
                   <Field label="任务摘要"><textarea className="settings-input min-h-[88px] resize-y" value={taskSummary} onChange={(event) => { setTaskSummary(event.target.value); setDelegationFormError(null); onClearDelegation(); }} disabled={busy} /></Field>
                   <div className="flex justify-end"><button type="submit" className="settings-primary-button" disabled={busy || !delegationRouteId || !taskSummary.trim()}>{delegationPending ? <LoaderCircle size={14} className="animate-spin" /> : <ShieldCheck size={14} />}生成模拟回执</button></div>
@@ -437,7 +442,7 @@ function DelegationRouteRow({
 
 function DelegationReceiptView({ receipt }: { receipt: DelegationReceipt }) {
   return (
-    <div className="mt-4 rounded-[7px] border border-emerald-200 bg-emerald-50/60 p-4" role="status" aria-label="Mock 委派回执">
+    <div className="mt-4 rounded-[7px] border border-emerald-200 bg-emerald-50/60 p-4" role="status" aria-label="模拟委派回执">
       <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-[12px] font-semibold text-emerald-800"><BadgeCheck size={16} />模拟委派已验证</div><span className="font-mono text-[10px] text-emerald-700">{receipt.id}</span></div>
       <dl className="mt-3 grid gap-x-5 gap-y-2 text-[11px] sm:grid-cols-2"><ReceiptField label="来源" value={`${receipt.source.displayName} · ${receipt.source.role}`} /><ReceiptField label="目标" value={`${receipt.target.displayName} · ${receipt.target.role}`} /><ReceiptField label="有效 Model" value={`${receipt.effectiveTargetModel.label} · ${receipt.effectiveTargetModel.providerId}`} /><ReceiptField label="执行" value="未发生" /><ReceiptField label="任务摘要" value={receipt.taskSummary} wide /></dl>
     </div>

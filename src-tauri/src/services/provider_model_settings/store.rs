@@ -800,7 +800,7 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
     })
 }
 
-fn load_snapshot(connection: &Connection) -> Result<ProviderModelSettingsSnapshot> {
+pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSettingsSnapshot> {
     let state = connection
         .query_row(
             "SELECT revision, default_model_id

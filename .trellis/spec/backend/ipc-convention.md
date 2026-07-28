@@ -98,6 +98,7 @@ Task 0.3.1 migrated the registered custom Rust commands to `CommandResult<T>` an
 - The envelope never serializes the raw error chain, user path, identifier, SQL, or private payload. Context contains only code-owned operation, field, and resource labels.
 - TypeScript validates structured codes against `APP_ERROR_CODES` and normalizes through `AppError.fromUnknown(..., 'IPC_ERROR')`.
 - Secret-bearing services may preserve the validated code while replacing every message with a code-owned constant and dropping context. Their UI surfaces use a fixed fallback with no displayable error codes.
+- Authored Agent instructions, descriptions, roles, route labels, and delegation task summaries use the same boundary even though they are not credentials: Agent Catalog and Delegation adapters preserve only a validated code, replace message/context, and their `AppShell` surfaces call `safeErrorMessage(..., [])` so backend text cannot re-enter notifications.
 - String errors remain a supported legacy wire format for older backend builds and are normalized to the caller's default code.
 - Never parse arbitrary human-readable strings to recover an error code.
 
@@ -128,5 +129,6 @@ Tauri service transport tests:
 - Structured invoke rejection preserves its valid code/message/context by default; secret-bearing services instead preserve only the code and assert fixed message/context redaction. Legacy string, native transport, and mapper rejection normalize to `IPC_ERROR`.
 - Multi-command call order and failure short-circuit.
 - Unsupported operations do not invoke transport.
+- Authored-content services include poison values from every private field in structured, legacy-string, native, mapper, and hostile-object failures; neither adapter errors nor UI notifications may contain them.
 
 Transport unit tests mock `invoke`; they do not replace a real packaged Tauri smoke test.

@@ -10,7 +10,7 @@ export interface AgentSettingsCapabilities {
   catalog: 'simulated';
   delegation: 'simulated';
   execution: 'unavailable';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
 }
 
 export interface AgentModelOption {
@@ -409,7 +409,7 @@ export function agentSettingsSnapshotValidationError(value: unknown): string | n
     value.capabilities.catalog !== 'simulated'
     || value.capabilities.delegation !== 'simulated'
     || value.capabilities.execution !== 'unavailable'
-    || value.capabilities.persistence !== 'session-only'
+    || (value.capabilities.persistence !== 'session-only' && value.capabilities.persistence !== 'config')
   ) {
     return 'Agent settings capabilities are invalid';
   }

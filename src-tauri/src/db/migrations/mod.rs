@@ -183,6 +183,7 @@ pub fn config_migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("config/001_workspace_catalog.sql")),
         M::up(include_str!("config/002_provider_model_settings.sql")),
+        M::up(include_str!("config/003_agent_settings.sql")),
     ])
 }
 
@@ -624,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn config_migrations_create_workspace_and_provider_model_schema() {
+    fn config_migrations_create_workspace_provider_and_agent_schema() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -636,12 +637,15 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "provider_model_provider"));
         assert!(table_exists(&conn, "provider_model_model"));
         assert!(table_exists(&conn, "provider_model_settings_state"));
+        assert!(table_exists(&conn, "agent_settings_template"));
+        assert!(table_exists(&conn, "agent_settings_route"));
+        assert!(table_exists(&conn, "agent_settings_state"));
 
         let (revision, default_model_id): (i64, String) = conn
             .query_row(
@@ -665,10 +669,40 @@ mod tests {
             .expect("count seeded models");
         assert_eq!(provider_count, 4);
         assert_eq!(model_count, 5);
+        let (agent_revision, default_orchestrator_id): (i64, String) = conn
+            .query_row(
+                "SELECT revision, default_orchestrator_id
+                 FROM agent_settings_state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded agent settings state");
+        let template_ids = conn
+            .prepare("SELECT id FROM agent_settings_template ORDER BY sort_order ASC")
+            .expect("prepare seeded agent template query")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query seeded agent templates")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect seeded agent templates");
+        let route_ids = conn
+            .prepare("SELECT id FROM agent_settings_route ORDER BY sort_order ASC")
+            .expect("prepare seeded delegation route query")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query seeded delegation routes")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect seeded delegation routes");
+        assert_eq!(agent_revision, 1);
+        assert_eq!(default_orchestrator_id, "orchestrator-main");
+        assert_eq!(template_ids.len(), 5);
+        assert_eq!(template_ids[0], "orchestrator-main");
+        assert_eq!(
+            route_ids,
+            ["route-research", "route-implementation", "route-review"]
+        );
     }
 
     #[test]
-    fn config_v1_fixture_upgrades_to_v2_preserving_workspace_rows() {
+    fn config_v1_fixture_upgrades_to_v3_preserving_workspace_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -716,10 +750,118 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
+        assert!(table_exists(&conn, "agent_settings_state"));
+        let (agent_revision, default_orchestrator_id): (i64, String) = conn
+            .query_row(
+                "SELECT revision, default_orchestrator_id
+                 FROM agent_settings_state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read v1-upgraded Agent state");
+        let agent_template_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM agent_settings_template", [], |row| {
+                row.get(0)
+            })
+            .expect("count v1-upgraded Agent templates");
+        let agent_route_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM agent_settings_route", [], |row| {
+                row.get(0)
+            })
+            .expect("count v1-upgraded delegation routes");
+        assert_eq!(agent_revision, 1);
+        assert_eq!(default_orchestrator_id, "orchestrator-main");
+        assert_eq!(agent_template_count, 5);
+        assert_eq!(agent_route_count, 3);
+    }
+
+    #[test]
+    fn config_v2_fixture_upgrades_to_v3_preserving_workspace_and_provider_rows() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 2)
+            .expect("create config v2 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v2', 'Workspace v2', 'fixture-v2', 'fixture-v2-key',
+                       'managed', '2026-07-28T00:00:00Z', '2026-07-28T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v2 workspace");
+        conn.execute(
+            "UPDATE provider_model_provider SET display_name = 'Anthropic preserved'
+             WHERE id = 'anthropic'",
+            [],
+        )
+        .expect("customize config v2 provider row");
+        conn.execute(
+            "UPDATE provider_model_settings_state SET revision = 7 WHERE singleton_id = 1",
+            [],
+        )
+        .expect("customize config v2 provider revision");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v2 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v2'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v2 workspace");
+        let (provider_name, provider_revision): (String, i64) = conn
+            .query_row(
+                "SELECT provider.display_name, state.revision
+                 FROM provider_model_provider provider
+                 CROSS JOIN provider_model_settings_state state
+                 WHERE provider.id = 'anthropic' AND state.singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read preserved provider rows");
+        let agent_template_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM agent_settings_template", [], |row| {
+                row.get(0)
+            })
+            .expect("count seeded agent templates");
+        let (agent_revision, default_orchestrator_id): (i64, String) = conn
+            .query_row(
+                "SELECT revision, default_orchestrator_id
+                 FROM agent_settings_state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded Agent state");
+        let route_ids = conn
+            .prepare("SELECT id FROM agent_settings_route ORDER BY sort_order ASC")
+            .expect("prepare seeded v3 delegation routes")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query seeded v3 delegation routes")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect seeded v3 delegation routes");
+        assert_eq!(version, 3);
+        assert_eq!(workspace_count, 1);
+        assert_eq!(provider_name, "Anthropic preserved");
+        assert_eq!(provider_revision, 7);
+        assert_eq!(agent_template_count, 5);
+        assert_eq!(agent_revision, 1);
+        assert_eq!(default_orchestrator_id, "orchestrator-main");
+        assert_eq!(
+            route_ids,
+            ["route-research", "route-implementation", "route-review"]
+        );
     }
 
     #[test]

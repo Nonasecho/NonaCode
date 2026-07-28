@@ -34,6 +34,30 @@ describe('AgentSettingsView', () => {
     expect(container.querySelectorAll('.overflow-y-auto').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('describes persistence from capabilities while keeping delegation explicitly non-executing', () => {
+    const sessionSnapshot = snapshot();
+    const { rerender } = render(<AgentSettingsView {...props({ snapshot: sessionSnapshot })} />);
+
+    expect(screen.getByText('当前会话')).toBeInTheDocument();
+    expect(screen.getByText(/模板与路由仅保存在当前会话/)).toHaveTextContent('委派仍为模拟');
+    expect(screen.getByRole('heading', { name: '测试模拟委派' })).toBeInTheDocument();
+    expect(screen.getByText(/不会执行 Agent 或 Model/)).toHaveTextContent('executionOccurred 始终为 false');
+
+    const configSnapshot: AgentSettingsSnapshot = {
+      ...snapshot(),
+      capabilities: {
+        catalog: 'simulated',
+        delegation: 'simulated',
+        execution: 'unavailable',
+        persistence: 'config',
+      },
+    };
+    rerender(<AgentSettingsView {...props({ snapshot: configSnapshot })} />);
+
+    expect(screen.getByText('配置数据库持久化')).toBeInTheDocument();
+    expect(screen.getByText(/模板与路由保存在配置数据库/)).toHaveTextContent('不会运行 Agent、调用 Model 或写入工作空间');
+  });
+
   it('submits template update/create and protected custom deletion workflows', async () => {
     const onMutate = vi.fn().mockResolvedValue(true);
     render(<AgentSettingsView {...props({ onMutate })} />);
@@ -120,7 +144,7 @@ describe('AgentSettingsView', () => {
     const onTestDelegation = vi.fn().mockResolvedValue(false);
     const onClearDelegation = vi.fn();
     const { rerender } = render(<AgentSettingsView {...props({ onTestDelegation, onClearDelegation })} />);
-    const form = await screen.findByRole('form', { name: '测试 Mock 委派表单' });
+    const form = await screen.findByRole('form', { name: '测试模拟委派表单' });
     const summary = within(form).getByLabelText('任务摘要') as HTMLTextAreaElement;
     fireEvent.change(summary, { target: { value: 'Inspect the current Agent boundary.' } });
     fireEvent.submit(form);
@@ -143,7 +167,7 @@ describe('AgentSettingsView', () => {
     expect(screen.getByRole('button', { name: '刷新 Agent 设置' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '重试变更' })).toBeDisabled();
     expect(screen.getByText('delegation failed')).toBeInTheDocument();
-    expect(screen.getByRole('status', { name: 'Mock 委派回执' })).toHaveTextContent('未发生');
+    expect(screen.getByRole('status', { name: '模拟委派回执' })).toHaveTextContent('未发生');
   });
 });
 

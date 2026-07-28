@@ -7,10 +7,14 @@ import { TauriConversationCatalogService } from './TauriConversationCatalogServi
 import { TauriChatTranscriptService } from './TauriChatTranscriptService';
 import { TauriHistorySearchService } from './TauriHistorySearchService';
 import { TauriProviderModelSettingsService } from './TauriProviderModelSettingsService';
+import { TauriAgentCatalogService } from './TauriAgentCatalogService';
+import { TauriDelegationService } from './TauriDelegationService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
+import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
+import { projectAgentSettingsSnapshot, type AgentSettingsSnapshot, type DelegationReceipt } from '../domain/agentSettings';
 import {
   conversationListInput,
   conversationScopedInput,
@@ -666,6 +670,266 @@ describe('Tauri service transport boundaries', () => {
     });
     expect(String(legacy)).not.toContain(secret);
   });
+
+  it('maps Agent catalog and Delegation commands with exact camelCase arguments', async () => {
+    const snapshot = createConfigAgentSnapshotPayload();
+    const receipt = createDelegationReceiptPayload(snapshot);
+    const catalog = new TauriAgentCatalogService();
+    const delegation = new TauriDelegationService();
+    const mutation = {
+      action: 'set-route-enabled' as const,
+      expectedRevision: 1,
+      expectedModelCatalogRevision: 1,
+      routeId: 'route-research',
+      enabled: false,
+    };
+    const request = {
+      expectedRevision: 1,
+      expectedModelCatalogRevision: 1,
+      routeId: 'route-research',
+      taskSummary: 'Collect source-backed evidence.',
+    };
+    invokeMock
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce(receipt);
+
+    await expect(catalog.loadCatalog()).resolves.toEqual(snapshot);
+    await expect(catalog.mutateCatalog(mutation)).resolves.toEqual(snapshot);
+    await expect(delegation.testDelegation(request)).resolves.toEqual(receipt);
+
+    expect(invokeMock.mock.calls).toEqual([
+      ['agent_catalog_load'],
+      ['agent_catalog_mutate', { input: mutation }],
+      ['delegation_test', { input: request }],
+    ]);
+  });
+
+  it('projects all nine Agent mutations and Delegation requests onto closed IPC DTOs', async () => {
+    const snapshot = createConfigAgentSnapshotPayload();
+    const receipt = createDelegationReceiptPayload(snapshot);
+    const catalog = new TauriAgentCatalogService();
+    const delegation = new TauriDelegationService();
+    invokeMock.mockResolvedValue(snapshot);
+
+    const common = { expectedRevision: 1, expectedModelCatalogRevision: 1 };
+    const mutations = [
+      {
+        input: {
+          action: 'create-template',
+          ...common,
+          template: {
+            id: 'qa-specialist',
+            kind: 'subagent',
+            enabled: true,
+            displayName: 'QA Specialist',
+            role: 'Checks behavior',
+            description: 'Private description',
+            instructions: 'Private instructions',
+            preferredModelId: 'claude-sonnet',
+            secret: 'nested-must-not-cross-ipc',
+          },
+          retryMetadata: 'must-not-cross-ipc',
+        },
+        expected: {
+          action: 'create-template',
+          ...common,
+          template: {
+            id: 'qa-specialist',
+            kind: 'subagent',
+            enabled: true,
+            displayName: 'QA Specialist',
+            role: 'Checks behavior',
+            description: 'Private description',
+            instructions: 'Private instructions',
+            preferredModelId: 'claude-sonnet',
+          },
+        },
+      },
+      {
+        input: {
+          action: 'update-template',
+          ...common,
+          templateId: 'research-specialist',
+          displayName: 'Research Specialist',
+          role: 'Collects evidence',
+          description: 'Private description',
+          instructions: 'Private instructions',
+          preferredModelId: 'gemini-pro',
+          secret: 'must-not-cross-ipc',
+        },
+        expected: {
+          action: 'update-template',
+          ...common,
+          templateId: 'research-specialist',
+          displayName: 'Research Specialist',
+          role: 'Collects evidence',
+          description: 'Private description',
+          instructions: 'Private instructions',
+          preferredModelId: 'gemini-pro',
+        },
+      },
+      {
+        input: {
+          action: 'set-template-enabled', ...common, templateId: 'research-specialist', enabled: false,
+          secret: 'must-not-cross-ipc',
+        },
+        expected: {
+          action: 'set-template-enabled', ...common, templateId: 'research-specialist', enabled: false,
+        },
+      },
+      {
+        input: {
+          action: 'remove-template', ...common, templateId: 'release-notes-specialist',
+          secret: 'must-not-cross-ipc',
+        },
+        expected: { action: 'remove-template', ...common, templateId: 'release-notes-specialist' },
+      },
+      {
+        input: {
+          action: 'set-default-orchestrator', ...common, templateId: 'orchestrator-main',
+          secret: 'must-not-cross-ipc',
+        },
+        expected: { action: 'set-default-orchestrator', ...common, templateId: 'orchestrator-main' },
+      },
+      {
+        input: {
+          action: 'create-route',
+          ...common,
+          route: {
+            id: 'route-release',
+            label: 'Private route label',
+            enabled: true,
+            sourceAgentId: 'orchestrator-main',
+            targetAgentId: 'release-notes-specialist',
+            triggerPolicy: 'confirm',
+            secret: 'nested-must-not-cross-ipc',
+          },
+          secret: 'must-not-cross-ipc',
+        },
+        expected: {
+          action: 'create-route',
+          ...common,
+          route: {
+            id: 'route-release',
+            label: 'Private route label',
+            enabled: true,
+            sourceAgentId: 'orchestrator-main',
+            targetAgentId: 'release-notes-specialist',
+            triggerPolicy: 'confirm',
+          },
+        },
+      },
+      {
+        input: {
+          action: 'update-route',
+          ...common,
+          routeId: 'route-research',
+          label: 'Private route label',
+          sourceAgentId: 'orchestrator-main',
+          targetAgentId: 'research-specialist',
+          triggerPolicy: 'explicit',
+          secret: 'must-not-cross-ipc',
+        },
+        expected: {
+          action: 'update-route',
+          ...common,
+          routeId: 'route-research',
+          label: 'Private route label',
+          sourceAgentId: 'orchestrator-main',
+          targetAgentId: 'research-specialist',
+          triggerPolicy: 'explicit',
+        },
+      },
+      {
+        input: {
+          action: 'set-route-enabled', ...common, routeId: 'route-research', enabled: false,
+          secret: 'must-not-cross-ipc',
+        },
+        expected: {
+          action: 'set-route-enabled', ...common, routeId: 'route-research', enabled: false,
+        },
+      },
+      {
+        input: {
+          action: 'remove-route', ...common, routeId: 'route-research', secret: 'must-not-cross-ipc',
+        },
+        expected: { action: 'remove-route', ...common, routeId: 'route-research' },
+      },
+    ] as const;
+
+    for (const mutation of mutations) {
+      await catalog.mutateCatalog(mutation.input as never);
+    }
+    invokeMock.mockResolvedValueOnce(receipt);
+    await delegation.testDelegation({
+      ...common,
+      routeId: 'route-research',
+      taskSummary: 'Private task summary',
+      instructions: 'must-not-cross-ipc',
+      secret: 'must-not-cross-ipc',
+    } as never);
+
+    expect(invokeMock.mock.calls).toEqual([
+      ...mutations.map(({ expected }) => ['agent_catalog_mutate', { input: expected }]),
+      ['delegation_test', {
+        input: {
+          ...common,
+          routeId: 'route-research',
+          taskSummary: 'Private task summary',
+        },
+      }],
+    ]);
+  });
+
+  it('redacts Agent and Delegation errors, contexts, legacy text, and hostile values', async () => {
+    const catalog = new TauriAgentCatalogService();
+    const delegation = new TauriDelegationService();
+    const privateText = 'private-authored-agent-content';
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: `Invalid instructions ${privateText}`,
+      context: { field: privateText },
+    });
+    const catalogError = await catalog.mutateCatalog({
+      action: 'update-template',
+      expectedRevision: 1,
+      expectedModelCatalogRevision: 1,
+      templateId: 'research-specialist',
+      displayName: 'Research Specialist',
+      role: privateText,
+      description: privateText,
+      instructions: privateText,
+      preferredModelId: 'gemini-pro',
+    }).catch((error: unknown) => error);
+    expect(catalogError).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Agent catalog input is invalid',
+    });
+    expect(catalogError).toHaveProperty('context', undefined);
+    expect(String(catalogError)).not.toContain(privateText);
+
+    invokeMock.mockRejectedValueOnce(`legacy delegation failure ${privateText}`);
+    const delegationError = await delegation.testDelegation({
+      expectedRevision: 1,
+      expectedModelCatalogRevision: 1,
+      routeId: 'route-research',
+      taskSummary: privateText,
+    }).catch((error: unknown) => error);
+    expect(delegationError).toMatchObject({ code: 'IPC_ERROR', message: 'Delegation command failed' });
+    expect(delegationError).toHaveProperty('context', undefined);
+    expect(String(delegationError)).not.toContain(privateText);
+
+    const hostile = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error(privateText);
+      },
+    });
+    invokeMock.mockRejectedValueOnce(hostile);
+    const hostileError = await catalog.loadCatalog().catch((error: unknown) => error);
+    expect(hostileError).toMatchObject({ code: 'IPC_ERROR', message: 'Agent catalog command failed' });
+    expect(String(hostileError)).not.toContain(privateText);
+  });
 });
 
 function createProviderImportPreviewPayload() {
@@ -689,5 +953,42 @@ function createProviderImportPreviewPayload() {
       providerId: null,
       modelId: null,
     }],
+  };
+}
+
+function createConfigAgentSnapshotPayload(): AgentSettingsSnapshot {
+  const snapshot = projectAgentSettingsSnapshot(
+    createAgentSettingsFixture(),
+    createProviderModelSettingsFixture(),
+  );
+  return {
+    ...snapshot,
+    capabilities: { ...snapshot.capabilities, persistence: 'config' },
+    availableModels: snapshot.availableModels.map((model) => ({ ...model })),
+    templates: snapshot.templates.map((template) => ({ ...template })),
+    routes: snapshot.routes.map((route) => ({ ...route })),
+  };
+}
+
+function createDelegationReceiptPayload(snapshot: AgentSettingsSnapshot): DelegationReceipt {
+  const route = snapshot.routes[0];
+  const source = snapshot.templates.find((template) => template.id === route.sourceAgentId);
+  const target = snapshot.templates.find((template) => template.id === route.targetAgentId);
+  const effectiveTargetModel = snapshot.availableModels.find(
+    (model) => model.id === target?.effectiveModelId,
+  );
+  if (!source || !target || !effectiveTargetModel) throw new Error('Agent fixture is inconsistent');
+  return {
+    id: 'delegation-receipt-00000000-0000-4000-8000-000000000001',
+    createdAt: '2026-07-28T12:34:56.789Z',
+    outcome: 'simulated',
+    executionOccurred: false,
+    agentRevision: snapshot.revision,
+    modelCatalogRevision: snapshot.modelCatalogRevision,
+    route: { ...route },
+    source: { id: source.id, kind: source.kind, displayName: source.displayName, role: source.role },
+    target: { id: target.id, kind: target.kind, displayName: target.displayName, role: target.role },
+    effectiveTargetModel: { ...effectiveTargetModel },
+    taskSummary: 'Collect source-backed evidence.',
   };
 }

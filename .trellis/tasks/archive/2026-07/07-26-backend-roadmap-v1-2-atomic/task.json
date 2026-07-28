@@ -27,7 +27,8 @@
     "07-26-lifecycle-cancellation-observability",
     "07-26-phase0-readiness-gate",
     "07-27-chat-history-integration-gate",
-    "07-27-provider-model-settings-slice"
+    "07-27-provider-model-settings-slice",
+    "07-28-agent-catalog-delegation-slice"
   ],
   "parent": null,
   "relatedFiles": [],

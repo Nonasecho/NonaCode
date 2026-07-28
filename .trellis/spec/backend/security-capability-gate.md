@@ -57,6 +57,7 @@ Inventory rules are exact and default-deny:
 - New Tauri JavaScript/Rust dependencies, including npm aliases, are denied; fs/shell/http plugins remain forbidden.
 - Remote capability URLs, `webviews`, `local`, `platforms`, and other unreviewed capability fields are denied.
 - Runtime feature keys, Tauri composition imports, and high-risk service constructor/module pairs are exact-allowlisted.
+- Low-risk config-backed routes such as Agent Catalog/Delegation still require exact feature/import review. Their addition does not authorize filesystem, process, network, plugin, permission, or workspace-write capability.
 
 `WorkspacePathScope` requires absolute UTF-8 paths, canonicalizes existing paths, checks containment with component-aware `Path::strip_prefix`, derives new targets from an authorized canonical parent plus one validated child name, and rejects root mutation. It is prevalidation, not a durable authorization token: real consumers must bind validation to the syscall with directory handles/open-at or no-follow semantics where available, `create_new`, revalidation after open, and atomic operation-specific helpers.
 
@@ -88,7 +89,7 @@ Policy metadata never enables a service. Until prerequisites and named denial ev
 | Remote URL or unreviewed capability field | `remote-capability-url` or `unreviewed-capability-field`; exit 1 | Remote/webview fixtures fail |
 | Direct or npm-aliased forbidden plugin | `forbidden-tauri-plugin`; exit 1 | fs/shell/http and npm alias fixtures fail |
 | CSP or accepted-risk record drifts | `csp-policy-drift`, `missing-risk-record`, or `invalid-risk-record`; exit 1 | Owner/reason/removal condition are mandatory |
-| Runtime route/import/implementation drifts | runtime/composition finding; exit 1 | Disabled high-risk slot cannot use a real constructor |
+| Runtime route/import/implementation drifts | runtime/composition finding; exit 1 | Reviewed Agent routes/imports are exact; disabled high-risk slot cannot use a real constructor |
 | Path is relative, traversing, outside root, or an escaping symlink/junction | `ServiceError::Validation` | Public error does not expose the raw path |
 | Existing path is absent | `ServiceError::NotFound` | Resource is a code-owned label |
 | Entry kind/name/root mutation is invalid | `ServiceError::Validation` | No syscall occurs through an invalid target |
@@ -110,7 +111,7 @@ Policy metadata never enables a service. Until prerequisites and named denial ev
 - Real-repo gate: assert `pnpm check:security` exits 0 and produces no findings.
 - Temporary-repo fixtures: assert non-zero status and the exact rule for wildcard, each fs/shell/http permission and plugin, object permission, npm alias, remote URL, unreviewed field, CSP/risk drift, runtime route/import drift, and non-Mock composition.
 - Path scope unit tests: assert canonical in-root success; relative/outside/traversal/root/kind/name/conflict rejection; platform-supported symlink/junction escape; not-found and permission/I/O classification at the first real consumer; operation-bound race/no-follow behavior when mutation is introduced.
-- Error helper/unit boundary tests: assert allowlisted safe `AppError` messages display on ordinary surfaces; native/string/object/proxy and token/credential/header/payload/command/path-like messages return the fixed fallback; secret-bearing surfaces reject message/context passthrough even for an otherwise displayable code and strip undeclared request properties.
+- Error helper/unit boundary tests: assert allowlisted safe `AppError` messages display on ordinary surfaces; native/string/object/proxy and token/credential/header/payload/command/path-like messages return the fixed fallback; secret/authored-content surfaces reject message/context passthrough even for an otherwise displayable code, strip undeclared request properties, and cover Agent instructions/descriptions/roles/labels/task summaries.
 - Integration checks: assert the current `tauri::generate_handler!` command inventory, RuntimeConfig keys, service slots, Mock composition, contract verifier, roadmap verifier, TypeScript build/tests, and Rust fmt/clippy/tests remain green.
 
 ### 7. Wrong vs Correct

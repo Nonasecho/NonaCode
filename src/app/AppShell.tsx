@@ -712,7 +712,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (agentSettingsReadTokenRef.current === token) {
-        setAgentSettingsError(String(cause));
+        setAgentSettingsError(safeErrorMessage(cause, '无法读取 Agent 设置', []));
       }
       return false;
     } finally {
@@ -741,7 +741,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (agentSettingsMutationTokenRef.current === token) {
-        setAgentSettingsMutationError(String(cause));
+        setAgentSettingsMutationError(safeErrorMessage(cause, '无法保存 Agent 设置', []));
         setAgentSettingsMutationRetryInput(cloneRetriableAgentSettingsMutation(input));
       }
       return false;
@@ -775,7 +775,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (agentDelegationTokenRef.current === token) {
-        setAgentDelegationError(String(cause));
+        setAgentDelegationError(safeErrorMessage(cause, '无法测试 Agent 委派', []));
       }
       return false;
     } finally {

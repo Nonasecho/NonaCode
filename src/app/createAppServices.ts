@@ -65,6 +65,9 @@ import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { TauriProviderModelSettingsService } from '../services/TauriProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
+import { TauriAgentCatalogService } from '../services/TauriAgentCatalogService';
+import { TauriDelegationService } from '../services/TauriDelegationService';
+import { SourceMismatchDelegationService } from '../services/SourceMismatchDelegationService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
@@ -148,6 +151,8 @@ export function createAppServices(
   runtime: ScenarioRuntimeLike = new ScenarioRuntime(),
 ): AppServices {
   const isMock = (source: DataSource) => resolveEffectiveDataSource(source) === 'mock';
+  const agentCatalogSource = resolveEffectiveDataSource(config.features.agentCatalog);
+  const delegationSource = resolveEffectiveDataSource(config.features.delegation);
   const chatMessageStore = new MockChatMessageStore();
   const workspaceFileStore = new MockWorkspaceFileStore();
   const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);
@@ -204,7 +209,15 @@ export function createAppServices(
     ? new MockProviderModelSettingsService(runtime, providerModelStore)
     : new TauriProviderModelSettingsService();
   const agentSettingsStore = new MockAgentSettingsStore(providerModelStore);
-  const agentSettingsService = new MockAgentSettingsService(runtime, agentSettingsStore);
+  const mockAgentSettingsService = new MockAgentSettingsService(runtime, agentSettingsStore);
+  const agentCatalogService: AgentCatalogService = agentCatalogSource === 'mock'
+    ? mockAgentSettingsService
+    : new TauriAgentCatalogService();
+  const delegationService: DelegationService = agentCatalogSource !== delegationSource
+    ? new SourceMismatchDelegationService()
+    : delegationSource === 'mock'
+      ? mockAgentSettingsService
+      : new TauriDelegationService();
   const stageWorkflowStore = new MockStageWorkflowStore(providerModelStore, skillLibraryStore);
   const stageWorkflowService = new MockStageWorkflowService(
     runtime,
@@ -294,8 +307,8 @@ export function createAppServices(
     scm: scmService,
     gitReview: gitReviewService,
     providerModelSettings: providerModelSettingsService,
-    agentCatalog: agentSettingsService,
-    delegation: agentSettingsService,
+    agentCatalog: agentCatalogService,
+    delegation: delegationService,
     stageWorkflow: stageWorkflowService,
     executionPolicy: executionCoordinationService,
     messageBus: executionCoordinationService,

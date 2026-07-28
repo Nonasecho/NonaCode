@@ -1,0 +1,11 @@
+{"file":".trellis/spec/backend/index.md","reason":"Full backend quality checklist and required gates."}
+{"file":".trellis/spec/backend/rust-structure.md","reason":"Review store ownership, transaction atomicity, errors, and tests."}
+{"file":".trellis/spec/backend/ipc-convention.md","reason":"Review command/DTO/mapper/transport and private-input boundaries."}
+{"file":".trellis/spec/backend/feature-routing.md","reason":"Review independent routing, browser fallback, policy synchronization, and rollback."}
+{"file":".trellis/spec/backend/migration-recovery.md","reason":"Review upgrade, representative data, backup/restore, and no-down claims."}
+{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Review exact policy inventory and authored-content redaction."}
+{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Review end-to-end slice completeness and parity matrix."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Review hardcoding, UI capability truth, colocated tests, and boundaries."}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"Review strict DTO projection, unknown validation, and union exhaustiveness."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Review Provider/Agent coherence and mixed-route failure behavior."}
+{"file":".trellis/tasks/07-28-agent-catalog-delegation-slice/research/agent-settings-baseline.md","reason":"Review against frozen parity decisions and test targets."}

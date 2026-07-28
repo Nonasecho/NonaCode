@@ -439,6 +439,9 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             "provider_model_provider",
             "provider_model_model",
             "provider_model_settings_state",
+            "agent_settings_template",
+            "agent_settings_route",
+            "agent_settings_state",
         ] {
             if !table_exists(connection, table)? {
                 bail!("config upgrade did not create required table");
@@ -490,6 +493,31 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             [],
             |row| row.get(0),
         )?;
+        let (agent_revision, default_orchestrator_id): (i64, String) = connection.query_row(
+            "SELECT revision, default_orchestrator_id
+             FROM agent_settings_state WHERE singleton_id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let template_ids = connection
+            .prepare("SELECT id FROM agent_settings_template ORDER BY sort_order ASC")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let route_ids = connection
+            .prepare("SELECT id FROM agent_settings_route ORDER BY sort_order ASC")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let default_orchestrator_valid: i64 = connection.query_row(
+            "SELECT COUNT(*)
+             FROM agent_settings_state state
+             JOIN agent_settings_template template
+               ON template.id = state.default_orchestrator_id
+             WHERE state.singleton_id = 1
+               AND template.kind = 'orchestrator'
+               AND template.enabled = 1",
+            [],
+            |row| row.get(0),
+        )?;
         let expected_active_workspace_id = if Path::new(&fixture_workspace.path).is_dir() {
             "fixture-workspace"
         } else {
@@ -500,8 +528,14 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             || revision != 1
             || default_model_id != "claude-sonnet"
             || default_enabled != 1
+            || agent_revision != 1
+            || default_orchestrator_id != "orchestrator-main"
+            || default_orchestrator_valid != 1
+            || template_ids.len() != 5
+            || template_ids.first().map(String::as_str) != Some("orchestrator-main")
+            || route_ids != ["route-research", "route-implementation", "route-review"]
         {
-            bail!("config upgrade did not preserve rows and seed valid provider settings");
+            bail!("config upgrade did not preserve rows and seed valid settings aggregates");
         }
         Ok(())
     })
@@ -576,7 +610,7 @@ mod tests {
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 14,
-        config: 2,
+        config: 3,
         memory_index: 3,
     };
 
@@ -720,7 +754,7 @@ mod tests {
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 14,
-                config: 2,
+                config: 3,
                 memory_index: 4,
             }
         );

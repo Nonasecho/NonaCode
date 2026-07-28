@@ -1,3 +1,4 @@
+pub mod agent_settings;
 #[cfg(test)]
 mod chat_history_integration_tests;
 pub mod conversation;
