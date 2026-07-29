@@ -11,6 +11,7 @@ pub(crate) mod error;
 pub mod history_search;
 pub mod ledger;
 pub mod memory;
+pub mod memory_organizer;
 pub mod provider_model_settings;
 pub mod skill_library;
 pub mod transcript;

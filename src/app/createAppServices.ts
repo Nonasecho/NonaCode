@@ -81,6 +81,7 @@ import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { TauriMemoryBrowserService } from '../services/TauriMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
 import { TauriMemoryMutationService } from '../services/TauriMemoryMutationService';
+import { TauriMemoryOrganizerService } from '../services/TauriMemoryOrganizerService';
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { MockCronTaskService } from '../services/MockCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
@@ -260,11 +261,9 @@ export function createAppServices(
   const memoryMutationService: MemoryMutationService = isMock(config.features.memoryMutation)
     ? new MockMemoryMutationService(runtime, memoryStore)
     : new TauriMemoryMutationService();
-  const memoryOrganizerService: MemoryOrganizerService = new MockMemoryOrganizerService(
-    runtime,
-    memoryStore,
-    providerModelStore,
-  );
+  const memoryOrganizerService: MemoryOrganizerService = isMock(config.features.memoryOrganizer)
+    ? new MockMemoryOrganizerService(runtime, memoryStore, providerModelStore)
+    : new TauriMemoryOrganizerService();
   const cronTaskService: CronTaskService = new MockCronTaskService(runtime, cronTaskStore);
   const cronRunService: CronRunService = new MockCronRunService(
     runtime,

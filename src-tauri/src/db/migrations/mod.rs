@@ -187,6 +187,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/004_skill_library.sql")),
         M::up(include_str!("config/005_skill_library_source.sql")),
         M::up(include_str!("config/006_skill_library_validation.sql")),
+        M::up(include_str!("config/007_organizer_settings_history.sql")),
     ])
 }
 
@@ -641,7 +642,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "provider_model_provider"));
@@ -668,6 +669,28 @@ mod tests {
             "skill_library_entry_state",
             "validation_checked_at"
         ));
+        assert!(table_exists(&conn, "memory_organizer_settings"));
+        assert!(table_exists(&conn, "memory_organizer_run"));
+        assert!(table_exists(&conn, "memory_organizer_history_state"));
+        let (organizer_revision, organizer_enabled, organizer_frequency): (i64, i64, String) = conn
+            .query_row(
+                "SELECT revision, enabled, frequency
+                 FROM memory_organizer_settings WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read seeded organizer settings state");
+        assert_eq!(organizer_revision, 1);
+        assert_eq!(organizer_enabled, 0);
+        assert_eq!(organizer_frequency, "none");
+        let history_revision: i64 = conn
+            .query_row(
+                "SELECT history_revision FROM memory_organizer_history_state WHERE key = 'singleton'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read seeded organizer history revision");
+        assert_eq!(history_revision, 1);
 
         let (revision, default_model_id): (i64, String) = conn
             .query_row(
@@ -724,7 +747,7 @@ mod tests {
     }
 
     #[test]
-    fn config_v1_fixture_upgrades_to_v6_preserving_workspace_rows() {
+    fn config_v1_fixture_upgrades_to_v7_preserving_workspace_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -772,11 +795,22 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
         assert!(table_exists(&conn, "agent_settings_state"));
+        assert!(table_exists(&conn, "memory_organizer_settings"));
+        let (organizer_revision, organizer_enabled): (i64, i64) = conn
+            .query_row(
+                "SELECT revision, enabled
+                 FROM memory_organizer_settings WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read v1-upgraded organizer state");
+        assert_eq!(organizer_revision, 1);
+        assert_eq!(organizer_enabled, 0);
         let (agent_revision, default_orchestrator_id): (i64, String) = conn
             .query_row(
                 "SELECT revision, default_orchestrator_id
@@ -802,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn config_v2_fixture_upgrades_to_v6_preserving_workspace_and_provider_rows() {
+    fn config_v2_fixture_upgrades_to_v7_preserving_workspace_and_provider_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -873,7 +907,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -884,6 +918,17 @@ mod tests {
             route_ids,
             ["route-research", "route-implementation", "route-review"]
         );
+        assert!(table_exists(&conn, "memory_organizer_settings"));
+        let (organizer_revision, organizer_enabled): (i64, i64) = conn
+            .query_row(
+                "SELECT revision, enabled
+                 FROM memory_organizer_settings WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read v2-upgraded organizer state");
+        assert_eq!(organizer_revision, 1);
+        assert_eq!(organizer_enabled, 0);
     }
 
     #[test]

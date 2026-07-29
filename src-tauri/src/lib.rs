@@ -5,7 +5,7 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, conversation, health_check, history_search, ledger, memory,
+    agent_settings, conversation, health_check, history_search, ledger, memory, memory_organizer,
     provider_model_settings, skill_library, transcript, workspace,
 };
 use db::AppDatabase;
@@ -16,6 +16,7 @@ use services::{
     ledger::store::PipelineLedgerStore,
     lifecycle::{LifecycleSupervisor, SupervisorConfig},
     memory::store::MemoryStore,
+    memory_organizer::store::MemoryOrganizerStore,
     provider_model_settings::store::ProviderModelSettingsStore,
     skill_library::store::SkillLibraryStore,
     transcript::store::ChatTranscriptStore,
@@ -38,6 +39,7 @@ pub struct AppState {
     pub workspace_store: WorkspaceStore,
     pub provider_model_settings_store: ProviderModelSettingsStore,
     pub agent_settings_store: AgentSettingsStore,
+    pub memory_organizer_store: MemoryOrganizerStore,
     pub skill_library_store: SkillLibraryStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
@@ -58,6 +60,7 @@ pub fn run() {
     let workspace_store = WorkspaceStore::new(db.data_dir());
     let provider_model_settings_store = ProviderModelSettingsStore::new();
     let agent_settings_store = AgentSettingsStore::new();
+    let memory_organizer_store = MemoryOrganizerStore::new();
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
@@ -78,6 +81,7 @@ pub fn run() {
             workspace_store,
             provider_model_settings_store,
             agent_settings_store,
+            memory_organizer_store,
             skill_library_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
@@ -128,7 +132,13 @@ pub fn run() {
             memory::memory_create,
             memory::memory_update,
             memory::memory_delete,
-            memory::memory_accept
+            memory::memory_accept,
+            memory_organizer::memory_organizer_list_models,
+            memory_organizer::memory_organizer_read_settings,
+            memory_organizer::memory_organizer_update_settings,
+            memory_organizer::memory_organizer_read_quota,
+            memory_organizer::memory_organizer_list_history,
+            memory_organizer::memory_organizer_read_run
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

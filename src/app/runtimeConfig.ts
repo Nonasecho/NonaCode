@@ -39,6 +39,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'skillLibrary',
   'memoryBrowser',
   'memoryMutation',
+  'memoryOrganizer',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -67,6 +68,7 @@ export interface RuntimeConfig {
     skillLibrary: DataSource;
     memoryBrowser: DataSource;
     memoryMutation: DataSource;
+    memoryOrganizer: DataSource;
   };
 
   /**
@@ -148,6 +150,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       skillLibrary: featureSource('skillLibrary'),
       memoryBrowser: featureSource('memoryBrowser'),
       memoryMutation: featureSource('memoryMutation'),
+      memoryOrganizer: featureSource('memoryOrganizer'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };
