@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatTranscript", "conversationCatalog", "delegation", "health", "historySearch", "pipeline", "providerModelSettings", "skillLibrary", "workspace"],
+    "runtimeFeatureKeys": ["agentCatalog", "chatTranscript", "conversationCatalog", "delegation", "health", "historySearch", "memoryBrowser", "memoryMutation", "pipeline", "providerModelSettings", "skillLibrary", "workspace"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriChatTranscriptService",
@@ -26,6 +26,8 @@
       "TauriDelegationService",
       "TauriHealthService",
       "TauriHistorySearchService",
+      "TauriMemoryBrowserService",
+      "TauriMemoryMutationService",
       "TauriPipelineService",
       "TauriPlatformPort",
       "TauriProviderModelSettingsService",

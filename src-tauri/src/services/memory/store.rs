@@ -302,7 +302,11 @@ impl MemoryStore {
         Ok(())
     }
 
-    pub fn browse(&self, db: &AppDatabase, input: &MemoryBrowseInputDto) -> Result<MemoryBrowsePageDto> {
+    pub fn browse(
+        &self,
+        db: &AppDatabase,
+        input: &MemoryBrowseInputDto,
+    ) -> Result<MemoryBrowsePageDto> {
         let _guard = self.lock_catalog();
         validate_browse_input(input)?;
         let workspace_path = canonical_workspace(&input.workspace_path);
@@ -371,7 +375,9 @@ impl MemoryStore {
         let workspace_path = canonical_workspace(&input.workspace_path);
         let timestamp = now_iso();
         db.with_memory_index_mut(|conn| {
-            let tx = conn.transaction().context("start Memory create transaction")?;
+            let tx = conn
+                .transaction()
+                .context("start Memory create transaction")?;
             let catalog_revision = read_catalog_revision(&tx)?;
             if catalog_revision != input.expected_catalog_revision {
                 return Err(ServiceError::validation(
@@ -384,11 +390,7 @@ impl MemoryStore {
                 .query_row("SELECT COUNT(*) FROM memory_meta", [], |row| row.get(0))
                 .context("count Memory entries")?;
             if count >= MAX_ENTRIES as i64 {
-                return Err(ServiceError::validation(
-                    "catalog",
-                    "Memory catalog is full",
-                )
-                .into());
+                return Err(ServiceError::validation("catalog", "Memory catalog is full").into());
             }
             let exists: bool = tx
                 .query_row(
@@ -398,11 +400,7 @@ impl MemoryStore {
                 )
                 .context("check Memory slug collision")?;
             if exists {
-                return Err(ServiceError::validation(
-                    "slug",
-                    "Memory slug already exists",
-                )
-                .into());
+                return Err(ServiceError::validation("slug", "Memory slug already exists").into());
             }
             let id = generate_memory_id(&tx, &input.draft.slug)?;
             let workspace_for_row = if input.draft.scope == "project" {
@@ -410,7 +408,10 @@ impl MemoryStore {
             } else {
                 None
             };
-            let resolved = resolve_confidence(&input.draft.editable.confidence, &input.draft.editable.source_quote);
+            let resolved = resolve_confidence(
+                &input.draft.editable.confidence,
+                &input.draft.editable.source_quote,
+            );
             let relations = materialize_relations(
                 &tx,
                 &input.draft.editable.relations,
@@ -464,7 +465,9 @@ impl MemoryStore {
         let workspace_path = canonical_workspace(&input.workspace_path);
         let timestamp = now_iso();
         db.with_memory_index_mut(|conn| {
-            let tx = conn.transaction().context("start Memory update transaction")?;
+            let tx = conn
+                .transaction()
+                .context("start Memory update transaction")?;
             let catalog_revision = read_catalog_revision(&tx)?;
             let row = load_memory_row(&tx, &input.memory_id)
                 .ok_or_else(|| ServiceError::not_found("memory", "Memory entry was not found"))?;
@@ -522,7 +525,9 @@ impl MemoryStore {
         validate_delete_input(input)?;
         let workspace_path = canonical_workspace(&input.workspace_path);
         db.with_memory_index_mut(|conn| {
-            let tx = conn.transaction().context("start Memory delete transaction")?;
+            let tx = conn
+                .transaction()
+                .context("start Memory delete transaction")?;
             let catalog_revision = read_catalog_revision(&tx)?;
             if catalog_revision != input.expected_catalog_revision {
                 return Err(ServiceError::validation(
@@ -545,10 +550,7 @@ impl MemoryStore {
             }
             remove_fts_rows(&tx, &row.id)?;
             let removed = tx
-                .execute(
-                    "DELETE FROM memory_meta WHERE id = ?1",
-                    params![row.id],
-                )
+                .execute("DELETE FROM memory_meta WHERE id = ?1", params![row.id])
                 .context("delete Memory meta row")?;
             if removed == 0 {
                 return Err(ServiceError::not_found("memory", "Memory entry was not found").into());
@@ -574,7 +576,9 @@ impl MemoryStore {
         let workspace_path = canonical_workspace(&input.workspace_path);
         let timestamp = now_iso();
         db.with_memory_index_mut(|conn| {
-            let tx = conn.transaction().context("start Memory accept transaction")?;
+            let tx = conn
+                .transaction()
+                .context("start Memory accept transaction")?;
             let catalog_revision = read_catalog_revision(&tx)?;
             let row = load_memory_row(&tx, &input.memory_id)
                 .ok_or_else(|| ServiceError::not_found("memory", "Memory entry was not found"))?;
@@ -595,7 +599,13 @@ impl MemoryStore {
                 )
                 .into());
             }
-            update_review_status(&tx, &row.id, input.expected_memory_revision + 1, "reviewed", &timestamp)?;
+            update_review_status(
+                &tx,
+                &row.id,
+                input.expected_memory_revision + 1,
+                "reviewed",
+                &timestamp,
+            )?;
             let accepted_row = load_memory_row(&tx, &row.id)
                 .ok_or_else(|| ServiceError::not_found("memory", "Memory entry was not found"))?;
             let body = self.read_body(&accepted_row)?;
@@ -618,13 +628,9 @@ impl MemoryStore {
         validate_body(body)?;
         let target = self.body_file_path(id);
         let sequence = self.next_mutation_id.fetch_add(1, Ordering::Relaxed);
-        let temp = self
-            .bodies_dir
-            .join(format!(".{id}-{sequence}.tmp"));
-        fs::write(&temp, body)
-            .with_context(|| format!("stage Memory body for {id}"))?;
-        fs::rename(&temp, &target)
-            .with_context(|| format!("publish Memory body for {id}"))?;
+        let temp = self.bodies_dir.join(format!(".{id}-{sequence}.tmp"));
+        fs::write(&temp, body).with_context(|| format!("stage Memory body for {id}"))?;
+        fs::rename(&temp, &target).with_context(|| format!("publish Memory body for {id}"))?;
         Ok(format!("{id}.md"))
     }
 
@@ -632,9 +638,7 @@ impl MemoryStore {
         validate_body(body)?;
         let target = self.body_file_path(id);
         let sequence = self.next_mutation_id.fetch_add(1, Ordering::Relaxed);
-        let temp = self
-            .bodies_dir
-            .join(format!(".{id}-{sequence}.tmp"));
+        let temp = self.bodies_dir.join(format!(".{id}-{sequence}.tmp"));
         fs::write(&temp, body).with_context(|| format!("stage Memory body update for {id}"))?;
         fs::rename(&temp, &target)
             .with_context(|| format!("publish Memory body update for {id}"))?;
@@ -646,22 +650,25 @@ impl MemoryStore {
         if !path.exists() {
             return Ok(String::new());
         }
-        let content = fs::read_to_string(&path).with_context(|| format!("read Memory body for {}", row.id))?;
+        let content = fs::read_to_string(&path)
+            .with_context(|| format!("read Memory body for {}", row.id))?;
         if content.len() > self.limits.max_body_bytes {
-            return Err(ServiceError::validation("body", "Memory body exceeds the bounded size")
-                .into());
+            return Err(
+                ServiceError::validation("body", "Memory body exceeds the bounded size").into(),
+            );
         }
         Ok(content)
     }
 
     fn lock_catalog(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.mutation_guard.lock().unwrap_or_else(|poison| {
-            poison.into_inner()
-        })
+        self.mutation_guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 
     fn persist_create(&self, tx: &Transaction, row: &CreateRow) -> Result<MemoryDetailDto> {
-        let aliases_json = serde_json::to_string(&row.editable.aliases).context("serialize aliases")?;
+        let aliases_json =
+            serde_json::to_string(&row.editable.aliases).context("serialize aliases")?;
         let (supersedes, conflicts) = split_relations(row.relations);
         tx.execute(
             "INSERT INTO memory_meta
@@ -691,7 +698,14 @@ impl MemoryStore {
             ],
         )
         .context("insert Memory meta row")?;
-        upsert_fts_rows(tx, row.id, row.slug, &row.editable.description, &row.editable.body, &row.editable.aliases)?;
+        upsert_fts_rows(
+            tx,
+            row.id,
+            row.slug,
+            &row.editable.description,
+            &row.editable.body,
+            &row.editable.aliases,
+        )?;
         let stored = load_memory_row(tx, row.id)
             .ok_or_else(|| ServiceError::not_found("memory", "Memory entry was not found"))?;
         let body = self.read_body(&stored)?;
@@ -914,7 +928,9 @@ fn collect_browse_candidates(
             candidates.push(candidate);
         }
     }
-    candidates.sort_by(|left, right| compare_browse_candidates(left, right, !normalized_query.is_empty()));
+    candidates.sort_by(|left, right| {
+        compare_browse_candidates(left, right, !normalized_query.is_empty())
+    });
     Ok(candidates)
 }
 
@@ -926,7 +942,10 @@ fn read_body_for_browse(store: &MemoryStore, body_path: &str) -> Option<String> 
 fn create_match(candidate: &BrowseCandidate, normalized_query: &str) -> Option<(String, String)> {
     let candidates: [(String, Option<String>); 5] = [
         ("slug".to_string(), Some(candidate.row.slug.clone())),
-        ("description".to_string(), Some(candidate.row.description.clone())),
+        (
+            "description".to_string(),
+            Some(candidate.row.description.clone()),
+        ),
         ("alias".to_string(), candidate.aliases.first().cloned()),
         ("body".to_string(), Some(candidate.body.clone())),
         ("source-quote".to_string(), candidate.source_quote.clone()),
@@ -957,7 +976,11 @@ fn matching_excerpt(value: &str, normalized_query: &str) -> Option<String> {
     Some(prefix)
 }
 
-fn compare_browse_candidates(left: &BrowseCandidate, right: &BrowseCandidate, searching: bool) -> std::cmp::Ordering {
+fn compare_browse_candidates(
+    left: &BrowseCandidate,
+    right: &BrowseCandidate,
+    searching: bool,
+) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     if searching {
         let left_match = create_match(left, &left.row.slug.to_lowercase());
@@ -967,7 +990,12 @@ fn compare_browse_candidates(left: &BrowseCandidate, right: &BrowseCandidate, se
                 .iter()
                 .position(|field| *field == lm.0)
                 .unwrap_or(0)
-                .cmp(&MATCH_FIELDS.iter().position(|field| *field == rm.0).unwrap_or(0));
+                .cmp(
+                    &MATCH_FIELDS
+                        .iter()
+                        .position(|field| *field == rm.0)
+                        .unwrap_or(0),
+                );
             if field_diff != Ordering::Equal {
                 return field_diff;
             }
@@ -985,7 +1013,8 @@ fn project_browse_item(candidate: &BrowseCandidate, normalized_query: &str) -> M
     let match_field = if normalized_query.is_empty() {
         None
     } else {
-        create_match(candidate, normalized_query).map(|(field, excerpt)| MemoryMatchDto { field, excerpt })
+        create_match(candidate, normalized_query)
+            .map(|(field, excerpt)| MemoryMatchDto { field, excerpt })
     };
     MemoryBrowseItemDto {
         memory: summary,
@@ -1033,10 +1062,22 @@ fn project_relations(tx: &Connection, row: &MemoryRow) -> Result<Vec<MemoryRelat
     let conflicts: Vec<String> = serde_json::from_str(&row.conflicts_with).unwrap_or_default();
     let mut relations = Vec::new();
     for slug in supersedes {
-        relations.push(resolve_relation_target(tx, "supersedes", &slug, &row.scope, row.workspace_path.as_deref())?);
+        relations.push(resolve_relation_target(
+            tx,
+            "supersedes",
+            &slug,
+            &row.scope,
+            row.workspace_path.as_deref(),
+        )?);
     }
     for slug in conflicts {
-        relations.push(resolve_relation_target(tx, "conflicts-with", &slug, &row.scope, row.workspace_path.as_deref())?);
+        relations.push(resolve_relation_target(
+            tx,
+            "conflicts-with",
+            &slug,
+            &row.scope,
+            row.workspace_path.as_deref(),
+        )?);
     }
     Ok(relations)
 }
@@ -1115,19 +1156,21 @@ fn materialize_relations(
     source: RelationSource,
 ) -> Result<Vec<MaterializedRelation>> {
     if drafts.len() > MAX_RELATIONS {
-        return Err(ServiceError::validation("relations", "Memory relations list is too long").into());
+        return Err(
+            ServiceError::validation("relations", "Memory relations list is too long").into(),
+        );
     }
     let mut relations = Vec::new();
     for draft in drafts {
         if draft.target_slug == source.slug {
-            return Err(ServiceError::validation(
-                "relations",
-                "Memory cannot relate to itself",
-            )
-            .into());
+            return Err(
+                ServiceError::validation("relations", "Memory cannot relate to itself").into(),
+            );
         }
         if !is_relation_kind(&draft.kind) {
-            return Err(ServiceError::validation("relations", "Memory relation kind is invalid").into());
+            return Err(
+                ServiceError::validation("relations", "Memory relation kind is invalid").into(),
+            );
         }
         let target = tx
             .query_row(
@@ -1154,7 +1197,8 @@ fn materialize_relations(
                     .into());
                 }
                 if scope == "project"
-                    && (source.scope == "global" || source.workspace_path != workspace_path.as_deref())
+                    && (source.scope == "global"
+                        || source.workspace_path != workspace_path.as_deref())
                 {
                     return Err(ServiceError::validation(
                         "relations",
@@ -1217,7 +1261,11 @@ fn update_meta_row(
     )
     .context("update Memory meta row")?;
     let slug: String = tx
-        .query_row("SELECT slug FROM memory_meta WHERE id = ?1", params![id], |row| row.get(0))
+        .query_row(
+            "SELECT slug FROM memory_meta WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
         .context("read Memory slug for FTS")?;
     upsert_fts_rows(tx, id, &slug, &draft.description, body, &draft.aliases)?;
     Ok(())
@@ -1275,14 +1323,8 @@ fn remove_fts_rows(tx: &Transaction, id: &str) -> Result<()> {
         )
         .ok();
     if let Some(slug) = slug {
-        let _ = tx.execute(
-            "DELETE FROM memory_fts WHERE slug = ?1",
-            params![slug],
-        );
-        let _ = tx.execute(
-            "DELETE FROM memory_fts_tri WHERE slug = ?1",
-            params![slug],
-        );
+        let _ = tx.execute("DELETE FROM memory_fts WHERE slug = ?1", params![slug]);
+        let _ = tx.execute("DELETE FROM memory_fts_tri WHERE slug = ?1", params![slug]);
     } else {
         let _ = tx.execute("DELETE FROM memory_fts WHERE rowid IN (SELECT memory_fts.rowid FROM memory_fts LEFT JOIN memory_meta ON memory_fts.slug = memory_meta.slug WHERE memory_meta.id IS NULL)", []);
     }
@@ -1313,7 +1355,9 @@ fn cursor_offset(cursor: Option<&str>, catalog_revision: i64) -> Result<i64> {
         Some(value) => {
             let parts: Vec<&str> = value.split(':').collect();
             if parts.len() != 2 {
-                return Err(ServiceError::validation("cursor", "Memory cursor is malformed").into());
+                return Err(
+                    ServiceError::validation("cursor", "Memory cursor is malformed").into(),
+                );
             }
             let revision: i64 = parts[0]
                 .parse()
@@ -1351,7 +1395,11 @@ fn resolve_confidence(confidence: &str, source_quote: &Option<String>) -> Resolv
                 };
             }
             return ResolvedConfidence {
-                confidence: if quote.is_empty() { "low".to_string() } else { "medium".to_string() },
+                confidence: if quote.is_empty() {
+                    "low".to_string()
+                } else {
+                    "medium".to_string()
+                },
                 confidence_auto_downgraded: true,
             };
         }
@@ -1387,7 +1435,9 @@ fn validate_browse_input(input: &MemoryBrowseInputDto) -> Result<()> {
         // query must be normalizable (no leading/trailing whitespace or internal runs)
     }
     if input.scope_filter != "all" && !SCOPES.contains(&input.scope_filter.as_str()) {
-        return Err(ServiceError::validation("scopeFilter", "Memory scope filter is invalid").into());
+        return Err(
+            ServiceError::validation("scopeFilter", "Memory scope filter is invalid").into(),
+        );
     }
     if input.type_filter != "all" && !ALL_TYPES.contains(&input.type_filter.as_str()) {
         return Err(ServiceError::validation("typeFilter", "Memory type filter is invalid").into());
@@ -1410,7 +1460,11 @@ fn validate_create_input(input: &MemoryCreateInputDto) -> Result<()> {
     }
     require_workspace_path(&input.workspace_path)?;
     if input.expected_catalog_revision <= 0 {
-        return Err(ServiceError::validation("expectedCatalogRevision", "Memory catalog revision must be positive").into());
+        return Err(ServiceError::validation(
+            "expectedCatalogRevision",
+            "Memory catalog revision must be positive",
+        )
+        .into());
     }
     validate_create_draft(&input.draft)?;
     Ok(())
@@ -1435,7 +1489,11 @@ fn validate_update_input(input: &MemoryUpdateInputDto) -> Result<()> {
     require_workspace_path(&input.workspace_path)?;
     require_memory_id(&input.memory_id)?;
     if input.expected_memory_revision <= 0 {
-        return Err(ServiceError::validation("expectedMemoryRevision", "Memory revision must be positive").into());
+        return Err(ServiceError::validation(
+            "expectedMemoryRevision",
+            "Memory revision must be positive",
+        )
+        .into());
     }
     validate_editable_draft(&input.draft)?;
     Ok(())
@@ -1448,10 +1506,18 @@ fn validate_delete_input(input: &MemoryDeleteInputDto) -> Result<()> {
     require_workspace_path(&input.workspace_path)?;
     require_memory_id(&input.memory_id)?;
     if input.expected_catalog_revision <= 0 {
-        return Err(ServiceError::validation("expectedCatalogRevision", "Memory catalog revision must be positive").into());
+        return Err(ServiceError::validation(
+            "expectedCatalogRevision",
+            "Memory catalog revision must be positive",
+        )
+        .into());
     }
     if input.expected_memory_revision <= 0 {
-        return Err(ServiceError::validation("expectedMemoryRevision", "Memory revision must be positive").into());
+        return Err(ServiceError::validation(
+            "expectedMemoryRevision",
+            "Memory revision must be positive",
+        )
+        .into());
     }
     Ok(())
 }
@@ -1463,7 +1529,11 @@ fn validate_accept_input(input: &MemoryAcceptInputDto) -> Result<()> {
     require_workspace_path(&input.workspace_path)?;
     require_memory_id(&input.memory_id)?;
     if input.expected_memory_revision <= 0 {
-        return Err(ServiceError::validation("expectedMemoryRevision", "Memory revision must be positive").into());
+        return Err(ServiceError::validation(
+            "expectedMemoryRevision",
+            "Memory revision must be positive",
+        )
+        .into());
     }
     Ok(())
 }
@@ -1509,17 +1579,23 @@ fn validate_aliases(aliases: &[String]) -> Result<()> {
 
 fn validate_relation_drafts(relations: &[MemoryRelationDraftDto]) -> Result<()> {
     if relations.len() > MAX_RELATIONS {
-        return Err(ServiceError::validation("relations", "Memory relations list is too long").into());
+        return Err(
+            ServiceError::validation("relations", "Memory relations list is too long").into(),
+        );
     }
     let mut seen = std::collections::HashSet::new();
     for draft in relations {
         if !is_relation_kind(&draft.kind) {
-            return Err(ServiceError::validation("relations", "Memory relation kind is invalid").into());
+            return Err(
+                ServiceError::validation("relations", "Memory relation kind is invalid").into(),
+            );
         }
         require_slug(&draft.target_slug)?;
         let key = (draft.kind.clone(), draft.target_slug.to_lowercase());
         if !seen.insert(key) {
-            return Err(ServiceError::validation("relations", "Memory relation is duplicated").into());
+            return Err(
+                ServiceError::validation("relations", "Memory relation is duplicated").into(),
+            );
         }
     }
     Ok(())
@@ -1527,27 +1603,22 @@ fn validate_relation_drafts(relations: &[MemoryRelationDraftDto]) -> Result<()> 
 
 fn require_workspace_path(value: &str) -> Result<()> {
     if value.is_empty() || value.len() > 512 || value.contains('\0') {
-        return Err(ServiceError::validation("workspacePath", "Memory workspace path is invalid").into());
+        return Err(
+            ServiceError::validation("workspacePath", "Memory workspace path is invalid").into(),
+        );
     }
     Ok(())
 }
 
 fn require_memory_id(value: &str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > ID_MAX_LENGTH
-        || value != value.trim()
-        || !is_id(value)
-    {
+    if value.is_empty() || value.len() > ID_MAX_LENGTH || value != value.trim() || !is_id(value) {
         return Err(ServiceError::validation("memoryId", "Memory ID is invalid").into());
     }
     Ok(())
 }
 
 fn require_slug(value: &str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > SLUG_MAX_LENGTH
-        || value != value.trim()
-        || !is_slug(value)
+    if value.is_empty() || value.len() > SLUG_MAX_LENGTH || value != value.trim() || !is_slug(value)
     {
         return Err(ServiceError::validation("slug", "Memory slug is invalid").into());
     }
@@ -1555,12 +1626,13 @@ fn require_slug(value: &str) -> Result<()> {
 }
 
 fn require_canonical_text(value: &str, max_length: usize, field: &'static str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > max_length
-        || value != value.trim()
-        || value.contains('\0')
+    if value.is_empty() || value.len() > max_length || value != value.trim() || value.contains('\0')
     {
-        return Err(ServiceError::validation(field, "Memory text is required, trimmed, and bounded").into());
+        return Err(ServiceError::validation(
+            field,
+            "Memory text is required, trimmed, and bounded",
+        )
+        .into());
     }
     Ok(())
 }
@@ -1648,17 +1720,25 @@ mod tests {
     #[test]
     fn create_and_read_round_trip() {
         let (store, db, _root) = setup();
-        let created = store.create(&db, &create_input("alpha-memory", "global")).expect("create");
+        let created = store
+            .create(&db, &create_input("alpha-memory", "global"))
+            .expect("create");
         assert_eq!(created.memory.summary.id, created.memory.summary.id);
         assert_eq!(created.catalog_revision, 2);
         assert_eq!(created.memory.summary.revision, 1);
         assert_eq!(created.memory.summary.slug, "alpha-memory");
-        assert_eq!(created.memory.body, "This is the body of the test memory entry.");
+        assert_eq!(
+            created.memory.body,
+            "This is the body of the test memory entry."
+        );
         let read = store
-            .read(&db, &MemoryReadInputDto {
-                workspace_path: "/mock/workspace".to_string(),
-                memory_id: created.memory.summary.id.clone(),
-            })
+            .read(
+                &db,
+                &MemoryReadInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                },
+            )
             .expect("read");
         assert_eq!(read.summary.slug, "alpha-memory");
         assert_eq!(read.body, created.memory.body);
@@ -1667,8 +1747,12 @@ mod tests {
     #[test]
     fn create_rejects_duplicate_slug() {
         let (store, db, _root) = setup();
-        store.create(&db, &create_input("dup-slug", "global")).expect("first create");
-        let err = store.create(&db, &create_input("dup-slug", "global")).expect_err("duplicate");
+        store
+            .create(&db, &create_input("dup-slug", "global"))
+            .expect("first create");
+        let err = store
+            .create(&db, &create_input("dup-slug", "global"))
+            .expect_err("duplicate");
         assert!(err.to_string().contains("slug") || err.to_string().contains("Memory"));
     }
 
@@ -1702,8 +1786,14 @@ mod tests {
             )
             .expect("browse other");
         // global visible, project not visible in other workspace
-        assert!(page.items.iter().any(|item| item.memory.slug == "global-mem"));
-        assert!(!page.items.iter().any(|item| item.memory.slug == "project-mem"));
+        assert!(page
+            .items
+            .iter()
+            .any(|item| item.memory.slug == "global-mem"));
+        assert!(!page
+            .items
+            .iter()
+            .any(|item| item.memory.slug == "project-mem"));
         let same_workspace = store
             .browse(
                 &db,
@@ -1717,14 +1807,19 @@ mod tests {
                 },
             )
             .expect("browse same");
-        assert!(same_workspace.items.iter().any(|item| item.memory.slug == "project-mem"));
+        assert!(same_workspace
+            .items
+            .iter()
+            .any(|item| item.memory.slug == "project-mem"));
         let _ = created_project;
     }
 
     #[test]
     fn update_bumps_revision_without_catalog_change() {
         let (store, db, _root) = setup();
-        let created = store.create(&db, &create_input("update-mem", "global")).expect("create");
+        let created = store
+            .create(&db, &create_input("update-mem", "global"))
+            .expect("create");
         let update_input = MemoryUpdateInputDto {
             action: "update".to_string(),
             workspace_path: "/mock/workspace".to_string(),
@@ -1743,13 +1838,18 @@ mod tests {
         let updated = store.update(&db, &update_input).expect("update");
         assert_eq!(updated.memory.summary.revision, 2);
         assert_eq!(updated.catalog_revision, 2); // unchanged from create's bump
-        assert_eq!(updated.memory.body, "Updated body content for the memory entry.");
+        assert_eq!(
+            updated.memory.body,
+            "Updated body content for the memory entry."
+        );
     }
 
     #[test]
     fn delete_bumps_catalog_revision() {
         let (store, db, _root) = setup();
-        let created = store.create(&db, &create_input("delete-mem", "global")).expect("create");
+        let created = store
+            .create(&db, &create_input("delete-mem", "global"))
+            .expect("create");
         let delete_input = MemoryDeleteInputDto {
             action: "delete".to_string(),
             workspace_path: "/mock/workspace".to_string(),
@@ -1774,7 +1874,9 @@ mod tests {
     #[test]
     fn accept_rejects_daily_and_reviewed() {
         let (store, db, _root) = setup();
-        let created = store.create(&db, &create_input("accept-mem", "global")).expect("create");
+        let created = store
+            .create(&db, &create_input("accept-mem", "global"))
+            .expect("create");
         // Created memories are 'reviewed' by default, so accept should reject.
         let accept_input = MemoryAcceptInputDto {
             action: "accept".to_string(),
@@ -1782,7 +1884,9 @@ mod tests {
             memory_id: created.memory.summary.id.clone(),
             expected_memory_revision: 1,
         };
-        let err = store.accept(&db, &accept_input).expect_err("reviewed reject");
+        let err = store
+            .accept(&db, &accept_input)
+            .expect_err("reviewed reject");
         assert!(err.to_string().contains("reviewed") || err.to_string().contains("Memory"));
     }
 
@@ -1791,7 +1895,10 @@ mod tests {
         let (store, db, _root) = setup();
         for i in 0..5 {
             store
-                .create(&db, &create_input_with_revision(&format!("mem-{i}"), "global", 1 + i))
+                .create(
+                    &db,
+                    &create_input_with_revision(&format!("mem-{i}"), "global", 1 + i),
+                )
                 .expect("create");
         }
         let first = store
@@ -1830,7 +1937,9 @@ mod tests {
     #[test]
     fn browse_rejects_stale_cursor() {
         let (store, db, _root) = setup();
-        store.create(&db, &create_input("cursor-mem", "global")).expect("create");
+        store
+            .create(&db, &create_input("cursor-mem", "global"))
+            .expect("create");
         let err = store
             .browse(
                 &db,

@@ -899,13 +899,24 @@ mod tests {
             .expect("read user_version");
         assert_eq!(version, 4);
 
-        for table in ["memory_meta", "memory_fts", "memory_fts_tri", "memory_catalog_state"] {
+        for table in [
+            "memory_meta",
+            "memory_fts",
+            "memory_fts_tri",
+            "memory_catalog_state",
+        ] {
             assert!(
                 table_exists(&conn, table),
                 "expected table or virtual table {table} to exist"
             );
         }
-        for column in ["id", "revision", "workspace_path", "review_status", "confidence_auto_downgraded"] {
+        for column in [
+            "id",
+            "revision",
+            "workspace_path",
+            "review_status",
+            "confidence_auto_downgraded",
+        ] {
             assert!(
                 column_exists(&conn, "memory_meta", column),
                 "expected memory_meta.{column} to exist"

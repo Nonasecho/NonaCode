@@ -22,11 +22,11 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`、`agentCatalog`、`delegation`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)。
+- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`、`agentCatalog`、`delegation`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)。
 - IPC partial：`pipeline`。当前 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake，active/detail query 和兼容 ledger 写入可用；兼容 `start_pipeline` 对已 dispatched/running 状态幂等且不会降级 running；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
 - 其余 30 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 40 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个。
+- Rust invoke handler 当前注册 46 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Memory 6 个。
 
 ### 2.2 数据库边界
 
@@ -34,7 +34,7 @@
 |---|---:|---|---|
 | `chat-history.sqlite3` | 14 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行 | 会话、消息/搜索、subagent run、pipeline ledger |
 | `config.sqlite3` | 5 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列) | 工作区目录和用户配置/catalog aggregates |
-| `memory/memory-index.sqlite3` | 3 | `memory_meta`, `memory_fts`, `memory_fts_tri` | 记忆元数据与全文索引 |
+| `memory/memory-index.sqlite3` | 4 | `memory_meta`(v4 加 `id`/`revision`/`workspace_path`/`review_status`/`confidence_auto_downgraded` 列)、`memory_fts`、`memory_fts_tri`、`memory_catalog_state` | 记忆元数据、全文/trigram 索引与 catalog revision 计数 |
 
 规则：
 
@@ -318,6 +318,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：file/index store、commands、两个 adapters/mappers、repair tests。
 **依赖**：Task 0.8.1
 **验收**：global/project 隔离、文件与索引原子性、tri-gram/FTS 查询、损坏文件恢复有覆盖。
+**状态**：已完成（2026-07-29）
 **估时**：L (4-8 人日)
 
 ### Task 3.2.1: Memory Organizer Settings And History
@@ -672,8 +673,8 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `mcpServer` | `McpServerService` | Mock-only | reads hub catalog source | Tasks 8.2.1, 8.2.2 |
 | `skillLibrary` | `SkillLibraryService` | IPC complete | config DB aggregate (read + enablement + preview + import + authoring + packaging + delete)；保留独立 Mock fallback | Task 2.3.1, 2.3.2, 2.3.3 |
 | `clawHub` | `ClawHubService` | Mock-only | mutates skill registry | Task 8.3.1 |
-| `memoryBrowser` | `MemoryBrowserService` | Mock-only | shared memory store | Task 3.1.1 |
-| `memoryMutation` | `MemoryMutationService` | Mock-only | shared memory store | Task 3.1.1 |
+| `memoryBrowser` | `MemoryBrowserService` | IPC complete | memory index `memory_meta`/FTS 只读投影；保留独立 Mock fallback | Task 3.1.1 |
+| `memoryMutation` | `MemoryMutationService` | IPC complete | memory index + app-owned body files + catalog revision；保留独立 Mock fallback | Task 3.1.1 |
 | `memoryOrganizer` | `MemoryOrganizerService` | Mock-only | memory + provider stores | Tasks 3.2.1, 3.2.2 |
 | `cronTasks` | `CronTaskService` | Mock-only | shared cron task store | Task 7.1.1 |
 | `cronRuns` | `CronRunService` | Mock-only | cron + conversation + composer | Tasks 7.2.1, 7.2.2 |
@@ -727,4 +728,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3 和 2.4.1 已完成。下一个实施任务是 **Task 3.1.1 Memory Browser And Mutation Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1 和 3.1.1 已完成。下一个实施任务是 **Task 3.2.1 Memory Organizer Settings And History**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
