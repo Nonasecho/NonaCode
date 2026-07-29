@@ -643,7 +643,7 @@ mod tests {
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 14,
         config: 6,
-        memory_index: 3,
+        memory_index: 4,
     };
 
     #[test]
@@ -774,7 +774,7 @@ mod tests {
         let backup_bytes = snapshot_main_file_bytes(&backup_dir)?;
 
         let memory = Connection::open(data_dir.join(MEMORY_INDEX_PATH))?;
-        memory.pragma_update(None, "user_version", 4)?;
+        memory.pragma_update(None, "user_version", 5)?;
         drop(memory);
 
         let failure = AppDatabase::open_at(data_dir.clone())
@@ -787,7 +787,7 @@ mod tests {
             DatabaseVersions {
                 chat_history: 14,
                 config: 6,
-                memory_index: 4,
+                memory_index: 5,
             }
         );
         assert_eq!(assert_snapshot_integrity(&backup_dir)?, SUPPORTED);

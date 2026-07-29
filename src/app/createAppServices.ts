@@ -78,7 +78,9 @@ import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { TauriSkillLibraryService } from '../services/TauriSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
+import { TauriMemoryBrowserService } from '../services/TauriMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
+import { TauriMemoryMutationService } from '../services/TauriMemoryMutationService';
 import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerService';
 import { MockCronTaskService } from '../services/MockCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
@@ -252,14 +254,12 @@ export function createAppServices(
     ? new MockSkillLibraryService(runtime, skillLibraryStore, stageWorkflowStore)
     : new TauriSkillLibraryService();
   const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
-  const memoryBrowserService: MemoryBrowserService = new MockMemoryBrowserService(
-    runtime,
-    memoryStore,
-  );
-  const memoryMutationService: MemoryMutationService = new MockMemoryMutationService(
-    runtime,
-    memoryStore,
-  );
+  const memoryBrowserService: MemoryBrowserService = isMock(config.features.memoryBrowser)
+    ? new MockMemoryBrowserService(runtime, memoryStore)
+    : new TauriMemoryBrowserService();
+  const memoryMutationService: MemoryMutationService = isMock(config.features.memoryMutation)
+    ? new MockMemoryMutationService(runtime, memoryStore)
+    : new TauriMemoryMutationService();
   const memoryOrganizerService: MemoryOrganizerService = new MockMemoryOrganizerService(
     runtime,
     memoryStore,

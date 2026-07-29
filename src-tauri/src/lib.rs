@@ -5,8 +5,8 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, conversation, health_check, history_search, ledger, provider_model_settings,
-    skill_library, transcript, workspace,
+    agent_settings, conversation, health_check, history_search, ledger, memory,
+    provider_model_settings, skill_library, transcript, workspace,
 };
 use db::AppDatabase;
 use services::{
@@ -122,7 +122,13 @@ pub fn run() {
             skill_library::skill_library_create_skill,
             skill_library::skill_library_validate_skill,
             skill_library::skill_library_package_skill,
-            skill_library::skill_library_delete_skill
+            skill_library::skill_library_delete_skill,
+            memory::memory_browse,
+            memory::memory_read,
+            memory::memory_create,
+            memory::memory_update,
+            memory::memory_delete,
+            memory::memory_accept
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

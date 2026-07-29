@@ -195,6 +195,7 @@ pub fn memory_migrations() -> Migrations<'static> {
         M::up(include_str!("memory/001_memory_meta.sql")),
         M::up(include_str!("memory/002_memory_fts.sql")),
         M::up(include_str!("memory/003_memory_fts_tri.sql")),
+        M::up(include_str!("memory/004_memory_catalog.sql")),
     ])
 }
 
@@ -896,14 +897,28 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
 
-        for table in ["memory_meta", "memory_fts", "memory_fts_tri"] {
+        for table in ["memory_meta", "memory_fts", "memory_fts_tri", "memory_catalog_state"] {
             assert!(
                 table_exists(&conn, table),
                 "expected table or virtual table {table} to exist"
             );
         }
+        for column in ["id", "revision", "workspace_path", "review_status", "confidence_auto_downgraded"] {
+            assert!(
+                column_exists(&conn, "memory_meta", column),
+                "expected memory_meta.{column} to exist"
+            );
+        }
+        let catalog_revision: i64 = conn
+            .query_row(
+                "SELECT catalog_revision FROM memory_catalog_state WHERE key = 'singleton'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read catalog revision");
+        assert_eq!(catalog_revision, 1);
     }
 
     fn table_exists(conn: &Connection, table: &str) -> bool {
