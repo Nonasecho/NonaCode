@@ -5,6 +5,8 @@ pub mod conversation;
 pub(crate) mod error;
 pub mod history_search;
 pub mod ledger;
+#[cfg(test)]
+mod memory_integration_tests;
 // Task 0.7.1 establishes this foundation before the first long-running consumer.
 #[allow(dead_code)]
 pub mod lifecycle;

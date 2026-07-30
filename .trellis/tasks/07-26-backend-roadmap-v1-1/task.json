@@ -22,7 +22,8 @@
     "07-28-skill-authoring-and-packaging",
     "07-29-provider-agent-skill-integration-gate",
     "07-29-memory-browser-mutation-slice",
-    "07-29-memory-organizer-settings-history"
+    "07-29-memory-organizer-settings-history",
+    "07-30-memory-integration-gate"
   ],
   "parent": null,
   "relatedFiles": [],

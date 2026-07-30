@@ -345,6 +345,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **目标**：验证 browser/mutation/organizer 共享真实 store。
 **依赖**：Task 3.1.1, Task 3.2.2
 **验收**：create -> organize -> apply -> search -> clear 流程及 Mock rollback 通过。
+**状态**：已完成（2026-07-30）
 **估时**：S (1-2 人日)
 
 ## Phase 4: Workspace Files And Git
@@ -729,4 +730,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1 和 3.2.2 已完成。下一个实施任务是 **Task 3.3.1 Memory Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2 和 3.3.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.1.1 File Tree And Workspace Document Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
