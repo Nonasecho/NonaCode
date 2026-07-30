@@ -3,7 +3,9 @@ use tauri::State;
 use super::error::{CommandError, CommandResult};
 use crate::{
     services::memory_organizer::store::{
-        MemoryOrganizerHistoryInputDto, MemoryOrganizerRunReadInputDto,
+        MemoryOrganizerApplyInputDto, MemoryOrganizerClearMemoryInputDto,
+        MemoryOrganizerHistoryClearInputDto, MemoryOrganizerHistoryInputDto,
+        MemoryOrganizerRunInputDto, MemoryOrganizerRunReadInputDto,
         MemoryOrganizerSettingsUpdateInputDto, MemoryQuotaReadInputDto,
     },
     AppState,
@@ -94,5 +96,65 @@ pub fn memory_organizer_read_run(
         .and_then(|run| {
             serde_json::to_value(&run)
                 .map_err(|_| CommandError::internal("memory_organizer_read_run"))
+        })
+}
+
+#[tauri::command]
+pub fn memory_organizer_run_now(
+    input: MemoryOrganizerRunInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<serde_json::Value> {
+    state
+        .memory_organizer_store
+        .run_now(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("memory_organizer_run_now", error))
+        .and_then(|run| {
+            serde_json::to_value(&run)
+                .map_err(|_| CommandError::internal("memory_organizer_run_now"))
+        })
+}
+
+#[tauri::command]
+pub fn memory_organizer_apply(
+    input: MemoryOrganizerApplyInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<serde_json::Value> {
+    state
+        .memory_organizer_store
+        .apply(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("memory_organizer_apply", error))
+        .and_then(|result| {
+            serde_json::to_value(&result)
+                .map_err(|_| CommandError::internal("memory_organizer_apply"))
+        })
+}
+
+#[tauri::command]
+pub fn memory_organizer_clear_history(
+    input: MemoryOrganizerHistoryClearInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<serde_json::Value> {
+    state
+        .memory_organizer_store
+        .clear_history(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("memory_organizer_clear_history", error))
+        .and_then(|result| {
+            serde_json::to_value(&result)
+                .map_err(|_| CommandError::internal("memory_organizer_clear_history"))
+        })
+}
+
+#[tauri::command]
+pub fn memory_organizer_clear_memory(
+    input: MemoryOrganizerClearMemoryInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<serde_json::Value> {
+    state
+        .memory_organizer_store
+        .clear_memory(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("memory_organizer_clear_memory", error))
+        .and_then(|result| {
+            serde_json::to_value(&result)
+                .map_err(|_| CommandError::internal("memory_organizer_clear_memory"))
         })
 }

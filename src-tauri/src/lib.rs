@@ -138,7 +138,11 @@ pub fn run() {
             memory_organizer::memory_organizer_update_settings,
             memory_organizer::memory_organizer_read_quota,
             memory_organizer::memory_organizer_list_history,
-            memory_organizer::memory_organizer_read_run
+            memory_organizer::memory_organizer_read_run,
+            memory_organizer::memory_organizer_run_now,
+            memory_organizer::memory_organizer_apply,
+            memory_organizer::memory_organizer_clear_history,
+            memory_organizer::memory_organizer_clear_memory
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

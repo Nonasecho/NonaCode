@@ -8,8 +8,11 @@ import {
 } from '../../../domain/memory';
 import type {
   MemoryOrganizerActionCounts,
+  MemoryOrganizerApplyResult,
+  MemoryOrganizerClearMemoryResult,
   MemoryOrganizerDecision,
   MemoryOrganizerEntryRef,
+  MemoryOrganizerHistoryClearResult,
   MemoryOrganizerHistorySnapshot,
   MemoryOrganizerModelRef,
   MemoryOrganizerRejectionBucket,
@@ -37,6 +40,9 @@ import {
   MEMORY_ORGANIZER_RUN_TRIGGERS,
   MEMORY_ORGANIZER_TARGET_SCOPES,
   MEMORY_QUOTA_LEVELS,
+  memoryOrganizerApplyResultValidationError,
+  memoryOrganizerClearMemoryResultValidationError,
+  memoryOrganizerHistoryClearResultValidationError,
   memoryOrganizerHistorySnapshotValidationError,
   memoryOrganizerModelCatalogValidationError,
   memoryOrganizerRunDetailValidationError,
@@ -153,6 +159,71 @@ export function mapMemoryOrganizerRunDetailIpc(value: unknown): MemoryOrganizerR
   const error = memoryOrganizerRunDetailValidationError(detail);
   if (error) throw invalidDomain(context, error);
   return detail;
+}
+
+export function mapMemoryOrganizerApplyResultIpc(value: unknown): MemoryOrganizerApplyResult {
+  const context = 'memory organizer apply result';
+  const dto = expectRecord(value, context);
+  const result: MemoryOrganizerApplyResult = {
+    run: mapMemoryOrganizerRunDetailIpc(expectRecordField(dto, 'run', context)),
+    catalogRevision: expectNumber(dto, 'catalogRevision', context),
+    appliedDecisionIds: expectArray(dto, 'appliedDecisionIds', context).map((id, index) => {
+      if (typeof id !== 'string') {
+        throw invalidDomain(`${context} appliedDecisionId ${index}`, 'must be a string');
+      }
+      return id;
+    }),
+    updatedMemoryIds: expectArray(dto, 'updatedMemoryIds', context).map((id, index) => {
+      if (typeof id !== 'string') {
+        throw invalidDomain(`${context} updatedMemoryId ${index}`, 'must be a string');
+      }
+      return id;
+    }),
+    deletedMemoryIds: expectArray(dto, 'deletedMemoryIds', context).map((id, index) => {
+      if (typeof id !== 'string') {
+        throw invalidDomain(`${context} deletedMemoryId ${index}`, 'must be a string');
+      }
+      return id;
+    }),
+  };
+  const error = memoryOrganizerApplyResultValidationError(result);
+  if (error) throw invalidDomain(context, error);
+  return result;
+}
+
+export function mapMemoryOrganizerHistoryClearResultIpc(
+  value: unknown,
+): MemoryOrganizerHistoryClearResult {
+  const context = 'memory organizer history clear result';
+  const dto = expectRecord(value, context);
+  const result: MemoryOrganizerHistoryClearResult = {
+    historyRevision: expectNumber(dto, 'historyRevision', context),
+    removedRunIds: expectArray(dto, 'removedRunIds', context).map((id, index) => {
+      if (typeof id !== 'string') {
+        throw invalidDomain(`${context} removedRunId ${index}`, 'must be a string');
+      }
+      return id;
+    }),
+    retainedActiveCount: expectNumber(dto, 'retainedActiveCount', context),
+  };
+  const error = memoryOrganizerHistoryClearResultValidationError(result);
+  if (error) throw invalidDomain(context, error);
+  return result;
+}
+
+export function mapMemoryOrganizerClearMemoryResultIpc(
+  value: unknown,
+): MemoryOrganizerClearMemoryResult {
+  const context = 'memory organizer clear memory result';
+  const dto = expectRecord(value, context);
+  const result: MemoryOrganizerClearMemoryResult = {
+    catalogRevision: expectNumber(dto, 'catalogRevision', context),
+    deletedCount: expectNumber(dto, 'deletedCount', context),
+    invalidatedDecisionCount: expectNumber(dto, 'invalidatedDecisionCount', context),
+  };
+  const error = memoryOrganizerClearMemoryResultValidationError(result);
+  if (error) throw invalidDomain(context, error);
+  return result;
 }
 
 // ---- nested mappers ----

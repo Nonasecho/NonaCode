@@ -168,3 +168,52 @@ export interface MemoryOrganizerRunReadIpcArgs extends Record<string, unknown> {
     runId: string;
   };
 }
+
+export interface MemoryOrganizerRunIpcArgs extends Record<string, unknown> {
+  input: {
+    expectedSettingsRevision: number;
+    workspacePath: string | null;
+  };
+}
+
+export interface MemoryOrganizerApplyIpcArgs extends Record<string, unknown> {
+  input: {
+    runId: string;
+    expectedRunRevision: number;
+    expectedCatalogRevision: number;
+    decisionIds: string[];
+    acknowledgedDecisionIds: string[];
+  };
+}
+
+export interface MemoryOrganizerApplyResultIpcDto {
+  run: MemoryOrganizerRunDetailIpcDto;
+  catalogRevision: number;
+  appliedDecisionIds: string[];
+  updatedMemoryIds: string[];
+  deletedMemoryIds: string[];
+}
+
+export interface MemoryOrganizerHistoryClearIpcArgs extends Record<string, unknown> {
+  input: {
+    expectedHistoryRevision: number;
+  };
+}
+
+export interface MemoryOrganizerHistoryClearResultIpcDto {
+  historyRevision: number;
+  removedRunIds: string[];
+  retainedActiveCount: number;
+}
+
+export interface MemoryOrganizerClearMemoryIpcArgs extends Record<string, unknown> {
+  input: {
+    expectedCatalogRevision: number;
+  };
+}
+
+export interface MemoryOrganizerClearMemoryResultIpcDto {
+  catalogRevision: number;
+  deletedCount: number;
+  invalidatedDecisionCount: number;
+}

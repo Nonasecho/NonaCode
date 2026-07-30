@@ -26,12 +26,19 @@ import {
   memoryOrganizerSettingsUpdateInputValidationError,
 } from '../domain/memoryOrganizer';
 import type {
+  MemoryOrganizerApplyIpcArgs,
+  MemoryOrganizerClearMemoryIpcArgs,
+  MemoryOrganizerHistoryClearIpcArgs,
   MemoryOrganizerHistoryIpcArgs,
+  MemoryOrganizerRunIpcArgs,
   MemoryOrganizerRunReadIpcArgs,
   MemoryOrganizerSettingsUpdateIpcArgs,
   MemoryQuotaReadIpcArgs,
 } from '../adapters/tauri/ipc/memoryOrganizer';
 import {
+  mapMemoryOrganizerApplyResultIpc,
+  mapMemoryOrganizerClearMemoryResultIpc,
+  mapMemoryOrganizerHistoryClearResultIpc,
   mapMemoryOrganizerHistorySnapshotIpc,
   mapMemoryOrganizerModelCatalogIpc,
   mapMemoryOrganizerRunDetailIpc,
@@ -136,29 +143,79 @@ export class TauriMemoryOrganizerService implements MemoryOrganizerService {
     }
   }
 
-  // ---- Execution methods: Task 3.2.2 (intentionally unavailable) ----
+  // ---- Execution methods: Task 3.2.2 ----
 
-  async runNow(_input: MemoryOrganizerRunInput): Promise<MemoryOrganizerRunDetail> {
-    // Validate input shape for early, transport-coherent rejection before declaring unsupported.
-    const inputError = memoryOrganizerRunInputValidationError(_input);
+  async runNow(input: MemoryOrganizerRunInput): Promise<MemoryOrganizerRunDetail> {
+    const inputError = memoryOrganizerRunInputValidationError(input);
     if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
-    throw AppError.unsupported('MemoryOrganizerService.runNow');
+    const detached = { ...input };
+    const args: MemoryOrganizerRunIpcArgs = {
+      input: {
+        expectedSettingsRevision: detached.expectedSettingsRevision,
+        workspacePath: detached.workspacePath,
+      },
+    };
+    try {
+      const response: unknown = await invoke('memory_organizer_run_now', args);
+      return mapMemoryOrganizerRunDetailIpc(response);
+    } catch (cause) {
+      throw normalizeOrganizerError(cause);
+    }
   }
 
-  async apply(_input: MemoryOrganizerApplyInput): Promise<MemoryOrganizerApplyResult> {
-    throw AppError.unsupported('MemoryOrganizerService.apply');
+  async apply(input: MemoryOrganizerApplyInput): Promise<MemoryOrganizerApplyResult> {
+    const detached = {
+      runId: input.runId,
+      expectedRunRevision: input.expectedRunRevision,
+      expectedCatalogRevision: input.expectedCatalogRevision,
+      decisionIds: [...input.decisionIds],
+      acknowledgedDecisionIds: [...input.acknowledgedDecisionIds],
+    };
+    const args: MemoryOrganizerApplyIpcArgs = {
+      input: {
+        runId: detached.runId,
+        expectedRunRevision: detached.expectedRunRevision,
+        expectedCatalogRevision: detached.expectedCatalogRevision,
+        decisionIds: detached.decisionIds,
+        acknowledgedDecisionIds: detached.acknowledgedDecisionIds,
+      },
+    };
+    try {
+      const response: unknown = await invoke('memory_organizer_apply', args);
+      return mapMemoryOrganizerApplyResultIpc(response);
+    } catch (cause) {
+      throw normalizeOrganizerError(cause);
+    }
   }
 
   async clearHistory(
-    _input: MemoryOrganizerHistoryClearInput,
+    input: MemoryOrganizerHistoryClearInput,
   ): Promise<MemoryOrganizerHistoryClearResult> {
-    throw AppError.unsupported('MemoryOrganizerService.clearHistory');
+    const detached = { ...input };
+    const args: MemoryOrganizerHistoryClearIpcArgs = {
+      input: { expectedHistoryRevision: detached.expectedHistoryRevision },
+    };
+    try {
+      const response: unknown = await invoke('memory_organizer_clear_history', args);
+      return mapMemoryOrganizerHistoryClearResultIpc(response);
+    } catch (cause) {
+      throw normalizeOrganizerError(cause);
+    }
   }
 
   async clearMemory(
-    _input: MemoryOrganizerClearMemoryInput,
+    input: MemoryOrganizerClearMemoryInput,
   ): Promise<MemoryOrganizerClearMemoryResult> {
-    throw AppError.unsupported('MemoryOrganizerService.clearMemory');
+    const detached = { ...input };
+    const args: MemoryOrganizerClearMemoryIpcArgs = {
+      input: { expectedCatalogRevision: detached.expectedCatalogRevision },
+    };
+    try {
+      const response: unknown = await invoke('memory_organizer_clear_memory', args);
+      return mapMemoryOrganizerClearMemoryResultIpc(response);
+    } catch (cause) {
+      throw normalizeOrganizerError(cause);
+    }
   }
 }
 

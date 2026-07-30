@@ -26,7 +26,7 @@
 - IPC partial：`pipeline`。当前 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake，active/detail query 和兼容 ledger 写入可用；兼容 `start_pipeline` 对已 dispatched/running 状态幂等且不会降级 running；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
 - 其余 30 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 46 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Memory 6 个。
+- Rust invoke handler 当前注册 56 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Memory 6 个、Memory Organizer 10 个。
 
 ### 2.2 数据库边界
 
@@ -337,6 +337,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：run lifecycle、provider integration、commands/events、adapter、tests。
 **依赖**：Task 3.2.1
 **验收**：preview/apply 边界、幂等应用、失败补偿、quota、取消和清理语义稳定。
+**状态**：已完成（2026-07-30）
 **估时**：XL (8-15 人日)
 
 ### Task 3.3.1: Memory Integration Gate
@@ -675,7 +676,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `clawHub` | `ClawHubService` | Mock-only | mutates skill registry | Task 8.3.1 |
 | `memoryBrowser` | `MemoryBrowserService` | IPC complete | memory index `memory_meta`/FTS 只读投影；保留独立 Mock fallback | Task 3.1.1 |
 | `memoryMutation` | `MemoryMutationService` | IPC complete | memory index + app-owned body files + catalog revision；保留独立 Mock fallback | Task 3.1.1 |
-| `memoryOrganizer` | `MemoryOrganizerService` | Mock-only | memory + provider stores | Tasks 3.2.1, 3.2.2 |
+| `memoryOrganizer` | `MemoryOrganizerService` | IPC complete | config DB aggregate (settings/history) + memory-index quota；fixture decisions (no LLM until Phase 5)；保留独立 Mock fallback | Tasks 3.2.1, 3.2.2 |
 | `cronTasks` | `CronTaskService` | Mock-only | shared cron task store | Task 7.1.1 |
 | `cronRuns` | `CronRunService` | Mock-only | cron + conversation + composer | Tasks 7.2.1, 7.2.2 |
 | `appSettings` | `AppSettingsService` | Mock-only | shared app settings store | Task 10.1.1 |
@@ -728,4 +729,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1 和 3.1.1 已完成。下一个实施任务是 **Task 3.2.1 Memory Organizer Settings And History**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1 和 3.2.2 已完成。下一个实施任务是 **Task 3.3.1 Memory Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

@@ -144,14 +144,14 @@ pub struct MemoryReadInputDto {
     pub memory_id: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryRelationDraftDto {
     pub kind: String,
     pub target_slug: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryEditableDraftDto {
     pub description: String,

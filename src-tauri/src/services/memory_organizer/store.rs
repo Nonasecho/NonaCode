@@ -9,6 +9,9 @@ use crate::{
     db::AppDatabase,
     services::{
         error::ServiceError,
+        memory::store::{
+            MemoryDeleteInputDto, MemoryEditableDraftDto, MemoryStore, MemoryUpdateInputDto,
+        },
         provider_model_settings::store::{load_snapshot, ProviderModelSettingsSnapshot},
     },
 };
@@ -187,6 +190,102 @@ pub struct MemoryOrganizerRunReadInputDto {
     pub run_id: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerRunInputDto {
+    pub expected_settings_revision: i64,
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerApplyInputDto {
+    pub run_id: String,
+    pub expected_run_revision: i64,
+    pub expected_catalog_revision: i64,
+    pub decision_ids: Vec<String>,
+    pub acknowledged_decision_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerHistoryClearInputDto {
+    pub expected_history_revision: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerClearMemoryInputDto {
+    pub expected_catalog_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerApplyResultDto {
+    pub run: MemoryOrganizerRunDetailDto,
+    pub catalog_revision: i64,
+    pub applied_decision_ids: Vec<String>,
+    pub updated_memory_ids: Vec<String>,
+    pub deleted_memory_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerHistoryClearResultDto {
+    pub history_revision: i64,
+    pub removed_run_ids: Vec<String>,
+    pub retained_active_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerClearMemoryResultDto {
+    pub catalog_revision: i64,
+    pub deleted_count: i64,
+    pub invalidated_decision_count: i64,
+}
+
+// Typed nested run-detail structs used to build/parse document_json in 3.2.2.
+// On the wire these are the `decisions`/`rejectionBuckets` arrays; the 3.2.1
+// RunDetailDto carries them as serde_json::Value, so 3.2.2 serializes these
+// typed structs to/from that Value.
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerEntryRefDto {
+    pub id: String,
+    pub slug: String,
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerDecisionDto {
+    pub id: String,
+    pub action: String,
+    pub risk: String,
+    pub reason: String,
+    pub affected_slugs: Vec<String>,
+    pub sources: Vec<MemoryOrganizerEntryRefDto>,
+    pub target: Option<MemoryOrganizerEntryRefDto>,
+    pub target_draft: Option<MemoryEditableDraftDto>,
+    pub eligible: bool,
+    pub default_selected: bool,
+    pub requires_acknowledgement: bool,
+    pub acknowledgement_text: Option<String>,
+    pub apply_state: String,
+}
+
+#[allow(dead_code)] // Forward-compat: produced by Phase 5 AI rejection classification.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryOrganizerRejectionBucketDto {
+    pub code: String,
+    pub label: String,
+    pub count: i64,
+    pub details: Vec<String>,
+}
+
 // ===========================================================================
 // Store
 // ===========================================================================
@@ -343,6 +442,487 @@ impl MemoryOrganizerStore {
             let detail = serde_json::from_str::<MemoryOrganizerRunDetailDto>(&document)
                 .context("decode organizer run document")?;
             Ok(detail)
+        })
+    }
+
+    pub fn run_now(
+        &self,
+        db: &AppDatabase,
+        input: MemoryOrganizerRunInputDto,
+    ) -> Result<MemoryOrganizerRunDetailDto> {
+        validate_run_input(&input)?;
+        // Read current settings + provider snapshot to validate model availability.
+        let settings = db.with_config(|conn| {
+            let row = load_settings_row(conn)?;
+            Ok::<_, anyhow::Error>(row_to_settings(&row))
+        })?;
+        validate_settings(&settings)?;
+        if input.expected_settings_revision != settings.revision {
+            return Err(ServiceError::validation(
+                "expectedSettingsRevision",
+                "Memory Organizer settings revision is stale",
+            )
+            .into());
+        }
+        let model = settings.draft.model.as_ref().ok_or_else(|| {
+            ServiceError::validation("model", "Memory Organizer requires an available Model")
+        })?;
+        let provider_snapshot = db.with_config(load_snapshot)?;
+        let available = provider_snapshot.providers.iter().any(|p| {
+            p.enabled
+                && p.models.iter().any(|m| {
+                    m.enabled
+                        && m.id == model.id
+                        && p.id == model.provider_id
+                        && m.label == model.label
+                })
+        });
+        if !available {
+            return Err(
+                ServiceError::validation("model", "Memory Organizer Model is unavailable").into(),
+            );
+        }
+
+        // Concurrency: only one running run at a time.
+        let running: i64 = db.with_config(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM memory_organizer_run WHERE status = 'running'",
+                [],
+                |row| row.get(0),
+            )
+            .context("count running organizer runs")
+        })?;
+        if running > 0 {
+            return Err(ServiceError::validation(
+                "run",
+                "Memory Organizer run already in progress",
+            )
+            .into());
+        }
+
+        // Read memory catalog for fixture decisions + quota headroom.
+        let workspace = input
+            .workspace_path
+            .as_deref()
+            .map(canonical_workspace)
+            .unwrap_or_default();
+        let catalog_revision = db.with_memory_index(read_catalog_revision)?;
+        let quota = self.read_quota(
+            db,
+            MemoryQuotaReadInputDto {
+                workspace_path: input.workspace_path.clone(),
+            },
+        )?;
+        let quota_headroom_at_start = quota
+            .rows
+            .iter()
+            .map(|r| r.headroom)
+            .min()
+            .unwrap_or(SCOPE_LIMIT);
+        let memories = read_scope_memories(db, &workspace)?;
+        let started_at = now_iso();
+
+        // Generate fixture decisions (Phase 5 will wire real AI clustering).
+        let decisions = generate_fixture_decisions(&memories);
+        let total = decisions.len() as i64;
+        let mut action_counts = empty_action_counts();
+        for d in &decisions {
+            *action_counts.entry(d.action.clone()).or_insert(0) += 1;
+        }
+        let delete_count = action_counts.get("delete").copied().unwrap_or(0);
+        let merge_sources: i64 = decisions
+            .iter()
+            .filter(|d| d.action == "merge-into")
+            .map(|d| d.sources.len() as i64)
+            .sum();
+        let final_count = memories.len() as i64 - delete_count - merge_sources;
+        let compression_ratio = if memories.is_empty() {
+            1.0
+        } else {
+            (final_count as f64) / (memories.len() as f64).max(1.0)
+        };
+
+        let run_id = generate_run_id();
+        let summary = MemoryOrganizerRunSummaryDto {
+            id: run_id.clone(),
+            revision: 1,
+            trigger: "manual".to_owned(),
+            status: "completed".to_owned(),
+            phase: "gate".to_owned(),
+            target_scope: settings.draft.target_scope.clone(),
+            workspace_path: input.workspace_path.clone(),
+            mode: settings.draft.mode.clone(),
+            model: model.clone(),
+            started_at: started_at.clone(),
+            completed_at: Some(started_at.clone()),
+            catalog_revision,
+            input_count: memories.len() as i64,
+            final_count,
+            cluster_count: merge_sources.max(0),
+            compression_ratio,
+            token_usage: MemoryOrganizerTokenUsageDto {
+                input: 0,
+                output: 0,
+                total: 0,
+            },
+            quota_headroom_at_start,
+            action_counts: counts_to_dto(&action_counts),
+            review_note_count: 1,
+            rejection_count: 0,
+            applied_decision_count: 0,
+            total_decision_count: total,
+            failure_message: None,
+        };
+        let settings_value = serde_json::to_value(&settings)
+            .context("serialize organizer settings for run document")?;
+        let decisions_value = serde_json::to_value(&decisions)
+            .context("serialize organizer decisions for run document")?;
+        let review_notes = serde_json::to_value(vec![
+            "Fixture run: no LLM invocation in Task 3.2.2; real clustering deferred to Phase 5."
+                .to_owned(),
+        ])
+        .context("serialize organizer review notes")?;
+        let detail = MemoryOrganizerRunDetailDto {
+            summary,
+            settings: settings_value,
+            review_notes,
+            rejection_buckets: serde_json::Value::Array(Vec::new()),
+            decisions: decisions_value,
+        };
+        let document =
+            serde_json::to_string(&detail).context("serialize organizer run document")?;
+        db.with_config_mut(|conn| {
+            let tx = conn
+                .transaction()
+                .context("start organizer run insert transaction")?;
+            tx.execute(
+                "INSERT INTO memory_organizer_run (id, status, started_at, document_json)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![&run_id, "completed", &started_at, &document],
+            )
+            .context("insert organizer run row")?;
+            bump_history_revision(&tx)?;
+            tx.commit().context("commit organizer run insert")?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+        Ok(detail)
+    }
+
+    pub fn apply(
+        &self,
+        db: &AppDatabase,
+        input: MemoryOrganizerApplyInputDto,
+    ) -> Result<MemoryOrganizerApplyResultDto> {
+        validate_apply_input(&input)?;
+        // Load run + validate state. The run revision lives inside document_json
+        // (the table has no separate revision column in the 3.2.1 schema).
+        let (run_id, document): (String, String) = db.with_config(|conn| {
+            let row = conn
+                .query_row(
+                    "SELECT id, document_json FROM memory_organizer_run WHERE id = ?1",
+                    params![&input.run_id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()
+                .context("query organizer run for apply")?
+                .ok_or_else(|| {
+                    ServiceError::not_found(
+                        "memory_organizer_run",
+                        "Memory Organizer run was not found",
+                    )
+                })?;
+            Ok::<_, anyhow::Error>(row)
+        })?;
+        let mut detail = serde_json::from_str::<MemoryOrganizerRunDetailDto>(&document)
+            .context("decode organizer run document for apply")?;
+        let run_revision = detail.summary.revision;
+        if detail.summary.status != "completed" || detail.summary.phase != "gate" {
+            return Err(ServiceError::validation(
+                "run",
+                "Memory Organizer run is not in the gate phase",
+            )
+            .into());
+        }
+        if input.expected_run_revision != run_revision {
+            return Err(ServiceError::validation(
+                "expectedRunRevision",
+                "Memory Organizer run revision is stale",
+            )
+            .into());
+        }
+        let mut decisions =
+            serde_json::from_value::<Vec<MemoryOrganizerDecisionDto>>(detail.decisions.clone())
+                .context("decode organizer decisions for apply")?;
+
+        // Filter selected + acknowledged decisions.
+        let selected: HashSet<&str> = input.decision_ids.iter().map(|s| s.as_str()).collect();
+        let acked: HashSet<&str> = input
+            .acknowledged_decision_ids
+            .iter()
+            .map(|s| s.as_str())
+            .collect();
+        for decision in &decisions {
+            if !decision.eligible && selected.contains(decision.id.as_str()) {
+                return Err(ServiceError::validation(
+                    "decisionIds",
+                    "Memory Organizer selected decision is not eligible",
+                )
+                .into());
+            }
+            if decision.requires_acknowledgement
+                && selected.contains(decision.id.as_str())
+                && !acked.contains(decision.id.as_str())
+            {
+                return Err(ServiceError::validation(
+                    "acknowledgedDecisionIds",
+                    "Memory Organizer acknowledgement is required for selected decision",
+                )
+                .into());
+            }
+        }
+
+        let mut current_catalog = db.with_memory_index(read_catalog_revision)?;
+        if input.expected_catalog_revision != current_catalog {
+            return Err(ServiceError::validation(
+                "expectedCatalogRevision",
+                "Memory catalog revision is stale",
+            )
+            .into());
+        }
+
+        let workspace = detail
+            .summary
+            .workspace_path
+            .as_deref()
+            .map(canonical_workspace)
+            .unwrap_or_default();
+        let memory_store = MemoryStore::new(db.data_dir());
+        let mut updated_memory_ids: Vec<String> = Vec::new();
+        let mut deleted_memory_ids: Vec<String> = Vec::new();
+        let mut applied_decision_ids: Vec<String> = Vec::new();
+
+        for decision in &mut decisions {
+            // Idempotent: skip already-applied.
+            if decision.apply_state == "applied" {
+                applied_decision_ids.push(decision.id.clone());
+                continue;
+            }
+            if decision.apply_state == "invalidated" {
+                continue;
+            }
+            let selected_decision = selected.contains(decision.id.as_str());
+            if !selected_decision {
+                continue;
+            }
+            let applied = match decision.action.as_str() {
+                "keep" | "rewrite-hint" => true,
+                "mark-review" => apply_mark_review(db, &decision.sources, &mut updated_memory_ids),
+                "delete" => apply_delete(
+                    &memory_store,
+                    db,
+                    &decision.sources,
+                    &workspace,
+                    &mut current_catalog,
+                    &mut deleted_memory_ids,
+                ),
+                "merge-into" => apply_merge_into(
+                    &memory_store,
+                    db,
+                    decision,
+                    &workspace,
+                    &mut current_catalog,
+                    &mut updated_memory_ids,
+                    &mut deleted_memory_ids,
+                ),
+                _ => false,
+            };
+            decision.apply_state = if applied {
+                applied_decision_ids.push(decision.id.clone());
+                "applied".to_owned()
+            } else {
+                "invalidated".to_owned()
+            };
+        }
+
+        detail.summary.applied_decision_count = applied_decision_ids.len() as i64;
+        detail.summary.revision = run_revision + 1;
+        let all_terminal = decisions.iter().all(|d| {
+            d.apply_state == "applied"
+                || d.apply_state == "invalidated"
+                || d.apply_state == "not-applicable"
+        });
+        if all_terminal {
+            detail.summary.phase = "apply".to_owned();
+        }
+        detail.decisions =
+            serde_json::to_value(&decisions).context("serialize updated organizer decisions")?;
+        let new_document =
+            serde_json::to_string(&detail).context("serialize updated organizer run document")?;
+
+        db.with_config_mut(|conn| {
+            let tx = conn
+                .transaction()
+                .context("start organizer apply update transaction")?;
+            tx.execute(
+                "UPDATE memory_organizer_run SET document_json = ?1 WHERE id = ?2",
+                params![&new_document, &run_id],
+            )
+            .context("update organizer run after apply")?;
+            bump_history_revision(&tx)?;
+            tx.commit().context("commit organizer apply update")?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+
+        Ok(MemoryOrganizerApplyResultDto {
+            run: detail,
+            catalog_revision: current_catalog,
+            applied_decision_ids,
+            updated_memory_ids,
+            deleted_memory_ids,
+        })
+    }
+
+    pub fn clear_history(
+        &self,
+        db: &AppDatabase,
+        input: MemoryOrganizerHistoryClearInputDto,
+    ) -> Result<MemoryOrganizerHistoryClearResultDto> {
+        validate_history_clear_input(&input)?;
+        db.with_config_mut(|conn| {
+            let tx = conn
+                .transaction()
+                .context("start organizer history clear transaction")?;
+            let history_revision = read_history_revision(&tx)?;
+            if input.expected_history_revision != history_revision {
+                return Err(ServiceError::validation(
+                    "expectedHistoryRevision",
+                    "Memory Organizer history revision is stale",
+                )
+                .into());
+            }
+            let removed_run_ids: Vec<String> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id FROM memory_organizer_run
+                         WHERE status IN ('completed', 'failed') ORDER BY started_at DESC",
+                    )
+                    .context("prepare history clear query")?;
+                let ids = stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .context("query removable runs")?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .context("collect removable runs")?;
+                ids
+            };
+            let retained_active_count: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM memory_organizer_run WHERE status = 'running'",
+                    [],
+                    |row| row.get(0),
+                )
+                .context("count retained active runs")?;
+            tx.execute(
+                "DELETE FROM memory_organizer_run WHERE status IN ('completed', 'failed')",
+                [],
+            )
+            .context("delete completed/failed organizer runs")?;
+            bump_history_revision(&tx)?;
+            tx.commit().context("commit organizer history clear")?;
+            Ok(MemoryOrganizerHistoryClearResultDto {
+                history_revision: history_revision + 1,
+                removed_run_ids,
+                retained_active_count,
+            })
+        })
+    }
+
+    pub fn clear_memory(
+        &self,
+        db: &AppDatabase,
+        input: MemoryOrganizerClearMemoryInputDto,
+    ) -> Result<MemoryOrganizerClearMemoryResultDto> {
+        validate_clear_memory_input(&input)?;
+        // Phase 1: memory-index — delete non-daily memories + bump catalog revision.
+        let deleted_count = db.with_memory_index_mut(|conn| {
+            let current_catalog = read_catalog_revision(conn)?;
+            if input.expected_catalog_revision != current_catalog {
+                return Err(ServiceError::validation(
+                    "expectedCatalogRevision",
+                    "Memory catalog revision is stale",
+                )
+                .into());
+            }
+            let deleted = conn
+                .execute("DELETE FROM memory_meta WHERE type <> 'daily'", [])
+                .context("delete non-daily memories during clear")?;
+            bump_catalog_revision(conn)?;
+            Ok::<_, anyhow::Error>(deleted as i64)
+        })?;
+
+        // Phase 2: config — invalidate pending decisions in completed/gate runs.
+        let invalidated_decision_count = db.with_config_mut(|conn| {
+            let tx = conn
+                .transaction()
+                .context("start organizer clear-memory config transaction")?;
+            let rows: Vec<(String, String)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id, document_json FROM memory_organizer_run
+                         WHERE status = 'completed'",
+                    )
+                    .context("prepare clear-memory run query")?;
+                let collected = stmt
+                    .query_map([], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .context("query completed runs for invalidation")?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .context("collect completed runs for invalidation")?;
+                collected
+            };
+            let mut total_invalidated: i64 = 0;
+            for (run_id, document) in rows {
+                let Ok(mut detail) = serde_json::from_str::<MemoryOrganizerRunDetailDto>(&document)
+                else {
+                    continue;
+                };
+                let Ok(mut decisions) = serde_json::from_value::<Vec<MemoryOrganizerDecisionDto>>(
+                    detail.decisions.clone(),
+                ) else {
+                    continue;
+                };
+                let mut invalidated = 0;
+                for decision in &mut decisions {
+                    if decision.apply_state == "pending" {
+                        decision.apply_state = "invalidated".to_owned();
+                        invalidated += 1;
+                    }
+                }
+                if invalidated == 0 {
+                    continue;
+                }
+                total_invalidated += invalidated;
+                detail.decisions =
+                    serde_json::to_value(&decisions).context("serialize invalidated decisions")?;
+                let new_document =
+                    serde_json::to_string(&detail).context("serialize invalidated run document")?;
+                tx.execute(
+                    "UPDATE memory_organizer_run SET document_json = ?1 WHERE id = ?2",
+                    params![&new_document, &run_id],
+                )
+                .context("update run with invalidated decisions")?;
+            }
+            bump_history_revision(&tx)?;
+            tx.commit()
+                .context("commit organizer clear-memory config")?;
+            Ok::<_, anyhow::Error>(total_invalidated)
+        })?;
+
+        let new_catalog = db.with_memory_index(read_catalog_revision)?;
+        Ok(MemoryOrganizerClearMemoryResultDto {
+            catalog_revision: new_catalog,
+            deleted_count,
+            invalidated_decision_count,
         })
     }
 }
@@ -996,11 +1576,328 @@ fn is_valid_local_time(value: &str) -> bool {
         && minute.parse::<u32>().is_ok_and(|m| m <= 59)
 }
 
+// ===========================================================================
+// Task 3.2.2: execution helpers (runNow / apply / clear)
+// ===========================================================================
+
+fn canonical_workspace(path: &str) -> String {
+    path.trim().replace('\\', "/")
+}
+
+fn bump_history_revision(conn: &rusqlite::Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE memory_organizer_history_state
+         SET history_revision = history_revision + 1 WHERE key = 'singleton'",
+        [],
+    )
+    .context("bump organizer history revision")?;
+    Ok(())
+}
+
+fn bump_catalog_revision(conn: &rusqlite::Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE memory_catalog_state
+         SET catalog_revision = catalog_revision + 1 WHERE key = 'singleton'",
+        [],
+    )
+    .context("bump memory catalog revision")?;
+    Ok(())
+}
+
+fn validate_run_input(value: &MemoryOrganizerRunInputDto) -> Result<()> {
+    if value.expected_settings_revision < 1 {
+        return validation(
+            "expectedSettingsRevision",
+            "Memory Organizer run expected settings revision is invalid",
+        );
+    }
+    match &value.workspace_path {
+        None => Ok(()),
+        Some(workspace_path) if is_canonical_text(workspace_path) => Ok(()),
+        _ => validation("workspacePath", "Memory Organizer run workspace is invalid"),
+    }
+}
+
+fn validate_apply_input(value: &MemoryOrganizerApplyInputDto) -> Result<()> {
+    if !is_canonical_id(&value.run_id)
+        || value.expected_run_revision < 1
+        || value.expected_catalog_revision < 1
+    {
+        return validation(
+            "applyInput",
+            "Memory Organizer apply revision metadata is invalid",
+        );
+    }
+    if value.decision_ids.len() > MAX_HISTORY
+        || value.acknowledged_decision_ids.len() > MAX_HISTORY
+        || value.decision_ids.is_empty()
+    {
+        return validation(
+            "decisionIds",
+            "Memory Organizer selected decisions are invalid",
+        );
+    }
+    let mut seen = HashSet::new();
+    for id in &value.decision_ids {
+        if !is_canonical_id(id) || !seen.insert(id.as_str()) {
+            return validation(
+                "decisionIds",
+                "Memory Organizer selected decisions are invalid",
+            );
+        }
+    }
+    let selected: HashSet<&str> = value.decision_ids.iter().map(|s| s.as_str()).collect();
+    for id in &value.acknowledged_decision_ids {
+        if !selected.contains(id.as_str()) {
+            return validation(
+                "acknowledgedDecisionIds",
+                "Memory Organizer acknowledgement must identify a selected decision",
+            );
+        }
+    }
+    Ok(())
+}
+
+fn validate_history_clear_input(value: &MemoryOrganizerHistoryClearInputDto) -> Result<()> {
+    if value.expected_history_revision < 1 {
+        return validation(
+            "expectedHistoryRevision",
+            "Memory Organizer history expected revision is invalid",
+        );
+    }
+    Ok(())
+}
+
+fn validate_clear_memory_input(value: &MemoryOrganizerClearMemoryInputDto) -> Result<()> {
+    if value.expected_catalog_revision < 1 {
+        return validation(
+            "expectedCatalogRevision",
+            "Memory clear expected catalog revision is invalid",
+        );
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+struct ScopeMemory {
+    id: String,
+    slug: String,
+    revision: i64,
+}
+
+fn read_scope_memories(db: &AppDatabase, workspace: &str) -> Result<Vec<ScopeMemory>> {
+    db.with_memory_index(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, slug, revision
+                 FROM memory_meta
+                 WHERE type <> 'daily'
+                   AND (scope = 'global' OR (scope = 'project' AND workspace_path = ?1))
+                 ORDER BY updated_at ASC",
+            )
+            .context("prepare scope memory query")?;
+        let memories = stmt
+            .query_map(params![workspace], |row| {
+                Ok(ScopeMemory {
+                    id: row.get(0)?,
+                    slug: row.get(1)?,
+                    revision: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .context("query scope memories")?;
+        Ok(memories)
+    })
+}
+
+fn empty_action_counts() -> std::collections::HashMap<String, i64> {
+    let mut counts = std::collections::HashMap::new();
+    for action in MEMORY_ORGANIZER_ACTIONS {
+        counts.insert(action.to_owned(), 0);
+    }
+    counts
+}
+
+const MEMORY_ORGANIZER_ACTIONS: [&str; 5] = [
+    "keep",
+    "merge-into",
+    "delete",
+    "mark-review",
+    "rewrite-hint",
+];
+
+fn counts_to_dto(
+    counts: &std::collections::HashMap<String, i64>,
+) -> MemoryOrganizerActionCountsDto {
+    MemoryOrganizerActionCountsDto {
+        keep: counts.get("keep").copied().unwrap_or(0),
+        merge_into: counts.get("merge-into").copied().unwrap_or(0),
+        delete: counts.get("delete").copied().unwrap_or(0),
+        mark_review: counts.get("mark-review").copied().unwrap_or(0),
+        rewrite_hint: counts.get("rewrite-hint").copied().unwrap_or(0),
+    }
+}
+
+fn generate_run_id() -> String {
+    let now = Utc::now();
+    let stamp = now.format("%y%m%d%H%M%S%3f").to_string();
+    let discriminant: u64 = (now.timestamp_nanos_opt().unwrap_or(0) as u64) % 0xFFFFFF;
+    format!("organizer-run-{stamp}-{discriminant:03x}")
+}
+
+fn generate_fixture_decisions(memories: &[ScopeMemory]) -> Vec<MemoryOrganizerDecisionDto> {
+    let mut decisions = Vec::new();
+    let mut index = 0usize;
+    let total = memories.len();
+    for memory in memories {
+        let sources = vec![MemoryOrganizerEntryRefDto {
+            id: memory.id.clone(),
+            slug: memory.slug.clone(),
+            expected_revision: memory.revision,
+        }];
+        decisions.push(MemoryOrganizerDecisionDto {
+            id: format!("decision-{index}"),
+            action: "keep".to_owned(),
+            risk: "low".to_owned(),
+            reason: format!("Keep memory '{}' (fixture decision).", memory.slug),
+            affected_slugs: vec![memory.slug.clone()],
+            sources,
+            target: None,
+            target_draft: None,
+            eligible: true,
+            default_selected: true,
+            requires_acknowledgement: false,
+            acknowledgement_text: None,
+            apply_state: "pending".to_owned(),
+        });
+        index += 1;
+    }
+    // If >5 memories, add a delete decision for the oldest.
+    if total > 5 {
+        let oldest = &memories[0];
+        let sources = vec![MemoryOrganizerEntryRefDto {
+            id: oldest.id.clone(),
+            slug: oldest.slug.clone(),
+            expected_revision: oldest.revision,
+        }];
+        decisions.push(MemoryOrganizerDecisionDto {
+            id: format!("decision-{index}"),
+            action: "delete".to_owned(),
+            risk: "medium".to_owned(),
+            reason: format!("Delete oldest memory '{}' (fixture decision).", oldest.slug),
+            affected_slugs: vec![oldest.slug.clone()],
+            sources,
+            target: None,
+            target_draft: None,
+            eligible: true,
+            default_selected: false,
+            requires_acknowledgement: true,
+            acknowledgement_text: Some(
+                "Deleting this memory is irreversible; confirm to apply.".to_owned(),
+            ),
+            apply_state: "pending".to_owned(),
+        });
+    }
+    decisions
+}
+
+fn apply_mark_review(
+    db: &AppDatabase,
+    sources: &[MemoryOrganizerEntryRefDto],
+    updated: &mut Vec<String>,
+) -> bool {
+    let result = db.with_memory_index_mut(|conn| {
+        for source in sources {
+            conn.execute(
+                "UPDATE memory_meta SET review_status = 'unreviewed' WHERE id = ?1",
+                params![&source.id],
+            )
+            .context("mark memory unreviewed")?;
+            updated.push(source.id.clone());
+        }
+        Ok::<_, anyhow::Error>(())
+    });
+    result.is_ok()
+}
+
+fn apply_delete(
+    memory_store: &MemoryStore,
+    db: &AppDatabase,
+    sources: &[MemoryOrganizerEntryRefDto],
+    workspace: &str,
+    current_catalog: &mut i64,
+    deleted: &mut Vec<String>,
+) -> bool {
+    let mut all_ok = true;
+    for source in sources {
+        let input = MemoryDeleteInputDto {
+            action: "delete".to_owned(),
+            workspace_path: workspace.to_owned(),
+            memory_id: source.id.clone(),
+            expected_catalog_revision: *current_catalog,
+            expected_memory_revision: source.expected_revision,
+        };
+        match memory_store.delete(db, &input) {
+            Ok(result) => {
+                *current_catalog = result.catalog_revision;
+                deleted.push(source.id.clone());
+            }
+            Err(_) => {
+                all_ok = false;
+            }
+        }
+    }
+    all_ok
+}
+
+fn apply_merge_into(
+    memory_store: &MemoryStore,
+    db: &AppDatabase,
+    decision: &MemoryOrganizerDecisionDto,
+    workspace: &str,
+    current_catalog: &mut i64,
+    updated: &mut Vec<String>,
+    deleted: &mut Vec<String>,
+) -> bool {
+    let Some(target) = &decision.target else {
+        return false;
+    };
+    let Some(target_draft) = &decision.target_draft else {
+        return false;
+    };
+    let update_input = MemoryUpdateInputDto {
+        action: "update".to_owned(),
+        workspace_path: workspace.to_owned(),
+        memory_id: target.id.clone(),
+        expected_memory_revision: target.expected_revision,
+        draft: target_draft.clone(),
+    };
+    if memory_store.update(db, &update_input).is_err() {
+        return false;
+    }
+    updated.push(target.id.clone());
+    // Delete source memories except the target.
+    let sources: Vec<MemoryOrganizerEntryRefDto> = decision
+        .sources
+        .iter()
+        .filter(|s| s.id != target.id)
+        .cloned()
+        .collect();
+    apply_delete(
+        memory_store,
+        db,
+        &sources,
+        workspace,
+        current_catalog,
+        deleted,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use anyhow::{Error, Result};
+    use anyhow::{Context, Error, Result};
     use chrono::{DateTime, Datelike, Utc};
     use rusqlite::params;
     use tempfile::TempDir;
@@ -1529,6 +2426,481 @@ mod tests {
     fn _chrono_datelike_link() {
         let now = Utc::now();
         let _ = now.weekday();
+    }
+
+    #[test]
+    fn serde_round_trip_run_detail_preserves_status() {
+        let summary = super::MemoryOrganizerRunSummaryDto {
+            id: "r1".to_owned(),
+            revision: 1,
+            trigger: "manual".to_owned(),
+            status: "completed".to_owned(),
+            phase: "gate".to_owned(),
+            target_scope: "all".to_owned(),
+            workspace_path: None,
+            mode: "standard".to_owned(),
+            model: super::MemoryOrganizerModelRefDto {
+                id: "m".to_owned(),
+                provider_id: "p".to_owned(),
+                label: "L".to_owned(),
+            },
+            started_at: "2026-07-30T00:00:00.000Z".to_owned(),
+            completed_at: Some("2026-07-30T00:00:00.000Z".to_owned()),
+            catalog_revision: 1,
+            input_count: 0,
+            final_count: 0,
+            cluster_count: 0,
+            compression_ratio: 1.0,
+            token_usage: super::MemoryOrganizerTokenUsageDto {
+                input: 0,
+                output: 0,
+                total: 0,
+            },
+            quota_headroom_at_start: 500,
+            action_counts: super::MemoryOrganizerActionCountsDto {
+                keep: 0,
+                merge_into: 0,
+                delete: 0,
+                mark_review: 0,
+                rewrite_hint: 0,
+            },
+            review_note_count: 0,
+            rejection_count: 0,
+            applied_decision_count: 0,
+            total_decision_count: 0,
+            failure_message: None,
+        };
+        let detail = super::MemoryOrganizerRunDetailDto {
+            summary,
+            settings: serde_json::Value::Null,
+            review_notes: serde_json::Value::Array(Vec::new()),
+            rejection_buckets: serde_json::Value::Array(Vec::new()),
+            decisions: serde_json::Value::Array(Vec::new()),
+        };
+        let json = serde_json::to_string(&detail).unwrap();
+        let decoded: super::MemoryOrganizerRunDetailDto = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.summary.status, "completed");
+        assert_eq!(decoded.summary.phase, "gate");
+    }
+
+    // ---- Task 3.2.2: runNow / apply / clearHistory / clearMemory ----
+
+    fn enable_settings(fixture: &Fixture) -> super::MemoryOrganizerSettingsDto {
+        let current = fixture
+            .store
+            .read_settings(&fixture.db)
+            .expect("read settings");
+        fixture
+            .store
+            .update_settings(
+                &fixture.db,
+                MemoryOrganizerSettingsUpdateInputDto {
+                    expected_revision: current.revision,
+                    draft: default_draft_with_model_enabled_daily(),
+                },
+            )
+            .expect("enable settings")
+    }
+
+    #[test]
+    fn run_now_rejects_when_model_is_missing() -> Result<()> {
+        let fixture = Fixture::new()?;
+        // Default settings: enabled=false, model=null → runNow must reject (model required).
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let error = fixture
+            .store
+            .run_now(
+                &fixture.db,
+                super::MemoryOrganizerRunInputDto {
+                    expected_settings_revision: settings.revision,
+                    workspace_path: None,
+                },
+            )
+            .unwrap_err();
+        assert_validation(&error, "model");
+        Ok(())
+    }
+
+    #[test]
+    fn run_now_creates_completed_run_with_fixture_decisions() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        // Seed memories so the fixture generator has input to scan.
+        for i in 0..3 {
+            insert_memory(
+                &fixture.db,
+                &format!("mem-{i}"),
+                "ordinary",
+                "global",
+                None,
+                "reviewed",
+                "2026-01-01T00:00:00.000Z",
+            )?;
+        }
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let detail = fixture.store.run_now(
+            &fixture.db,
+            super::MemoryOrganizerRunInputDto {
+                expected_settings_revision: settings.revision,
+                workspace_path: None,
+            },
+        )?;
+        assert_eq!(detail.summary.status, "completed");
+        assert_eq!(detail.summary.phase, "gate");
+        assert_eq!(detail.summary.trigger, "manual");
+        assert_eq!(detail.summary.input_count, 3);
+        assert_eq!(detail.summary.total_decision_count, 3);
+        assert_eq!(detail.summary.applied_decision_count, 0);
+        assert!(detail.summary.failure_message.is_none());
+        // persisted in history
+        let history = fixture.store.list_history(
+            &fixture.db,
+            super::MemoryOrganizerHistoryInputDto {
+                status_filter: "all".to_owned(),
+            },
+        )?;
+        assert_eq!(history.runs.len(), 1);
+        assert_eq!(history.runs[0].id, detail.summary.id);
+        Ok(())
+    }
+
+    #[test]
+    fn run_now_rejects_stale_settings_revision() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        let error = fixture
+            .store
+            .run_now(
+                &fixture.db,
+                super::MemoryOrganizerRunInputDto {
+                    expected_settings_revision: 999,
+                    workspace_path: None,
+                },
+            )
+            .unwrap_err();
+        assert_validation(&error, "expectedSettingsRevision");
+        Ok(())
+    }
+
+    #[test]
+    fn run_now_rejects_when_a_run_is_already_in_progress() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        // Insert a stuck running run directly.
+        fixture.db.with_config_mut(|conn| {
+            conn.execute(
+                "INSERT INTO memory_organizer_run (id, status, started_at, document_json)
+                 VALUES ('stuck', 'running', '2026-07-30T00:00:00.000Z', '{}')",
+                [],
+            )
+            .context("insert stuck run")?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let error = fixture
+            .store
+            .run_now(
+                &fixture.db,
+                super::MemoryOrganizerRunInputDto {
+                    expected_settings_revision: settings.revision,
+                    workspace_path: None,
+                },
+            )
+            .unwrap_err();
+        assert_validation(&error, "run");
+        Ok(())
+    }
+
+    #[test]
+    fn apply_executes_keep_decisions_idempotently_within_gate_phase() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        for i in 0..3 {
+            insert_memory(
+                &fixture.db,
+                &format!("apply-mem-{i}"),
+                "ordinary",
+                "global",
+                None,
+                "reviewed",
+                "2026-01-01T00:00:00.000Z",
+            )?;
+        }
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let run = fixture.store.run_now(
+            &fixture.db,
+            super::MemoryOrganizerRunInputDto {
+                expected_settings_revision: settings.revision,
+                workspace_path: None,
+            },
+        )?;
+        let decision_ids: Vec<String> = run
+            .decisions
+            .as_array()
+            .expect("decisions array")
+            .iter()
+            .map(|d| d["id"].as_str().expect("id").to_owned())
+            .collect();
+        let catalog_revision = fixture
+            .store
+            .read_quota(
+                &fixture.db,
+                super::MemoryQuotaReadInputDto {
+                    workspace_path: None,
+                },
+            )?
+            .catalog_revision;
+        // Apply a subset (one decision) so the run stays in the gate phase.
+        let subset = vec![decision_ids[0].clone()];
+        let first = fixture.store.apply(
+            &fixture.db,
+            super::MemoryOrganizerApplyInputDto {
+                run_id: run.summary.id.clone(),
+                expected_run_revision: 1,
+                expected_catalog_revision: catalog_revision,
+                decision_ids: subset.clone(),
+                acknowledged_decision_ids: Vec::new(),
+            },
+        )?;
+        assert_eq!(first.applied_decision_ids, subset);
+        assert_eq!(first.run.summary.phase, "gate"); // not all terminal yet
+                                                     // Idempotent re-apply of the same subset: already-applied decision is skipped.
+        let reread = fixture.store.read_run(
+            &fixture.db,
+            super::MemoryOrganizerRunReadInputDto {
+                run_id: run.summary.id.clone(),
+            },
+        )?;
+        let reread_catalog = fixture
+            .store
+            .read_quota(
+                &fixture.db,
+                super::MemoryQuotaReadInputDto {
+                    workspace_path: None,
+                },
+            )?
+            .catalog_revision;
+        let second = fixture.store.apply(
+            &fixture.db,
+            super::MemoryOrganizerApplyInputDto {
+                run_id: run.summary.id.clone(),
+                expected_run_revision: reread.summary.revision,
+                expected_catalog_revision: reread_catalog,
+                decision_ids: subset,
+                acknowledged_decision_ids: Vec::new(),
+            },
+        )?;
+        // Idempotent: the already-applied decision is reported again but NOT re-executed.
+        assert_eq!(second.applied_decision_ids.len(), 1);
+        assert!(second.deleted_memory_ids.is_empty());
+        // Applying the remaining decisions transitions the run to the apply phase.
+        let rest: Vec<String> = decision_ids.iter().skip(1).cloned().collect();
+        let rest_revision = fixture
+            .store
+            .read_run(
+                &fixture.db,
+                super::MemoryOrganizerRunReadInputDto {
+                    run_id: run.summary.id.clone(),
+                },
+            )?
+            .summary
+            .revision;
+        let rest_catalog = fixture
+            .store
+            .read_quota(
+                &fixture.db,
+                super::MemoryQuotaReadInputDto {
+                    workspace_path: None,
+                },
+            )?
+            .catalog_revision;
+        let third = fixture.store.apply(
+            &fixture.db,
+            super::MemoryOrganizerApplyInputDto {
+                run_id: run.summary.id.clone(),
+                expected_run_revision: rest_revision,
+                expected_catalog_revision: rest_catalog,
+                decision_ids: rest,
+                acknowledged_decision_ids: Vec::new(),
+            },
+        )?;
+        assert_eq!(third.run.summary.phase, "apply");
+        Ok(())
+    }
+
+    #[test]
+    fn apply_rejects_stale_run_revision() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        insert_memory(
+            &fixture.db,
+            "solo",
+            "ordinary",
+            "global",
+            None,
+            "reviewed",
+            "2026-01-01T00:00:00.000Z",
+        )?;
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let run = fixture.store.run_now(
+            &fixture.db,
+            super::MemoryOrganizerRunInputDto {
+                expected_settings_revision: settings.revision,
+                workspace_path: None,
+            },
+        )?;
+        let decision_id = run.decisions.as_array().expect("decisions")[0]["id"]
+            .as_str()
+            .expect("id")
+            .to_owned();
+        let catalog_revision = fixture
+            .store
+            .read_quota(
+                &fixture.db,
+                super::MemoryQuotaReadInputDto {
+                    workspace_path: None,
+                },
+            )?
+            .catalog_revision;
+        let error = fixture
+            .store
+            .apply(
+                &fixture.db,
+                super::MemoryOrganizerApplyInputDto {
+                    run_id: run.summary.id.clone(),
+                    expected_run_revision: 999,
+                    expected_catalog_revision: catalog_revision,
+                    decision_ids: vec![decision_id],
+                    acknowledged_decision_ids: Vec::new(),
+                },
+            )
+            .unwrap_err();
+        assert_validation(&error, "expectedRunRevision");
+        Ok(())
+    }
+
+    #[test]
+    fn clear_history_removes_completed_runs_and_retains_running() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        insert_memory(
+            &fixture.db,
+            "ch-mem",
+            "ordinary",
+            "global",
+            None,
+            "reviewed",
+            "2026-01-01T00:00:00.000Z",
+        )?;
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let run = fixture.store.run_now(
+            &fixture.db,
+            super::MemoryOrganizerRunInputDto {
+                expected_settings_revision: settings.revision,
+                workspace_path: None,
+            },
+        )?;
+        // Insert a running run with a valid document (cloned from the completed run,
+        // id reset) so listHistory can decode it. The status column is 'running'.
+        let mut active_detail = run.clone();
+        active_detail.summary.id = "active".to_owned();
+        let active_document =
+            serde_json::to_string(&active_detail).context("clone run document")?;
+        fixture.db.with_config_mut(|conn| {
+            conn.execute(
+                "INSERT INTO memory_organizer_run (id, status, started_at, document_json)
+                 VALUES ('active', 'running', '2026-07-30T01:00:00.000Z', ?1)",
+                params![&active_document],
+            )
+            .context("insert active run")?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+        let history_revision = fixture
+            .store
+            .list_history(
+                &fixture.db,
+                super::MemoryOrganizerHistoryInputDto {
+                    status_filter: "all".to_owned(),
+                },
+            )?
+            .revision;
+        let result = fixture.store.clear_history(
+            &fixture.db,
+            super::MemoryOrganizerHistoryClearInputDto {
+                expected_history_revision: history_revision,
+            },
+        )?;
+        assert!(result.removed_run_ids.contains(&run.summary.id));
+        assert_eq!(result.retained_active_count, 1);
+        assert_eq!(result.history_revision, history_revision + 1);
+        let after = fixture.store.list_history(
+            &fixture.db,
+            super::MemoryOrganizerHistoryInputDto {
+                status_filter: "all".to_owned(),
+            },
+        )?;
+        assert_eq!(after.runs.len(), 1);
+        assert_eq!(after.runs[0].id, "active");
+        Ok(())
+    }
+
+    #[test]
+    fn clear_memory_deletes_non_daily_and_invalidates_pending_decisions() -> Result<()> {
+        let fixture = Fixture::new()?;
+        enable_settings(&fixture);
+        insert_memory(
+            &fixture.db,
+            "cm-mem-1",
+            "ordinary",
+            "global",
+            None,
+            "reviewed",
+            "2026-01-01T00:00:00.000Z",
+        )?;
+        insert_memory(
+            &fixture.db,
+            "cm-daily",
+            "daily",
+            "global",
+            None,
+            "reviewed",
+            "2026-01-01T00:00:00.000Z",
+        )?;
+        let settings = fixture.store.read_settings(&fixture.db)?;
+        let run = fixture.store.run_now(
+            &fixture.db,
+            super::MemoryOrganizerRunInputDto {
+                expected_settings_revision: settings.revision,
+                workspace_path: None,
+            },
+        )?;
+        let catalog_revision = fixture
+            .store
+            .read_quota(
+                &fixture.db,
+                super::MemoryQuotaReadInputDto {
+                    workspace_path: None,
+                },
+            )?
+            .catalog_revision;
+        let result = fixture.store.clear_memory(
+            &fixture.db,
+            super::MemoryOrganizerClearMemoryInputDto {
+                expected_catalog_revision: catalog_revision,
+            },
+        )?;
+        assert!(result.deleted_count >= 1);
+        assert!(result.invalidated_decision_count >= 1);
+        // Pending decisions in the run are now invalidated.
+        let reread = fixture.store.read_run(
+            &fixture.db,
+            super::MemoryOrganizerRunReadInputDto {
+                run_id: run.summary.id.clone(),
+            },
+        )?;
+        let decisions = reread.decisions.as_array().expect("decisions");
+        assert!(decisions.iter().all(|d| d["applyState"] == "invalidated"));
+        Ok(())
     }
 
     #[allow(dead_code)]
