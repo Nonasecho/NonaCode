@@ -40,6 +40,8 @@ export const RUNTIME_FEATURE_KEYS = [
   'memoryBrowser',
   'memoryMutation',
   'memoryOrganizer',
+  'fileTree',
+  'workspaceDocument',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -69,6 +71,8 @@ export interface RuntimeConfig {
     memoryBrowser: DataSource;
     memoryMutation: DataSource;
     memoryOrganizer: DataSource;
+    fileTree: DataSource;
+    workspaceDocument: DataSource;
   };
 
   /**
@@ -151,6 +155,8 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       memoryBrowser: featureSource('memoryBrowser'),
       memoryMutation: featureSource('memoryMutation'),
       memoryOrganizer: featureSource('memoryOrganizer'),
+      fileTree: featureSource('fileTree'),
+      workspaceDocument: featureSource('workspaceDocument'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

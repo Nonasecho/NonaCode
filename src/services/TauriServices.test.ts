@@ -34,7 +34,23 @@ import {
   createPipelineDetailPayload,
   createPipelineSummaryPayload,
   createWorkspacePayload,
+  createFileTreeMutationResultPayload,
+  createFileTreeSnapshotPayload,
+  createSaveWorkspaceDocumentResultPayload,
+  createTextWorkspaceDocumentPayload,
 } from '../test/tauriPayloadFixtures';
+import { TauriFileTreeService } from './TauriFileTreeService';
+import { TauriWorkspaceDocumentService } from './TauriWorkspaceDocumentService';
+import {
+  createFileTreeNodeInput,
+  deleteFileTreeNodeInput,
+  fileTreeScopeInput,
+  renameFileTreeNodeInput,
+} from '../domain/fileTree';
+import {
+  saveWorkspaceDocumentInput,
+  workspaceDocumentScopeInput,
+} from '../domain/workspaceDocument';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -992,3 +1008,131 @@ function createDelegationReceiptPayload(snapshot: AgentSettingsSnapshot): Delega
     taskSummary: 'Collect source-backed evidence.',
   };
 }
+
+describe('Tauri file tree and workspace document transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps file tree load responses and preserves the command and arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createFileTreeSnapshotPayload());
+
+    const snapshot = await new TauriFileTreeService().load(fileTreeScopeInput('C:/mock/workspace'));
+
+    expect(snapshot.workspacePath).toBe('C:/mock/workspace');
+    expect(snapshot.root.children[0].kind).toBe('directory');
+    expect(invokeMock).toHaveBeenCalledWith('file_tree_load', {
+      input: { workspacePath: 'C:/mock/workspace' },
+    });
+  });
+
+  it('routes file tree refresh through the dedicated command', async () => {
+    invokeMock.mockResolvedValueOnce(createFileTreeSnapshotPayload());
+
+    await new TauriFileTreeService().refresh(fileTreeScopeInput('C:/mock/workspace'));
+
+    expect(invokeMock).toHaveBeenCalledWith('file_tree_refresh', {
+      input: { workspacePath: 'C:/mock/workspace' },
+    });
+  });
+
+  it('passes camelCase create arguments to the backend', async () => {
+    invokeMock.mockResolvedValueOnce(createFileTreeMutationResultPayload());
+
+    await new TauriFileTreeService().create(
+      createFileTreeNodeInput('C:/mock/workspace', 'C:/mock/workspace', 'file', 'notes.txt'),
+    );
+
+    expect(invokeMock).toHaveBeenCalledWith('file_tree_create', {
+      input: {
+        workspacePath: 'C:/mock/workspace',
+        parentPath: 'C:/mock/workspace',
+        kind: 'file',
+        name: 'notes.txt',
+      },
+    });
+  });
+
+  it('passes camelCase rename and delete arguments', async () => {
+    const service = new TauriFileTreeService();
+    invokeMock.mockResolvedValueOnce(createFileTreeMutationResultPayload());
+    invokeMock.mockResolvedValueOnce(createFileTreeMutationResultPayload());
+
+    await service.rename(renameFileTreeNodeInput('C:/mock/workspace', 'C:/mock/workspace/a.txt', 'b.txt'));
+    await service.delete(deleteFileTreeNodeInput('C:/mock/workspace', 'C:/mock/workspace/b.txt'));
+
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'file_tree_rename', {
+      input: { workspacePath: 'C:/mock/workspace', path: 'C:/mock/workspace/a.txt', name: 'b.txt' },
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'file_tree_delete', {
+      input: { workspacePath: 'C:/mock/workspace', path: 'C:/mock/workspace/b.txt' },
+    });
+  });
+
+  it('loads and saves workspace documents with camelCase arguments', async () => {
+    const service = new TauriWorkspaceDocumentService();
+    invokeMock.mockResolvedValueOnce(createTextWorkspaceDocumentPayload());
+    invokeMock.mockResolvedValueOnce(createSaveWorkspaceDocumentResultPayload());
+
+    const document = await service.load(
+      workspaceDocumentScopeInput('C:/mock/workspace', 'file-readme', 'C:/mock/workspace/readme.md'),
+    );
+    const result = await service.save(
+      saveWorkspaceDocumentInput('C:/mock/workspace', 'file-readme', 'C:/mock/workspace/readme.md', 1, '# replaced'),
+    );
+
+    expect(document.content).toBe('# title');
+    expect(result.document.revision).toBe(2);
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'workspace_document_load', {
+      input: { workspacePath: 'C:/mock/workspace', nodeId: 'file-readme', path: 'C:/mock/workspace/readme.md' },
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'workspace_document_save', {
+      input: {
+        workspacePath: 'C:/mock/workspace',
+        nodeId: 'file-readme',
+        path: 'C:/mock/workspace/readme.md',
+        baseRevision: 1,
+        content: '# replaced',
+      },
+    });
+  });
+
+  it('rejects malformed file tree payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createFileTreeSnapshotPayload(), revision: null });
+
+    await expect(
+      new TauriFileTreeService().load(fileTreeScopeInput('C:/mock/workspace')),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('redacts structured backend errors without leaking paths or cause text', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: 'workspace entry C:/mock/workspace/secret.txt was not found',
+      context: { operation: 'file_tree_load', resource: 'workspace_entry', rawPath: 'C:/mock/workspace/secret.txt' },
+    });
+
+    const error = await new TauriFileTreeService()
+      .load(fileTreeScopeInput('C:/mock/workspace'))
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('NOT_FOUND');
+    // The service replaces the backend's context-bearing message with a
+    // code-owned label and carries no context, so no path or cause text is
+    // ever surfaced to the application.
+    expect(error.message).toBe('Requested file tree entry was not found');
+    expect(error.context).toBeUndefined();
+  });
+
+  it('rejects an oversized save before issuing the command', async () => {
+    const service = new TauriWorkspaceDocumentService();
+    const oversize = 'a'.repeat(1_048_577);
+
+    await expect(
+      service.save(
+        saveWorkspaceDocumentInput('C:/mock/workspace', 'file-readme', 'C:/mock/workspace/readme.md', 1, oversize),
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});

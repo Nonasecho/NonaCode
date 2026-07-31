@@ -16,6 +16,7 @@ pub mod provider_model_settings;
 pub mod skill_library;
 pub mod transcript;
 pub mod workspace;
+pub mod workspace_files;
 
 #[derive(Debug, Serialize)]
 pub struct HealthStatus {

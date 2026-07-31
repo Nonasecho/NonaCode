@@ -72,6 +72,13 @@ export function expectNullableString(record: WireRecord, key: string, context: s
   return value;
 }
 
+export function expectNullableNumber(record: WireRecord, key: string, context: string): number | null {
+  const value = readField(record, key, context);
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return invalid(context, key, 'a finite number or null');
+  return value;
+}
+
 export function expectArray(record: WireRecord, key: string, context: string): unknown[] {
   const value = readField(record, key, context);
   if (!Array.isArray(value)) return invalid(context, key, 'an array');

@@ -59,7 +59,9 @@ import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
+import { TauriFileTreeService } from '../services/TauriFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
+import { TauriWorkspaceDocumentService } from '../services/TauriWorkspaceDocumentService';
 import { MockScmService } from '../services/MockScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
@@ -202,11 +204,12 @@ export function createAppServices(
     chatMessageStore,
     chatTurnQueueService,
   );
-  const fileTreeService: FileTreeService = new MockFileTreeService(runtime, workspaceFileStore);
-  const workspaceDocumentService: WorkspaceDocumentService = new MockWorkspaceDocumentService(
-    runtime,
-    workspaceFileStore,
-  );
+  const fileTreeService: FileTreeService = isMock(config.features.fileTree)
+    ? new MockFileTreeService(runtime, workspaceFileStore)
+    : new TauriFileTreeService();
+  const workspaceDocumentService: WorkspaceDocumentService = isMock(config.features.workspaceDocument)
+    ? new MockWorkspaceDocumentService(runtime, workspaceFileStore)
+    : new TauriWorkspaceDocumentService();
   const scmService: ScmService = new MockScmService(runtime, gitRepositoryStore);
   const gitReviewService: GitReviewService = new MockGitReviewService(runtime, gitRepositoryStore);
   const providerModelSettingsService: ProviderModelSettingsService = isMock(config.features.providerModelSettings)

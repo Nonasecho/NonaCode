@@ -9,10 +9,16 @@ export type WorkspaceDocumentKind = 'text' | 'markdown' | 'code' | 'image' | 'un
 export type WorkspaceDocumentEncoding = 'utf-8' | null;
 
 export interface WorkspaceDocumentCapabilities {
-  source: 'mock-scenario';
-  persistence: 'memory';
+  source: 'mock-scenario' | 'filesystem';
+  persistence: 'memory' | 'filesystem';
   save: 'explicit';
 }
+
+export const workspaceDocumentTauriCapabilities: WorkspaceDocumentCapabilities = {
+  source: 'filesystem',
+  persistence: 'filesystem',
+  save: 'explicit',
+};
 
 export interface WorkspaceDocumentImage {
   src: string;

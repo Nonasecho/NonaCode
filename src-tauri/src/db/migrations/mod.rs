@@ -188,6 +188,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/005_skill_library_source.sql")),
         M::up(include_str!("config/006_skill_library_validation.sql")),
         M::up(include_str!("config/007_organizer_settings_history.sql")),
+        M::up(include_str!("config/008_workspace_file_state.sql")),
     ])
 }
 
@@ -642,9 +643,10 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
+        assert!(table_exists(&conn, "workspace_file_state"));
         assert!(table_exists(&conn, "provider_model_provider"));
         assert!(table_exists(&conn, "provider_model_model"));
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -747,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn config_v1_fixture_upgrades_to_v7_preserving_workspace_rows() {
+    fn config_v1_fixture_upgrades_to_latest_preserving_workspace_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -795,7 +797,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -836,7 +838,7 @@ mod tests {
     }
 
     #[test]
-    fn config_v2_fixture_upgrades_to_v7_preserving_workspace_and_provider_rows() {
+    fn config_v2_fixture_upgrades_to_latest_preserving_workspace_and_provider_rows() {
         let mut conn = Connection::open_in_memory().expect("open in-memory db");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("enable foreign keys");
@@ -907,7 +909,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -929,6 +931,71 @@ mod tests {
             .expect("read v2-upgraded organizer state");
         assert_eq!(organizer_revision, 1);
         assert_eq!(organizer_enabled, 0);
+    }
+
+    #[test]
+    fn config_v7_fixture_upgrades_to_v8_adding_workspace_file_state() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 7)
+            .expect("create config v7 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v7', 'Workspace v7', 'fixture-v7', 'fixture-v7-key',
+                       'managed', '2026-07-30T00:00:00Z', '2026-07-30T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v7 workspace");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v7 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v7'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v7 workspace");
+        assert_eq!(version, 8);
+        assert_eq!(workspace_count, 1);
+        assert!(table_exists(&conn, "workspace_file_state"));
+
+        conn.execute(
+            "INSERT INTO workspace_file_state (workspace_path_key) VALUES ('fixture-v7-key')",
+            [],
+        )
+        .expect("seed workspace file revision with the column default");
+        let revision: i64 = conn
+            .query_row(
+                "SELECT revision FROM workspace_file_state
+                 WHERE workspace_path_key = 'fixture-v7-key'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read default workspace file revision");
+        assert_eq!(revision, 1);
+        assert!(conn
+            .execute(
+                "INSERT INTO workspace_file_state (workspace_path_key, revision)
+                 VALUES ('  ', 1)",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "INSERT INTO workspace_file_state (workspace_path_key, revision)
+                 VALUES ('zero-revision', 0)",
+                [],
+            )
+            .is_err());
     }
 
     #[test]

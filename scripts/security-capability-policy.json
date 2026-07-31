@@ -18,12 +18,13 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatTranscript", "conversationCatalog", "delegation", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "pipeline", "providerModelSettings", "skillLibrary", "workspace"],
+    "runtimeFeatureKeys": ["agentCatalog", "chatTranscript", "conversationCatalog", "delegation", "fileTree", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "pipeline", "providerModelSettings", "skillLibrary", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriChatTranscriptService",
       "TauriConversationCatalogService",
       "TauriDelegationService",
+      "TauriFileTreeService",
       "TauriHealthService",
       "TauriHistorySearchService",
       "TauriMemoryBrowserService",
@@ -33,6 +34,7 @@
       "TauriPlatformPort",
       "TauriProviderModelSettingsService",
       "TauriSkillLibraryService",
+      "TauriWorkspaceDocumentService",
       "TauriWorkspaceService"
     ],
     "forbiddenPermissionPrefixes": ["fs:", "shell:", "http:"],
@@ -69,8 +71,8 @@
       "enabled": false,
       "serviceSlots": ["fileTree", "workspaceDocument"],
       "implementations": {
-        "fileTree": { "constructor": "MockFileTreeService", "module": "../services/MockFileTreeService" },
-        "workspaceDocument": { "constructor": "MockWorkspaceDocumentService", "module": "../services/MockWorkspaceDocumentService" }
+        "fileTree": { "constructor": "TauriFileTreeService", "module": "../services/TauriFileTreeService", "mockFallback": { "constructor": "MockFileTreeService", "module": "../services/MockFileTreeService" } },
+        "workspaceDocument": { "constructor": "TauriWorkspaceDocumentService", "module": "../services/TauriWorkspaceDocumentService", "mockFallback": { "constructor": "MockWorkspaceDocumentService", "module": "../services/MockWorkspaceDocumentService" } }
       },
       "ownerTasks": ["Task 4.1.1"],
       "prerequisites": ["active workspace scope", "canonical path and symlink policy", "atomic write and bounded document policy"],

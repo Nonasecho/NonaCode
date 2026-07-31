@@ -6,7 +6,7 @@ use std::{sync::Mutex, time::Duration};
 
 use commands::{
     agent_settings, conversation, health_check, history_search, ledger, memory, memory_organizer,
-    provider_model_settings, skill_library, transcript, workspace,
+    provider_model_settings, skill_library, transcript, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -21,6 +21,7 @@ use services::{
     skill_library::store::SkillLibraryStore,
     transcript::store::ChatTranscriptStore,
     workspace::store::WorkspaceStore,
+    workspace_files::store::WorkspaceFileStore,
 };
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
@@ -37,6 +38,7 @@ pub struct AppState {
     pub transcript_store: ChatTranscriptStore,
     pub history_search_store: HistorySearchStore,
     pub workspace_store: WorkspaceStore,
+    pub workspace_file_store: WorkspaceFileStore,
     pub provider_model_settings_store: ProviderModelSettingsStore,
     pub agent_settings_store: AgentSettingsStore,
     pub memory_organizer_store: MemoryOrganizerStore,
@@ -58,6 +60,7 @@ pub fn run() {
     let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
     let history_search_store = HistorySearchStore::new(db.chat_history_conn());
     let workspace_store = WorkspaceStore::new(db.data_dir());
+    let workspace_file_store = WorkspaceFileStore::new();
     let provider_model_settings_store = ProviderModelSettingsStore::new();
     let agent_settings_store = AgentSettingsStore::new();
     let memory_organizer_store = MemoryOrganizerStore::new();
@@ -79,6 +82,7 @@ pub fn run() {
             transcript_store,
             history_search_store,
             workspace_store,
+            workspace_file_store,
             provider_model_settings_store,
             agent_settings_store,
             memory_organizer_store,
@@ -142,7 +146,14 @@ pub fn run() {
             memory_organizer::memory_organizer_run_now,
             memory_organizer::memory_organizer_apply,
             memory_organizer::memory_organizer_clear_history,
-            memory_organizer::memory_organizer_clear_memory
+            memory_organizer::memory_organizer_clear_memory,
+            workspace_files::file_tree_load,
+            workspace_files::file_tree_refresh,
+            workspace_files::file_tree_create,
+            workspace_files::file_tree_rename,
+            workspace_files::file_tree_delete,
+            workspace_files::workspace_document_load,
+            workspace_files::workspace_document_save
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

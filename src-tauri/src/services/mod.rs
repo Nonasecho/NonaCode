@@ -13,9 +13,8 @@ pub mod lifecycle;
 pub mod memory;
 pub mod memory_organizer;
 pub mod provider_model_settings;
-pub mod skill_library;
-// Task 0.4.1 establishes this boundary before the first real filesystem consumer.
-#[allow(dead_code)]
 pub mod security;
+pub mod skill_library;
 pub mod transcript;
 pub mod workspace;
+pub mod workspace_files;

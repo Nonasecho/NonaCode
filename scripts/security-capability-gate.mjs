@@ -18,6 +18,15 @@ function sameStrings(left, right) {
   return JSON.stringify(sortedStrings(left)) === JSON.stringify(sortedStrings(right));
 }
 
+function isPinnedImplementation(value) {
+  return Boolean(value) && typeof value.constructor === 'string' && typeof value.module === 'string';
+}
+
+function samePinnedImplementation(left, right) {
+  if (!left || !right) return !left && !right;
+  return left.constructor === right.constructor && left.module === right.module;
+}
+
 function collectCargoDependencies(root, metadataFile) {
   const manifestPath = path.resolve(root, 'src-tauri/Cargo.toml');
   const metadata = metadataFile
@@ -85,6 +94,20 @@ function collectCompositionInventory(file) {
     }
   }
 
+  const readConstruction = (expression) => {
+    if (!ts.isNewExpression(expression) || !ts.isIdentifier(expression.expression)) return undefined;
+    const constructor = expression.expression.text;
+    return { constructor, module: importSources.get(constructor) };
+  };
+  const readImplementation = (expression) => {
+    const direct = readConstruction(expression);
+    if (direct) return direct;
+    if (!ts.isConditionalExpression(expression)) return undefined;
+    const primary = readConstruction(expression.whenFalse);
+    const mockFallback = readConstruction(expression.whenTrue);
+    return primary && mockFallback ? { ...primary, mockFallback } : undefined;
+  };
+
   const constructors = new Map();
   const implementations = {};
   const visitFunction = (statement) => {
@@ -92,9 +115,9 @@ function collectCompositionInventory(file) {
     for (const bodyStatement of statement.body.statements) {
       if (ts.isVariableStatement(bodyStatement)) {
         for (const declaration of bodyStatement.declarationList.declarations) {
-          if (!ts.isIdentifier(declaration.name) || !declaration.initializer
-            || !ts.isNewExpression(declaration.initializer) || !ts.isIdentifier(declaration.initializer.expression)) continue;
-          constructors.set(declaration.name.text, declaration.initializer.expression.text);
+          if (!ts.isIdentifier(declaration.name) || !declaration.initializer) continue;
+          const declared = readImplementation(declaration.initializer);
+          if (declared) constructors.set(declaration.name.text, declared);
         }
       }
       if (!ts.isReturnStatement(bodyStatement) || !bodyStatement.expression
@@ -102,21 +125,17 @@ function collectCompositionInventory(file) {
       for (const property of bodyStatement.expression.properties) {
         let slot;
         let binding;
-        let constructor;
+        let implementation;
         if (ts.isShorthandPropertyAssignment(property)) {
           slot = property.name.text;
           binding = property.name.text;
         } else if (ts.isPropertyAssignment(property)) {
           slot = property.name.getText(source).replace(/^['"]|['"]$/g, '');
           if (ts.isIdentifier(property.initializer)) binding = property.initializer.text;
-          else if (ts.isNewExpression(property.initializer) && ts.isIdentifier(property.initializer.expression)) {
-            constructor = property.initializer.expression.text;
-          }
+          else implementation = readImplementation(property.initializer);
         }
-        constructor ??= binding ? constructors.get(binding) : undefined;
-        if (slot && constructor) {
-          implementations[slot] = { constructor, module: importSources.get(constructor) };
-        }
+        implementation ??= binding ? constructors.get(binding) : undefined;
+        if (slot && implementation) implementations[slot] = implementation;
       }
     }
   };
@@ -259,7 +278,8 @@ export function evaluateSecurityInventory(inventory, policy) {
     const hasImplementations = gate && Array.isArray(gate.serviceSlots)
       && gate.serviceSlots.every((slot) => {
         const expected = gate.implementations?.[slot];
-        return expected && typeof expected.constructor === 'string' && typeof expected.module === 'string';
+        return isPinnedImplementation(expected)
+          && (expected.mockFallback === undefined || isPinnedImplementation(expected.mockFallback));
       });
     if (!gate || gate.enabled !== false
       || !Array.isArray(gate.serviceSlots) || gate.serviceSlots.length === 0
@@ -273,7 +293,8 @@ export function evaluateSecurityInventory(inventory, policy) {
       for (const slot of gate.serviceSlots) {
         const expected = gate.implementations[slot];
         const actual = inventory.compositionImplementations?.[slot];
-        if (!actual || actual.constructor !== expected.constructor || actual.module !== expected.module) {
+        if (!samePinnedImplementation(actual, expected)
+          || !samePinnedImplementation(actual.mockFallback, expected.mockFallback)) {
           addFinding(findings, 'high-risk-composition-implementation', 'src/app/createAppServices.ts', slot);
         }
       }

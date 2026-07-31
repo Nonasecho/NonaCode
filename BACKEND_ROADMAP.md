@@ -26,14 +26,14 @@
 - IPC partial：`pipeline`。当前 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake，active/detail query 和兼容 ledger 写入可用；兼容 `start_pipeline` 对已 dispatched/running 状态幂等且不会降级 running；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
 - 其余 30 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 56 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Memory 6 个、Memory Organizer 10 个。
+- Rust invoke handler 当前注册 63 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个（file_tree_load/refresh/create/rename/delete、workspace_document_load/save）。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
 | `chat-history.sqlite3` | 14 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行 | 会话、消息/搜索、subagent run、pipeline ledger |
-| `config.sqlite3` | 5 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列) | 工作区目录和用户配置/catalog aggregates |
+| `config.sqlite3` | 8 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列)、`workspace_file_state`(workspace_key/revision/modified_at) | 工作区目录和用户配置/catalog aggregates、workspace file tree 修订计数 |
 | `memory/memory-index.sqlite3` | 4 | `memory_meta`(v4 加 `id`/`revision`/`workspace_path`/`review_status`/`confidence_auto_downgraded` 列)、`memory_fts`、`memory_fts_tri`、`memory_catalog_state` | 记忆元数据、全文/trigram 索引与 catalog revision 计数 |
 
 规则：
@@ -352,12 +352,23 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 
 ### Task 4.1.1: File Tree And Workspace Document Vertical Slice
 
+**状态**：✅ 已完成 (2026-07-30)
+
 **目标**：在 active workspace 边界内实现文件树和文档读写。
 **契约方法**：FileTree `load`, `refresh`, `create`, `rename`, `delete`; Document `load`, `save`；保留两者 `capabilities`。
 **交付物**：shared filesystem store、commands、两个 adapters/mappers、tests。
 **依赖**：Task 0.8.1；复用已完成的 WorkspaceService。
 **验收**：canonical path/symlink/traversal、atomic save、外部修改、large file capability 和权限错误有覆盖。
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：`workspace_files::WorkspaceFileStore`（无状态服务）；`fs_util` 模块提供 operation-bound helpers（`no_follow_metadata`/`classify_no_follow`/`create_new_file`/`create_new_dir`/`atomic_write`/`read_bounded_file`）；7 个 commands 注册到 `generate_handler!`；config v8 migration 添加 `workspace_file_state` 表用于修订计数；包含 4 个指名拒绝测试在内的完整 Rust 单元测试（树遍历越界、文件大小越界、路径遍历、staging 名称拒绝）。
+- **TS 侧**：`TauriFileTreeService` / `TauriWorkspaceDocumentService` 及对应 mappers；两者通过 feature 三元钉死在 `createAppServices`；`fileTreeMapper` / `workspaceDocumentMapper` 及测试覆盖；新增 `fileTree.ts` / `workspaceDocument.ts` domain 模块定义 input constructors 和 DTO 类型；`tauriPayloadFixtures` 新增 4 个 payload 构造器；`TauriServices.test.ts` 新增 transport 测试套件（9 个测试覆盖正常流、camelCase 参数传递、IPC 错误映射、payload 校验、超大文档前端拒绝）。
+- **门禁**：`security-capability-gate.mjs` 的 `collectCompositionInventory` 学会解析 feature 三元表达式（`isMock(config, key) ? new MockService() : new TauriService()`），清单/校验支持 `mockFallback` 字段双端钉死，新增 4 类夹具测试（双端匹配通过、换真实分支报警、换 Mock 分支报警、形状不符报警）；`security-capability-policy.json` 新增 `fileTree` / `workspaceDocument` 双端钉死条目（`mockFallback: true`）。
+- **质量门禁**：`pnpm test` 全绿（1501 个测试）、`check:hardcoding` / `check:security` 通过、`cargo fmt` / `cargo clippy -D warnings` / `cargo test` 全绿。
+
+**已知边界**：图像渲染需要 asset protocol（推迟）、文件监视未实现、大文件流式传输未实现、SCM 集成留给 Task 4.2.1。
 
 ### Task 4.2.1: SCM Vertical Slice
 
@@ -657,8 +668,8 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `chatToolApproval` | `ChatToolApprovalService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
 | `chatTurnQueue` | `ChatTurnQueueService` | Mock-only | provider store | Task 5.2.1 |
 | `chatContext` | `ChatContextService` | Mock-only | message + queue state | Task 5.4.1 |
-| `fileTree` | `FileTreeService` | Mock-only | shared workspace file store | Task 4.1.1 |
-| `workspaceDocument` | `WorkspaceDocumentService` | Mock-only | shared workspace file store | Task 4.1.1 |
+| `fileTree` | `FileTreeService` | IPC complete | shared workspace file store | Task 4.1.1 |
+| `workspaceDocument` | `WorkspaceDocumentService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `scm` | `ScmService` | Mock-only | shared git repository store | Task 4.2.1 |
 | `gitReview` | `GitReviewService` | Mock-only | shared git repository store | Task 4.3.1 |
 | `providerModelSettings` | `ProviderModelSettingsService` | IPC complete | config DB + process-local preview；保留独立 Mock fallback | Task 2.1.1 |
@@ -730,4 +741,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2 和 3.3.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.1.1 File Tree And Workspace Document Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1 和 4.1.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.2.1 SCM Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

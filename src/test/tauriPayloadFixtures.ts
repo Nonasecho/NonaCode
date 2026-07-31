@@ -17,6 +17,11 @@ import type {
   HistorySearchPageDto,
   HistoryMessageSegmentDto,
 } from '../adapters/tauri/ipc/historySearch';
+import type { FileTreeMutationResultIpcDto, FileTreeSnapshotIpcDto } from '../adapters/tauri/ipc/fileTree';
+import type {
+  SaveWorkspaceDocumentResultIpcDto,
+  WorkspaceDocumentIpcDto,
+} from '../adapters/tauri/ipc/workspaceDocument';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -267,5 +272,123 @@ export function createHistoryMessageSegmentPayload(): HistoryMessageSegmentDto {
         sequence: 2,
       },
     ],
+  };
+}
+
+export function createFileTreeSnapshotPayload(): FileTreeSnapshotIpcDto {
+  return {
+    workspacePath: 'C:/mock/workspace',
+    separator: '/',
+    revision: 1,
+    root: {
+      id: 'file-root',
+      workspacePath: 'C:/mock/workspace',
+      parentPath: null,
+      path: 'C:/mock/workspace',
+      name: 'workspace',
+      kind: 'directory',
+      modifiedAt: '2026-07-30T00:00:00.000Z',
+      sizeBytes: null,
+      children: [
+        {
+          id: 'file-src',
+          workspacePath: 'C:/mock/workspace',
+          parentPath: 'C:/mock/workspace',
+          path: 'C:/mock/workspace/src',
+          name: 'src',
+          kind: 'directory',
+          modifiedAt: '2026-07-30T00:00:00.000Z',
+          sizeBytes: null,
+          children: [],
+        },
+        {
+          id: 'file-readme',
+          workspacePath: 'C:/mock/workspace',
+          parentPath: 'C:/mock/workspace',
+          path: 'C:/mock/workspace/readme.md',
+          name: 'readme.md',
+          kind: 'file',
+          modifiedAt: '2026-07-30T00:00:00.000Z',
+          sizeBytes: 7,
+          children: [],
+        },
+      ],
+    },
+  };
+}
+
+export function createFileTreeMutationResultPayload(): FileTreeMutationResultIpcDto {
+  return {
+    workspacePath: 'C:/mock/workspace',
+    snapshot: {
+      ...createFileTreeSnapshotPayload(),
+      revision: 2,
+    },
+    selectedPath: 'C:/mock/workspace/notes.txt',
+  };
+}
+
+export function createTextWorkspaceDocumentPayload(): WorkspaceDocumentIpcDto {
+  return {
+    workspacePath: 'C:/mock/workspace',
+    nodeId: 'file-readme',
+    path: 'C:/mock/workspace/readme.md',
+    name: 'readme.md',
+    kind: 'markdown',
+    mimeType: 'text/markdown',
+    language: 'markdown',
+    encoding: 'utf-8',
+    editable: true,
+    content: '# title',
+    image: null,
+    revision: 1,
+    modifiedAt: '2026-07-30T00:00:00.000Z',
+    sizeBytes: 7,
+  };
+}
+
+export function createUnsupportedWorkspaceDocumentPayload(): WorkspaceDocumentIpcDto {
+  return {
+    workspacePath: 'C:/mock/workspace',
+    nodeId: 'file-image',
+    path: 'C:/mock/workspace/logo.png',
+    name: 'logo.png',
+    kind: 'unsupported',
+    mimeType: 'application/octet-stream',
+    language: null,
+    encoding: null,
+    editable: false,
+    content: null,
+    image: null,
+    revision: 1,
+    modifiedAt: '2026-07-30T00:00:00.000Z',
+    sizeBytes: 0,
+  };
+}
+
+export function createSaveWorkspaceDocumentResultPayload(): SaveWorkspaceDocumentResultIpcDto {
+  const document = {
+    ...createTextWorkspaceDocumentPayload(),
+    content: '# replaced',
+    sizeBytes: 10,
+    revision: 2,
+    modifiedAt: '2026-07-30T00:00:01.000Z',
+  };
+  const baseSnapshot = createFileTreeSnapshotPayload();
+  const readmeNode = baseSnapshot.root.children[1];
+  return {
+    workspacePath: 'C:/mock/workspace',
+    document,
+    snapshot: {
+      ...baseSnapshot,
+      revision: 2,
+      root: {
+        ...baseSnapshot.root,
+        children: [
+          baseSnapshot.root.children[0],
+          { ...readmeNode, sizeBytes: 10, modifiedAt: '2026-07-30T00:00:01.000Z' },
+        ],
+      },
+    },
   };
 }

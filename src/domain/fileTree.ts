@@ -2,10 +2,16 @@ export type FileTreePathSeparator = '/' | '\\';
 export type FileTreeNodeKind = 'directory' | 'file';
 
 export interface FileTreeCapabilities {
-  source: 'mock-scenario';
-  persistence: 'memory';
+  source: 'mock-scenario' | 'filesystem';
+  persistence: 'memory' | 'filesystem';
   content: 'deferred';
 }
+
+export const fileTreeTauriCapabilities: FileTreeCapabilities = {
+  source: 'filesystem',
+  persistence: 'filesystem',
+  content: 'deferred',
+};
 
 export interface FileTreeNode {
   id: string;

@@ -7,6 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 const scriptPath = path.resolve(process.cwd(), 'scripts/security-capability-gate.mjs');
 const policyText = readFileSync(path.resolve(process.cwd(), 'scripts/security-capability-policy.json'), 'utf8');
 const temporaryRoots: string[] = [];
+const mockFileTreePin = { constructor: 'MockFileTreeService', module: '../services/MockFileTreeService' };
+const tauriFileTreePin = { constructor: 'TauriFileTreeService', module: '../services/TauriFileTreeService' };
+const fileTreeCompositionFinding = {
+  rule: 'high-risk-composition-implementation',
+  file: 'src/app/createAppServices.ts',
+  detail: 'fileTree',
+};
 
 function writeFixture(root: string, file: string, value: string | object) {
   const target = path.join(root, file);
@@ -31,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; fileTree: DataSource; workspaceDocument: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -49,6 +56,8 @@ function createRepo() {
     import { TauriMemoryBrowserService } from '../services/TauriMemoryBrowserService';
     import { TauriMemoryMutationService } from '../services/TauriMemoryMutationService';
     import { TauriMemoryOrganizerService } from '../services/TauriMemoryOrganizerService';
+    import { TauriFileTreeService } from '../services/TauriFileTreeService';
+    import { TauriWorkspaceDocumentService } from '../services/TauriWorkspaceDocumentService';
     import { MockFileTreeService } from '../services/MockFileTreeService';
     import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
     import { MockScmService } from '../services/MockScmService';
@@ -60,8 +69,12 @@ function createRepo() {
     import { MockHookService } from '../services/MockHookService';
     import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
     export function createAppServices() {
-      const fileTreeService = new MockFileTreeService();
-      const workspaceDocumentService = new MockWorkspaceDocumentService();
+      const fileTreeService = isMock(config.features.fileTree)
+        ? new MockFileTreeService()
+        : new TauriFileTreeService();
+      const workspaceDocumentService = isMock(config.features.workspaceDocument)
+        ? new MockWorkspaceDocumentService()
+        : new TauriWorkspaceDocumentService();
       const scmService = new MockScmService();
       const gitReviewService = new MockGitReviewService();
       const terminalJobsService = new MockTerminalJobsService();
@@ -99,6 +112,35 @@ function createRepo() {
   return { root, metadataFile };
 }
 
+function pinFileTreeImplementation(
+  root: string,
+  implementation: Record<string, unknown>,
+  compositionImports: string[] = [],
+) {
+  const policy = JSON.parse(policyText) as {
+    tauri: { compositionImports: string[] };
+    serviceGates: Record<string, { implementations: Record<string, Record<string, unknown>> }>;
+  };
+  policy.tauri.compositionImports.push(...compositionImports);
+  policy.serviceGates.fileTree.implementations.fileTree = implementation;
+  writeFixture(root, 'scripts/security-capability-policy.json', policy);
+}
+
+function writeFileTreeTernary(root: string, mockBranch: string, realBranch: string) {
+  const composition = readFileSync(path.join(root, 'src/app/createAppServices.ts'), 'utf8');
+  const branchImports = [mockBranch, realBranch]
+    .filter((name) => name !== 'MockFileTreeService' && name !== 'TauriFileTreeService')
+    .map((name) => `\nimport { ${name} } from '../services/${name}';`)
+    .join('');
+  writeFixture(root, 'src/app/createAppServices.ts', composition
+    .replace(
+      "import { MockFileTreeService } from '../services/MockFileTreeService';",
+      `import { MockFileTreeService } from '../services/MockFileTreeService';${branchImports}`,
+    )
+    .replace('new MockFileTreeService()', `new ${mockBranch}()`)
+    .replace('new TauriFileTreeService()', `new ${realBranch}()`));
+}
+
 function runGate(root: string, metadataFile: string) {
   const result = spawnSync(process.execPath, [
     scriptPath,
@@ -111,7 +153,9 @@ function runGate(root: string, metadataFile: string) {
   ], { cwd: process.cwd(), encoding: 'utf8' });
   return {
     status: result.status,
-    findings: result.stdout ? JSON.parse(result.stdout).findings as Array<{ rule: string }> : [],
+    findings: result.stdout
+      ? JSON.parse(result.stdout).findings as Array<{ rule: string; file: string; detail: string }>
+      : [],
     stderr: result.stderr,
   };
 }
@@ -330,5 +374,79 @@ describe('security capability gate', () => {
     const result = runGate(fixture.root, fixture.metadataFile);
     expect(result.status).toBe(1);
     expect(result.findings.map((finding) => finding.rule)).toContain('high-risk-composition-implementation');
+  });
+
+  it('accepts a feature ternary whose real and mock branches match both pinned ends', () => {
+    const fixture = createRepo();
+    writeFileTreeTernary(fixture.root, 'MockFileTreeService', 'TauriFileTreeService');
+    pinFileTreeImplementation(
+      fixture.root,
+      { ...tauriFileTreePin, mockFallback: mockFileTreePin },
+      ['TauriFileTreeService'],
+    );
+
+    const result = runGate(fixture.root, fixture.metadataFile);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.findings).toEqual([]);
+  });
+
+  it('rejects a swapped real branch in a two-ended feature ternary', () => {
+    const fixture = createRepo();
+    writeFileTreeTernary(fixture.root, 'MockFileTreeService', 'HostFileTreeService');
+    pinFileTreeImplementation(fixture.root, { ...tauriFileTreePin, mockFallback: mockFileTreePin });
+
+    const result = runGate(fixture.root, fixture.metadataFile);
+    expect(result.status).toBe(1);
+    expect(result.findings).toEqual([fileTreeCompositionFinding]);
+  });
+
+  it('rejects a swapped mock fallback branch in a two-ended feature ternary', () => {
+    const fixture = createRepo();
+    writeFileTreeTernary(fixture.root, 'HostFileTreeService', 'TauriFileTreeService');
+    pinFileTreeImplementation(
+      fixture.root,
+      { ...tauriFileTreePin, mockFallback: mockFileTreePin },
+      ['TauriFileTreeService'],
+    );
+
+    const result = runGate(fixture.root, fixture.metadataFile);
+    expect(result.status).toBe(1);
+    expect(result.findings).toEqual([fileTreeCompositionFinding]);
+  });
+
+  it('rejects direct construction when the policy pins a mock fallback', () => {
+    const fixture = createRepo();
+    pinFileTreeImplementation(fixture.root, { ...mockFileTreePin, mockFallback: mockFileTreePin });
+
+    const result = runGate(fixture.root, fixture.metadataFile);
+    expect(result.status).toBe(1);
+    expect(result.findings).toEqual([fileTreeCompositionFinding]);
+  });
+
+  it('rejects a feature ternary when the policy pins a single implementation', () => {
+    const fixture = createRepo();
+    writeFileTreeTernary(fixture.root, 'MockFileTreeService', 'TauriFileTreeService');
+    pinFileTreeImplementation(fixture.root, tauriFileTreePin, ['TauriFileTreeService']);
+
+    const result = runGate(fixture.root, fixture.metadataFile);
+    expect(result.status).toBe(1);
+    expect(result.findings).toEqual([fileTreeCompositionFinding]);
+  });
+
+  it('rejects a mock fallback pin without a module', () => {
+    const fixture = createRepo();
+    pinFileTreeImplementation(fixture.root, {
+      ...mockFileTreePin,
+      mockFallback: { constructor: 'MockFileTreeService' },
+    });
+
+    const result = runGate(fixture.root, fixture.metadataFile);
+    expect(result.status).toBe(1);
+    expect(result.findings).toEqual([{
+      rule: 'invalid-service-gate',
+      file: 'scripts/security-capability-policy.json',
+      detail: 'fileTree',
+    }]);
   });
 });
