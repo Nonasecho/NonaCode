@@ -419,3 +419,97 @@ function editableDraft(
     ...overrides,
   };
 }
+
+describe('MockMemoryStore Rust parity', () => {
+  // Mirrors the Rust `browse_field_priority_*` tests in
+  // src-tauri/src/services/memory/store.rs. Both implementations must agree on
+  // MEMORY_MATCH_FIELDS ordering (slug → description → body → alias → source-quote),
+  // excerpt boundaries, and stable tiebreakers. Update both sides together.
+  it('ranks field-priority matches in the same order as the Rust store', () => {
+    const store = new MockMemoryStore(createEmptyMemoryFixtures);
+
+    const drafts: Array<{ slug: string; draft: MemoryCreateDraft }> = [
+      {
+        slug: 'kernel-slug-only',
+        draft: createDraft({
+          slug: 'kernel-slug-only',
+          description: 'description without the term',
+          body: 'body without the term',
+          aliases: ['unrelated alias'],
+          sourceQuote: 'unrelated quote',
+        }),
+      },
+      {
+        slug: 'fixture-description-only',
+        draft: createDraft({
+          slug: 'fixture-description-only',
+          description: 'kernel description text',
+          body: 'body without the term',
+          aliases: ['unrelated alias'],
+          sourceQuote: 'unrelated quote',
+        }),
+      },
+      {
+        slug: 'fixture-body-only',
+        draft: createDraft({
+          slug: 'fixture-body-only',
+          description: 'description without the term',
+          body: 'kernel body text',
+          aliases: ['unrelated alias'],
+          sourceQuote: 'unrelated quote',
+        }),
+      },
+      {
+        slug: 'fixture-alias-only',
+        draft: createDraft({
+          slug: 'fixture-alias-only',
+          description: 'description without the term',
+          body: 'body without the term',
+          aliases: ['kernel alias'],
+          sourceQuote: 'unrelated quote',
+        }),
+      },
+      {
+        slug: 'fixture-source-quote-only',
+        draft: createDraft({
+          slug: 'fixture-source-quote-only',
+          description: 'description without the term',
+          body: 'body without the term',
+          aliases: ['unrelated alias'],
+          sourceQuote: 'kernel source quote',
+        }),
+      },
+    ];
+
+    let catalogRevision = store.getCatalogRevision();
+    let memoryCounter = 0;
+    for (const { draft } of drafts) {
+      const input = createMemoryCreateInput(WORKSPACE, catalogRevision, draft);
+      const transaction = store.beginCreate(input, `memory-create:parity-${memoryCounter}`);
+      memoryCounter += 1;
+      store.completeCreate(
+        transaction,
+        `memory:parity-${memoryCounter}`,
+        `2026-07-23T10:0${memoryCounter}:00.000Z`,
+      );
+      catalogRevision = store.getCatalogRevision();
+    }
+
+    const page = store.browse(createMemoryBrowseInput(WORKSPACE, 'kernel'));
+    expect(page.total).toBe(5);
+    expect(page.items.map((item) => item.memory.slug)).toEqual([
+      'kernel-slug-only',
+      'fixture-description-only',
+      'fixture-body-only',
+      'fixture-alias-only',
+      'fixture-source-quote-only',
+    ]);
+    expect(page.items.map((item) => item.match?.field)).toEqual([
+      'slug',
+      'description',
+      'body',
+      'alias',
+      'source-quote',
+    ]);
+  });
+});

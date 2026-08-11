@@ -34,11 +34,11 @@ describe('MemoryBrowserController', () => {
     const controller = new MemoryBrowserController(service);
     controller.setActiveWorkspacePath(WORKSPACE);
     const firstInput = createMemoryBrowseInput(WORKSPACE, 'typed');
-    const secondInput = createMemoryBrowseInput(WORKSPACE, '中文');
+    const secondInput = createMemoryBrowseInput(WORKSPACE, '中文测试');
     const first = controller.browse(firstInput);
     const second = controller.browse(secondInput);
     service.resolveBrowse(1, service.store.browse(secondInput));
-    await expect(second).resolves.toMatchObject({ normalizedQuery: '中文' });
+    await expect(second).resolves.toMatchObject({ normalizedQuery: '中文测试' });
     service.resolveBrowse(0, service.store.browse(firstInput));
     await expect(first).resolves.toBeNull();
 
@@ -47,7 +47,7 @@ describe('MemoryBrowserController', () => {
     service.rejectBrowse(2, new Error('stale browse failure'));
     await expect(staleFailure).resolves.toBeNull();
     service.resolveBrowse(3, service.store.browse(secondInput));
-    await expect(current).resolves.toMatchObject({ normalizedQuery: '中文' });
+    await expect(current).resolves.toMatchObject({ normalizedQuery: '中文测试' });
   });
 
   it('invalidates a pending detail when a new browse starts', async () => {

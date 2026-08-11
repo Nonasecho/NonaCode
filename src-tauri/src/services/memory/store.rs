@@ -2,7 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
         Mutex,
     },
 };
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{db::AppDatabase, services::error::ServiceError};
 
-use super::{paths, schema};
+use super::{catalog, paths, schema};
 
 /// Discriminator byte length appended to a slug-derived memory id.
 const ID_DISCRIMINATOR_LEN: usize = 8;
@@ -31,6 +31,7 @@ pub struct MemoryStore {
     limits: MemoryLimits,
     mutation_guard: Mutex<()>,
     next_mutation_id: AtomicU64,
+    body_read_count: AtomicU32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -265,6 +266,7 @@ impl MemoryStore {
             },
             mutation_guard: Mutex::new(()),
             next_mutation_id: AtomicU64::new(1),
+            body_read_count: AtomicU32::new(0),
         }
     }
 
@@ -312,7 +314,7 @@ impl MemoryStore {
         let workspace_path = canonical_workspace(&input.workspace_path);
         let normalized_query = normalize_query(&input.query);
         db.with_memory_index(|conn| {
-            let catalog_revision = read_catalog_revision(conn)?;
+            let catalog_revision = catalog::read_catalog_revision(conn)?;
             let candidates = collect_browse_candidates(
                 self,
                 conn,
@@ -334,7 +336,7 @@ impl MemoryStore {
             let end = (usize_offset + input.limit as usize).min(candidates.len());
             let page: Vec<MemoryBrowseItemDto> = candidates[usize_offset..end]
                 .iter()
-                .map(|candidate| project_browse_item(candidate, &normalized_query))
+                .map(project_browse_item)
                 .collect();
             let next_offset = end as i64;
             Ok(MemoryBrowsePageDto {
@@ -378,7 +380,7 @@ impl MemoryStore {
             let tx = conn
                 .transaction()
                 .context("start Memory create transaction")?;
-            let catalog_revision = read_catalog_revision(&tx)?;
+            let catalog_revision = catalog::read_catalog_revision(&tx)?;
             if catalog_revision != input.expected_catalog_revision {
                 return Err(ServiceError::validation(
                     "expectedCatalogRevision",
@@ -445,7 +447,7 @@ impl MemoryStore {
                     return Err(error);
                 }
             };
-            bump_catalog_revision(&tx)?;
+            catalog::bump_catalog_revision(&tx)?;
             tx.commit().context("commit Memory create")?;
             Ok(MemoryCreateResultDto {
                 action: "create".to_string(),
@@ -468,7 +470,7 @@ impl MemoryStore {
             let tx = conn
                 .transaction()
                 .context("start Memory update transaction")?;
-            let catalog_revision = read_catalog_revision(&tx)?;
+            let catalog_revision = catalog::read_catalog_revision(&tx)?;
             let row = load_memory_row(&tx, &input.memory_id)
                 .ok_or_else(|| ServiceError::not_found("memory", "Memory entry was not found"))?;
             if !row_visible(&row, &workspace_path) {
@@ -528,7 +530,7 @@ impl MemoryStore {
             let tx = conn
                 .transaction()
                 .context("start Memory delete transaction")?;
-            let catalog_revision = read_catalog_revision(&tx)?;
+            let catalog_revision = catalog::read_catalog_revision(&tx)?;
             if catalog_revision != input.expected_catalog_revision {
                 return Err(ServiceError::validation(
                     "expectedCatalogRevision",
@@ -556,7 +558,7 @@ impl MemoryStore {
                 return Err(ServiceError::not_found("memory", "Memory entry was not found").into());
             }
             let _ = fs::remove_file(self.body_file_path(&row.id));
-            bump_catalog_revision(&tx)?;
+            catalog::bump_catalog_revision(&tx)?;
             tx.commit().context("commit Memory delete")?;
             Ok(MemoryDeleteResultDto {
                 action: "delete".to_string(),
@@ -579,7 +581,7 @@ impl MemoryStore {
             let tx = conn
                 .transaction()
                 .context("start Memory accept transaction")?;
-            let catalog_revision = read_catalog_revision(&tx)?;
+            let catalog_revision = catalog::read_catalog_revision(&tx)?;
             let row = load_memory_row(&tx, &input.memory_id)
                 .ok_or_else(|| ServiceError::not_found("memory", "Memory entry was not found"))?;
             if !row_visible(&row, &workspace_path) {
@@ -658,6 +660,22 @@ impl MemoryStore {
             );
         }
         Ok(content)
+    }
+
+    /// Best-effort body read for browse field-priority matching.
+    ///
+    /// Skips size validation (browse tolerates oversized bodies for excerpt
+    /// projection) and counts every read for test observability — the no-query
+    /// browse path must perform zero body reads.
+    fn read_body_for_match(&self, body_path: &str) -> Option<String> {
+        self.body_read_count.fetch_add(1, Ordering::Relaxed);
+        let path = self.bodies_dir.join(body_path);
+        fs::read_to_string(&path).ok()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn body_read_count(&self) -> u32 {
+        self.body_read_count.load(Ordering::Relaxed)
     }
 
     fn lock_catalog(&self) -> std::sync::MutexGuard<'_, ()> {
@@ -772,13 +790,20 @@ struct RelationSource<'a> {
 
 struct BrowseCandidate {
     row: MemoryRow,
-    body: String,
-    aliases: Vec<String>,
-    source_quote: Option<String>,
+    matched: Option<BrowseMatch>,
+}
+
+#[derive(Clone)]
+struct BrowseMatch {
+    field: String,
+    excerpt: String,
 }
 
 const MAX_ENTRIES: usize = 500;
 const QUERY_MAX_LENGTH: usize = 200;
+/// Trigram FTS5 tokenizer requires ≥3 codepoints to produce any token.
+/// Keep in sync with MEMORY_QUERY_MIN_LENGTH in src/domain/memory.ts.
+const QUERY_MIN_LENGTH: usize = 3;
 const PAGE_LIMIT_MAX: i64 = 50;
 const BODY_MAX_BYTES: usize = 8 * 1024;
 const SLUG_MAX_LENGTH: usize = 120;
@@ -790,13 +815,14 @@ const ALIAS_MAX_LENGTH: usize = 120;
 const MAX_ALIASES: usize = 12;
 const MAX_RELATIONS: usize = 16;
 const MATCH_EXCERPT_MAX_LENGTH: usize = 180;
+const FTS_MATCH_LIMIT: i64 = 1000;
 
 const WRITABLE_TYPES: &[&str] = &["user", "feedback", "project", "reference"];
 const ALL_TYPES: &[&str] = &["user", "feedback", "project", "reference", "daily"];
 const SCOPES: &[&str] = &["global", "project"];
 const CONFIDENCE_LEVELS: &[&str] = &["low", "medium", "high"];
 const RELATION_KINDS: &[&str] = &["supersedes", "conflicts-with"];
-const MATCH_FIELDS: &[&str] = &["slug", "description", "alias", "body", "source-quote"];
+const MATCH_FIELDS: &[&str] = &["slug", "description", "body", "alias", "source-quote"];
 
 fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -822,24 +848,6 @@ fn normalize_query(value: &str) -> String {
         }
     }
     out.to_lowercase()
-}
-
-fn read_catalog_revision(conn: &Connection) -> Result<i64> {
-    conn.query_row(
-        "SELECT catalog_revision FROM memory_catalog_state WHERE key = 'singleton'",
-        [],
-        |row| row.get(0),
-    )
-    .context("read Memory catalog revision")
-}
-
-fn bump_catalog_revision(tx: &Transaction) -> Result<()> {
-    tx.execute(
-        "UPDATE memory_catalog_state SET catalog_revision = catalog_revision + 1 WHERE key = 'singleton'",
-        [],
-    )
-    .context("bump Memory catalog revision")?;
-    Ok(())
 }
 
 fn load_memory_row(conn: &Connection, id: &str) -> Option<MemoryRow> {
@@ -881,6 +889,48 @@ fn row_visible(row: &MemoryRow, workspace_path: &str) -> bool {
     row.scope == "global" || row.workspace_path.as_deref() == Some(workspace_path)
 }
 
+fn select_fts_match_slugs(conn: &Connection, normalized_query: &str) -> Result<Vec<String>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT slug FROM memory_fts_tri
+             WHERE text MATCH ?
+             ORDER BY rank
+             LIMIT ?",
+        )
+        .context("prepare Memory FTS tri match statement")?;
+    let rows = match stmt.query_map(params![normalized_query, FTS_MATCH_LIMIT], |row| {
+        row.get::<_, String>(0)
+    }) {
+        Ok(rows) => rows,
+        Err(_) => {
+            return Err(ServiceError::validation(
+                "query",
+                "Memory query was rejected by the search index",
+            )
+            .into());
+        }
+    };
+    let mut slugs = Vec::new();
+    for row in rows {
+        match row {
+            Ok(slug) => slugs.push(slug),
+            // FTS5 parses the MATCH expression lazily during row iteration, so
+            // syntax errors surface here rather than at query_map time. Surface
+            // them as validation errors so callers can map to HTTP 400 rather
+            // than 500; benign per-row corruption is also folded in because the
+            // FTS index is derived and rebuildable.
+            Err(_) => {
+                return Err(ServiceError::validation(
+                    "query",
+                    "Memory query was rejected by the search index",
+                )
+                .into());
+            }
+        }
+    }
+    Ok(slugs)
+}
+
 fn collect_browse_candidates(
     store: &MemoryStore,
     conn: &Connection,
@@ -889,74 +939,155 @@ fn collect_browse_candidates(
     type_filter: &str,
     normalized_query: &str,
 ) -> Result<Vec<BrowseCandidate>> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, revision, slug, scope, workspace_path, type, description, confidence,
-                    confidence_auto_downgraded, review_status, body_path, source_quote, reasoning,
-                    supersedes, conflicts_with, aliases, created_at, updated_at
-             FROM memory_meta",
+    if normalized_query.is_empty() {
+        collect_browse_no_query(conn, workspace_path, scope_filter, type_filter)
+    } else {
+        collect_browse_with_query(
+            store,
+            conn,
+            workspace_path,
+            scope_filter,
+            type_filter,
+            normalized_query,
         )
-        .context("prepare Memory browse statement")?;
+    }
+}
+
+fn collect_browse_no_query(
+    conn: &Connection,
+    workspace_path: &str,
+    scope_filter: &str,
+    type_filter: &str,
+) -> Result<Vec<BrowseCandidate>> {
+    let mut sql = String::from(
+        "SELECT id, revision, slug, scope, workspace_path, type, description, confidence,
+                confidence_auto_downgraded, review_status, body_path, source_quote, reasoning,
+                supersedes, conflicts_with, aliases, created_at, updated_at
+         FROM memory_meta
+         WHERE (scope = 'global' OR workspace_path = ?)",
+    );
+    let mut params_vec: Vec<&dyn rusqlite::ToSql> = vec![&workspace_path];
+    if scope_filter != "all" {
+        sql.push_str(" AND scope = ?");
+        params_vec.push(&scope_filter);
+    }
+    if type_filter != "all" {
+        sql.push_str(" AND type = ?");
+        params_vec.push(&type_filter);
+    }
+    sql.push_str(" ORDER BY updated_at DESC, slug ASC");
+
+    let mut stmt = conn
+        .prepare(&sql)
+        .context("prepare Memory browse (no query) statement")?;
     let rows = stmt
-        .query_map([], memory_row_mapper)
-        .context("query Memory browse rows")?;
+        .query_map(params_vec.as_slice(), memory_row_mapper)
+        .context("query Memory browse (no query) rows")?;
     let mut candidates = Vec::new();
     for row in rows {
-        let row = row.context("read Memory browse row")?;
-        if !row_visible(&row, workspace_path) {
-            continue;
-        }
-        if scope_filter != "all" && row.scope != scope_filter {
-            continue;
-        }
-        if type_filter != "all" && row.r#type != type_filter {
-            continue;
-        }
-        let aliases: Vec<String> = serde_json::from_str(&row.aliases).unwrap_or_default();
-        let body = read_body_for_browse(store, &row.body_path).unwrap_or_default();
-        let candidate = BrowseCandidate {
-            body,
-            aliases,
-            source_quote: row.source_quote.clone(),
-            row,
-        };
-        if !normalized_query.is_empty() {
-            if create_match(&candidate, normalized_query).is_some() {
-                candidates.push(candidate);
-            }
-        } else {
-            candidates.push(candidate);
-        }
+        let row = row.context("read Memory browse (no query) row")?;
+        candidates.push(BrowseCandidate { row, matched: None });
     }
-    candidates.sort_by(|left, right| {
-        compare_browse_candidates(left, right, !normalized_query.is_empty())
-    });
     Ok(candidates)
 }
 
-fn read_body_for_browse(store: &MemoryStore, body_path: &str) -> Option<String> {
-    let path = store.bodies_dir.join(body_path);
-    fs::read_to_string(&path).ok()
+fn collect_browse_with_query(
+    store: &MemoryStore,
+    conn: &Connection,
+    workspace_path: &str,
+    scope_filter: &str,
+    type_filter: &str,
+    normalized_query: &str,
+) -> Result<Vec<BrowseCandidate>> {
+    // Bail out early when the FTS index has no hits; this also lets us treat any
+    // FTS syntax error as a validation error before we touch memory_meta.
+    let fts_slugs = select_fts_match_slugs(conn, normalized_query)?;
+    if fts_slugs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let placeholders = vec!["?"; fts_slugs.len()].join(",");
+    let mut sql = format!(
+        "SELECT id, revision, slug, scope, workspace_path, type, description, confidence,
+                confidence_auto_downgraded, review_status, body_path, source_quote, reasoning,
+                supersedes, conflicts_with, aliases, created_at, updated_at
+         FROM memory_meta
+         WHERE slug IN ({placeholders})
+         AND (scope = 'global' OR workspace_path = ?)"
+    );
+    let mut params_vec: Vec<&dyn rusqlite::ToSql> = Vec::new();
+    for slug in &fts_slugs {
+        params_vec.push(slug);
+    }
+    params_vec.push(&workspace_path);
+    if scope_filter != "all" {
+        sql.push_str(" AND scope = ?");
+        params_vec.push(&scope_filter);
+    }
+    if type_filter != "all" {
+        sql.push_str(" AND type = ?");
+        params_vec.push(&type_filter);
+    }
+
+    let mut stmt = conn
+        .prepare(&sql)
+        .context("prepare Memory browse (with query) statement")?;
+    let rows = stmt
+        .query_map(params_vec.as_slice(), memory_row_mapper)
+        .context("query Memory browse (with query) rows")?;
+    let mut candidates = Vec::new();
+    for row in rows {
+        let row = row.context("read Memory browse (with query) row")?;
+        let body = store
+            .read_body_for_match(&row.body_path)
+            .unwrap_or_default();
+        let aliases: Vec<String> = serde_json::from_str(&row.aliases).unwrap_or_default();
+        let matched = compute_field_priority_match(&row, &body, &aliases, normalized_query)
+            .map(|(field, excerpt)| BrowseMatch { field, excerpt });
+        if let Some(matched) = matched {
+            candidates.push(BrowseCandidate {
+                row,
+                matched: Some(matched),
+            });
+        }
+    }
+    candidates.sort_by(compare_browse_candidates);
+    Ok(candidates)
 }
 
-fn create_match(candidate: &BrowseCandidate, normalized_query: &str) -> Option<(String, String)> {
-    let candidates: [(String, Option<String>); 5] = [
-        ("slug".to_string(), Some(candidate.row.slug.clone())),
-        (
-            "description".to_string(),
-            Some(candidate.row.description.clone()),
-        ),
-        ("alias".to_string(), candidate.aliases.first().cloned()),
-        ("body".to_string(), Some(candidate.body.clone())),
-        ("source-quote".to_string(), candidate.source_quote.clone()),
+fn compute_field_priority_match(
+    row: &MemoryRow,
+    body: &str,
+    aliases: &[String],
+    normalized_query: &str,
+) -> Option<(String, String)> {
+    // Field priority MUST stay aligned with MEMORY_MATCH_FIELDS in
+    // src/domain/memory.ts and the Mock's createMemoryMatch candidate walk.
+    // Order: slug → description → body → each alias (storage order) → source-quote.
+    let static_candidates: [(&str, &str); 3] = [
+        ("slug", &row.slug),
+        ("description", &row.description),
+        ("body", body),
     ];
-    for (field, value) in candidates {
-        let value = match value {
-            Some(v) if !v.is_empty() => v,
-            _ => continue,
-        };
-        if let Some(excerpt) = matching_excerpt(&value, normalized_query) {
-            return Some((field, excerpt));
+    for (field, value) in static_candidates {
+        if !value.is_empty() {
+            if let Some(excerpt) = matching_excerpt(value, normalized_query) {
+                return Some((field.to_string(), excerpt));
+            }
+        }
+    }
+    for alias in aliases {
+        if !alias.is_empty() {
+            if let Some(excerpt) = matching_excerpt(alias, normalized_query) {
+                return Some(("alias".to_string(), excerpt));
+            }
+        }
+    }
+    if let Some(source_quote) = row.source_quote.as_deref() {
+        if !source_quote.is_empty() {
+            if let Some(excerpt) = matching_excerpt(source_quote, normalized_query) {
+                return Some(("source-quote".to_string(), excerpt));
+            }
         }
     }
     None
@@ -979,26 +1110,19 @@ fn matching_excerpt(value: &str, normalized_query: &str) -> Option<String> {
 fn compare_browse_candidates(
     left: &BrowseCandidate,
     right: &BrowseCandidate,
-    searching: bool,
 ) -> std::cmp::Ordering {
     use std::cmp::Ordering;
-    if searching {
-        let left_match = create_match(left, &left.row.slug.to_lowercase());
-        let right_match = create_match(right, &right.row.slug.to_lowercase());
-        if let (Some(lm), Some(rm)) = (left_match, right_match) {
-            let field_diff = MATCH_FIELDS
-                .iter()
-                .position(|field| *field == lm.0)
-                .unwrap_or(0)
-                .cmp(
-                    &MATCH_FIELDS
-                        .iter()
-                        .position(|field| *field == rm.0)
-                        .unwrap_or(0),
-                );
-            if field_diff != Ordering::Equal {
-                return field_diff;
-            }
+    if let (Some(lm), Some(rm)) = (left.matched.as_ref(), right.matched.as_ref()) {
+        let left_rank = MATCH_FIELDS
+            .iter()
+            .position(|field| *field == lm.field)
+            .unwrap_or(MATCH_FIELDS.len());
+        let right_rank = MATCH_FIELDS
+            .iter()
+            .position(|field| *field == rm.field)
+            .unwrap_or(MATCH_FIELDS.len());
+        if left_rank != right_rank {
+            return left_rank.cmp(&right_rank);
         }
     }
     let time_diff = right.row.updated_at.cmp(&left.row.updated_at);
@@ -1008,14 +1132,12 @@ fn compare_browse_candidates(
     left.row.slug.cmp(&right.row.slug)
 }
 
-fn project_browse_item(candidate: &BrowseCandidate, normalized_query: &str) -> MemoryBrowseItemDto {
+fn project_browse_item(candidate: &BrowseCandidate) -> MemoryBrowseItemDto {
     let summary = project_summary(&candidate.row);
-    let match_field = if normalized_query.is_empty() {
-        None
-    } else {
-        create_match(candidate, normalized_query)
-            .map(|(field, excerpt)| MemoryMatchDto { field, excerpt })
-    };
+    let match_field = candidate.matched.clone().map(|m| MemoryMatchDto {
+        field: m.field,
+        excerpt: m.excerpt,
+    });
     MemoryBrowseItemDto {
         memory: summary,
         match_field,
@@ -1304,7 +1426,10 @@ fn upsert_fts_rows(
     let rowid: i64 = tx.last_insert_rowid();
     tx.execute(
         "INSERT INTO memory_fts_tri (rowid, slug, text) VALUES (NULL, ?1, ?2)",
-        params![slug, format!("{description}\n{body}\n{aliases_text}")],
+        params![
+            slug,
+            format!("{slug}\n{description}\n{body}\n{aliases_text}")
+        ],
     )
     .context("insert Memory trigram FTS row")?;
     // Persist the memory id <-> fts rowid mapping via memory_meta body_path is insufficient;
@@ -1431,8 +1556,12 @@ fn validate_browse_input(input: &MemoryBrowseInputDto) -> Result<()> {
     if input.query.len() > QUERY_MAX_LENGTH {
         return Err(ServiceError::validation("query", "Memory query is too long").into());
     }
-    if input.query != normalize_query(&input.query) && !input.query.is_empty() {
-        // query must be normalizable (no leading/trailing whitespace or internal runs)
+    if !input.query.is_empty() && input.query.chars().count() < QUERY_MIN_LENGTH {
+        return Err(ServiceError::validation(
+            "query",
+            "Memory query must be at least 3 characters",
+        )
+        .into());
     }
     if input.scope_filter != "all" && !SCOPES.contains(&input.scope_filter.as_str()) {
         return Err(
@@ -1977,5 +2106,646 @@ mod tests {
             })
             .expect("check column");
         assert_eq!(exists, 1);
+    }
+
+    fn make_editable(description: &str, body: &str) -> MemoryEditableDraftDto {
+        MemoryEditableDraftDto {
+            description: description.to_string(),
+            body: body.to_string(),
+            confidence: "medium".to_string(),
+            source_quote: None,
+            reasoning: None,
+            aliases: Vec::new(),
+            relations: Vec::new(),
+        }
+    }
+
+    fn create_with_editable(
+        store: &MemoryStore,
+        db: &AppDatabase,
+        slug: &str,
+        scope: &str,
+        workspace_path: &str,
+        editable: MemoryEditableDraftDto,
+        revision: i64,
+    ) -> MemoryCreateResultDto {
+        store
+            .create(
+                db,
+                &MemoryCreateInputDto {
+                    action: "create".to_string(),
+                    workspace_path: workspace_path.to_string(),
+                    expected_catalog_revision: revision,
+                    draft: MemoryCreateDraftDto {
+                        slug: slug.to_string(),
+                        scope: scope.to_string(),
+                        r#type: "user".to_string(),
+                        editable,
+                    },
+                },
+            )
+            .expect("create")
+    }
+
+    fn assert_validation_field(error: &anyhow::Error, expected_field: &'static str) {
+        assert!(
+            matches!(
+                error.downcast_ref::<ServiceError>(),
+                Some(ServiceError::Validation { field, .. }) if *field == expected_field
+            ),
+            "expected ServiceError::Validation on `{}`; got: {:?}",
+            expected_field,
+            error
+        );
+    }
+
+    #[test]
+    fn browse_no_query_does_not_read_body() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "alpha",
+            "global",
+            "/mock/workspace",
+            make_editable("alpha memory", "alpha body content"),
+            1,
+        );
+        create_with_editable(
+            &store,
+            &db,
+            "beta",
+            "global",
+            "/mock/workspace",
+            make_editable("beta memory", "beta body content"),
+            2,
+        );
+        create_with_editable(
+            &store,
+            &db,
+            "gamma",
+            "global",
+            "/mock/workspace",
+            make_editable("gamma memory", "gamma body content"),
+            3,
+        );
+
+        let reads_before = store.body_read_count();
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: String::new(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+        let reads_after = store.body_read_count();
+
+        assert_eq!(page.items.len(), 3);
+        assert_eq!(
+            reads_after - reads_before,
+            0,
+            "no-query browse must not read body files"
+        );
+        for item in &page.items {
+            assert!(
+                item.match_field.is_none(),
+                "no-query browse must not produce match fields"
+            );
+        }
+    }
+
+    #[test]
+    fn browse_with_query_uses_fts_match() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "alpha",
+            "global",
+            "/mock/workspace",
+            make_editable("alpha description", "kernel scheduler notes"),
+            1,
+        );
+        create_with_editable(
+            &store,
+            &db,
+            "beta",
+            "global",
+            "/mock/workspace",
+            make_editable("beta description", "kernel memory management notes"),
+            2,
+        );
+        create_with_editable(
+            &store,
+            &db,
+            "gamma",
+            "global",
+            "/mock/workspace",
+            make_editable("gamma description", "completely different topic"),
+            3,
+        );
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "kernel".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+
+        assert_eq!(page.items.len(), 2);
+        // slugs ("alpha", "beta") and descriptions ("alpha description", ...) do not
+        // contain "kernel"; the match must come from the body field.
+        assert!(page
+            .items
+            .iter()
+            .all(|item| item.match_field.as_ref().map(|m| m.field.as_str()) == Some("body")));
+        assert_eq!(page.total, 2);
+    }
+
+    #[test]
+    fn browse_field_priority_slug_over_description() {
+        let (store, db, _root) = setup();
+        let editable = make_editable("priority entry", "unrelated body");
+        create_with_editable(
+            &store,
+            &db,
+            "priority-slug",
+            "global",
+            "/mock/workspace",
+            editable,
+            1,
+        );
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "priority".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+
+        assert_eq!(page.items.len(), 1);
+        let matched = page.items[0]
+            .match_field
+            .as_ref()
+            .expect("match field present");
+        assert_eq!(matched.field, "slug");
+    }
+
+    #[test]
+    fn browse_field_priority_body_over_alias() {
+        let (store, db, _root) = setup();
+        let mut editable = make_editable("placeholder description", "priority body content");
+        editable.aliases = vec!["priority-alias".to_string()];
+        create_with_editable(
+            &store,
+            &db,
+            "neutral-slug",
+            "global",
+            "/mock/workspace",
+            editable,
+            1,
+        );
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "priority".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+
+        assert_eq!(page.items.len(), 1);
+        let matched = page.items[0]
+            .match_field
+            .as_ref()
+            .expect("match field present");
+        assert_eq!(
+            matched.field, "body",
+            "body must outrank alias per MEMORY_MATCH_FIELDS"
+        );
+    }
+
+    #[test]
+    fn browse_alias_priority_picks_non_first_alias() {
+        // Mock/Rust parity: Rust used to check only aliases.first(), so a
+        // memory whose nth-alias (n > 0) matched the query returned no
+        // match metadata, while the Mock iterated every alias and produced
+        // an alias hit. With the fix, Rust must iterate all aliases.
+        let (store, db, _root) = setup();
+        let mut editable = make_editable("neutral description", "neutral body content");
+        editable.aliases = vec![
+            "alpha one".to_string(),
+            "beta discoverable".to_string(),
+            "gamma three".to_string(),
+        ];
+        create_with_editable(
+            &store,
+            &db,
+            "neutral-slug",
+            "global",
+            "/mock/workspace",
+            editable,
+            1,
+        );
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "beta discoverable".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+
+        assert_eq!(page.items.len(), 1, "row must surface via FTS on the alias");
+        let matched = page.items[0]
+            .match_field
+            .as_ref()
+            .expect("match metadata required for alias hit");
+        assert_eq!(
+            matched.field, "alias",
+            "non-first alias must produce an alias match"
+        );
+        assert!(
+            matched.excerpt.contains("beta discoverable"),
+            "excerpt must contain the matching alias; got: {}",
+            matched.excerpt
+        );
+    }
+
+    #[test]
+    fn browse_trigram_matches_chinese_substring() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "chinese",
+            "global",
+            "/mock/workspace",
+            make_editable("内存条目", "连接池配置需要仔细调整以避免泄漏"),
+            1,
+        );
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    // trigram tokenizer requires at least 3 codepoints; "连接池"
+                    // exercises CJK substring matching while satisfying that floor.
+                    query: "连接池".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+
+        assert_eq!(page.items.len(), 1);
+        let matched = page.items[0]
+            .match_field
+            .as_ref()
+            .expect("match field present");
+        assert_eq!(matched.field, "body");
+    }
+
+    #[test]
+    fn browse_trigram_matches_substring_inside_word() {
+        // trigram tokenizer performs substring matching (unlike unicode61 word-level);
+        // a query that is part of a larger token must still match.
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "substring",
+            "global",
+            "/mock/workspace",
+            make_editable("connector design", "the mongodb connection pool is robust"),
+            1,
+        );
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "connect".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse");
+
+        // FTS hit + compute_field_priority_match returns first field hit.
+        // description "connector design" matches "connect" first.
+        assert_eq!(page.items.len(), 1);
+    }
+
+    #[test]
+    fn browse_query_too_long_returns_validation_error() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "length-target",
+            "global",
+            "/mock/workspace",
+            make_editable("length description", "length body content"),
+            1,
+        );
+        // validate_browse_input enforces QUERY_MAX_LENGTH and surfaces a
+        // validation("query", ...) error before any SQL runs.
+        let too_long = "a".repeat(QUERY_MAX_LENGTH + 1);
+        let err = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: too_long,
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect_err("over-length query must produce an Err");
+        assert_validation_field(&err, "query");
+    }
+
+    #[test]
+    fn browse_rejects_query_below_min_length() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "cjk-target",
+            "global",
+            "/mock/workspace",
+            make_editable("cjk description", "连接池 is the body content"),
+            1,
+        );
+        // CJK query "连接" is 2 codepoints; the trigram tokenizer would
+        // silently return no matches. Surface a typed validation error instead.
+        let err = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "连接".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect_err("sub-min-length query must produce an Err");
+        assert!(
+            matches!(
+                err.downcast_ref::<ServiceError>(),
+                Some(ServiceError::Validation { field, detail })
+                    if *field == "query"
+                        && detail == "Memory query must be at least 3 characters"
+            ),
+            "expected validation('query', min-length message); got: {:?}",
+            err
+        );
+    }
+
+    #[test]
+    fn browse_fts_syntax_error_returns_validation_error() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "syntax-target",
+            "global",
+            "/mock/workspace",
+            make_editable("syntax description", "syntax body content"),
+            1,
+        );
+        // An unterminated FTS5 string literal (`"ab`, 3 codepoints so it
+        // passes QUERY_MIN_LENGTH) reaches the trigram MATCH executor and
+        // surfaces as a SqliteFailure during row iteration. select_fts_match_slugs
+        // folds any FTS-level error into a validation("query", ...) so the IPC
+        // layer returns 400, not 500. The message check pins this to the FTS
+        // path (vs the min-length validator's "at least 3 characters" message).
+        let err = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "\"ab".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect_err("FTS syntax error must produce an Err");
+        assert!(
+            matches!(
+                err.downcast_ref::<ServiceError>(),
+                Some(ServiceError::Validation { field, detail })
+                    if *field == "query"
+                        && detail == "Memory query was rejected by the search index"
+            ),
+            "expected FTS-layer validation('query', rejected-by-index); got: {:?}",
+            err
+        );
+    }
+
+    #[test]
+    fn browse_stale_fts_row_filtered_by_join() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "real",
+            "global",
+            "/mock/workspace",
+            make_editable("real description", "real body content"),
+            1,
+        );
+        // inject an FTS row with no matching memory_meta slug.
+        db.with_memory_index(|conn| {
+            conn.execute(
+                "INSERT INTO memory_fts_tri (rowid, slug, text) VALUES (NULL, 'ghost-slug', 'ghost marker content')",
+                [],
+            )
+            .map_err(|e| anyhow::anyhow!(e))?;
+            Ok::<_, anyhow::Error>(())
+        })
+        .expect("inject ghost FTS row");
+
+        let page = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: "ghost".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse must not panic on stale FTS rows");
+
+        assert_eq!(
+            page.items.len(),
+            0,
+            "stale FTS rows must be filtered by the slug IN (...) JOIN"
+        );
+    }
+
+    #[test]
+    fn browse_cursor_pagination_with_query() {
+        let (store, db, _root) = setup();
+        // 25 memories whose body contains "kernel"; 25 distractors without it.
+        for i in 0..50 {
+            let is_kernel = i % 2 == 0;
+            let body = if is_kernel {
+                format!("kernel entry number {i}")
+            } else {
+                format!("distractor number {i}")
+            };
+            let slug = if is_kernel {
+                format!("kernel-{i:02}")
+            } else {
+                format!("distractor-{i:02}")
+            };
+            create_with_editable(
+                &store,
+                &db,
+                &slug,
+                "global",
+                "/mock/workspace",
+                make_editable("description", &body),
+                (i as i64) + 1,
+            );
+        }
+
+        let mut all_slugs: Vec<String> = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = store
+                .browse(
+                    &db,
+                    &MemoryBrowseInputDto {
+                        workspace_path: "/mock/workspace".to_string(),
+                        query: "kernel".to_string(),
+                        scope_filter: "all".to_string(),
+                        type_filter: "all".to_string(),
+                        cursor: cursor.clone(),
+                        limit: 10,
+                    },
+                )
+                .expect("browse page");
+            assert_eq!(page.total, 25, "25 kernel memories match the query");
+            for item in page.items {
+                all_slugs.push(item.memory.slug.clone());
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(all_slugs.len(), 25);
+        // all kernels, no distractors
+        assert!(all_slugs.iter().all(|slug| slug.starts_with("kernel-")));
+        // no duplicates across pages
+        let unique: std::collections::BTreeSet<&str> =
+            all_slugs.iter().map(String::as_str).collect();
+        assert_eq!(unique.len(), 25);
+    }
+
+    #[test]
+    fn browse_workspace_scope_isolation_with_fts() {
+        let (store, db, _root) = setup();
+        create_with_editable(
+            &store,
+            &db,
+            "global-kernel",
+            "global",
+            "/any/workspace",
+            make_editable("global description", "kernel global body"),
+            1,
+        );
+        create_with_editable(
+            &store,
+            &db,
+            "workspace-a-kernel",
+            "project",
+            "/workspace/a",
+            make_editable("a description", "kernel workspace a body"),
+            2,
+        );
+        create_with_editable(
+            &store,
+            &db,
+            "workspace-b-kernel",
+            "project",
+            "/workspace/b",
+            make_editable("b description", "kernel workspace b body"),
+            3,
+        );
+
+        let page_a = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/workspace/a".to_string(),
+                    query: "kernel".to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse a");
+        // global is visible from any workspace; project-a is visible from a; project-b is not.
+        assert_eq!(page_a.items.len(), 2);
+        let slugs: Vec<&str> = page_a
+            .items
+            .iter()
+            .map(|item| item.memory.slug.as_str())
+            .collect();
+        assert!(slugs.contains(&"global-kernel"));
+        assert!(slugs.contains(&"workspace-a-kernel"));
+        assert!(!slugs.contains(&"workspace-b-kernel"));
     }
 }

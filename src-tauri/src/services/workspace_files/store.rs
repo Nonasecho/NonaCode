@@ -232,13 +232,18 @@ impl WorkspaceFileStore {
 
         let parent_path = parent.path.clone();
         let target = scope.scope.resolve_new_child(&parent_path, &name)?;
-        match kind {
-            FileTreeNodeKind::File => create_new_file(&target)?,
-            FileTreeNodeKind::Directory => create_new_dir(&target)?,
-        }
+        let new_revision = bump_then_mutate(db, &scope.workspace_key, || match kind {
+            FileTreeNodeKind::File => create_new_file(&target),
+            FileTreeNodeKind::Directory => create_new_dir(&target),
+        })?;
 
         let selected_path = join_display_path(&parent_path, &name, scope.separator);
-        self.publish_mutation(db, &scope, selected_path)
+        let snapshot = build_snapshot(&scope, new_revision)?;
+        Ok(FileTreeMutationResult {
+            workspace_path: scope.workspace_path.clone(),
+            snapshot,
+            selected_path,
+        })
     }
 
     pub fn rename_node(
@@ -264,10 +269,17 @@ impl WorkspaceFileStore {
             .scope
             .resolve_mutation_target(&node_path, FsEntryKind::Any)?;
         let target = scope.scope.resolve_new_child(&parent_path, &name)?;
-        fs::rename(&source, &target).context("rename workspace entry")?;
+        let new_revision = bump_then_mutate(db, &scope.workspace_key, || {
+            fs::rename(&source, &target).context("rename workspace entry")
+        })?;
 
         let selected_path = join_display_path(&parent_path, &name, scope.separator);
-        self.publish_mutation(db, &scope, selected_path)
+        let snapshot = build_snapshot(&scope, new_revision)?;
+        Ok(FileTreeMutationResult {
+            workspace_path: scope.workspace_path.clone(),
+            snapshot,
+            selected_path,
+        })
     }
 
     pub fn delete_node(
@@ -291,19 +303,26 @@ impl WorkspaceFileStore {
         // The canonical target has no link component left to follow, so
         // `remove_dir_all` only descends inside the authorized root and removes
         // nested links as links.
-        match no_follow_kind(&target, "workspace_entry")? {
-            NoFollowKind::Directory => {
-                fs::remove_dir_all(&target).context("delete workspace directory")?
-            }
-            NoFollowKind::File => fs::remove_file(&target).context("delete workspace file")?,
-            NoFollowKind::Link => {
-                return Err(
-                    ServiceError::validation("path", "workspace links cannot be deleted").into(),
+        let new_revision = bump_then_mutate(db, &scope.workspace_key, || {
+            match no_follow_kind(&target, "workspace_entry")? {
+                NoFollowKind::Directory => {
+                    fs::remove_dir_all(&target).context("delete workspace directory")
+                }
+                NoFollowKind::File => fs::remove_file(&target).context("delete workspace file"),
+                NoFollowKind::Link => Err(ServiceError::validation(
+                    "path",
+                    "workspace links cannot be deleted",
                 )
+                .into()),
             }
-        }
+        })?;
 
-        self.publish_mutation(db, &scope, selected_path)
+        let snapshot = build_snapshot(&scope, new_revision)?;
+        Ok(FileTreeMutationResult {
+            workspace_path: scope.workspace_path.clone(),
+            snapshot,
+            selected_path,
+        })
     }
 
     pub fn load_document(
@@ -363,16 +382,41 @@ impl WorkspaceFileStore {
         let target = scope
             .scope
             .resolve_existing(&node.path, FsEntryKind::File)?;
-        atomic_write(&target, content)?;
 
-        let revision = bump_revision(db, &scope.workspace_key)?;
-        if revision != input.base_revision + 1 {
-            return Err(ServiceError::conflict(
-                "workspace_document",
-                "workspace file revision advanced during the save",
-            )
-            .into());
+        // Approach B (Task 4.1.1 P0 atomicity fix): CAS bump first to lock in
+        // the new revision number, then `atomic_write`, then best-effort
+        // compensation on write failure. This replaces the prior two-step
+        // sequence (`atomic_write` → unconditional `bump_revision` + post-hoc
+        // conflict check) which left the optimistic lock bypassable whenever
+        // the bump failed after the write had already landed. See
+        // `.trellis/tasks/08-03-workspace-document-save-atomicity/design.md`.
+        let new_revision = match bump_revision_cas(db, &scope.workspace_key, input.base_revision)? {
+            Some(r) => r,
+            None => {
+                return Err(ServiceError::conflict(
+                    "workspace_document",
+                    "workspace file revision advanced during the save",
+                )
+                .into());
+            }
+        };
+
+        if let Err(write_err) = atomic_write(&target, content) {
+            // Best-effort rollback of the CAS bump. If this also fails (or is
+            // a no-op because a concurrent save already advanced the revision),
+            // the revision ends up ahead of the file content — optimistic lock
+            // integrity is preserved (stale bases fail precheck) and the next
+            // successful save self-heals. See design.md residual-window table.
+            let _ = compensate_revision_lower(
+                db,
+                &scope.workspace_key,
+                new_revision,
+                input.base_revision,
+            );
+            return Err(write_err);
         }
+
+        let revision = new_revision;
         let snapshot = build_snapshot(&scope, revision)?;
         let node = require_file_node(&snapshot, &input.node_id, &input.path)?;
         let document = project_saved_document(&scope, node, revision, &input.content)?;
@@ -388,23 +432,6 @@ impl WorkspaceFileStore {
     fn read_snapshot(&self, db: &AppDatabase, scope: &WorkspaceScope) -> Result<FileTreeSnapshot> {
         let revision = read_revision(db, &scope.workspace_key)?;
         build_snapshot(scope, revision)
-    }
-
-    /// Bumps the revision after a successful filesystem mutation and returns the
-    /// re-scanned tree. A failed mutation never advances the revision.
-    fn publish_mutation(
-        &self,
-        db: &AppDatabase,
-        scope: &WorkspaceScope,
-        selected_path: String,
-    ) -> Result<FileTreeMutationResult> {
-        let revision = bump_revision(db, &scope.workspace_key)?;
-        let snapshot = build_snapshot(scope, revision)?;
-        Ok(FileTreeMutationResult {
-            workspace_path: scope.workspace_path.clone(),
-            snapshot,
-            selected_path,
-        })
     }
 }
 
@@ -649,6 +676,119 @@ fn bump_revision(db: &AppDatabase, workspace_key: &str) -> Result<i64> {
         tx.commit()
             .context("failed to commit workspace file revision transaction")?;
         Ok(revision)
+    })
+}
+
+/// Bumps the workspace file revision, then runs `fs_op`. If `fs_op` fails,
+/// rolls the bump back via `compensate_revision_lower` (best-effort; errors
+/// logged + swallowed) so the revision counter stays aligned with on-disk
+/// state. Returns the new revision on success, or the original `fs_op`
+/// error on failure.
+///
+/// Mirrors the Approach B pattern from `save_document` (P0 #2), but without
+/// CAS — mutations are not optimistic-lock ops; the bump is purely a cache
+/// invalidation signal, so a stale expected value is impossible by
+/// construction (we just bumped it).
+fn bump_then_mutate<F>(db: &AppDatabase, workspace_key: &str, fs_op: F) -> Result<i64>
+where
+    F: FnOnce() -> Result<()>,
+{
+    let new_revision = bump_revision(db, workspace_key)?;
+    if let Err(fs_err) = fs_op() {
+        if let Err(compensate_err) =
+            compensate_revision_lower(db, workspace_key, new_revision, new_revision - 1)
+        {
+            tracing::warn!(
+                target: "workspace_files",
+                workspace_key,
+                new_revision,
+                error = %compensate_err,
+                "compensation failed after fs-op failure; revision may be ahead of disk",
+            );
+        }
+        return Err(fs_err);
+    }
+    Ok(new_revision)
+}
+
+/// CAS-guarded revision bump used by `save_document`. Atomically increments
+/// the revision only if the current value matches `expected_revision`. Returns
+/// `Some(new_revision)` on success, or `None` if a concurrent save bumped
+/// first (caller surfaces Conflict).
+///
+/// The Rust guard `r == expected_revision + 1` is defense-in-depth: the
+/// precheck in `save_document` already rejects any state where the CAS could
+/// succeed with a surprising revision (e.g. missing row with high base), so
+/// the guard should never trip in normal use. It ensures we still fail safely
+/// if a future caller bypasses the precheck.
+fn bump_revision_cas(
+    db: &AppDatabase,
+    workspace_key: &str,
+    expected_revision: i64,
+) -> Result<Option<i64>> {
+    db.with_config_mut(|conn| {
+        let tx = conn
+            .transaction()
+            .context("start workspace save revision transaction")?;
+        let row: Option<i64> = tx
+            .query_row(
+                "INSERT INTO workspace_file_state (workspace_path_key, revision)
+                 VALUES (?1, ?2)
+                 ON CONFLICT(workspace_path_key) DO UPDATE SET
+                     revision = workspace_file_state.revision + 1
+                 WHERE workspace_file_state.revision = ?3
+                 RETURNING revision",
+                params![workspace_key, INITIAL_REVISION + 1, expected_revision],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .context("bump workspace file revision (CAS)")?;
+        let new_revision = match row {
+            Some(r) if r == expected_revision + 1 => Some(r),
+            _ => None,
+        };
+        tx.commit()
+            .context("commit workspace save revision transaction")?;
+        Ok(new_revision)
+    })
+}
+
+/// Best-effort CAS decrement used to roll back a successful `bump_revision_cas`
+/// when the subsequent `atomic_write` fails. The compensation targets
+/// `expected_current` (the value we bumped to) and resets to `target` (the
+/// original base). If a concurrent save has already advanced the revision
+/// past `expected_current`, the WHERE clause filters out and the compensation
+/// is a no-op (logged as a warning).
+///
+/// Always returns `Ok(())` — this is best-effort and must not mask the
+/// original `atomic_write` error. See design.md "残余窗口" for the rare case
+/// where compensation is a no-op or fails.
+fn compensate_revision_lower(
+    db: &AppDatabase,
+    workspace_key: &str,
+    expected_current: i64,
+    target: i64,
+) -> Result<()> {
+    db.with_config_mut(|conn| {
+        let affected = conn
+            .execute(
+                "UPDATE workspace_file_state
+                 SET revision = ?1
+                 WHERE workspace_path_key = ?2 AND revision = ?3",
+                params![target, workspace_key, expected_current],
+            )
+            .context("compensate workspace file revision")?;
+        if affected == 0 {
+            tracing::warn!(
+                target: "workspace_files",
+                workspace_key,
+                expected_current,
+                target,
+                "compensate_revision_lower was a no-op; a concurrent save likely advanced the \
+                 revision. The revision is now ahead of the file content; see design.md.",
+            );
+        }
+        Ok(())
     })
 }
 
@@ -1173,6 +1313,7 @@ fn document_error(detail: &'static str) -> anyhow::Error {
 mod tests {
     use std::fs;
 
+    use anyhow::Context;
     use tempfile::TempDir;
 
     use super::{
@@ -1517,6 +1658,118 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn create_compensates_revision_when_fs_op_fails() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let harness = empty_harness()?;
+        let snapshot = harness.load()?;
+        assert_eq!(snapshot.revision, INITIAL_REVISION);
+
+        // Read-only workspace prevents create_new_file from opening the
+        // target. Under Approach B, the bump runs first; the failure
+        // therefore triggers `compensate_revision_lower`, which must roll
+        // the revision back so it stays aligned with the unchanged tree.
+        let workspace_dir = std::path::Path::new(&harness.workspace_path).to_path_buf();
+        let original_mode = fs::metadata(&workspace_dir)?.permissions().mode();
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(0o555))?;
+
+        let result = harness.store.create_node(
+            &harness.db,
+            &harness.workspace_path,
+            &create_request(&harness, &harness.workspace_path, "file", "blocked.txt"),
+        );
+        // Restore writability for TempDir cleanup regardless of outcome.
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(original_mode))?;
+
+        let _error = result.expect_err("a blocked create must fail");
+        assert_eq!(
+            super::read_revision(&harness.db, &workspace_key(&harness)?)?,
+            snapshot.revision,
+            "compensation must roll the revision back when create fs-op fails",
+        );
+        assert!(
+            !std::path::Path::new(&harness.workspace_path)
+                .join("blocked.txt")
+                .exists(),
+            "no file should have been created",
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_compensates_revision_when_fs_op_fails() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let harness = empty_harness()?;
+        write_file(&harness, "old.txt", "content")?;
+        let snapshot = harness.load()?;
+        let old_path = harness.child_path("old.txt");
+
+        let workspace_dir = std::path::Path::new(&harness.workspace_path).to_path_buf();
+        let original_mode = fs::metadata(&workspace_dir)?.permissions().mode();
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(0o555))?;
+
+        let result = harness.store.rename_node(
+            &harness.db,
+            &harness.workspace_path,
+            &rename_request(&harness, &old_path, "renamed.txt"),
+        );
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(original_mode))?;
+
+        let _error = result.expect_err("a blocked rename must fail");
+        assert_eq!(
+            super::read_revision(&harness.db, &workspace_key(&harness)?)?,
+            snapshot.revision,
+            "compensation must roll the revision back when rename fs-op fails",
+        );
+        assert!(
+            std::path::Path::new(&harness.workspace_path)
+                .join("old.txt")
+                .is_file(),
+            "original file must survive a failed rename",
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_compensates_revision_when_fs_op_fails() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let harness = empty_harness()?;
+        write_file(&harness, "victim.txt", "going nowhere")?;
+        let snapshot = harness.load()?;
+        let victim_path = harness.child_path("victim.txt");
+
+        let workspace_dir = std::path::Path::new(&harness.workspace_path).to_path_buf();
+        let original_mode = fs::metadata(&workspace_dir)?.permissions().mode();
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(0o555))?;
+
+        let result = harness.store.delete_node(
+            &harness.db,
+            &harness.workspace_path,
+            &delete_request(&harness, &victim_path),
+        );
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(original_mode))?;
+
+        let _error = result.expect_err("a blocked delete must fail");
+        assert_eq!(
+            super::read_revision(&harness.db, &workspace_key(&harness)?)?,
+            snapshot.revision,
+            "compensation must roll the revision back when delete fs-op fails",
+        );
+        assert!(
+            std::path::Path::new(&harness.workspace_path)
+                .join("victim.txt")
+                .is_file(),
+            "victim file must survive a failed delete",
+        );
+        Ok(())
+    }
+
     #[test]
     fn document_load_reads_text_as_utf8() -> anyhow::Result<()> {
         let harness = empty_harness()?;
@@ -1717,6 +1970,103 @@ mod tests {
     }
 
     #[test]
+    fn bump_revision_cas_inserts_for_fresh_workspace() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        let key = workspace_key(&harness)?;
+
+        // No row present initially; CAS with expected=INITIAL_REVISION inserts.
+        let result = super::bump_revision_cas(&harness.db, &key, INITIAL_REVISION)?;
+        assert_eq!(result, Some(INITIAL_REVISION + 1));
+        assert_eq!(
+            super::read_revision(&harness.db, &key)?,
+            INITIAL_REVISION + 1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn bump_revision_cas_advances_matching_revision() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        let key = workspace_key(&harness)?;
+        seed_revision(&harness, 3)?;
+
+        let result = super::bump_revision_cas(&harness.db, &key, 3)?;
+        assert_eq!(result, Some(4));
+        assert_eq!(super::read_revision(&harness.db, &key)?, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn bump_revision_cas_rejects_stale_expected() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        let key = workspace_key(&harness)?;
+        seed_revision(&harness, 3)?;
+
+        // A concurrent save has already advanced the revision to 3; a CAS
+        // bump carrying expected=2 must not increment and must return None.
+        let result = super::bump_revision_cas(&harness.db, &key, 2)?;
+        assert!(result.is_none());
+        assert_eq!(super::read_revision(&harness.db, &key)?, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn document_save_rejects_when_revision_advanced_before_save() -> anyhow::Result<()> {
+        // The precheck (read_revision != base_revision) catches the
+        // "concurrent overwrite" case in a single thread by simulating the
+        // advanced revision directly. The CAS miss path itself is exercised
+        // by `bump_revision_cas_rejects_stale_expected` above.
+        let harness = empty_harness()?;
+        write_file(&harness, "draft.txt", "original")?;
+        let snapshot = harness.load()?;
+        let path = harness.child_path("draft.txt");
+        let node_id = node_id_at(&snapshot, &path)?;
+
+        // Simulate a concurrent save that already bumped the revision.
+        seed_revision(&harness, snapshot.revision + 1)?;
+
+        let error = harness
+            .store
+            .save_document(
+                &harness.db,
+                &harness.workspace_path,
+                &save_request(&harness, &node_id, &path, snapshot.revision, "loses"),
+            )
+            .expect_err("an advanced revision must reject the save");
+
+        assert_validation(error, "baseRevision");
+        // The original bytes survive; the CAS bump never ran.
+        assert_eq!(fs::read_to_string(std::path::Path::new(&path))?, "original");
+        assert_eq!(
+            super::read_revision(&harness.db, &workspace_key(&harness)?)?,
+            snapshot.revision + 1,
+        );
+        Ok(())
+    }
+
+    fn workspace_key(harness: &Harness) -> anyhow::Result<String> {
+        Ok(normalize_observed_path(&harness.workspace_path)?.path_key)
+    }
+
+    /// Forces a specific revision value into `workspace_file_state` for the
+    /// harness workspace, simulating a prior save or a concurrent writer.
+    fn seed_revision(harness: &Harness, revision: i64) -> anyhow::Result<()> {
+        let key = workspace_key(harness)?;
+        harness.db.with_config_mut(|conn| {
+            conn.execute(
+                "INSERT INTO workspace_file_state (workspace_path_key, revision)
+                 VALUES (?1, ?2)
+                 ON CONFLICT(workspace_path_key)
+                 DO UPDATE SET revision = excluded.revision",
+                rusqlite::params![key, revision],
+            )
+            .context("seed workspace_file_state")?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    #[test]
     fn rejects_outside_workspace() -> anyhow::Result<()> {
         let harness = empty_harness()?;
         // A request naming a different workspace than the authorized active one
@@ -1796,6 +2146,50 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn delete_rejects_symlink_node() -> anyhow::Result<()> {
+        // The NoFollowKind::Link branch in delete_node rejects symlink removal
+        // with validation("path", "workspace links cannot be deleted"). Cover
+        // it by deleting an in-workspace symlink that points at a real file
+        // inside the workspace (so escape/traversal rules don't fire first).
+        // Unix-gated: on Windows, even when symlink creation succeeds, the
+        // resulting reparse point is not reliably classified as Link by the
+        // host's metadata layer, so the test would fall through to File.
+        //
+        // The Link branch runs inside `bump_then_mutate`, so the unconditional
+        // bump must be compensated when the branch rejects — assert the
+        // revision rolls back to the pre-delete snapshot value.
+        let harness = empty_harness()?;
+        write_file(&harness, "real.txt", "payload")?;
+        let link_path = std::path::Path::new(&harness.workspace_path).join("link.txt");
+        let target_path = std::path::Path::new(&harness.workspace_path).join("real.txt");
+        if !symlink_to(&target_path, &link_path)? {
+            return Ok(());
+        }
+
+        let snapshot = harness.load()?;
+        let display_path = harness.child_path("link.txt");
+        let _ = node_id_at(&snapshot, &display_path)?; // sanity: link is in the tree
+
+        let error = harness
+            .store
+            .delete_node(
+                &harness.db,
+                &harness.workspace_path,
+                &delete_request(&harness, &display_path),
+            )
+            .expect_err("deleting a symlink must be rejected");
+
+        assert_validation(error, "path");
+        assert_eq!(
+            super::read_revision(&harness.db, &workspace_key(&harness)?)?,
+            snapshot.revision,
+            "compensation must roll the revision back when the Link branch rejects",
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn preserves_original_on_atomic_write_failure() -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
@@ -1809,6 +2203,11 @@ mod tests {
         // open, so the atomic write aborts before publication and the original
         // bytes survive. The fs_util unit test covers the cross-platform
         // rename-failure mechanism directly via its failpoint.
+        //
+        // Under Approach B, the CAS bump runs before atomic_write; the failure
+        // therefore triggers `compensate_revision_lower`, which must roll the
+        // revision back so the optimistic lock stays aligned with the
+        // unchanged file content.
         let workspace_dir = std::path::Path::new(&harness.workspace_path).to_path_buf();
         let original_mode = fs::metadata(&workspace_dir)?.permissions().mode();
         fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(0o555))?;
@@ -1827,6 +2226,81 @@ mod tests {
             "expected a ServiceError, got {error:#}"
         );
         assert_eq!(fs::read_to_string(std::path::Path::new(&path))?, "original");
+        // Compensation must have rolled the revision back to its pre-save value.
+        assert_eq!(
+            super::read_revision(&harness.db, &workspace_key(&harness)?)?,
+            snapshot.revision,
+            "compensation must roll the revision back when atomic_write fails",
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn document_save_compensates_revision_when_atomic_write_fails() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let harness = empty_harness()?;
+        write_file(&harness, "draft.txt", "first")?;
+        let snapshot = harness.load()?;
+        let path = harness.child_path("draft.txt");
+        let node_id = node_id_at(&snapshot, &path)?;
+
+        // Land one successful save so the workspace_file_state row exists with
+        // a real revision (avoids special-casing the initial INSERT path).
+        let first = harness.store.save_document(
+            &harness.db,
+            &harness.workspace_path,
+            &save_request(&harness, &node_id, &path, snapshot.revision, "first"),
+        )?;
+        assert_eq!(first.snapshot.revision, snapshot.revision + 1);
+        let key = workspace_key(&harness)?;
+        assert_eq!(
+            super::read_revision(&harness.db, &key)?,
+            snapshot.revision + 1
+        );
+
+        // Block atomic_write via a read-only workspace directory. The CAS bump
+        // for this second save must succeed first (revision advances to
+        // snapshot.revision + 2), then atomic_write fails, then compensation
+        // rolls the revision back to snapshot.revision + 1.
+        let workspace_dir = std::path::Path::new(&harness.workspace_path).to_path_buf();
+        let original_mode = fs::metadata(&workspace_dir)?.permissions().mode();
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(0o555))?;
+
+        let result = harness.store.save_document(
+            &harness.db,
+            &harness.workspace_path,
+            &save_request(&harness, &node_id, &path, snapshot.revision + 1, "second"),
+        );
+        fs::set_permissions(&workspace_dir, fs::Permissions::from_mode(original_mode))?;
+
+        let error = result.expect_err("a blocked atomic write must fail");
+        assert!(
+            error.downcast_ref::<ServiceError>().is_some(),
+            "expected a ServiceError, got {error:#}"
+        );
+        // File content is whatever the first (successful) save wrote.
+        assert_eq!(fs::read_to_string(std::path::Path::new(&path))?, "first");
+        // Compensation must have rolled the revision back to the value the
+        // first save established.
+        assert_eq!(
+            super::read_revision(&harness.db, &key)?,
+            snapshot.revision + 1,
+            "compensation must roll the CAS bump back when atomic_write fails",
+        );
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn document_save_compensates_revision_when_atomic_write_fails() -> anyhow::Result<()> {
+        // See `preserves_original_on_atomic_write_failure` (non-unix) for the
+        // rationale: no portable filesystem knob lets us abort atomic_write
+        // after the CAS bump without also rejecting prevalidation. The
+        // unix-only variant above covers the path on a real platform, and the
+        // fs_util failpoint test covers the rename-failure mechanism
+        // cross-platform.
         Ok(())
     }
 

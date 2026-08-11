@@ -1,0 +1,6 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `py -3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend spec index — coding guidelines and quality check entry"}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "IPC error mapping convention — preserve ServiceError→CommandError classification for FTS syntax errors"}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Rust service structure — keep store/command split; FTS query lives in store"}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "No new migration this task, but reference for resilience patterns"}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Path scope and capability gate context — no new capability, but must not weaken existing workspace_path scope isolation"}

@@ -238,6 +238,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **验收**：role/workspace filters、ranking、pagination、missing segment 和 FTS fixture 可重复验证。
 **状态**：已完成（2026-07-26）
 **估时**：M (2-4 人日)
+**P0 fix (2026-08-04)**:`history_search/store.rs` 测试模块的 `setup_test_db()` 不再手工 `CREATE TABLE`,改用 `crate::db::migrations::chat_history_migrations().to_latest(&mut conn)`(与 `chat_history_integration_tests.rs` 模式对齐),并启用 `PRAGMA foreign_keys=ON`。新增 `seed_conversation` / `seed_segment` / `SegmentSeed` helper,重写 17 处 `INSERT INTO chatHistory` 与 9 处 `INSERT INTO chatHistorySegment` —— 测试 INSERT 现在与生产 schema(`001_chathistory.sql` + `002_chathistory_segment.sql`)完全兼容(去掉虚构的 `id`/`cwd` 列,补齐 NOT NULL 的 `provider_id`/`model`/`created_at`/`updated_at`)。新增哨兵测试 `setup_uses_real_migration_schema`,通过 `sqlite_master.sql` 文本断言 chatHistorySegment 的复合 PK / UNIQUE / FK 约束存在且无 legacy 列,防止未来回退。审计任务 ID: `.trellis/tasks/08-04-history-search-test-schema-divergence/`。
 
 ### Task 1.4.1: Chat History Integration Gate
 
@@ -299,6 +300,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **验收**：package 可重新预览/导入；失败不留下半成品；删除检查 workflow references。
 **状态**：已完成（2026-07-29）
 **估时**：L (4-8 人日)
+**P0 fix (2026-08-03)**：在 `delete_skill` 中于 dependency 检查之后、`fs::rename` 之前新增活跃 pipeline Stage→Skill 引用检查。命中时返回 `Validation("skill")`,detail 形如 `Skill is bound to Stage records: <cwd> / <stage_id> (<stage_label>), ...`,与 Mock (`MockSkillLibraryService.deleteSkill` → `bindingInspector.captureSkillBindings`) 消息格式对齐。新增 `services/skill_library/bindings.rs`(`find_active_skill_bindings` + `format_skill_binding_error`),用宽容的 `serde_json::Value` 走树解析 `stages_snapshot_json`,corrupt 行 `tracing::warn!` 后跳过。终态 pipeline (`completed | failed | cancelled`) 不阻塞删除。审计任务 ID: `.trellis/tasks/08-03-skill-delete-stage-binding-check/`。
 
 ### Task 2.4.1: Provider Agent Skill Integration Gate
 
@@ -318,8 +320,14 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：file/index store、commands、两个 adapters/mappers、repair tests。
 **依赖**：Task 0.8.1
 **验收**：global/project 隔离、文件与索引原子性、tri-gram/FTS 查询、损坏文件恢复有覆盖。
-**状态**：已完成（2026-07-29）
+**状态**：已完成（2026-07-29; FTS query activated 2026-08-03）
 **估时**：L (4-8 人日)
+
+> **2026-08-03 修订**：原交付中 `MemoryStore::browse` 仅写 FTS 表从不查询,实际走 `SELECT * FROM memory_meta` + 每行同步 `fs::read_to_string` + `String::find` 子串匹配,被 Phase 3 审计标为 P0 #1。本次修复:`browse` 在有查询时接入 `memory_fts_tri MATCH`(`select_fts_match_slugs` + LIMIT 1000),无查询时单 SQL 走 `idx_memory_meta_scope_type_updated_at`、零 body 读;新增 `MemoryStore::body_read_count` (AtomicU32) 验证无查询路径不触发文件 IO;`MATCH_FIELDS` 顺序与 `domain::MEMORY_MATCH_FIELDS`、`createMemoryMatch` 三方对齐为 `slug → description → body → alias → source-quote`;FTS row 包含 slug 以保留 slug-only 查询语义。Mock 端通过 fixture 镜像锁定字段优先级 parity。
+
+> **2026-08-05 P1 follow-up (DONE)**:trigram FTS5 tokenizer 要求 ≥3 codepoints,1-2 字符查询在 Rust 端静默返回空、在 Mock 端通过 `indexOf` 返回命中,swap 时不一致。本次修复:Rust `validate_browse_input` 与 TS `memoryBrowseInputValidationError` 同步新增 `QUERY_MIN_LENGTH = 3` / `MEMORY_QUERY_MIN_LENGTH = 3`,非空查询若不足 3 个 Unicode scalar value 即返回 `validation("query", "Memory query must be at least 3 characters")`;空查询仍作为 "browse all" 哨兵放行。两侧错误串字节一致,Rust 用 `chars().count()`、TS 用 `[...value.query].length` 保证 CJK 与 astral-plane 不会漂移。详见 task `08-05-memory-query-min-length`。
+
+> **2026-08-05 P1 follow-up #2 (DONE)**:Rust `compute_field_priority_match` 原先只检查 `aliases.first()`,与 Mock `createMemoryMatch` 遍历所有 alias 的行为不一致——若 nth alias (n > 0) 命中而 slug/description/body 都不命中,Rust 端会返回 `match: null` 而 Mock 返回 `field: 'alias'`。本次重构为三段式遍历(slug/description/body 静态候选 → 全部 alias 按存储顺序 → source-quote),保持字段优先级与 `MEMORY_MATCH_FIELDS` 一致,避免在热路径分配 Vec。新增 `browse_alias_priority_picks_non_first_alias` 测试。详见 task `08-05-memory-alias-parity`。
 
 ### Task 3.2.1: Memory Organizer Settings And History
 
@@ -369,6 +377,10 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **质量门禁**：`pnpm test` 全绿（1501 个测试）、`check:hardcoding` / `check:security` 通过、`cargo fmt` / `cargo clippy -D warnings` / `cargo test` 全绿。
 
 **已知边界**：图像渲染需要 asset protocol（推迟）、文件监视未实现、大文件流式传输未实现、SCM 集成留给 Task 4.2.1。
+
+**P0 atomicity fix（2026-08-03，Approach B）**：审计 Phase 3 P0 #2 指出 `save_document` 的 `atomic_write` 与 `bump_revision` 是两个独立副作用,中间任何失败都会绕过乐观锁(文件已变 + revision 未动)。重构为 `bump_revision_cas`(CAS-guarded `INSERT ... ON CONFLICT DO UPDATE ... WHERE revision = expected RETURNING revision` + Rust 守卫 `r == expected + 1`)在前,`atomic_write` 在后,失败时 `compensate_revision_lower`(best-effort CAS decrement)回滚 revision。残余窗口(atomic_write 失败 AND 补偿失败)下 revision 超前文件,乐观锁完整性保留(stale base 必然被 precheck 拒绝),自愈于下次成功 save。详见 `.trellis/tasks/08-03-workspace-document-save-atomicity/design.md`。
+
+**P1 atomicity follow-up（2026-08-04，Approach B）**：审计备注的 `publish_mutation`(create/delete/rename/move)同类"fs 操作 + 无条件 bump_revision 独立副作用"模式作为本 follow-up 解决。新增私有 helper `bump_then_mutate<F: FnOnce() -> Result<()>>(db, workspace_key, fs_op) -> Result<i64>`:先无条件 `bump_revision` 拿到 `new_revision`,再在闭包内执行 fs-op,失败时 best-effort `compensate_revision_lower(db, key, new_revision, new_revision - 1)` 回滚。三个 caller(`create_node`/`rename_node`/`delete_node`)改为先 bump 后 mutate,删除已死代码 `publish_mutation`。与 `save_document` 不同,mutation 不接受客户端 `base_revision`,故不用 CAS。新增 3 个 unix-only 补偿测试(`create_compensates_revision_when_fs_op_fails` / `rename_compensates_revision_when_fs_op_fails` / `delete_compensates_revision_when_fs_op_fails`),Windows 主机用 `#[cfg(unix)]` 跳过(与 P0 #2 同样的平台限制)。详见 `.trellis/tasks/08-04-publish-mutation-atomicity/`。
 
 ### Task 4.2.1: SCM Vertical Slice
 

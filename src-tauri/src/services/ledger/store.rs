@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::services::{error::ServiceError, workspace::path::workspace_path_key};
 
-const ACTIVE_PIPELINE_STATUSES: &[&str] = &["created", "dispatched", "running"];
+pub(crate) const ACTIVE_PIPELINE_STATUSES: &[&str] = &["created", "dispatched", "running"];
 const TERMINAL_PIPELINE_STATUSES: &[&str] = &["completed", "failed", "cancelled"];
 const ALL_PIPELINE_STATUSES: &[&str] = &[
     "created",

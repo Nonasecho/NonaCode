@@ -381,6 +381,7 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
         for index in [
             "idx_chatHistory_cwd_key_updated_at",
             "idx_pipeline_ledger_cwd_key_status_created_at",
+            "idx_pipeline_ledger_pipeline_status",
         ] {
             if !index_exists(connection, index)? {
                 bail!("chat history upgrade did not create required index");
@@ -641,7 +642,7 @@ mod tests {
         memory_index: 2,
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
-        chat_history: 14,
+        chat_history: 15,
         config: 8,
         memory_index: 4,
     };
@@ -785,7 +786,7 @@ mod tests {
         assert_eq!(
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
-                chat_history: 14,
+                chat_history: 15,
                 config: 8,
                 memory_index: 5,
             }

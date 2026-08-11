@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MEMORY_MATCH_EXCERPT_MAX_LENGTH,
+  MEMORY_QUERY_MIN_LENGTH,
   MEMORY_SOURCE_QUOTE_MAX_LENGTH,
   cloneMemoryBrowsePage,
   cloneMemoryDetail,
@@ -13,6 +14,7 @@ import {
   createMemoryMatch,
   createMemoryReadInput,
   createMemoryUpdateInput,
+  memoryBrowseInputValidationError,
   memoryBrowsePageValidationError,
   memoryCursorFromOffset,
   memoryCursorOffset,
@@ -79,6 +81,53 @@ describe('memory domain', () => {
     });
     expect(() => createMemoryBrowseInput(WORKSPACE, '', 'all', 'all', '-1')).toThrow(/cursor/i);
     expect(() => createMemoryReadInput(' ', 'memory:project-boundary')).toThrow(/workspace/i);
+  });
+
+  it('rejects Memory queries shorter than MEMORY_QUERY_MIN_LENGTH', () => {
+    // Empty query is the "browse all" sentinel and must pass validation.
+    expect(memoryBrowseInputValidationError({
+      workspacePath: WORKSPACE,
+      query: '',
+      scopeFilter: 'all',
+      typeFilter: 'all',
+      cursor: null,
+      limit: 20,
+    })).toBeNull();
+
+    // Non-empty queries below the trigram minimum (3 codepoints) must reject
+    // with the exact message the Rust backend returns.
+    for (const query of ['a', 'ab', '连']) {
+      expect(memoryBrowseInputValidationError({
+        workspacePath: WORKSPACE,
+        query,
+        scopeFilter: 'all',
+        typeFilter: 'all',
+        cursor: null,
+        limit: 20,
+      })).toBe('Memory query must be at least 3 characters');
+      expect(() => createMemoryBrowseInput(WORKSPACE, query)).toThrow(
+        /Memory query must be at least 3 characters/,
+      );
+    }
+
+    // Boundary: exactly MEMORY_QUERY_MIN_LENGTH codepoints passes through.
+    expect(MEMORY_QUERY_MIN_LENGTH).toBe(3);
+    expect(memoryBrowseInputValidationError({
+      workspacePath: WORKSPACE,
+      query: 'abc',
+      scopeFilter: 'all',
+      typeFilter: 'all',
+      cursor: null,
+      limit: 20,
+    })).toBeNull();
+    expect(memoryBrowseInputValidationError({
+      workspacePath: WORKSPACE,
+      query: '连接池',
+      scopeFilter: 'all',
+      typeFilter: 'all',
+      cursor: null,
+      limit: 20,
+    })).toBeNull();
   });
 
   it('matches every approved field and returns one typed bounded excerpt', () => {

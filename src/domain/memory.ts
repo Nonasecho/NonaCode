@@ -34,6 +34,12 @@ export const MEMORY_ID_MAX_LENGTH = 96;
 export const MEMORY_SLUG_MAX_LENGTH = 120;
 export const MEMORY_WORKSPACE_PATH_MAX_LENGTH = 512;
 export const MEMORY_QUERY_MAX_LENGTH = 200;
+/**
+ * Trigram FTS5 tokenizer requires >=3 codepoints; the Rust backend rejects
+ * shorter queries with a typed VALIDATION_ERROR. The Mock must produce the
+ * same error so swapping services does not change observable behavior.
+ */
+export const MEMORY_QUERY_MIN_LENGTH = 3;
 export const MEMORY_DESCRIPTION_MAX_LENGTH = 500;
 export const MEMORY_BODY_MAX_LENGTH = 8_192;
 export const MEMORY_SOURCE_QUOTE_MAX_LENGTH = 1_000;
@@ -449,11 +455,14 @@ export function memoryMatchesFilters(
 
 export function createMemoryMatch(memory: MemoryDetail, normalizedQuery: string): MemoryMatch | null {
   if (!normalizedQuery) return null;
+  // Field iteration order MUST stay aligned with Rust `MATCH_FIELDS` and the
+  // domain `MEMORY_MATCH_FIELDS` constant — Mock/Rust parity tests pin this.
+  // Per memory.ts:24 the order is slug → description → body → alias → source-quote.
   const candidates: Array<{ field: MemoryMatchField; value: string | null }> = [
     { field: 'slug', value: memory.slug },
     { field: 'description', value: memory.description },
-    ...memory.aliases.map((value) => ({ field: 'alias' as const, value })),
     { field: 'body', value: memory.body },
+    ...memory.aliases.map((value) => ({ field: 'alias' as const, value })),
     { field: 'source-quote', value: memory.sourceQuote },
   ];
   for (const candidate of candidates) {
@@ -644,6 +653,9 @@ export function memoryBrowseInputValidationError(value: unknown): string | null 
     || value.query.length > MEMORY_QUERY_MAX_LENGTH
     || value.query !== normalizeMemoryQuery(value.query)) {
     return 'Memory query must be normalized and bounded';
+  }
+  if (value.query.length > 0 && [...value.query].length < MEMORY_QUERY_MIN_LENGTH) {
+    return 'Memory query must be at least 3 characters';
   }
   const scopeError = enumValidationError(value.scopeFilter, MEMORY_SCOPE_FILTERS, 'Memory scope filter');
   if (scopeError) return scopeError;

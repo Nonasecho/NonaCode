@@ -736,6 +736,20 @@ impl SkillLibraryStore {
         }) {
             return validation("dependency");
         }
+        // Active-pipeline Stage→Skill binding check (Task 2.3.3 P0): refuse
+        // to delete a Skill still referenced by a running Stage. Mirrors
+        // Mock `MockSkillLibraryService.deleteSkill` ordering — dependency
+        // check (cheap, in-process) runs first; the cross-DB binding query
+        // only runs when the in-catalog graph is clean.
+        let bindings = crate::services::skill_library::bindings::find_active_skill_bindings(
+            db,
+            &input.skill_id,
+        )?;
+        if let Some(detail) =
+            crate::services::skill_library::bindings::format_skill_binding_error(&bindings)
+        {
+            return Err(ServiceError::validation("skill", detail).into());
+        }
 
         let source = self.owned_skill_directory(&canonical_root, &input.skill_id)?;
         let deletion_staging = self.next_available_child_path(&canonical_root, "skill-delete")?;
@@ -3143,6 +3157,35 @@ mod tests {
             )
         }
 
+        /// Inserts a `pipeline_ledger` row directly so tests can exercise the
+        /// active-pipeline Stage→Skill binding check without going through
+        /// the full PipelineLedger write path.
+        fn seed_pipeline_ledger_row(
+            &self,
+            pipeline_id: &str,
+            cwd: &str,
+            status: &str,
+            stages_snapshot_json: Option<&str>,
+        ) -> Result<()> {
+            self.db.with_chat_history_mut(|connection| {
+                connection.execute(
+                    "INSERT INTO pipeline_ledger \
+                     (pipeline_id, cwd, task_summary, pipeline_status, stages_snapshot_json, \
+                      created_at, finished_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+                    rusqlite::params![
+                        pipeline_id,
+                        cwd,
+                        "test pipeline",
+                        status,
+                        stages_snapshot_json,
+                        "2026-08-03T00:00:00Z",
+                    ],
+                )?;
+                Ok(())
+            })
+        }
+
         fn validation_state(
             &self,
             id: &str,
@@ -3796,6 +3839,166 @@ mod tests {
                 )
                 .expect_err("protected source must not be deleted"),
             "source",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn delete_skill_rejects_when_active_pipeline_references_skill() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write_skill("deleteable-skill", BASE_MANIFEST)?;
+        let snapshot = fixture.load()?;
+        let target = skill(&snapshot, "deleteable-skill").clone();
+
+        fixture.seed_pipeline_ledger_row(
+            "pipeline-active-1",
+            "/workspace/alpha",
+            "running",
+            Some(
+                r#"{"revision":3,"stages":[{"id":"design","enabled":true,"required":true,"label":"Design","description":"","preferredModelId":"","skillIds":["deleteable-skill"]}]}"#,
+            ),
+        )?;
+
+        let err = fixture
+            .delete_skill(&target.id, snapshot.catalog_revision, target.revision)
+            .expect_err("active pipeline binding must block delete");
+        assert_validation(err, "skill");
+
+        // Skill remains in catalog + on disk.
+        let after = fixture.load()?;
+        assert!(
+            after.skills.iter().any(|s| s.id == "deleteable-skill"),
+            "skill must remain in catalog after blocked delete"
+        );
+        assert!(
+            fixture
+                .skills_dir()
+                .join("deleteable-skill/SKILL.md")
+                .is_file(),
+            "skill source file must remain untouched"
+        );
+
+        // Bindings query returns the expected reference; verify shape directly.
+        let bindings = crate::services::skill_library::bindings::find_active_skill_bindings(
+            &fixture.db,
+            "deleteable-skill",
+        )?;
+        assert_eq!(bindings.len(), 1);
+        let formatted = bindings[0].to_string();
+        assert!(
+            formatted.contains("/workspace/alpha"),
+            "binding ref must mention workspace path: {formatted}"
+        );
+        assert!(
+            formatted.contains("design"),
+            "binding ref must mention stage id: {formatted}"
+        );
+        assert!(
+            formatted.contains("Design"),
+            "binding ref must mention stage label: {formatted}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn delete_skill_succeeds_when_only_terminal_pipeline_references_skill() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write_skill("deleteable-skill", BASE_MANIFEST)?;
+        let snapshot = fixture.load()?;
+        let target = skill(&snapshot, "deleteable-skill").clone();
+
+        fixture.seed_pipeline_ledger_row(
+            "pipeline-terminal-1",
+            "/workspace/alpha",
+            "completed",
+            Some(
+                r#"{"revision":1,"stages":[{"id":"design","enabled":true,"required":true,"label":"Design","description":"","preferredModelId":"","skillIds":["deleteable-skill"]}]}"#,
+            ),
+        )?;
+
+        let deleted =
+            fixture.delete_skill(&target.id, snapshot.catalog_revision, target.revision)?;
+        assert_eq!(deleted.removed_skill_id, "deleteable-skill");
+        assert!(
+            !fixture.skills_dir().join("deleteable-skill").exists(),
+            "terminal pipeline must not block delete"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn delete_skill_lists_all_referencing_stages_across_pipelines() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write_skill("deleteable-skill", BASE_MANIFEST)?;
+        let snapshot = fixture.load()?;
+        let target = skill(&snapshot, "deleteable-skill").clone();
+
+        fixture.seed_pipeline_ledger_row(
+            "pipeline-active-A",
+            "/workspace/alpha",
+            "running",
+            Some(
+                r#"{"revision":1,"stages":[{"id":"design","label":"Design","skillIds":["deleteable-skill"]}]}"#,
+            ),
+        )?;
+        fixture.seed_pipeline_ledger_row(
+            "pipeline-active-B",
+            "/workspace/beta",
+            "dispatched",
+            Some(
+                r#"{"revision":1,"stages":[{"id":"review","label":"Review","skillIds":["deleteable-skill"]}]}"#,
+            ),
+        )?;
+
+        let err = fixture
+            .delete_skill(&target.id, snapshot.catalog_revision, target.revision)
+            .expect_err("active bindings across pipelines must block delete");
+        assert_validation(err, "skill");
+
+        let bindings = crate::services::skill_library::bindings::find_active_skill_bindings(
+            &fixture.db,
+            "deleteable-skill",
+        )?;
+        assert_eq!(bindings.len(), 2);
+        let detail =
+            crate::services::skill_library::bindings::format_skill_binding_error(&bindings)
+                .expect("non-empty bindings produce error detail");
+        assert!(
+            detail.starts_with("Skill is bound to Stage records: "),
+            "prefix must match Mock parity: {detail}"
+        );
+        assert!(
+            detail.contains("/workspace/alpha / design (Design)"),
+            "alpha ref must appear: {detail}"
+        );
+        assert!(
+            detail.contains("/workspace/beta / review (Review)"),
+            "beta ref must appear: {detail}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn delete_skill_skips_pipeline_with_corrupt_stages_snapshot() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write_skill("deleteable-skill", BASE_MANIFEST)?;
+        let snapshot = fixture.load()?;
+        let target = skill(&snapshot, "deleteable-skill").clone();
+
+        // Active pipeline, but corrupt JSON — must be skipped, not block delete.
+        fixture.seed_pipeline_ledger_row(
+            "pipeline-corrupt",
+            "/workspace/alpha",
+            "running",
+            Some(r"{not valid json"),
+        )?;
+
+        let deleted =
+            fixture.delete_skill(&target.id, snapshot.catalog_revision, target.revision)?;
+        assert_eq!(deleted.removed_skill_id, "deleteable-skill");
+        assert!(
+            !fixture.skills_dir().join("deleteable-skill").exists(),
+            "corrupt stages_snapshot_json must not block delete"
         );
         Ok(())
     }

@@ -9,8 +9,11 @@ use crate::{
     db::AppDatabase,
     services::{
         error::ServiceError,
-        memory::store::{
-            MemoryDeleteInputDto, MemoryEditableDraftDto, MemoryStore, MemoryUpdateInputDto,
+        memory::{
+            catalog,
+            store::{
+                MemoryDeleteInputDto, MemoryEditableDraftDto, MemoryStore, MemoryUpdateInputDto,
+            },
         },
         provider_model_settings::store::{load_snapshot, ProviderModelSettingsSnapshot},
     },
@@ -361,7 +364,7 @@ impl MemoryOrganizerStore {
     ) -> Result<MemoryQuotaSummaryDto> {
         validate_quota_read_input(&input)?;
         db.with_memory_index(|connection| {
-            let catalog_revision = read_catalog_revision(connection)?;
+            let catalog_revision = catalog::read_catalog_revision(connection)?;
             let now = Utc::now();
             let generated_at = now_iso();
             let rows = build_quota_rows(connection, &input, now)?;
@@ -506,7 +509,7 @@ impl MemoryOrganizerStore {
             .as_deref()
             .map(canonical_workspace)
             .unwrap_or_default();
-        let catalog_revision = db.with_memory_index(read_catalog_revision)?;
+        let catalog_revision = db.with_memory_index(catalog::read_catalog_revision)?;
         let quota = self.read_quota(
             db,
             MemoryQuotaReadInputDto {
@@ -681,7 +684,7 @@ impl MemoryOrganizerStore {
             }
         }
 
-        let mut current_catalog = db.with_memory_index(read_catalog_revision)?;
+        let mut current_catalog = db.with_memory_index(catalog::read_catalog_revision)?;
         if input.expected_catalog_revision != current_catalog {
             return Err(ServiceError::validation(
                 "expectedCatalogRevision",
@@ -844,7 +847,7 @@ impl MemoryOrganizerStore {
         validate_clear_memory_input(&input)?;
         // Phase 1: memory-index — delete non-daily memories + bump catalog revision.
         let deleted_count = db.with_memory_index_mut(|conn| {
-            let current_catalog = read_catalog_revision(conn)?;
+            let current_catalog = catalog::read_catalog_revision(conn)?;
             if input.expected_catalog_revision != current_catalog {
                 return Err(ServiceError::validation(
                     "expectedCatalogRevision",
@@ -855,7 +858,7 @@ impl MemoryOrganizerStore {
             let deleted = conn
                 .execute("DELETE FROM memory_meta WHERE type <> 'daily'", [])
                 .context("delete non-daily memories during clear")?;
-            bump_catalog_revision(conn)?;
+            catalog::bump_catalog_revision(conn)?;
             Ok::<_, anyhow::Error>(deleted as i64)
         })?;
 
@@ -918,7 +921,7 @@ impl MemoryOrganizerStore {
             Ok::<_, anyhow::Error>(total_invalidated)
         })?;
 
-        let new_catalog = db.with_memory_index(read_catalog_revision)?;
+        let new_catalog = db.with_memory_index(catalog::read_catalog_revision)?;
         Ok(MemoryOrganizerClearMemoryResultDto {
             catalog_revision: new_catalog,
             deleted_count,
@@ -1208,15 +1211,6 @@ fn aggregate_level(rows: &[MemoryQuotaRowDto]) -> String {
         .max()
         .map(|index| QUOTA_LEVELS[index].to_owned())
         .unwrap_or_else(|| "normal".to_owned())
-}
-
-fn read_catalog_revision(conn: &rusqlite::Connection) -> Result<i64> {
-    conn.query_row(
-        "SELECT catalog_revision FROM memory_catalog_state WHERE key = 'singleton'",
-        [],
-        |row| row.get(0),
-    )
-    .context("read memory catalog revision")
 }
 
 fn read_history_revision(conn: &rusqlite::Connection) -> Result<i64> {
@@ -1591,16 +1585,6 @@ fn bump_history_revision(conn: &rusqlite::Connection) -> Result<()> {
         [],
     )
     .context("bump organizer history revision")?;
-    Ok(())
-}
-
-fn bump_catalog_revision(conn: &rusqlite::Connection) -> Result<()> {
-    conn.execute(
-        "UPDATE memory_catalog_state
-         SET catalog_revision = catalog_revision + 1 WHERE key = 'singleton'",
-        [],
-    )
-    .context("bump memory catalog revision")?;
     Ok(())
 }
 
