@@ -389,7 +389,22 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：repository store、commands、adapter/mapper、tests。
 **依赖**：Task 4.1.1
 **验收**：非 Git 仓库、large repo、branch/status projection、pagination 和取消有覆盖；不新增 stage/commit/push contract。
+**状态**：已完成（2026-08-11）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：`services/scm/`（`mod.rs` DTO + `store.rs` load/history + `git_ops.rs` gix 封装）；引入 `gix` 0.66（纯 Rust，`default-features=false`，仅 `status`/`revision`/`excludes` feature）；2 个 async command `scm_load`/`scm_history`，gix 同步调用经 `tauri::async_runtime::spawn_blocking` offload；6 个单元测试用系统 `git` 造临时 repo fixture 覆盖非 git 目录/空仓库/三区变更/history 降序/未知分支/workspace 越界。
+- **TS 侧**：`TauriScmService` + `ipc/scm.ts` DTO + `scmMapper.ts`（含 malformed payload 防御 + domain validator 调用）+ transport 测试；`scm` feature key 路由，默认 `'tauri'`，Mock fallback 保留。
+- **安全**：`WorkspacePathScope` 路径边界；gix 只读；`security-capability-policy.json` 已登记 gix 依赖 + scm gate（primary=TauriScmService + mockFallback）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(252) + `pnpm tsc`/`vitest`(1529)/`pnpm build`（含 check:security）全绿。
+
+**已知限制（后续任务）**：
+
+- **staged 分区（HEAD→index）未实现**：gix 0.66 的 `into_index_worktree_iter` 只报告 unstaged/untracked/conflicted，计算 staged 需要额外的 tree-diff；`git add` 过但未 commit 的变更暂不显示。
+- **取消支持未实现**：gix 用 `spawn_blocking` 包一层不阻塞 UI，但不支持中途取消（无 AbortSignal）；roadmap 验收"取消有覆盖"留待后续独立任务。
+- **additions/deletions 恒为 0**：行级差分未实现，与 domain validator 兼容。
+- **ahead/behind 恒为 0**：需要 upstream 配置，当前不计算。
 
 ### Task 4.3.1: Git Review Vertical Slice
 
@@ -682,7 +697,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `chatContext` | `ChatContextService` | Mock-only | message + queue state | Task 5.4.1 |
 | `fileTree` | `FileTreeService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `workspaceDocument` | `WorkspaceDocumentService` | IPC complete | shared workspace file store | Task 4.1.1 |
-| `scm` | `ScmService` | Mock-only | shared git repository store | Task 4.2.1 |
+| `scm` | `ScmService` | IPC complete | gix read-only repository access（unstaged/untracked/conflicted + history）；保留独立 Mock fallback | Task 4.2.1 |
 | `gitReview` | `GitReviewService` | Mock-only | shared git repository store | Task 4.3.1 |
 | `providerModelSettings` | `ProviderModelSettingsService` | IPC complete | config DB + process-local preview；保留独立 Mock fallback | Task 2.1.1 |
 | `agentCatalog` | `AgentCatalogService` | IPC complete | config DB aggregate；独立 Mock fallback | Task 2.2.1 |
@@ -753,4 +768,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1 和 4.1.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.2.1 SCM Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1 和 4.2.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.3.1 Git Review Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

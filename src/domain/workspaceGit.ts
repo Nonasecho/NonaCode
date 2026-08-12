@@ -5,10 +5,16 @@ export type GitReviewTargetKind = 'working-tree' | 'commit';
 export type GitDiffLineKind = 'context' | 'addition' | 'deletion';
 
 export interface ScmCapabilities {
-  source: 'mock-scenario';
+  source: 'mock-scenario' | 'tauri-git';
   access: 'read-only';
-  persistence: 'memory';
+  persistence: 'memory' | 'filesystem';
 }
+
+export const tauriScmCapabilities: ScmCapabilities = {
+  source: 'tauri-git',
+  access: 'read-only',
+  persistence: 'filesystem',
+};
 
 export interface GitReviewCapabilities {
   source: 'mock-scenario';

@@ -38,15 +38,21 @@ import {
   createFileTreeSnapshotPayload,
   createSaveWorkspaceDocumentResultPayload,
   createTextWorkspaceDocumentPayload,
+  createScmWorkspaceSnapshotPayload,
+  createGitHistorySnapshotPayload,
+  SCM_FIXTURE_WORKSPACE,
+  SCM_FIXTURE_BRANCH,
 } from '../test/tauriPayloadFixtures';
 import { TauriFileTreeService } from './TauriFileTreeService';
 import { TauriWorkspaceDocumentService } from './TauriWorkspaceDocumentService';
+import { TauriScmService } from './TauriScmService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
   fileTreeScopeInput,
   renameFileTreeNodeInput,
 } from '../domain/fileTree';
+import { gitHistoryInput, scmScopeInput } from '../domain/workspaceGit';
 import {
   saveWorkspaceDocumentInput,
   workspaceDocumentScopeInput,
@@ -1134,5 +1140,88 @@ describe('Tauri file tree and workspace document transport', () => {
       ),
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tauri SCM transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps scm_load responses and preserves the command and arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createScmWorkspaceSnapshotPayload());
+
+    const snapshot = await new TauriScmService().load(scmScopeInput(SCM_FIXTURE_WORKSPACE, SCM_FIXTURE_BRANCH));
+
+    expect(snapshot.workspacePath).toBe(SCM_FIXTURE_WORKSPACE);
+    expect(snapshot.repositoryState).toBe('ready');
+    expect(snapshot.changes).toHaveLength(2);
+    expect(invokeMock).toHaveBeenCalledWith('scm_load', {
+      input: { workspacePath: SCM_FIXTURE_WORKSPACE, branchName: SCM_FIXTURE_BRANCH },
+    });
+  });
+
+  it('maps scm_history responses and preserves the command and arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createGitHistorySnapshotPayload());
+
+    const history = await new TauriScmService().history(gitHistoryInput(SCM_FIXTURE_WORKSPACE, SCM_FIXTURE_BRANCH));
+
+    expect(history.branchName).toBe(SCM_FIXTURE_BRANCH);
+    expect(history.commits).toHaveLength(2);
+    expect(history.commits[0].changes[0].area).toBe('commit');
+    expect(invokeMock).toHaveBeenCalledWith('scm_history', {
+      input: { workspacePath: SCM_FIXTURE_WORKSPACE, branchName: SCM_FIXTURE_BRANCH },
+    });
+  });
+
+  it('rejects malformed scm_load payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createScmWorkspaceSnapshotPayload(), generation: null });
+
+    await expect(
+      new TauriScmService().load(scmScopeInput(SCM_FIXTURE_WORKSPACE, SCM_FIXTURE_BRANCH)),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('rejects malformed scm_history payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createGitHistorySnapshotPayload(), commits: null });
+
+    await expect(
+      new TauriScmService().history(gitHistoryInput(SCM_FIXTURE_WORKSPACE, SCM_FIXTURE_BRANCH)),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('redacts structured backend errors without leaking paths or cause text', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `repository for ${SCM_FIXTURE_WORKSPACE}/.git was not found`,
+      context: { operation: 'scm_load', resource: 'repository', rawPath: `${SCM_FIXTURE_WORKSPACE}/.git` },
+    });
+
+    const error = await new TauriScmService()
+      .load(scmScopeInput(SCM_FIXTURE_WORKSPACE, SCM_FIXTURE_BRANCH))
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('NOT_FOUND');
+    // The service replaces the backend's context-bearing message with a
+    // code-owned label and carries no context, so no path or cause text is
+    // ever surfaced to the application.
+    expect(error.message).toBe('Requested SCM scope was not found');
+    expect(error.context).toBeUndefined();
+  });
+
+  it('redacts structured scm_history backend errors without leaking repository detail', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `branch ${SCM_FIXTURE_BRANCH} missing at ${SCM_FIXTURE_WORKSPACE}`,
+      context: { operation: 'scm_history', resource: 'branch', branch: SCM_FIXTURE_BRANCH },
+    });
+
+    const error = await new TauriScmService()
+      .history(gitHistoryInput(SCM_FIXTURE_WORKSPACE, SCM_FIXTURE_BRANCH))
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('NOT_FOUND');
+    expect(error.message).toBe('Requested SCM scope was not found');
+    expect(error.context).toBeUndefined();
   });
 });

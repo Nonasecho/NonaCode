@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatTranscript", "conversationCatalog", "delegation", "fileTree", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "pipeline", "providerModelSettings", "skillLibrary", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "chatTranscript", "conversationCatalog", "delegation", "fileTree", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "pipeline", "providerModelSettings", "scm", "skillLibrary", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriChatTranscriptService",
@@ -33,6 +33,7 @@
       "TauriPipelineService",
       "TauriPlatformPort",
       "TauriProviderModelSettingsService",
+      "TauriScmService",
       "TauriSkillLibraryService",
       "TauriWorkspaceDocumentService",
       "TauriWorkspaceService"
@@ -82,7 +83,7 @@
       "enabled": false,
       "serviceSlots": ["scm", "gitReview"],
       "implementations": {
-        "scm": { "constructor": "MockScmService", "module": "../services/MockScmService" },
+        "scm": { "constructor": "TauriScmService", "module": "../services/TauriScmService", "mockFallback": { "constructor": "MockScmService", "module": "../services/MockScmService" } },
         "gitReview": { "constructor": "MockGitReviewService", "module": "../services/MockGitReviewService" }
       },
       "ownerTasks": ["Task 4.2.1", "Task 4.3.1"],

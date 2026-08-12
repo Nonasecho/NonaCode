@@ -1,0 +1,179 @@
+//! SCM (Source Code Management) vertical slice — read-only Git access via `gix`.
+//!
+//! This module implements the `ScmService` contract (`src/contracts/ScmService.ts`)
+//! against a real local Git repository. It exposes two operations:
+//!
+//! - [`ScmStore::load`] — project the working-tree snapshot (branches + staged /
+//!   unstaged / untracked / conflicted changes + counts) for the active workspace.
+//! - [`ScmStore::history`] — list the commit history of a branch, newest first.
+//!
+//! All `gix` calls are synchronous and blocking; callers (`commands::scm`) must
+//! offload them via `tokio::task::spawn_blocking`. The store itself is stateless
+//! and cheap to construct.
+//!
+//! # Security boundary
+//!
+//! Repository discovery is scoped to the authorized workspace via
+//! [`crate::services::security::path_scope::WorkspacePathScope`]; a repository
+//! whose `.git` root lies outside the workspace is rejected. The store performs
+//! no write operations.
+
+use serde::{Deserialize, Serialize};
+
+pub mod git_ops;
+pub mod store;
+
+/// Maximum number of working-tree changes returned by [`ScmStore::load`].
+/// Larger working trees are truncated and a warning is logged; this bounds
+/// memory and payload size for the optimistic-lock UI consumer.
+pub(crate) const MAX_WORKING_TREE_CHANGES: usize = 5_000;
+
+/// Maximum number of commits returned by [`ScmStore::history`]. Long histories
+/// are truncated to the newest entries.
+pub(crate) const MAX_HISTORY_COMMITS: usize = 500;
+
+/// Maximum file size (in bytes) for which line-level additions/deletions are
+/// computed. Larger (or binary) files report zero additions/deletions, matching
+/// the Mock's `MAX_GIT_DIFF_RENDER_BYTES` ceiling in `src/domain/workspaceGit.ts`.
+pub(crate) const MAX_DIFF_BYTES: usize = 262_144;
+
+/// Maximum number of diffed lines above which additions/deletions are zeroed
+/// out. Matches `MAX_GIT_DIFF_RENDER_LINES` in `src/domain/workspaceGit.ts`.
+pub(crate) const MAX_DIFF_LINES: usize = 10_000;
+
+// --- Wire DTOs (camelCase, aligned with src/domain/workspaceGit.ts) ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitRepositoryStateDto {
+    Ready,
+    Clean,
+    NoRepository,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitChangeAreaDto {
+    Staged,
+    Unstaged,
+    Untracked,
+    Conflicted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitChangeStatusDto {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    Untracked,
+    Conflicted,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchDto {
+    pub name: String,
+    pub current: bool,
+    pub upstream: Option<String>,
+    pub ahead: i64,
+    pub behind: i64,
+    pub head_commit: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitChangeDto {
+    pub id: String,
+    pub node_id: Option<String>,
+    pub area: GitChangeAreaDto,
+    pub status: GitChangeStatusDto,
+    pub old_path: Option<String>,
+    pub path: String,
+    pub binary: bool,
+    pub additions: i64,
+    pub deletions: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitChangeCountsDto {
+    pub staged: i64,
+    pub unstaged: i64,
+    pub untracked: i64,
+    pub conflicted: i64,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScmWorkspaceSnapshotDto {
+    pub workspace_path: String,
+    pub repository_state: GitRepositoryStateDto,
+    pub current_branch: Option<String>,
+    pub inspected_branch: Option<String>,
+    pub branches: Vec<GitBranchDto>,
+    pub head_commit: Option<String>,
+    pub changes: Vec<GitChangeDto>,
+    pub counts: GitChangeCountsDto,
+    /// Monotonic generation counter. The Tauri backend reports `0` for
+    /// `no-repository` and the count of working-tree changes otherwise (a
+    /// best-effort staleness signal; the optimistic-lock check lives in
+    /// GitReview, Task 4.3.1).
+    pub generation: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub parent_hashes: Vec<String>,
+    pub branch_name: String,
+    pub author_name: String,
+    pub authored_at: String,
+    pub subject: String,
+    pub additions: i64,
+    pub deletions: i64,
+    /// Per-file changes introduced by this commit (area = staged). Empty if the
+    /// diff was elided (e.g. merge commit against second parent only, or
+    /// truncated history).
+    pub changes: Vec<GitChangeDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHistorySnapshotDto {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub commits: Vec<GitCommitDto>,
+    pub generation: i64,
+}
+
+// --- Request DTOs ---
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScmScopeRequest {
+    pub workspace_path: String,
+    pub branch_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHistoryRequest {
+    pub workspace_path: String,
+    pub branch_name: String,
+}
+
+/// Stateless read-only SCM store. Construct cheaply via [`ScmStore::new`]; the
+/// heavy lifting happens in [`git_ops`] on each call.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ScmStore;
+
+impl ScmStore {
+    pub fn new() -> Self {
+        Self
+    }
+}

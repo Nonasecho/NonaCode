@@ -13,6 +13,7 @@ pub mod ledger;
 pub mod memory;
 pub mod memory_organizer;
 pub mod provider_model_settings;
+pub mod scm;
 pub mod skill_library;
 pub mod transcript;
 pub mod workspace;

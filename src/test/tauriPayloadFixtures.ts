@@ -22,6 +22,10 @@ import type {
   SaveWorkspaceDocumentResultIpcDto,
   WorkspaceDocumentIpcDto,
 } from '../adapters/tauri/ipc/workspaceDocument';
+import type {
+  GitHistorySnapshotIpcDto,
+  ScmWorkspaceSnapshotIpcDto,
+} from '../adapters/tauri/ipc/scm';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -390,5 +394,125 @@ export function createSaveWorkspaceDocumentResultPayload(): SaveWorkspaceDocumen
         ],
       },
     },
+  };
+}
+
+export const SCM_FIXTURE_WORKSPACE = '/mock/workspace';
+export const SCM_FIXTURE_BRANCH = 'feature/workspace-review';
+export const SCM_FIXTURE_HEAD = 'f4c3b2a1908d7766554433221100ffeeddccbbaa';
+
+export function createScmWorkspaceSnapshotPayload(): ScmWorkspaceSnapshotIpcDto {
+  return {
+    workspacePath: SCM_FIXTURE_WORKSPACE,
+    repositoryState: 'ready',
+    currentBranch: SCM_FIXTURE_BRANCH,
+    inspectedBranch: SCM_FIXTURE_BRANCH,
+    branches: [
+      {
+        name: SCM_FIXTURE_BRANCH,
+        current: true,
+        upstream: 'origin/feature/workspace-review',
+        ahead: 1,
+        behind: 0,
+        headCommit: SCM_FIXTURE_HEAD,
+      },
+      {
+        name: 'main',
+        current: false,
+        upstream: 'origin/main',
+        ahead: 0,
+        behind: 0,
+        headCommit: '9e82d74433aabbccddeeff001122334455667788',
+      },
+    ],
+    headCommit: SCM_FIXTURE_HEAD,
+    changes: [
+      {
+        id: 'working:staged:readme',
+        nodeId: 'file-root-readme',
+        area: 'staged',
+        status: 'modified',
+        oldPath: null,
+        path: '/mock/workspace/README.md',
+        binary: false,
+        additions: 2,
+        deletions: 1,
+      },
+      {
+        id: 'working:untracked:notes',
+        nodeId: 'git-untracked-notes',
+        area: 'untracked',
+        status: 'untracked',
+        oldPath: null,
+        path: '/mock/workspace/NOTES.md',
+        binary: false,
+        additions: 1,
+        deletions: 0,
+      },
+    ],
+    counts: { staged: 1, unstaged: 0, untracked: 1, conflicted: 0, total: 2 },
+    generation: 2,
+  };
+}
+
+export function createScmNoRepositorySnapshotPayload(): ScmWorkspaceSnapshotIpcDto {
+  return {
+    workspacePath: SCM_FIXTURE_WORKSPACE,
+    repositoryState: 'no-repository',
+    currentBranch: null,
+    inspectedBranch: null,
+    branches: [],
+    headCommit: null,
+    changes: [],
+    counts: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0, total: 0 },
+    generation: 0,
+  };
+}
+
+export function createGitHistorySnapshotPayload(): GitHistorySnapshotIpcDto {
+  return {
+    workspacePath: SCM_FIXTURE_WORKSPACE,
+    branchName: SCM_FIXTURE_BRANCH,
+    commits: [
+      {
+        hash: SCM_FIXTURE_HEAD,
+        shortHash: 'f4c3b2a',
+        parentHashes: ['c2b4e61e55aa66bb77cc88dd99ee001122334455'],
+        branchName: SCM_FIXTURE_BRANCH,
+        authorName: '林墨',
+        authoredAt: '2026-07-18T16:20:00.000Z',
+        subject: 'Add workspace review shell',
+        additions: 3,
+        deletions: 1,
+        // The wire DTO carries a working-tree area; the mapper forces it to
+        // 'commit' for the domain. Use 'staged' here to exercise that rewrite.
+        changes: [
+          {
+            id: 'commit-f4c3-app-shell',
+            nodeId: 'file-app-shell',
+            area: 'staged',
+            status: 'modified',
+            oldPath: null,
+            path: '/mock/workspace/src/app/AppShell.tsx',
+            binary: false,
+            additions: 3,
+            deletions: 1,
+          },
+        ],
+      },
+      {
+        hash: 'c2b4e61e55aa66bb77cc88dd99ee001122334455',
+        shortHash: 'c2b4e61',
+        parentHashes: ['9e82d74433aabbccddeeff001122334455667788'],
+        branchName: SCM_FIXTURE_BRANCH,
+        authorName: 'Avery Chen',
+        authoredAt: '2026-07-18T12:05:00.000Z',
+        subject: 'Seed deterministic workspace documents',
+        additions: 0,
+        deletions: 0,
+        changes: [],
+      },
+    ],
+    generation: 2,
   };
 }

@@ -6,7 +6,7 @@ use std::{sync::Mutex, time::Duration};
 
 use commands::{
     agent_settings, conversation, health_check, history_search, ledger, memory, memory_organizer,
-    provider_model_settings, skill_library, transcript, workspace, workspace_files,
+    provider_model_settings, scm, skill_library, transcript, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -18,6 +18,7 @@ use services::{
     memory::store::MemoryStore,
     memory_organizer::store::MemoryOrganizerStore,
     provider_model_settings::store::ProviderModelSettingsStore,
+    scm::ScmStore,
     skill_library::store::SkillLibraryStore,
     transcript::store::ChatTranscriptStore,
     workspace::store::WorkspaceStore,
@@ -43,6 +44,7 @@ pub struct AppState {
     pub agent_settings_store: AgentSettingsStore,
     pub memory_organizer_store: MemoryOrganizerStore,
     pub skill_library_store: SkillLibraryStore,
+    pub scm_store: ScmStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -65,6 +67,7 @@ pub fn run() {
     let agent_settings_store = AgentSettingsStore::new();
     let memory_organizer_store = MemoryOrganizerStore::new();
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
+    let scm_store = ScmStore::new();
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
     });
@@ -87,6 +90,7 @@ pub fn run() {
             agent_settings_store,
             memory_organizer_store,
             skill_library_store,
+            scm_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
         })
@@ -153,7 +157,9 @@ pub fn run() {
             workspace_files::file_tree_rename,
             workspace_files::file_tree_delete,
             workspace_files::workspace_document_load,
-            workspace_files::workspace_document_save
+            workspace_files::workspace_document_save,
+            scm::scm_load,
+            scm::scm_history
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; fileTree: DataSource; workspaceDocument: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -58,6 +58,7 @@ function createRepo() {
     import { TauriMemoryOrganizerService } from '../services/TauriMemoryOrganizerService';
     import { TauriFileTreeService } from '../services/TauriFileTreeService';
     import { TauriWorkspaceDocumentService } from '../services/TauriWorkspaceDocumentService';
+    import { TauriScmService } from '../services/TauriScmService';
     import { MockFileTreeService } from '../services/MockFileTreeService';
     import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
     import { MockScmService } from '../services/MockScmService';
@@ -75,7 +76,9 @@ function createRepo() {
       const workspaceDocumentService = isMock(config.features.workspaceDocument)
         ? new MockWorkspaceDocumentService()
         : new TauriWorkspaceDocumentService();
-      const scmService = new MockScmService();
+      const scmService = isMock(config.features.scm)
+        ? new MockScmService()
+        : new TauriScmService();
       const gitReviewService = new MockGitReviewService();
       const terminalJobsService = new MockTerminalJobsService();
       const tunnelService = new MockTunnelService();

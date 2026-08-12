@@ -81,7 +81,9 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         M::up(include_str!("chat_history/012_workspace_cwd_key.sql")),
         M::up(include_str!("chat_history/013_conversation_catalog.sql")),
         M::up_with_hook("SELECT 1;", ensure_message_fts_cwd_key),
-        M::up(include_str!("chat_history/015_pipeline_ledger_status_index.sql")),
+        M::up(include_str!(
+            "chat_history/015_pipeline_ledger_status_index.sql"
+        )),
     ])
 }
 

@@ -13,6 +13,7 @@ pub mod lifecycle;
 pub mod memory;
 pub mod memory_organizer;
 pub mod provider_model_settings;
+pub mod scm;
 pub mod security;
 pub mod skill_library;
 pub mod transcript;
