@@ -63,6 +63,7 @@ function createRepo() {
     import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
     import { MockScmService } from '../services/MockScmService';
     import { MockGitReviewService } from '../services/MockGitReviewService';
+    import { TauriGitReviewService } from '../services/TauriGitReviewService';
     import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
     import { MockTunnelService } from '../services/MockTunnelService';
     import { MockMcpHubService } from '../services/MockMcpHubService';
@@ -79,7 +80,9 @@ function createRepo() {
       const scmService = isMock(config.features.scm)
         ? new MockScmService()
         : new TauriScmService();
-      const gitReviewService = new MockGitReviewService();
+      const gitReviewService = isMock(config.features.scm)
+        ? new MockGitReviewService()
+        : new TauriGitReviewService();
       const terminalJobsService = new MockTerminalJobsService();
       const tunnelService = new MockTunnelService();
       const mcpHubService = new MockMcpHubService();

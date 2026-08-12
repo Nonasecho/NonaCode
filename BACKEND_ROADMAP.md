@@ -413,7 +413,25 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：review store、commands、adapter/mapper、tests。
 **依赖**：Task 4.2.1
 **验收**：binary/renamed/deleted files、stale diff、viewed state invalidation 和 scope isolation 有覆盖。
+**状态**：已完成（2026-08-12）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：`services/scm/review_store.rs`（`GitReviewStore` 的 `diff`/`review`/`set_viewed`）；`git_ops.rs` 新增 `read_file_diff`（手写前缀/后缀文本 diff，binary/超大保护）和 `read_commit_changes`（gix tree-diff）；3 个 async command `git_review_diff`/`git_review_review`/`git_review_set_viewed`，gix 调用经 `spawn_blocking`；6 个单元测试覆盖 review/setViewed/staleness/text diff/binary diff。
+- **SCM generation 扩展**：`ScmStore::load` 现在报告 `workspace_file_state.revision` 作为 generation（之前恒 0），供 GitReview working-tree staleness 检查使用。
+- **TS 侧**：`TauriGitReviewService` + `ipc/gitReview.ts` + `gitReviewMapper.ts`（含 validator 调用）+ 14 个 mapper 测试 + transport 测试；gitReview 复用 `scm` feature key 路由，Mock fallback 保留。
+- **viewed state**：纯内存（`Arc<Mutex<HashMap>>`），重启清空，与 Mock 一致，零数据膨胀。
+- **安全**：path scope 校验；staleness 检查（working-tree generation 不匹配拒绝）；`security-capability-policy.json` gitReview slot 更新为 primary=TauriGitReviewService + mockFallback。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(258) + `pnpm tsc`/`vitest`(1558)/`pnpm build`（含 check:security）全绿。
+
+**已知限制（后续任务）**：
+
+- **viewed state 纯内存**：重启清空，与 Mock 一致。后续如需持久化可单独开任务（带清理策略避免膨胀）。
+- **diff 算法**：手写前缀/后缀 diff（单 hunk），与 Mock 算法一致；两处不相邻的改动会合并成一大块 hunk。未用 gix 真实多 hunk diff（API 探索成本高，单 hunk 已满足 validator）。
+- **additions/deletions 在 commit changes 恒为 0**：commit tree-diff 的行级计数未实现。
+- **staged 分区**：沿用 SCM 的限制（Task 4.2.1），working-tree review 的 changes 不含 staged。
+- **取消支持**：与 SCM 一致，未实现。
 
 ### Task 4.4.1: Workspace Files And Git Integration Gate
 
@@ -698,7 +716,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `fileTree` | `FileTreeService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `workspaceDocument` | `WorkspaceDocumentService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `scm` | `ScmService` | IPC complete | gix read-only repository access（unstaged/untracked/conflicted + history）；保留独立 Mock fallback | Task 4.2.1 |
-| `gitReview` | `GitReviewService` | Mock-only | shared git repository store | Task 4.3.1 |
+| `gitReview` | `GitReviewService` | IPC complete | gix diff + in-memory viewed state（纯内存）；保留独立 Mock fallback | Task 4.3.1 |
 | `providerModelSettings` | `ProviderModelSettingsService` | IPC complete | config DB + process-local preview；保留独立 Mock fallback | Task 2.1.1 |
 | `agentCatalog` | `AgentCatalogService` | IPC complete | config DB aggregate；独立 Mock fallback | Task 2.2.1 |
 | `delegation` | `DelegationService` | IPC complete | config-backed validation/receipt simulation；混源 fail-closed | Task 2.2.1 |
@@ -768,4 +786,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1 和 4.2.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.3.1 Git Review Vertical Slice**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1 和 4.3.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.4.1 Workspace Files And Git Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

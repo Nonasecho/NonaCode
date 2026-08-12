@@ -18,6 +18,7 @@ use services::{
     memory::store::MemoryStore,
     memory_organizer::store::MemoryOrganizerStore,
     provider_model_settings::store::ProviderModelSettingsStore,
+    scm::GitReviewStore,
     scm::ScmStore,
     skill_library::store::SkillLibraryStore,
     transcript::store::ChatTranscriptStore,
@@ -45,6 +46,7 @@ pub struct AppState {
     pub memory_organizer_store: MemoryOrganizerStore,
     pub skill_library_store: SkillLibraryStore,
     pub scm_store: ScmStore,
+    pub git_review_store: GitReviewStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -68,6 +70,7 @@ pub fn run() {
     let memory_organizer_store = MemoryOrganizerStore::new();
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
     let scm_store = ScmStore::new();
+    let git_review_store = GitReviewStore::new();
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
     });
@@ -91,6 +94,7 @@ pub fn run() {
             memory_organizer_store,
             skill_library_store,
             scm_store,
+            git_review_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
         })
@@ -159,7 +163,10 @@ pub fn run() {
             workspace_files::workspace_document_load,
             workspace_files::workspace_document_save,
             scm::scm_load,
-            scm::scm_history
+            scm::scm_history,
+            scm::git_review_diff,
+            scm::git_review_review,
+            scm::git_review_set_viewed
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))
