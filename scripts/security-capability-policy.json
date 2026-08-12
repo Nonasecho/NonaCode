@@ -33,6 +33,7 @@
       "TauriPipelineService",
       "TauriPlatformPort",
       "TauriProviderModelSettingsService",
+      "TauriGitReviewService",
       "TauriScmService",
       "TauriSkillLibraryService",
       "TauriWorkspaceDocumentService",
@@ -84,7 +85,7 @@
       "serviceSlots": ["scm", "gitReview"],
       "implementations": {
         "scm": { "constructor": "TauriScmService", "module": "../services/TauriScmService", "mockFallback": { "constructor": "MockScmService", "module": "../services/MockScmService" } },
-        "gitReview": { "constructor": "MockGitReviewService", "module": "../services/MockGitReviewService" }
+        "gitReview": { "constructor": "TauriGitReviewService", "module": "../services/TauriGitReviewService", "mockFallback": { "constructor": "MockGitReviewService", "module": "../services/MockGitReviewService" } }
       },
       "ownerTasks": ["Task 4.2.1", "Task 4.3.1"],
       "prerequisites": ["repository and workspace containment", "read-only library or argv execution", "bounded output and cancellation"],

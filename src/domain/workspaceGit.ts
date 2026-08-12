@@ -17,10 +17,16 @@ export const tauriScmCapabilities: ScmCapabilities = {
 };
 
 export interface GitReviewCapabilities {
-  source: 'mock-scenario';
+  source: 'mock-scenario' | 'tauri-git';
   reviewState: 'memory';
   comments: 'deferred';
 }
+
+export const tauriGitReviewCapabilities: GitReviewCapabilities = {
+  source: 'tauri-git',
+  reviewState: 'memory',
+  comments: 'deferred',
+};
 
 export interface GitBranch {
   name: string;

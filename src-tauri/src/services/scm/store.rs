@@ -4,8 +4,11 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use rusqlite::OptionalExtension;
 
+use crate::db::AppDatabase;
 use crate::services::error::ServiceError;
+use crate::services::workspace::path::normalize_observed_path;
 
 use super::git_ops;
 use super::{
@@ -22,6 +25,7 @@ impl super::ScmStore {
     /// and counted to satisfy `scmWorkspaceSnapshotValidationError`.
     pub fn load(
         &self,
+        workspace_generation: i64,
         authorized_workspace_path: &str,
         input: &ScmScopeRequest,
     ) -> Result<ScmWorkspaceSnapshotDto> {
@@ -56,6 +60,8 @@ impl super::ScmStore {
         let counts = git_ops::count_changes(&changes);
         let repository_state = git_ops::repository_state(&changes);
 
+        let generation = workspace_generation;
+
         Ok(ScmWorkspaceSnapshotDto {
             workspace_path: workspace.to_string_lossy().into_owned(),
             repository_state,
@@ -65,7 +71,7 @@ impl super::ScmStore {
             head_commit: Some(projection.head_commit),
             changes,
             counts,
-            generation: 0,
+            generation,
         })
     }
 
@@ -110,7 +116,9 @@ fn no_repository_snapshot(workspace: &Path) -> ScmWorkspaceSnapshotDto {
 }
 
 /// Canonicalize the authorized workspace path (must exist + be a directory).
-fn canonicalize_workspace(authorized_workspace_path: &str) -> Result<std::path::PathBuf> {
+pub(super) fn canonicalize_workspace(
+    authorized_workspace_path: &str,
+) -> Result<std::path::PathBuf> {
     let path = std::path::PathBuf::from(authorized_workspace_path);
     let canonical = path.canonicalize().with_context(|| {
         format!("workspace path is not accessible: {authorized_workspace_path}")
@@ -126,7 +134,7 @@ fn canonicalize_workspace(authorized_workspace_path: &str) -> Result<std::path::
 /// Ensure the request's workspace matches the authorized workspace. Both sides
 /// are canonicalized before comparison so differing path separators or `.`/`..`
 /// segments cannot escape the authorized scope.
-fn validate_scope(canonical_workspace: &Path, requested_workspace: &str) -> Result<()> {
+pub(super) fn validate_scope(canonical_workspace: &Path, requested_workspace: &str) -> Result<()> {
     let requested = std::path::PathBuf::from(requested_workspace);
     let canonical_requested = requested
         .canonicalize()
@@ -139,6 +147,28 @@ fn validate_scope(canonical_workspace: &Path, requested_workspace: &str) -> Resu
         .into());
     }
     Ok(())
+}
+
+/// Read the workspace file-tree revision counter from the config DB. This is
+/// the monotonic generation GitReview's working-tree staleness check compares
+/// against. Returns `1` (the initial revision) when the workspace has no row
+/// yet, matching `workspace_files::store::INITIAL_REVISION`.
+pub(crate) fn read_workspace_generation(
+    db: &AppDatabase,
+    authorized_workspace_path: &str,
+) -> Result<i64> {
+    let path_key = normalize_observed_path(authorized_workspace_path)?.path_key;
+    db.with_config(|conn| {
+        let revision = conn
+            .query_row(
+                "SELECT revision FROM workspace_file_state WHERE workspace_path_key = ?1",
+                rusqlite::params![path_key],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .context("failed to query workspace file revision")?;
+        Ok(revision.unwrap_or(1))
+    })
 }
 
 #[cfg(test)]
@@ -194,6 +224,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().canonicalize()?.to_string_lossy().into_owned();
         let snapshot = store().load(
+            1,
             &path,
             &ScmScopeRequest {
                 workspace_path: path.clone(),
@@ -218,6 +249,7 @@ mod tests {
         run_git(dir.path(), &["commit", "-q", "-m", "initial"]);
         let path = dir.path().canonicalize()?.to_string_lossy().into_owned();
         let snapshot = store().load(
+            1,
             &path,
             &ScmScopeRequest {
                 workspace_path: path.clone(),
@@ -249,6 +281,7 @@ mod tests {
 
         let path = dir.path().canonicalize()?.to_string_lossy().into_owned();
         let snapshot = store().load(
+            1,
             &path,
             &ScmScopeRequest {
                 workspace_path: path.clone(),
@@ -295,6 +328,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let result = store().load(
+            1,
             &authorized,
             &ScmScopeRequest {
                 workspace_path: other,

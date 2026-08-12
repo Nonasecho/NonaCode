@@ -25,6 +25,7 @@ import { TauriWorkspaceDocumentService } from '../services/TauriWorkspaceDocumen
 import { MockScmService } from '../services/MockScmService';
 import { TauriScmService } from '../services/TauriScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
+import { TauriGitReviewService } from '../services/TauriGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { TauriProviderModelSettingsService } from '../services/TauriProviderModelSettingsService';
 import { MockAgentSettingsService } from '../services/MockAgentSettingsService';
@@ -152,7 +153,7 @@ describe('createAppServices', () => {
     expect(services.fileTree).toBeInstanceOf(TauriFileTreeService);
     expect(services.workspaceDocument).toBeInstanceOf(TauriWorkspaceDocumentService);
     expect(services.scm).toBeInstanceOf(TauriScmService);
-    expect(services.gitReview).toBeInstanceOf(MockGitReviewService);
+    expect(services.gitReview).toBeInstanceOf(TauriGitReviewService);
     expect(services.providerModelSettings).toBeInstanceOf(TauriProviderModelSettingsService);
     expect(services.agentCatalog).toBeInstanceOf(TauriAgentCatalogService);
     expect(services.delegation).toBeInstanceOf(TauriDelegationService);

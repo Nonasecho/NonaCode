@@ -21,6 +21,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod git_ops;
+pub mod review_store;
 pub mod store;
 
 /// Maximum number of working-tree changes returned by [`ScmStore::load`].
@@ -175,5 +176,120 @@ pub struct ScmStore;
 impl ScmStore {
     pub fn new() -> Self {
         Self
+    }
+}
+
+// --- GitReview DTOs (Task 4.3.1) ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitReviewTargetKindDto {
+    WorkingTree,
+    Commit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitDiffLineKindDto {
+    Context,
+    Addition,
+    Deletion,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiffLineDto {
+    pub kind: GitDiffLineKindDto,
+    pub old_line: Option<i64>,
+    pub new_line: Option<i64>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiffHunkDto {
+    pub header: String,
+    pub lines: Vec<GitDiffLineDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFileDiffDto {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub target_kind: GitReviewTargetKindDto,
+    pub target_id: String,
+    pub change_id: String,
+    pub status: GitChangeStatusDto,
+    pub area: GitChangeAreaDto,
+    pub old_path: Option<String>,
+    pub path: String,
+    pub binary: bool,
+    pub truncated: bool,
+    pub message: Option<String>,
+    pub additions: i64,
+    pub deletions: i64,
+    pub hunks: Vec<GitDiffHunkDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitReviewStateDto {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub target_kind: GitReviewTargetKindDto,
+    pub target_id: String,
+    pub viewed_change_ids: Vec<String>,
+    pub viewed_changes: i64,
+    pub total_changes: i64,
+    pub revision: i64,
+}
+
+// --- GitReview request DTOs ---
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitReviewScopeRequest {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub target_kind: GitReviewTargetKindDto,
+    pub target_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiffRequest {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub target_kind: GitReviewTargetKindDto,
+    pub target_id: String,
+    pub change_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetGitChangeViewedRequest {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub target_kind: GitReviewTargetKindDto,
+    pub target_id: String,
+    pub change_id: String,
+    pub viewed: bool,
+}
+
+/// In-memory viewed-state store for GitReview. State is lost on restart by
+/// design (parity with `MockGitRepositoryStore`); persistence can be added
+/// later behind a dedicated task.
+#[derive(Debug, Default, Clone)]
+pub struct GitReviewStore {
+    viewed: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, std::collections::HashSet<String>>>,
+    >,
+    revision: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
+}
+
+impl GitReviewStore {
+    pub fn new() -> Self {
+        Self::default()
     }
 }

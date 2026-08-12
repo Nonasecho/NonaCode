@@ -40,12 +40,17 @@ import {
   createTextWorkspaceDocumentPayload,
   createScmWorkspaceSnapshotPayload,
   createGitHistorySnapshotPayload,
+  createGitFileDiffPayload,
+  createGitReviewStatePayload,
+  GIT_REVIEW_FIXTURE_CHANGE_ID,
+  GIT_REVIEW_FIXTURE_TARGET_ID,
   SCM_FIXTURE_WORKSPACE,
   SCM_FIXTURE_BRANCH,
 } from '../test/tauriPayloadFixtures';
 import { TauriFileTreeService } from './TauriFileTreeService';
 import { TauriWorkspaceDocumentService } from './TauriWorkspaceDocumentService';
 import { TauriScmService } from './TauriScmService';
+import { TauriGitReviewService } from './TauriGitReviewService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
@@ -53,6 +58,11 @@ import {
   renameFileTreeNodeInput,
 } from '../domain/fileTree';
 import { gitHistoryInput, scmScopeInput } from '../domain/workspaceGit';
+import {
+  gitDiffInput,
+  gitReviewScopeInput,
+  setGitChangeViewedInput,
+} from '../domain/workspaceGit';
 import {
   saveWorkspaceDocumentInput,
   workspaceDocumentScopeInput,
@@ -1223,5 +1233,166 @@ describe('Tauri SCM transport', () => {
     expect(error.code).toBe('NOT_FOUND');
     expect(error.message).toBe('Requested SCM scope was not found');
     expect(error.context).toBeUndefined();
+  });
+});
+
+describe('Tauri GitReview transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps git_review_diff responses and preserves the command and arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createGitFileDiffPayload());
+
+    const diff = await new TauriGitReviewService().diff(gitDiffInput(
+      SCM_FIXTURE_WORKSPACE,
+      SCM_FIXTURE_BRANCH,
+      'working-tree',
+      GIT_REVIEW_FIXTURE_TARGET_ID,
+      GIT_REVIEW_FIXTURE_CHANGE_ID,
+    ));
+
+    expect(diff.changeId).toBe(GIT_REVIEW_FIXTURE_CHANGE_ID);
+    expect(diff.hunks).toHaveLength(1);
+    expect(diff.additions).toBe(1);
+    expect(invokeMock).toHaveBeenCalledWith('git_review_diff', {
+      input: {
+        workspacePath: SCM_FIXTURE_WORKSPACE,
+        branchName: SCM_FIXTURE_BRANCH,
+        targetKind: 'working-tree',
+        targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+        changeId: GIT_REVIEW_FIXTURE_CHANGE_ID,
+      },
+    });
+  });
+
+  it('maps git_review_review responses and preserves the command and arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createGitReviewStatePayload());
+
+    const state = await new TauriGitReviewService().review(gitReviewScopeInput(
+      SCM_FIXTURE_WORKSPACE,
+      SCM_FIXTURE_BRANCH,
+      'working-tree',
+      GIT_REVIEW_FIXTURE_TARGET_ID,
+    ));
+
+    expect(state.targetId).toBe(GIT_REVIEW_FIXTURE_TARGET_ID);
+    expect(state.viewedChangeIds).toEqual([GIT_REVIEW_FIXTURE_CHANGE_ID]);
+    expect(state.totalChanges).toBe(2);
+    expect(invokeMock).toHaveBeenCalledWith('git_review_review', {
+      input: {
+        workspacePath: SCM_FIXTURE_WORKSPACE,
+        branchName: SCM_FIXTURE_BRANCH,
+        targetKind: 'working-tree',
+        targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+      },
+    });
+  });
+
+  it('maps git_review_set_viewed responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createGitReviewStatePayload());
+
+    await new TauriGitReviewService().setViewed(setGitChangeViewedInput(
+      SCM_FIXTURE_WORKSPACE,
+      SCM_FIXTURE_BRANCH,
+      'working-tree',
+      GIT_REVIEW_FIXTURE_TARGET_ID,
+      GIT_REVIEW_FIXTURE_CHANGE_ID,
+      true,
+    ));
+
+    expect(invokeMock).toHaveBeenCalledWith('git_review_set_viewed', {
+      input: {
+        workspacePath: SCM_FIXTURE_WORKSPACE,
+        branchName: SCM_FIXTURE_BRANCH,
+        targetKind: 'working-tree',
+        targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+        changeId: GIT_REVIEW_FIXTURE_CHANGE_ID,
+        viewed: true,
+      },
+    });
+  });
+
+  it('rejects malformed git_review_diff payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createGitFileDiffPayload(), hunks: null });
+
+    await expect(
+      new TauriGitReviewService().diff(gitDiffInput(
+        SCM_FIXTURE_WORKSPACE,
+        SCM_FIXTURE_BRANCH,
+        'working-tree',
+        GIT_REVIEW_FIXTURE_TARGET_ID,
+        GIT_REVIEW_FIXTURE_CHANGE_ID,
+      )),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('rejects malformed git_review_review payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createGitReviewStatePayload(), revision: null });
+
+    await expect(
+      new TauriGitReviewService().review(gitReviewScopeInput(
+        SCM_FIXTURE_WORKSPACE,
+        SCM_FIXTURE_BRANCH,
+        'working-tree',
+        GIT_REVIEW_FIXTURE_TARGET_ID,
+      )),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('redacts structured backend errors without leaking paths or change detail', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `change ${GIT_REVIEW_FIXTURE_CHANGE_ID} at ${SCM_FIXTURE_WORKSPACE} was not found`,
+      context: {
+        operation: 'git_review_diff',
+        resource: 'change',
+        changeId: GIT_REVIEW_FIXTURE_CHANGE_ID,
+        rawPath: `${SCM_FIXTURE_WORKSPACE}/README.md`,
+      },
+    });
+
+    const error = await new TauriGitReviewService()
+      .diff(gitDiffInput(
+        SCM_FIXTURE_WORKSPACE,
+        SCM_FIXTURE_BRANCH,
+        'working-tree',
+        GIT_REVIEW_FIXTURE_TARGET_ID,
+        GIT_REVIEW_FIXTURE_CHANGE_ID,
+      ))
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('NOT_FOUND');
+    // The service replaces the backend's context-bearing message with a
+    // code-owned label and carries no context, so no path or change id is
+    // ever surfaced to the application.
+    expect(error.message).toBe('Requested Git review scope was not found');
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain(GIT_REVIEW_FIXTURE_CHANGE_ID);
+    expect(String(error)).not.toContain(SCM_FIXTURE_WORKSPACE);
+  });
+
+  it('redacts structured set_viewed backend errors without leaking review detail', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'CONFLICT',
+      message: `revision mismatch for ${GIT_REVIEW_FIXTURE_TARGET_ID}`,
+      context: { operation: 'git_review_set_viewed', targetId: GIT_REVIEW_FIXTURE_TARGET_ID },
+    });
+
+    const error = await new TauriGitReviewService()
+      .setViewed(setGitChangeViewedInput(
+        SCM_FIXTURE_WORKSPACE,
+        SCM_FIXTURE_BRANCH,
+        'working-tree',
+        GIT_REVIEW_FIXTURE_TARGET_ID,
+        GIT_REVIEW_FIXTURE_CHANGE_ID,
+        true,
+      ))
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toBe('Git review command conflicts with current review state');
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain(GIT_REVIEW_FIXTURE_TARGET_ID);
   });
 });

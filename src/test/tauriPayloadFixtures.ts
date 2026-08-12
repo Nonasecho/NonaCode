@@ -26,6 +26,10 @@ import type {
   GitHistorySnapshotIpcDto,
   ScmWorkspaceSnapshotIpcDto,
 } from '../adapters/tauri/ipc/scm';
+import type {
+  GitFileDiffIpcDto,
+  GitReviewStateIpcDto,
+} from '../adapters/tauri/ipc/gitReview';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -514,5 +518,83 @@ export function createGitHistorySnapshotPayload(): GitHistorySnapshotIpcDto {
       },
     ],
     generation: 2,
+  };
+}
+
+// --- GitReview fixtures -----------------------------------------------------
+
+export const GIT_REVIEW_FIXTURE_TARGET_ID = 'f4c3b2a1908d7766554433221100ffeeddccbbaa';
+export const GIT_REVIEW_FIXTURE_CHANGE_ID = 'working:staged:readme';
+
+/**
+ * A valid text GitFileDiff payload: one hunk with one context, one addition,
+ * and one deletion line. The additions/deletions totals match the hunk so the
+ * domain validator passes. message is null because text diffs carry no
+ * fallback message.
+ */
+export function createGitFileDiffPayload(): GitFileDiffIpcDto {
+  return {
+    workspacePath: SCM_FIXTURE_WORKSPACE,
+    branchName: SCM_FIXTURE_BRANCH,
+    targetKind: 'working-tree',
+    targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+    changeId: GIT_REVIEW_FIXTURE_CHANGE_ID,
+    status: 'modified',
+    area: 'staged',
+    oldPath: null,
+    path: '/mock/workspace/README.md',
+    binary: false,
+    truncated: false,
+    message: null,
+    additions: 1,
+    deletions: 1,
+    hunks: [
+      {
+        header: '@@ -1,2 +1,2 @@',
+        lines: [
+          { kind: 'context', oldLine: 1, newLine: 1, text: '# Project' },
+          { kind: 'deletion', oldLine: 2, newLine: null, text: 'draft' },
+          { kind: 'addition', oldLine: null, newLine: 2, text: 'final' },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * The simplest valid GitFileDiff: a binary file has no hunks and must carry a
+ * non-empty fallback message. Useful when a test only needs a structurally
+ * valid diff without reasoning about line-number bookkeeping.
+ */
+export function createBinaryGitFileDiffPayload(): GitFileDiffIpcDto {
+  return {
+    workspacePath: SCM_FIXTURE_WORKSPACE,
+    branchName: SCM_FIXTURE_BRANCH,
+    targetKind: 'commit',
+    targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+    changeId: 'commit-f4c3-binary-asset',
+    status: 'modified',
+    area: 'commit',
+    oldPath: null,
+    path: '/mock/workspace/logo.png',
+    binary: true,
+    truncated: false,
+    message: 'Binary content is not shown.',
+    additions: 0,
+    deletions: 0,
+    hunks: [],
+  };
+}
+
+export function createGitReviewStatePayload(): GitReviewStateIpcDto {
+  return {
+    workspacePath: SCM_FIXTURE_WORKSPACE,
+    branchName: SCM_FIXTURE_BRANCH,
+    targetKind: 'working-tree',
+    targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+    viewedChangeIds: [GIT_REVIEW_FIXTURE_CHANGE_ID],
+    viewedChanges: 1,
+    totalChanges: 2,
+    revision: 3,
   };
 }
