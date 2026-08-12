@@ -17,6 +17,10 @@ tauri-build = { version = "2", features = [] }
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
+# gix: pure-Rust git, read-only repository access for SCM (Task 4.2.1).
+# Minimal feature set: status (staged/unstaged/untracked/conflicted + dirwalk
+# + index + blob-diff), revision (commit history walk), excludes (.gitignore).
+gix = { version = "0.66", default-features = false, features = ["status", "revision", "excludes"] }
 rusqlite = { version = "0.32", features = ["backup", "bundled"] }
 rusqlite_migration = "1"
 serde = { version = "1", features = ["derive"] }

@@ -42,6 +42,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'memoryOrganizer',
   'fileTree',
   'workspaceDocument',
+  'scm',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -73,6 +74,7 @@ export interface RuntimeConfig {
     memoryOrganizer: DataSource;
     fileTree: DataSource;
     workspaceDocument: DataSource;
+    scm: DataSource;
   };
 
   /**
@@ -157,6 +159,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       memoryOrganizer: featureSource('memoryOrganizer'),
       fileTree: featureSource('fileTree'),
       workspaceDocument: featureSource('workspaceDocument'),
+      scm: featureSource('scm'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

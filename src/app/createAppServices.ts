@@ -63,6 +63,7 @@ import { TauriFileTreeService } from '../services/TauriFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
 import { TauriWorkspaceDocumentService } from '../services/TauriWorkspaceDocumentService';
 import { MockScmService } from '../services/MockScmService';
+import { TauriScmService } from '../services/TauriScmService';
 import { MockGitReviewService } from '../services/MockGitReviewService';
 import { MockProviderModelSettingsService } from '../services/MockProviderModelSettingsService';
 import { TauriProviderModelSettingsService } from '../services/TauriProviderModelSettingsService';
@@ -210,7 +211,9 @@ export function createAppServices(
   const workspaceDocumentService: WorkspaceDocumentService = isMock(config.features.workspaceDocument)
     ? new MockWorkspaceDocumentService(runtime, workspaceFileStore)
     : new TauriWorkspaceDocumentService();
-  const scmService: ScmService = new MockScmService(runtime, gitRepositoryStore);
+  const scmService: ScmService = isMock(config.features.scm)
+    ? new MockScmService(runtime, gitRepositoryStore)
+    : new TauriScmService();
   const gitReviewService: GitReviewService = new MockGitReviewService(runtime, gitRepositoryStore);
   const providerModelSettingsService: ProviderModelSettingsService = isMock(config.features.providerModelSettings)
     ? new MockProviderModelSettingsService(runtime, providerModelStore)
