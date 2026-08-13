@@ -84,6 +84,7 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         M::up(include_str!(
             "chat_history/015_pipeline_ledger_status_index.sql"
         )),
+        M::up(include_str!("chat_history/016_chat_turn_queue.sql")),
     ])
 }
 
@@ -223,7 +224,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
 
         for table in [
             "chatHistory",
@@ -278,8 +279,8 @@ mod tests {
 
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .expect("read user_version");
-        assert_eq!(version, 15);
+            .expect("read upgraded user_version");
+        assert_eq!(version, 16);
 
         let (preview, unread_count): (String, i64) = conn
             .query_row(
@@ -354,7 +355,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded user_version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert!(column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
         let (rowid, cwd_key, body): (i64, String, String) = conn
             .query_row(

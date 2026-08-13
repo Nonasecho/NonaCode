@@ -642,7 +642,7 @@ mod tests {
         memory_index: 2,
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
-        chat_history: 15,
+        chat_history: 16,
         config: 8,
         memory_index: 4,
     };
@@ -786,7 +786,7 @@ mod tests {
         assert_eq!(
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
-                chat_history: 15,
+                chat_history: 16,
                 config: 8,
                 memory_index: 5,
             }

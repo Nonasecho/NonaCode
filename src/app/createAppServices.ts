@@ -9,7 +9,7 @@ import type { ChatTranscriptService } from '../contracts/ChatTranscriptService';
 import type { ChatComposerService } from '../contracts/ChatComposerService';
 import type { ChatStreamingService } from '../contracts/ChatStreamingService';
 import type { ChatToolApprovalService } from '../contracts/ChatToolApprovalService';
-import type { ChatTurnQueueService } from '../contracts/ChatTurnQueueService';
+import type { ChatTurnQueueService, ChatTurnQueueSnapshotSource } from '../contracts/ChatTurnQueueService';
 import type { ChatContextService } from '../contracts/ChatContextService';
 import type { FileTreeService } from '../contracts/FileTreeService';
 import type { WorkspaceDocumentService } from '../contracts/WorkspaceDocumentService';
@@ -58,6 +58,7 @@ import { MockChatComposerService } from '../services/MockChatComposerService';
 import { TauriChatComposerService } from '../services/TauriChatComposerService';
 import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
+import { TauriChatTurnQueueService } from '../services/TauriChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
 import { TauriFileTreeService } from '../services/TauriFileTreeService';
@@ -203,11 +204,29 @@ export function createAppServices(
     : new TauriChatComposerService();
   const chatStreamingService = new MockChatStreamingService(runtime, chatMessageStore, providerModelStore);
   const chatToolApprovalService: ChatToolApprovalService = chatStreamingService;
-  const chatTurnQueueService = new MockChatTurnQueueService(runtime, providerModelStore);
+  const mockChatTurnQueueService = new MockChatTurnQueueService(runtime, providerModelStore);
+  const chatTurnQueueService: ChatTurnQueueService = isMock(config.features.chatTurnQueue)
+    ? mockChatTurnQueueService
+    : new TauriChatTurnQueueService();
+  // The Mock Chat context service reads the queue synchronously via
+  // ChatTurnQueueSnapshotSource. Only the Mock queue can satisfy that; the
+  // Tauri queue is async-only, so fall back to an empty snapshot source whose
+  // projection reports no sending turns and zero queued tokens. The
+  // authoritative queue state lives in the Rust backend either way.
+  const chatTurnQueueSnapshotSource: ChatTurnQueueSnapshotSource = isMock(config.features.chatTurnQueue)
+    ? mockChatTurnQueueService
+    : {
+        getSnapshot: () => ({
+          workspacePath: '',
+          conversationId: '',
+          paused: false,
+          items: [],
+        }),
+      };
   const chatContextService: ChatContextService = new MockChatContextService(
     runtime,
     chatMessageStore,
-    chatTurnQueueService,
+    chatTurnQueueSnapshotSource,
   );
   const fileTreeService: FileTreeService = isMock(config.features.fileTree)
     ? new MockFileTreeService(runtime, workspaceFileStore)

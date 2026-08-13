@@ -15,6 +15,10 @@ import {
   chatComposerScopeInput,
   sendChatMessageInput,
 } from '../domain/chatComposer';
+import {
+  chatTurnQueueActionInput,
+  chatTurnQueueBlockInput,
+} from '../domain/chatTurnQueue';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
@@ -48,8 +52,13 @@ import {
   createGitReviewStatePayload,
   createChatComposerConfigurationPayload,
   createSendMessageResultPayload,
+  createChatTurnQueueSnapshotPayload,
+  createChatTurnQueueEnqueueResultPayload,
+  createChatTurnQueueClaimResultPayload,
   CHAT_COMPOSER_FIXTURE_WORKSPACE,
   CHAT_COMPOSER_FIXTURE_CONVERSATION,
+  CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+  CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
   GIT_REVIEW_FIXTURE_CHANGE_ID,
   GIT_REVIEW_FIXTURE_TARGET_ID,
   SCM_FIXTURE_WORKSPACE,
@@ -60,6 +69,7 @@ import { TauriWorkspaceDocumentService } from './TauriWorkspaceDocumentService';
 import { TauriScmService } from './TauriScmService';
 import { TauriGitReviewService } from './TauriGitReviewService';
 import { TauriChatComposerService } from './TauriChatComposerService';
+import { TauriChatTurnQueueService } from './TauriChatTurnQueueService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
@@ -1560,5 +1570,319 @@ describe('Tauri ChatComposer transport', () => {
       code: 'IPC_ERROR',
       message: 'Chat composer command failed',
     });
+  });
+});
+
+describe('Tauri ChatTurnQueue transport', () => {
+  const defaultContext = createChatComposerConfigurationPayload().defaultContext;
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps chat_turn_queue_list responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTurnQueueSnapshotPayload());
+
+    const snapshot = await new TauriChatTurnQueueService().list(
+      chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+    );
+
+    expect(snapshot.workspacePath).toBe(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE);
+    expect(snapshot.items).toHaveLength(1);
+    expect(snapshot.items[0].status).toBe('queued');
+    expect(invokeMock).toHaveBeenCalledWith('chat_turn_queue_list', {
+      input: {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+      },
+    });
+  });
+
+  it('maps chat_turn_queue_enqueue responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTurnQueueEnqueueResultPayload());
+
+    const result = await new TauriChatTurnQueueService().enqueue(
+      sendChatMessageInput(
+        CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        'How does the queue accept a turn?',
+        defaultContext,
+      ),
+    );
+
+    expect(result.item.id).toBe('queue-turn-enqueued');
+    expect(result.acceptedContext.modelId).toBe('gpt-5-codex');
+    expect(result.snapshot.items).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith('chat_turn_queue_enqueue', {
+      input: {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        content: 'How does the queue accept a turn?',
+        context: defaultContext,
+      },
+    });
+  });
+
+  it.each([
+    [
+      'remove',
+      'chat_turn_queue_remove',
+      (service: TauriChatTurnQueueService) =>
+        service.remove(chatTurnQueueActionInput(
+          CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+          CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+          'queue-turn-1',
+        )),
+      {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        queueItemId: 'queue-turn-1',
+      },
+    ],
+    [
+      'pause',
+      'chat_turn_queue_pause',
+      (service: TauriChatTurnQueueService) =>
+        service.pause(chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION)),
+      {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+      },
+    ],
+    [
+      'resume',
+      'chat_turn_queue_resume',
+      (service: TauriChatTurnQueueService) =>
+        service.resume(chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION)),
+      {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+      },
+    ],
+    [
+      'complete',
+      'chat_turn_queue_complete',
+      (service: TauriChatTurnQueueService) =>
+        service.complete(chatTurnQueueActionInput(
+          CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+          CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+          'queue-turn-1',
+        )),
+      {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        queueItemId: 'queue-turn-1',
+      },
+    ],
+  ])('maps %s responses onto snapshot payloads with the locked command payload', async (
+    _label,
+    command,
+    action,
+    args,
+  ) => {
+    invokeMock.mockResolvedValueOnce(createChatTurnQueueSnapshotPayload());
+
+    const snapshot = await action(new TauriChatTurnQueueService());
+
+    expect(snapshot.items).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith(command, { input: args });
+  });
+
+  it('maps chat_turn_queue_claim_next responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTurnQueueClaimResultPayload(true));
+
+    const result = await new TauriChatTurnQueueService().claimNext(
+      chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+    );
+
+    expect(result.item?.status).toBe('sending');
+    expect(result.snapshot.items).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith('chat_turn_queue_claim_next', {
+      input: {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+      },
+    });
+  });
+
+  it('maps a claim_next response with a null item when the queue is empty or paused', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTurnQueueClaimResultPayload(false));
+
+    const result = await new TauriChatTurnQueueService().claimNext(
+      chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+    );
+
+    expect(result.item).toBeNull();
+    expect(result.snapshot.items).toHaveLength(1);
+  });
+
+  it('maps chat_turn_queue_block responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatTurnQueueSnapshotPayload());
+
+    await new TauriChatTurnQueueService().block(
+      chatTurnQueueBlockInput(
+        CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        'queue-turn-1',
+        'provider rate-limited the request',
+      ),
+    );
+
+    expect(invokeMock).toHaveBeenCalledWith('chat_turn_queue_block', {
+      input: {
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        queueItemId: 'queue-turn-1',
+        error: 'provider rate-limited the request',
+      },
+    });
+  });
+
+  it('rejects a list response whose scope does not match the request', async () => {
+    const payload = createChatTurnQueueSnapshotPayload();
+    invokeMock.mockResolvedValueOnce({ ...payload, workspacePath: 'D:/other/workspace' });
+
+    await expect(
+      new TauriChatTurnQueueService().list(
+        chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat turn queue command failed' });
+  });
+
+  it('rejects an enqueue response whose scope does not match the request', async () => {
+    const payload = createChatTurnQueueEnqueueResultPayload();
+    invokeMock.mockResolvedValueOnce({ ...payload, conversationId: 'other-conversation' });
+
+    await expect(
+      new TauriChatTurnQueueService().enqueue(
+        sendChatMessageInput(
+          CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+          CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+          'content',
+          defaultContext,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat turn queue command failed' });
+  });
+
+  it('rejects malformed chat_turn_queue_list payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatTurnQueueSnapshotPayload(),
+      paused: 'yes',
+    });
+
+    await expect(
+      new TauriChatTurnQueueService().list(
+        chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat turn queue command failed' });
+  });
+
+  it('rejects malformed chat_turn_queue_enqueue payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatTurnQueueEnqueueResultPayload(),
+      item: null,
+    });
+
+    await expect(
+      new TauriChatTurnQueueService().enqueue(
+        sendChatMessageInput(
+          CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+          CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+          'content',
+          defaultContext,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat turn queue command failed' });
+  });
+
+  it('rejects malformed chat_turn_queue_claim_next payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatTurnQueueClaimResultPayload(true),
+      snapshot: null,
+    });
+
+    await expect(
+      new TauriChatTurnQueueService().claimNext(
+        chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat turn queue command failed' });
+  });
+
+  it('redacts structured backend errors without leaking queue, item, or content detail', async () => {
+    const privateContent = 'private-queued-turn-content';
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `queue item queue-turn-1 with content ${privateContent} was not found`,
+      context: {
+        operation: 'chat_turn_queue_remove',
+        resource: 'queue_item',
+        queueItemId: 'queue-turn-1',
+      },
+    });
+
+    const error = await new TauriChatTurnQueueService()
+      .remove(chatTurnQueueActionInput(
+        CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        'queue-turn-1',
+      ))
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('NOT_FOUND');
+    expect(error.message).toBe('Requested chat turn queue scope was not found');
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain('queue-turn-1');
+    expect(String(error)).not.toContain(privateContent);
+  });
+
+  it('preserves structured conflict errors with a code-owned message', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'CONFLICT',
+      message: 'a sending turn already exists',
+      context: { operation: 'chat_turn_queue_claim_next' },
+    });
+
+    await expect(
+      new TauriChatTurnQueueService().claimNext(
+        chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'Chat turn queue command conflicts with current queue state',
+    });
+  });
+
+  it('normalizes legacy string rejections without leaking backend text', async () => {
+    invokeMock.mockRejectedValueOnce('legacy chat turn queue failure');
+
+    await expect(
+      new TauriChatTurnQueueService().list(
+        chatComposerScopeInput(CHAT_TURN_QUEUE_FIXTURE_WORKSPACE, CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Chat turn queue command failed',
+    });
+  });
+
+  it('rejects empty scope and item inputs before issuing any command', async () => {
+    const service = new TauriChatTurnQueueService();
+
+    await expect(service.remove(chatTurnQueueActionInput(
+      CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+      CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+      '  ',
+    ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(service.block(chatTurnQueueBlockInput(
+      CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+      CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+      'queue-turn-1',
+      '  ',
+    ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(service.list(
+      chatComposerScopeInput('  ', CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
+    )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });

@@ -34,6 +34,11 @@ import type {
   ChatComposerConfigurationIpcDto,
   SendMessageResultIpcDto,
 } from '../adapters/tauri/ipc/chatComposer';
+import type {
+  ChatTurnQueueClaimResultIpcDto,
+  ChatTurnQueueEnqueueResultIpcDto,
+  ChatTurnQueueSnapshotIpcDto,
+} from '../adapters/tauri/ipc/chatTurnQueue';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -658,5 +663,84 @@ export function createSendMessageResultPayload(): SendMessageResultIpcDto {
       modeId: 'agent',
       attachments: [],
     },
+  };
+}
+
+// --- ChatTurnQueue fixtures ---------------------------------------------------
+
+export const CHAT_TURN_QUEUE_FIXTURE_WORKSPACE = 'D:/code/NonaCode';
+export const CHAT_TURN_QUEUE_FIXTURE_CONVERSATION = 'conversation-1';
+
+/**
+ * A snapshot with one queued turn at position 0. Reused as the inner snapshot
+ * for enqueue and claim results so the composite fixtures stay consistent
+ * without duplicating the turn shape.
+ */
+export function createChatTurnQueueSnapshotPayload(): ChatTurnQueueSnapshotIpcDto {
+  return {
+    workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+    conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+    paused: false,
+    items: [
+      {
+        id: 'queue-turn-1',
+        workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+        conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+        content: 'How does the queue map payloads?',
+        context: {
+          workingDirectory: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+          modelId: 'gpt-5-codex',
+          modeId: 'agent',
+          attachments: [],
+        },
+        estimatedTokens: 42,
+        position: 0,
+        status: 'queued',
+        error: null,
+        createdAt: '2026-08-13T00:00:00+00:00',
+        updatedAt: '2026-08-13T00:00:00+00:00',
+      },
+    ],
+  };
+}
+
+export function createChatTurnQueueEnqueueResultPayload(): ChatTurnQueueEnqueueResultIpcDto {
+  return {
+    workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+    conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+    item: {
+      ...createChatTurnQueueSnapshotPayload().items[0],
+      id: 'queue-turn-enqueued',
+      content: 'How does the queue accept a turn?',
+    },
+    acceptedContext: {
+      workingDirectory: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      attachments: [],
+    },
+    snapshot: createChatTurnQueueSnapshotPayload(),
+  };
+}
+
+/**
+ * @param withItem when true the claim result carries a `sending` turn; when
+ * false it carries `null` to model an empty/paused queue.
+ */
+export function createChatTurnQueueClaimResultPayload(
+  withItem: boolean,
+): ChatTurnQueueClaimResultIpcDto {
+  const claimed = {
+    ...createChatTurnQueueSnapshotPayload().items[0],
+    id: 'queue-turn-claimed',
+    status: 'sending' as const,
+    content: 'How does the queue claim the head?',
+    updatedAt: '2026-08-13T00:00:01+00:00',
+  };
+  return {
+    workspacePath: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+    conversationId: CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+    item: withItem ? claimed : null,
+    snapshot: createChatTurnQueueSnapshotPayload(),
   };
 }

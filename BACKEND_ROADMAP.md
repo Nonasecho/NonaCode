@@ -487,7 +487,20 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：queue store/state machine、commands、adapter/mapper、tests。
 **依赖**：Task 2.1.1, Task 5.1.1
 **验收**：claim 原子性、重启恢复、pause/block、并发上限和重复 complete 有覆盖。
+**状态**：已完成（2026-08-13）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：migration 016（`chat_turn_queue` + `chat_turn_queue_paused` 表，chat_history DB）；`services/chat_turn_queue/`（store 8 个方法 + `recover_in_flight`）；状态机 queued→sending→(complete=移除|block=blocked)，并发上限 1（事务内原子 claim）；8 个同步 command；`run()` 启动时调 `recover_in_flight`（sending→queued 回退）；15 个单元测试（claim 原子性、重启恢复、pause/block/resume、complete head-only、重复 complete NOT_FOUND、并发上限 1、workspace 隔离）。
+- **TS 侧**：`TauriChatTurnQueueService`（8 方法）+ IPC DTO + mapper（含 scope 守卫）+ transport 测试；`chatTurnQueue` feature key 路由；Mock fallback 保留。架构适配：Tauri 模式下 `MockChatContextService` 的同步 `getSnapshot` 用空快照源（权威队列状态在 Rust 侧），context Tauri 化留待 Task 5.4.1。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(287) + `pnpm tsc`/`vitest`(1620)/`pnpm build`（含 check:security）全绿。
+
+**已知限制**：
+
+- **ChatContextService 同步 `getSnapshot`**：Tauri 模式下用空快照源（不报告 sending/token），context 的 Tauri 化是 Task 5.4.1。
+- **estimated_tokens**：简化估算（content 长度/4），非精确 token 计数。
+- 无 requestId 幂等键。
 
 ### Task 5.3.1: Chat Streaming And Tool Approval Vertical Slice
 
@@ -740,7 +753,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `chatComposer` | `ChatComposerService` | IPC complete | chat-history message write path + provider model catalog；保留独立 Mock fallback | Task 5.1.1 |
 | `chatStreaming` | `ChatStreamingService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
 | `chatToolApproval` | `ChatToolApprovalService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
-| `chatTurnQueue` | `ChatTurnQueueService` | Mock-only | provider store | Task 5.2.1 |
+| `chatTurnQueue` | `ChatTurnQueueService` | IPC complete | chat-history queue table（持久 + 重启恢复）；保留独立 Mock fallback | Task 5.2.1 |
 | `chatContext` | `ChatContextService` | Mock-only | message + queue state | Task 5.4.1 |
 | `fileTree` | `FileTreeService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `workspaceDocument` | `WorkspaceDocumentService` | IPC complete | shared workspace file store | Task 4.1.1 |
@@ -815,4 +828,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1 和 5.1.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.2.1 Chat Turn Queue Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1、5.1.1 和 5.2.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.3.1 Chat Streaming And Tool Approval Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
