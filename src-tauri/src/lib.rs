@@ -5,14 +5,15 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, chat_composer, chat_turn_queue, conversation, health_check, history_search,
-    ledger, memory, memory_organizer, provider_model_settings, scm, skill_library, transcript,
-    workspace, workspace_files,
+    agent_settings, chat_composer, chat_streaming, chat_turn_queue, conversation, health_check,
+    history_search, keystore, ledger, memory, memory_organizer, provider_model_settings, scm,
+    skill_library, transcript, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
     agent_settings::store::AgentSettingsStore,
     chat_composer::ChatComposerStore,
+    chat_streaming::ChatStreamingStore,
     chat_turn_queue::ChatTurnQueueStore,
     conversation::store::ConversationCatalogStore,
     history_search::store::HistorySearchStore,
@@ -52,6 +53,7 @@ pub struct AppState {
     pub git_review_store: GitReviewStore,
     pub chat_composer_store: ChatComposerStore,
     pub chat_turn_queue_store: ChatTurnQueueStore,
+    pub chat_streaming_store: ChatStreamingStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -88,6 +90,9 @@ pub fn run() {
         panic!("failed to initialize NonaCode Skill catalog: {err:#}");
     });
 
+    let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
+    let chat_streaming_store = ChatStreamingStore::new(supervisor.clone());
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
@@ -107,8 +112,9 @@ pub fn run() {
             git_review_store,
             chat_composer_store,
             chat_turn_queue_store,
+            chat_streaming_store,
             workspace_guard: Mutex::new(()),
-            supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
+            supervisor,
         })
         .invoke_handler(tauri::generate_handler![
             health_check,
@@ -136,6 +142,8 @@ pub fn run() {
             transcript::chat_transcript_list_messages,
             history_search::history_search_search,
             history_search::history_search_load_segment,
+            keystore::provider_set_credential,
+            keystore::provider_clear_credential,
             provider_model_settings::provider_model_settings_load,
             provider_model_settings::provider_model_settings_mutate,
             provider_model_settings::provider_model_settings_preview_import,
@@ -181,6 +189,12 @@ pub fn run() {
             scm::git_review_set_viewed,
             chat_composer::chat_composer_load_configuration,
             chat_composer::chat_composer_send_message,
+            chat_streaming::chat_streaming_start,
+            chat_streaming::chat_streaming_stop,
+            chat_streaming::chat_streaming_retry,
+            chat_streaming::chat_tool_approval_get_scope_state,
+            chat_streaming::chat_tool_approval_follow,
+            chat_streaming::chat_tool_approval_decide,
             chat_turn_queue::chat_turn_queue_list,
             chat_turn_queue::chat_turn_queue_enqueue,
             chat_turn_queue::chat_turn_queue_remove,

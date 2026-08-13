@@ -39,6 +39,12 @@ import type {
   ChatTurnQueueEnqueueResultIpcDto,
   ChatTurnQueueSnapshotIpcDto,
 } from '../adapters/tauri/ipc/chatTurnQueue';
+import type {
+  ChatStreamingResultIpcDto,
+  ChatToolDecisionResultIpcDto,
+  ChatToolScopeStateIpcDto,
+  StreamEventIpcDto,
+} from '../adapters/tauri/ipc/chatStreaming';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -744,3 +750,53 @@ export function createChatTurnQueueClaimResultPayload(
     snapshot: createChatTurnQueueSnapshotPayload(),
   };
 }
+
+// --- ChatStreaming fixtures ---------------------------------------------------
+
+export const CHAT_STREAMING_FIXTURE_WORKSPACE = 'D:/code/NonaCode';
+export const CHAT_STREAMING_FIXTURE_CONVERSATION = 'conversation-1';
+
+/**
+ * A content-delta stream event wrapping the assistant message fixture. The
+ * mapper decodes the full assistant snapshot, so this exercises the same path
+ * as the transcript mapper.
+ */
+export function createStreamEventPayload(
+  kind: StreamEventIpcDto['kind'] = 'contentDelta',
+): StreamEventIpcDto {
+  return {
+    kind,
+    message: createChatAssistantMessagePayload(),
+  };
+}
+
+export function createChatStreamingResultPayload(): ChatStreamingResultIpcDto {
+  return {
+    workspacePath: CHAT_STREAMING_FIXTURE_WORKSPACE,
+    conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
+    message: createChatAssistantMessagePayload(),
+  };
+}
+
+/**
+ * @param idle when true the scope carries a null message (no active run); when
+ * false it carries the assistant message fixture.
+ */
+export function createChatToolScopeStatePayload(
+  idle: boolean,
+): ChatToolScopeStateIpcDto {
+  return {
+    workspacePath: CHAT_STREAMING_FIXTURE_WORKSPACE,
+    conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
+    message: idle ? null : createChatAssistantMessagePayload(),
+  };
+}
+
+export function createChatToolDecisionResultPayload(): ChatToolDecisionResultIpcDto {
+  return {
+    workspacePath: CHAT_STREAMING_FIXTURE_WORKSPACE,
+    conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
+    message: createChatAssistantMessagePayload(),
+  };
+}
+

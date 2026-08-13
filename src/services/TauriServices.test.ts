@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TauriHealthService } from './TauriHealthService';
 import { TauriPipelineService } from './TauriPipelineService';
@@ -19,6 +19,15 @@ import {
   chatTurnQueueActionInput,
   chatTurnQueueBlockInput,
 } from '../domain/chatTurnQueue';
+import {
+  chatResponseActionInput,
+  startChatResponseInput,
+} from '../domain/chatStreaming';
+import {
+  chatToolDecisionInput,
+  chatToolFollowInput,
+  chatToolScopeInput,
+} from '../domain/chatTools';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
@@ -55,10 +64,16 @@ import {
   createChatTurnQueueSnapshotPayload,
   createChatTurnQueueEnqueueResultPayload,
   createChatTurnQueueClaimResultPayload,
+  createChatStreamingResultPayload,
+  createChatToolDecisionResultPayload,
+  createChatToolScopeStatePayload,
+  createStreamEventPayload,
   CHAT_COMPOSER_FIXTURE_WORKSPACE,
   CHAT_COMPOSER_FIXTURE_CONVERSATION,
   CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
   CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
+  CHAT_STREAMING_FIXTURE_WORKSPACE,
+  CHAT_STREAMING_FIXTURE_CONVERSATION,
   GIT_REVIEW_FIXTURE_CHANGE_ID,
   GIT_REVIEW_FIXTURE_TARGET_ID,
   SCM_FIXTURE_WORKSPACE,
@@ -70,6 +85,8 @@ import { TauriScmService } from './TauriScmService';
 import { TauriGitReviewService } from './TauriGitReviewService';
 import { TauriChatComposerService } from './TauriChatComposerService';
 import { TauriChatTurnQueueService } from './TauriChatTurnQueueService';
+import { TauriChatStreamingService } from './TauriChatStreamingService';
+import { TauriChatToolApprovalService } from './TauriChatToolApprovalService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
@@ -87,9 +104,27 @@ import {
   workspaceDocumentScopeInput,
 } from '../domain/workspaceDocument';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => {
+  // Minimal Channel double: records every instance so a test can drive the
+  // backend side of the stream by invoking the captured onmessage handler.
+  class ChannelMock<T = unknown> {
+    static instances: ChannelMock[] = [];
+    onmessage: (response: T) => void = () => {};
+    constructor() {
+      ChannelMock.instances.push(this as unknown as ChannelMock);
+    }
+    toJSON() {
+      return 'channel-mock';
+    }
+  }
+  return { invoke: vi.fn(), Channel: ChannelMock };
+});
 
 const invokeMock = vi.mocked(invoke);
+const ChannelMock = Channel as unknown as {
+  new <T = unknown>(): { onmessage: (response: T) => void };
+};
+const channelInstances = (Channel as unknown as { instances: Array<{ onmessage: (response: unknown) => void }> }).instances;
 
 describe('Tauri service transport boundaries', () => {
   beforeEach(() => {
@@ -1884,5 +1919,317 @@ describe('Tauri ChatTurnQueue transport', () => {
       chatComposerScopeInput('  ', CHAT_TURN_QUEUE_FIXTURE_CONVERSATION),
     )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tauri ChatStreaming transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    channelInstances.length = 0;
+  });
+
+  it('streams events over a Channel and returns the terminal result', async () => {
+    const service = new TauriChatStreamingService();
+    const updates: { kind: string }[] = [];
+    const onUpdate = (update: { kind: string }) => updates.push({ kind: update.kind });
+    invokeMock.mockResolvedValueOnce(createChatStreamingResultPayload());
+
+    const result = await service.startResponse(
+      startChatResponseInput(
+        CHAT_STREAMING_FIXTURE_WORKSPACE,
+        CHAT_STREAMING_FIXTURE_CONVERSATION,
+        'message-1',
+        'gpt-5-codex',
+        'agent',
+      ),
+      onUpdate,
+    );
+
+    expect(result.workspacePath).toBe(CHAT_STREAMING_FIXTURE_WORKSPACE);
+    expect(result.conversationId).toBe(CHAT_STREAMING_FIXTURE_CONVERSATION);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    const [command, args] = invokeMock.mock.calls[0];
+    expect(command).toBe('chat_streaming_start');
+    expect(args).toMatchObject({ input: { triggerMessageId: 'message-1' } });
+    // The Channel is forwarded under the camelCase onEvent key.
+    expect((args as { onEvent: unknown }).onEvent).toBeDefined();
+    // Driving the captured handler decodes the backend event through the mapper
+    // before it reaches the listener.
+    const channel = channelInstances[0];
+    channel.onmessage(createStreamEventPayload('contentDelta'));
+    channel.onmessage(createStreamEventPayload('completed'));
+    expect(updates.map((u) => u.kind)).toEqual(['contentDelta', 'completed']);
+  });
+
+  it('locks the stop command payload without streaming', async () => {
+    invokeMock.mockResolvedValueOnce(createChatStreamingResultPayload());
+
+    const result = await new TauriChatStreamingService().stopResponse(
+      chatResponseActionInput(
+        CHAT_STREAMING_FIXTURE_WORKSPACE,
+        CHAT_STREAMING_FIXTURE_CONVERSATION,
+        'message-2',
+      ),
+    );
+
+    expect(result.message.id).toBe(createChatStreamingResultPayload().message.id);
+    expect(invokeMock).toHaveBeenCalledWith('chat_streaming_stop', {
+      input: {
+        workspacePath: CHAT_STREAMING_FIXTURE_WORKSPACE,
+        conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
+        assistantMessageId: 'message-2',
+      },
+    });
+    expect(channelInstances).toHaveLength(0);
+  });
+
+  it('streams retry events over a Channel under chat_streaming_retry', async () => {
+    invokeMock.mockResolvedValueOnce(createChatStreamingResultPayload());
+    const seen: string[] = [];
+    const onUpdate = (update: { kind: string }) => seen.push(update.kind);
+
+    await new TauriChatStreamingService().retryResponse(
+      chatResponseActionInput(
+        CHAT_STREAMING_FIXTURE_WORKSPACE,
+        CHAT_STREAMING_FIXTURE_CONVERSATION,
+        'message-3',
+      ),
+      onUpdate,
+    );
+
+    expect(invokeMock).toHaveBeenCalledWith('chat_streaming_retry', expect.objectContaining({
+      input: expect.objectContaining({ assistantMessageId: 'message-3' }),
+    }));
+    expect((invokeMock.mock.calls[0][1] as { onEvent: unknown }).onEvent).toBeDefined();
+    channelInstances[0].onmessage(createStreamEventPayload('retryStarted'));
+    expect(seen).toEqual(['retryStarted']);
+  });
+
+  it('rejects a start result whose scope does not match the request', async () => {
+    const mismatched = { ...createChatStreamingResultPayload(), conversationId: 'other' };
+    invokeMock.mockResolvedValueOnce(mismatched);
+
+    await expect(
+      new TauriChatStreamingService().startResponse(
+        startChatResponseInput(
+          CHAT_STREAMING_FIXTURE_WORKSPACE,
+          CHAT_STREAMING_FIXTURE_CONVERSATION,
+          'message-1',
+          'gpt-5-codex',
+          'agent',
+        ),
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat streaming command failed' });
+  });
+
+  it('rejects malformed streaming payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({ ...createChatStreamingResultPayload(), message: null });
+
+    await expect(
+      new TauriChatStreamingService().stopResponse(
+        chatResponseActionInput(
+          CHAT_STREAMING_FIXTURE_WORKSPACE,
+          CHAT_STREAMING_FIXTURE_CONVERSATION,
+          'message-2',
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat streaming command failed' });
+  });
+
+  it('redacts structured backend errors without leaking conversation detail', async () => {
+    const privateText = 'private-streaming-content';
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `conversation ${CHAT_STREAMING_FIXTURE_CONVERSATION} with ${privateText} was not found`,
+      context: { operation: 'chat_streaming_start', conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION },
+    });
+
+    const error = await new TauriChatStreamingService()
+      .startResponse(
+        startChatResponseInput(
+          CHAT_STREAMING_FIXTURE_WORKSPACE,
+          CHAT_STREAMING_FIXTURE_CONVERSATION,
+          'message-1',
+          'gpt-5-codex',
+          'agent',
+        ),
+        () => {},
+      )
+      .catch((cause) => cause);
+
+    expect(error).toMatchObject({ code: 'NOT_FOUND', message: 'Requested chat streaming scope was not found' });
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain(CHAT_STREAMING_FIXTURE_CONVERSATION);
+    expect(String(error)).not.toContain(privateText);
+  });
+
+  it('rejects empty scope inputs before issuing any command', async () => {
+    await expect(
+      new TauriChatStreamingService().stopResponse(
+        chatResponseActionInput('  ', CHAT_STREAMING_FIXTURE_CONVERSATION, 'message-2'),
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tauri ChatToolApproval transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    channelInstances.length = 0;
+  });
+
+  it('maps get_scope_state responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatToolScopeStatePayload(false));
+
+    const state = await new TauriChatToolApprovalService().getScopeState(
+      chatToolScopeInput(CHAT_STREAMING_FIXTURE_WORKSPACE, CHAT_STREAMING_FIXTURE_CONVERSATION),
+    );
+
+    expect(state.workspacePath).toBe(CHAT_STREAMING_FIXTURE_WORKSPACE);
+    expect(state.message).not.toBeNull();
+    expect(invokeMock).toHaveBeenCalledWith('chat_tool_approval_get_scope_state', {
+      input: {
+        workspacePath: CHAT_STREAMING_FIXTURE_WORKSPACE,
+        conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
+      },
+    });
+  });
+
+  it('maps an idle scope state with a null message', async () => {
+    invokeMock.mockResolvedValueOnce(createChatToolScopeStatePayload(true));
+
+    const state = await new TauriChatToolApprovalService().getScopeState(
+      chatToolScopeInput(CHAT_STREAMING_FIXTURE_WORKSPACE, CHAT_STREAMING_FIXTURE_CONVERSATION),
+    );
+
+    expect(state.message).toBeNull();
+  });
+
+  it('streams follow events over a Channel and returns the terminal result', async () => {
+    invokeMock.mockResolvedValueOnce(createChatStreamingResultPayload());
+    const seen: string[] = [];
+    const onUpdate = (update: { kind: string }) => seen.push(update.kind);
+
+    const result = await new TauriChatToolApprovalService().followScope(
+      chatToolFollowInput(
+        CHAT_STREAMING_FIXTURE_WORKSPACE,
+        CHAT_STREAMING_FIXTURE_CONVERSATION,
+        'message-2',
+      ),
+      onUpdate,
+    );
+
+    expect(result?.message.id).toBe(createChatStreamingResultPayload().message.id);
+    expect(invokeMock).toHaveBeenCalledWith('chat_tool_approval_follow', expect.objectContaining({
+      input: expect.objectContaining({ assistantMessageId: 'message-2' }),
+    }));
+    expect((invokeMock.mock.calls[0][1] as { onEvent: unknown }).onEvent).toBeDefined();
+    channelInstances[0].onmessage(createStreamEventPayload('toolRequested'));
+    expect(seen).toEqual(['toolRequested']);
+  });
+
+  it('returns null when the follow command reports no active run', async () => {
+    invokeMock.mockResolvedValueOnce(null);
+
+    const result = await new TauriChatToolApprovalService().followScope(
+      chatToolFollowInput(
+        CHAT_STREAMING_FIXTURE_WORKSPACE,
+        CHAT_STREAMING_FIXTURE_CONVERSATION,
+        'message-2',
+      ),
+      () => {},
+    );
+
+    expect(result).toBeNull();
+  });
+
+  it('maps decide responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatToolDecisionResultPayload());
+
+    const result = await new TauriChatToolApprovalService().decideToolCall(
+      chatToolDecisionInput(
+        CHAT_STREAMING_FIXTURE_WORKSPACE,
+        CHAT_STREAMING_FIXTURE_CONVERSATION,
+        'message-2',
+        'run-1',
+        1,
+        'call-1',
+        'approve',
+      ),
+    );
+
+    expect(result.message.id).toBe(createChatToolDecisionResultPayload().message.id);
+    expect(invokeMock).toHaveBeenCalledWith('chat_tool_approval_decide', {
+      input: {
+        workspacePath: CHAT_STREAMING_FIXTURE_WORKSPACE,
+        conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
+        assistantMessageId: 'message-2',
+        runId: 'run-1',
+        attempt: 1,
+        callId: 'call-1',
+        decision: 'approve',
+      },
+    });
+  });
+
+  it('rejects a decide input with a non-positive attempt before invoking', async () => {
+    await expect(
+      new TauriChatToolApprovalService().decideToolCall(
+        chatToolDecisionInput(
+          CHAT_STREAMING_FIXTURE_WORKSPACE,
+          CHAT_STREAMING_FIXTURE_CONVERSATION,
+          'message-2',
+          'run-1',
+          0,
+          'call-1',
+          'approve',
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a get_scope_state response whose scope does not match the request', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatToolScopeStatePayload(false),
+      workspacePath: 'D:/other/workspace',
+    });
+
+    await expect(
+      new TauriChatToolApprovalService().getScopeState(
+        chatToolScopeInput(CHAT_STREAMING_FIXTURE_WORKSPACE, CHAT_STREAMING_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat tool approval command failed' });
+  });
+
+  it('redacts structured backend errors without leaking approval detail', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'CONFLICT',
+      message: 'approval for call-1 already decided',
+      context: { operation: 'chat_tool_approval_decide', callId: 'call-1' },
+    });
+
+    const error = await new TauriChatToolApprovalService()
+      .decideToolCall(
+        chatToolDecisionInput(
+          CHAT_STREAMING_FIXTURE_WORKSPACE,
+          CHAT_STREAMING_FIXTURE_CONVERSATION,
+          'message-2',
+          'run-1',
+          1,
+          'call-1',
+          'approve',
+        ),
+      )
+      .catch((cause) => cause);
+
+    expect(error).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Chat tool approval command conflicts with current approval state',
+    });
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain('call-1');
   });
 });
