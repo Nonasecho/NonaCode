@@ -5,14 +5,15 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, chat_composer, conversation, health_check, history_search, ledger, memory,
-    memory_organizer, provider_model_settings, scm, skill_library, transcript, workspace,
-    workspace_files,
+    agent_settings, chat_composer, chat_turn_queue, conversation, health_check, history_search,
+    ledger, memory, memory_organizer, provider_model_settings, scm, skill_library, transcript,
+    workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
     agent_settings::store::AgentSettingsStore,
     chat_composer::ChatComposerStore,
+    chat_turn_queue::ChatTurnQueueStore,
     conversation::store::ConversationCatalogStore,
     history_search::store::HistorySearchStore,
     ledger::store::PipelineLedgerStore,
@@ -50,6 +51,7 @@ pub struct AppState {
     pub scm_store: ScmStore,
     pub git_review_store: GitReviewStore,
     pub chat_composer_store: ChatComposerStore,
+    pub chat_turn_queue_store: ChatTurnQueueStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -75,6 +77,10 @@ pub fn run() {
     let scm_store = ScmStore::new();
     let git_review_store = GitReviewStore::new();
     let chat_composer_store = ChatComposerStore::new();
+    let chat_turn_queue_store = ChatTurnQueueStore::new();
+    ChatTurnQueueStore::recover_in_flight(&db).unwrap_or_else(|err| {
+        panic!("failed to recover NonaCode chat turn queue: {err:#}");
+    });
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
     });
@@ -100,6 +106,7 @@ pub fn run() {
             scm_store,
             git_review_store,
             chat_composer_store,
+            chat_turn_queue_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
         })
@@ -173,7 +180,15 @@ pub fn run() {
             scm::git_review_review,
             scm::git_review_set_viewed,
             chat_composer::chat_composer_load_configuration,
-            chat_composer::chat_composer_send_message
+            chat_composer::chat_composer_send_message,
+            chat_turn_queue::chat_turn_queue_list,
+            chat_turn_queue::chat_turn_queue_enqueue,
+            chat_turn_queue::chat_turn_queue_remove,
+            chat_turn_queue::chat_turn_queue_pause,
+            chat_turn_queue::chat_turn_queue_resume,
+            chat_turn_queue::chat_turn_queue_claim_next,
+            chat_turn_queue::chat_turn_queue_complete,
+            chat_turn_queue::chat_turn_queue_block
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))
