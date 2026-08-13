@@ -14,17 +14,24 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+aes-gcm = "0.10"
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
+# futures-util: StreamExt for consuming reqwest bytes_stream SSE chunks (Task 5.3.1).
+futures-util = "0.3"
 # gix: pure-Rust git, read-only repository access for SCM (Task 4.2.1).
 # Minimal feature set: status (staged/unstaged/untracked/conflicted + dirwalk
 # + index + blob-diff), revision (commit history walk), excludes (.gitignore).
 gix = { version = "0.66", default-features = false, features = ["status", "revision", "excludes"] }
+# reqwest: HTTP client for LLM provider streaming (Task 5.3.1).
+# rustls-tls avoids native OpenSSL on Windows; stream enables SSE bytes_stream.
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["backup", "bundled"] }
 rusqlite_migration = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 thiserror = "1"

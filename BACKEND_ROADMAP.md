@@ -509,7 +509,21 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：provider stream runtime、approval gate、events、commands、两个 adapters、tests。
 **依赖**：Task 0.7.1, Task 2.1.1, Task 5.1.1, Task 5.2.1
 **验收**：chunk ordering、late subscriber、stop/retry、单次 decision、disconnect/shutdown cleanup 和 secret redaction 有覆盖。
+**状态**：已完成（2026-08-13）
 **估时**：XL (8-15 人日)
+
+**实际交付**：
+
+- **新基础设施（3 项）**：① reqwest 0.12 HTTP client（rustls-tls + stream，SSE 流式）；② 加密 API key 存储（config migration 009 `provider_credential` 表，AES-256-GCM，机器绑定 key 派生，`services/keystore/` + credential command）；③ Tauri `ipc::Channel` 流式推送（项目首个 Rust→前端流式原语）。
+- **Rust 侧**：`services/chat_streaming/`（`sse.rs` 通用 SSE 解析器 + `provider/` OpenAI/Anthropic 双协议 adapter + `store.rs` run state + assistant message 写回 + lifecycle supervisor 集成）；6 个 async command；secret redaction（API key/header/body/chunk 文本绝不出现于 tracing/error/event）；31 个新单元测试（SSE 解析、provider 解码、assistant message round-trip、DTO serde）。
+- **TS 侧**：`TauriChatStreamingService`（用 `Channel` 接收 chunks）+ `TauriChatToolApprovalService` + mapper + transport 测试；`chatStreaming` feature key 路由；Mock fallback 保留（Mock 模式下 streaming+approval 共享实例，Tauri 模式下独立 adapter）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(322) + `pnpm tsc`/`vitest`(1651+)/`pnpm build`（含 check:security）全绿。
+
+**已知限制**：
+
+- **tool approval 完整流程未实现**：provider stream 只产出文本 delta，`decideToolCall`/`followScope`/`getScopeState` 返回合理的空状态。完整 tool request gate（streaming 循环内 oneshot channel await + decide resolve）留待后续。
+- **provider HTTP 未用 wiremock 测试**：SSE 解析 + 帧解码逻辑有完整单元测试，但未 mock 真实 HTTP 端点。
+- **provider kind 判断简化**：provider id 含 "anthropic" → Anthropic adapter；否则 OpenAI adapter。
 
 ### Task 5.4.1: Chat Context Vertical Slice
 
@@ -751,8 +765,8 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `historySearch` | `HistorySearchService` | IPC complete | chat-history FTS5 tables + chatHistory JOIN | Task 1.3.1 |
 | `chatTranscript` | `ChatTranscriptService` | IPC complete | chat-history `chatHistorySegment.messages_json` 只读投影 | Task 1.2.1 |
 | `chatComposer` | `ChatComposerService` | IPC complete | chat-history message write path + provider model catalog；保留独立 Mock fallback | Task 5.1.1 |
-| `chatStreaming` | `ChatStreamingService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
-| `chatToolApproval` | `ChatToolApprovalService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
+| `chatStreaming` | `ChatStreamingService` | IPC complete | reqwest SSE + OpenAI/Anthropic adapter + Tauri Channel；保留独立 Mock fallback | Task 5.3.1 |
+| `chatToolApproval` | `ChatToolApprovalService` | IPC partial | adapter 已接入（getScopeState/follow/decide），完整 tool gate 留待后续；保留独立 Mock fallback | Task 5.3.1 |
 | `chatTurnQueue` | `ChatTurnQueueService` | IPC complete | chat-history queue table（持久 + 重启恢复）；保留独立 Mock fallback | Task 5.2.1 |
 | `chatContext` | `ChatContextService` | Mock-only | message + queue state | Task 5.4.1 |
 | `fileTree` | `FileTreeService` | IPC complete | shared workspace file store | Task 4.1.1 |
@@ -828,4 +842,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1、5.1.1 和 5.2.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.3.1 Chat Streaming And Tool Approval Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1、5.1.1、5.2.1 和 5.3.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.4.1 Chat Context Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

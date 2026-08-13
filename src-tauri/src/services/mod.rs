@@ -2,10 +2,12 @@ pub mod agent_settings;
 pub mod chat_composer;
 #[cfg(test)]
 mod chat_history_integration_tests;
+pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod conversation;
 pub(crate) mod error;
 pub mod history_search;
+pub mod keystore;
 pub mod ledger;
 #[cfg(test)]
 mod memory_integration_tests;

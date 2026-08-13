@@ -7,10 +7,12 @@ use self::error::{CommandError, CommandResult};
 
 pub mod agent_settings;
 pub mod chat_composer;
+pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod conversation;
 pub(crate) mod error;
 pub mod history_search;
+pub mod keystore;
 pub mod ledger;
 pub mod memory;
 pub mod memory_organizer;

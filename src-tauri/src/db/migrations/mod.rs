@@ -193,6 +193,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/006_skill_library_validation.sql")),
         M::up(include_str!("config/007_organizer_settings_history.sql")),
         M::up(include_str!("config/008_workspace_file_state.sql")),
+        M::up(include_str!("config/009_provider_credential.sql")),
     ])
 }
 
@@ -647,7 +648,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -801,7 +802,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -913,7 +914,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -968,7 +969,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1000,6 +1001,88 @@ mod tests {
                 [],
             )
             .is_err());
+    }
+
+    #[test]
+    fn config_v8_fixture_upgrades_to_v9_adding_provider_credential_and_keystore_source() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 8)
+            .expect("create config v8 fixture");
+        // 'keystore' must be rejected before migration 009 rebuilds the CHECK.
+        assert!(conn
+            .execute(
+                "UPDATE provider_model_provider SET credential_source = 'keystore'
+                 WHERE id = 'anthropic'",
+                [],
+            )
+            .is_err());
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v8 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 9);
+        assert!(table_exists(&conn, "provider_credential"));
+
+        // All seeded providers/models survive the table rebuild.
+        let provider_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_provider", [], |row| {
+                row.get(0)
+            })
+            .expect("count preserved providers");
+        let model_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_model", [], |row| {
+                row.get(0)
+            })
+            .expect("count preserved models");
+        assert_eq!(provider_count, 4);
+        assert_eq!(model_count, 5);
+        // The settings-state RESTRICT FK still resolves by model id.
+        let default_model_id: String = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read preserved default model");
+        assert_eq!(default_model_id, "claude-sonnet");
+
+        // After migration 009 the 'keystore' source value is accepted.
+        conn.execute(
+            "UPDATE provider_model_provider SET credential_source = 'keystore'
+             WHERE id = 'anthropic'",
+            [],
+        )
+        .expect("'keystore' is an accepted credential_source after migration 009");
+
+        // A credential row can be written and cascade-removed with its provider.
+        // 'openai' is safe to delete: none of its models is the default
+        // (provider_model_settings_state.default_model_id RESTRICTs 'claude-sonnet').
+        conn.execute(
+            "INSERT INTO provider_credential (provider_id, ciphertext, nonce, updated_at)
+             VALUES ('openai', X'01', X'02', '2026-08-13T00:00:00Z')",
+            [],
+        )
+        .expect("insert provider credential row");
+        conn.execute(
+            "DELETE FROM provider_model_provider WHERE id = 'openai'",
+            [],
+        )
+        .expect("delete provider cascades to credential");
+        let credential_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM provider_credential WHERE provider_id = 'openai'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count cascade-deleted credential rows");
+        assert_eq!(credential_count, 0);
     }
 
     #[test]

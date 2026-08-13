@@ -160,6 +160,14 @@ impl CancelSignal {
     pub fn is_cancelled(&self) -> bool {
         *self.receiver.borrow()
     }
+
+    /// Clone the underlying watch receiver so a supervised future can hand it
+    /// to a sub-task (for example an HTTP stream that selects on cancellation).
+    /// The returned receiver starts at the current value; both receivers update
+    /// together when the supervisor fires cancellation.
+    pub fn share(&self) -> watch::Receiver<bool> {
+        self.receiver.clone()
+    }
 }
 
 #[derive(Debug)]

@@ -57,6 +57,8 @@ import { TauriChatTranscriptService } from '../services/TauriChatTranscriptServi
 import { MockChatComposerService } from '../services/MockChatComposerService';
 import { TauriChatComposerService } from '../services/TauriChatComposerService';
 import { MockChatStreamingService } from '../services/MockChatStreamingService';
+import { TauriChatStreamingService } from '../services/TauriChatStreamingService';
+import { TauriChatToolApprovalService } from '../services/TauriChatToolApprovalService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { TauriChatTurnQueueService } from '../services/TauriChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
@@ -202,8 +204,16 @@ export function createAppServices(
       providerModelStore,
     )
     : new TauriChatComposerService();
-  const chatStreamingService = new MockChatStreamingService(runtime, chatMessageStore, providerModelStore);
-  const chatToolApprovalService: ChatToolApprovalService = chatStreamingService;
+  // The Mock streaming service also implements tool approval (one shared
+  // instance), while the Tauri streaming and tool-approval adapters are
+  // independent commands backed by the same Rust slice.
+  const mockChatStreamingService = new MockChatStreamingService(runtime, chatMessageStore, providerModelStore);
+  const chatStreamingService: ChatStreamingService = isMock(config.features.chatStreaming)
+    ? mockChatStreamingService
+    : new TauriChatStreamingService();
+  const chatToolApprovalService: ChatToolApprovalService = isMock(config.features.chatStreaming)
+    ? mockChatStreamingService
+    : new TauriChatToolApprovalService();
   const mockChatTurnQueueService = new MockChatTurnQueueService(runtime, providerModelStore);
   const chatTurnQueueService: ChatTurnQueueService = isMock(config.features.chatTurnQueue)
     ? mockChatTurnQueueService
