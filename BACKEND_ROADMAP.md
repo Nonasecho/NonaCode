@@ -438,7 +438,20 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **目标**：验证 FileTree、Document、SCM、GitReview 的共享边界。
 **依赖**：Task 4.1.1, Task 4.2.1, Task 4.3.1
 **验收**：edit -> refresh -> SCM -> diff -> viewed 流程；路径攻击测试和逐服务 rollback 通过。
+**状态**：已完成（2026-08-13）
 **估时**：S (1-2 人日)
+
+**实际交付**：
+
+- **Rust 集成测试**（`services/workspace_files_git_integration_tests.rs`，2 个测试，无生产代码改动）：
+  - `edit_refresh_scm_diff_viewed_shares_one_workspace`：在真实临时 git repo + 迁移后的 `AppDatabase` 上串联四个 store —— `WorkspaceFileStore::save_document`（bump revision 1→2）→ `load_tree`（refresh）→ `read_workspace_generation`（generation 一致性）→ `ScmStore::load`（报告 unstaged 变更 + generation）→ `GitReviewStore::review`（totalChanges ≥ 1）→ `diff`（文本 hunks）→ `set_viewed`（viewedChanges 1、revision 2）→ staleness 拒绝（跨服务乐观锁粘合）。
+  - `scm_rejects_mismatched_workspace_like_file_tree`：同一 workspace 路径上 FileTree 和 SCM 都成功；不匹配的 workspace 路径被 SCM 拒绝（与 FileTree scope 校验一致）。
+- **TS composition 覆盖**：现有 `createAppServices.test.ts` 已覆盖 fileTree/workspaceDocument/scm 逐键 Tauri/Mock rollback（gitReview 随 scm key 一起 rollback），接受现有覆盖，无新增 TS 测试。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(260) + `pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- **`.git` 目录位置不限制**：`gix::discover` 向上搜索父目录，若子目录 workspace 共享父级 `.git`，SCM 会读到父级仓库数据。当前 `validate_scope` 只比较授权路径和请求路径，不检查 `.git` 是否在 workspace 内。如需限制是单独修复任务。
 
 ## Phase 5: Chat Runtime
 
@@ -786,4 +799,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1 和 4.3.1 已完成。Phase 3 (Memory) 全部完成。下一个实施任务是 **Task 4.4.1 Workspace Files And Git Integration Gate**；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1 和 4.4.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.1.1 Chat Composer Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

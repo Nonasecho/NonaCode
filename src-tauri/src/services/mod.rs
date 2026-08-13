@@ -19,3 +19,5 @@ pub mod skill_library;
 pub mod transcript;
 pub mod workspace;
 pub mod workspace_files;
+#[cfg(test)]
+mod workspace_files_git_integration_tests;
