@@ -55,6 +55,7 @@ import { TauriHistorySearchService } from '../services/TauriHistorySearchService
 import { MockChatTranscriptService } from '../services/MockChatTranscriptService';
 import { TauriChatTranscriptService } from '../services/TauriChatTranscriptService';
 import { MockChatComposerService } from '../services/MockChatComposerService';
+import { TauriChatComposerService } from '../services/TauriChatComposerService';
 import { MockChatStreamingService } from '../services/MockChatStreamingService';
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
@@ -193,11 +194,13 @@ export function createAppServices(
   const chatTranscriptService: ChatTranscriptService = isMock(config.features.chatTranscript)
     ? new MockChatTranscriptService(runtime, chatMessageStore)
     : new TauriChatTranscriptService();
-  const chatComposerService: ChatComposerService = new MockChatComposerService(
-    runtime,
-    chatMessageStore,
-    providerModelStore,
-  );
+  const chatComposerService: ChatComposerService = isMock(config.features.chatComposer)
+    ? new MockChatComposerService(
+      runtime,
+      chatMessageStore,
+      providerModelStore,
+    )
+    : new TauriChatComposerService();
   const chatStreamingService = new MockChatStreamingService(runtime, chatMessageStore, providerModelStore);
   const chatToolApprovalService: ChatToolApprovalService = chatStreamingService;
   const chatTurnQueueService = new MockChatTurnQueueService(runtime, providerModelStore);

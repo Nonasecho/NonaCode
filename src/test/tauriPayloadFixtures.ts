@@ -30,6 +30,10 @@ import type {
   GitFileDiffIpcDto,
   GitReviewStateIpcDto,
 } from '../adapters/tauri/ipc/gitReview';
+import type {
+  ChatComposerConfigurationIpcDto,
+  SendMessageResultIpcDto,
+} from '../adapters/tauri/ipc/chatComposer';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -596,5 +600,63 @@ export function createGitReviewStatePayload(): GitReviewStateIpcDto {
     viewedChanges: 1,
     totalChanges: 2,
     revision: 3,
+  };
+}
+
+// --- ChatComposer fixtures ---------------------------------------------------
+
+export const CHAT_COMPOSER_FIXTURE_WORKSPACE = 'D:/code/NonaCode';
+export const CHAT_COMPOSER_FIXTURE_CONVERSATION = 'conversation-1';
+
+export function createChatComposerConfigurationPayload(): ChatComposerConfigurationIpcDto {
+  return {
+    workspacePath: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+    conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
+    models: [
+      {
+        id: 'gpt-5-codex',
+        providerId: 'openai',
+        label: 'GPT-5 Codex',
+        description: 'Frontier coding model',
+      },
+    ],
+    defaultModelId: 'gpt-5-codex',
+    modes: [
+      { id: 'agent', label: 'Agent', description: 'Acts on the workspace' },
+      { id: 'plan', label: 'Plan', description: 'Plans before acting' },
+      { id: 'ask', label: 'Ask', description: 'Answers without acting' },
+    ],
+    workingDirectories: [
+      { path: CHAT_COMPOSER_FIXTURE_WORKSPACE, label: 'Root' },
+    ],
+    attachmentCandidates: [],
+    defaultContext: {
+      workingDirectory: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      attachments: [],
+    },
+  };
+}
+
+export function createSendMessageResultPayload(): SendMessageResultIpcDto {
+  return {
+    workspacePath: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+    conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
+    message: {
+      id: 'composer-message-1',
+      workspacePath: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+      conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
+      role: 'user',
+      content: 'How does the composer persist a message?',
+      createdAt: '2026-08-13T00:00:00+00:00',
+      sequence: 1,
+    },
+    acceptedContext: {
+      workingDirectory: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+      modelId: 'gpt-5-codex',
+      modeId: 'agent',
+      attachments: [],
+    },
   };
 }
