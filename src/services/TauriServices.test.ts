@@ -11,6 +11,10 @@ import { TauriAgentCatalogService } from './TauriAgentCatalogService';
 import { TauriDelegationService } from './TauriDelegationService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
 import { chatTranscriptInput } from '../domain/chatTranscript';
+import {
+  chatComposerScopeInput,
+  sendChatMessageInput,
+} from '../domain/chatComposer';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
@@ -42,6 +46,10 @@ import {
   createGitHistorySnapshotPayload,
   createGitFileDiffPayload,
   createGitReviewStatePayload,
+  createChatComposerConfigurationPayload,
+  createSendMessageResultPayload,
+  CHAT_COMPOSER_FIXTURE_WORKSPACE,
+  CHAT_COMPOSER_FIXTURE_CONVERSATION,
   GIT_REVIEW_FIXTURE_CHANGE_ID,
   GIT_REVIEW_FIXTURE_TARGET_ID,
   SCM_FIXTURE_WORKSPACE,
@@ -51,6 +59,7 @@ import { TauriFileTreeService } from './TauriFileTreeService';
 import { TauriWorkspaceDocumentService } from './TauriWorkspaceDocumentService';
 import { TauriScmService } from './TauriScmService';
 import { TauriGitReviewService } from './TauriGitReviewService';
+import { TauriChatComposerService } from './TauriChatComposerService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
@@ -1394,5 +1403,162 @@ describe('Tauri GitReview transport', () => {
     expect(error.message).toBe('Git review command conflicts with current review state');
     expect(error.context).toBeUndefined();
     expect(String(error)).not.toContain(GIT_REVIEW_FIXTURE_TARGET_ID);
+  });
+});
+
+describe('Tauri ChatComposer transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps chat_composer_load_configuration responses and preserves the command and arguments', async () => {
+    invokeMock.mockResolvedValueOnce(createChatComposerConfigurationPayload());
+
+    const configuration = await new TauriChatComposerService().loadConfiguration(
+      chatComposerScopeInput(CHAT_COMPOSER_FIXTURE_WORKSPACE, CHAT_COMPOSER_FIXTURE_CONVERSATION),
+    );
+
+    expect(configuration.workspacePath).toBe(CHAT_COMPOSER_FIXTURE_WORKSPACE);
+    expect(configuration.conversationId).toBe(CHAT_COMPOSER_FIXTURE_CONVERSATION);
+    expect(configuration.models).toHaveLength(1);
+    expect(configuration.defaultContext.modeId).toBe('agent');
+    expect(invokeMock).toHaveBeenCalledWith('chat_composer_load_configuration', {
+      input: {
+        workspacePath: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+        conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
+      },
+    });
+  });
+
+  it('maps chat_composer_send_message responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createSendMessageResultPayload());
+
+    const result = await new TauriChatComposerService().sendMessage(
+      sendChatMessageInput(
+        CHAT_COMPOSER_FIXTURE_WORKSPACE,
+        CHAT_COMPOSER_FIXTURE_CONVERSATION,
+        'How does the composer persist a message?',
+        createChatComposerConfigurationPayload().defaultContext,
+      ),
+    );
+
+    expect(result.message.id).toBe('composer-message-1');
+    expect(result.message.role).toBe('user');
+    expect(result.acceptedContext.modelId).toBe('gpt-5-codex');
+    expect(invokeMock).toHaveBeenCalledWith('chat_composer_send_message', {
+      input: {
+        workspacePath: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+        conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
+        content: 'How does the composer persist a message?',
+        context: createChatComposerConfigurationPayload().defaultContext,
+      },
+    });
+  });
+
+  it('rejects a load_configuration response whose scope does not match the request', async () => {
+    const payload = createChatComposerConfigurationPayload();
+    invokeMock.mockResolvedValueOnce({
+      ...payload,
+      workspacePath: 'D:/other/workspace',
+    });
+
+    await expect(
+      new TauriChatComposerService().loadConfiguration(
+        chatComposerScopeInput(CHAT_COMPOSER_FIXTURE_WORKSPACE, CHAT_COMPOSER_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat composer command failed' });
+  });
+
+  it('rejects a send_message response whose scope does not match the request', async () => {
+    const payload = createSendMessageResultPayload();
+    invokeMock.mockResolvedValueOnce({
+      ...payload,
+      conversationId: 'other-conversation',
+    });
+
+    await expect(
+      new TauriChatComposerService().sendMessage(
+        sendChatMessageInput(
+          CHAT_COMPOSER_FIXTURE_WORKSPACE,
+          CHAT_COMPOSER_FIXTURE_CONVERSATION,
+          'content',
+          createChatComposerConfigurationPayload().defaultContext,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat composer command failed' });
+  });
+
+  it('rejects malformed chat_composer_load_configuration payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatComposerConfigurationPayload(),
+      defaultModelId: null,
+    });
+
+    await expect(
+      new TauriChatComposerService().loadConfiguration(
+        chatComposerScopeInput(CHAT_COMPOSER_FIXTURE_WORKSPACE, CHAT_COMPOSER_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat composer command failed' });
+  });
+
+  it('rejects malformed chat_composer_send_message payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createSendMessageResultPayload(),
+      message: null,
+    });
+
+    await expect(
+      new TauriChatComposerService().sendMessage(
+        sendChatMessageInput(
+          CHAT_COMPOSER_FIXTURE_WORKSPACE,
+          CHAT_COMPOSER_FIXTURE_CONVERSATION,
+          'content',
+          createChatComposerConfigurationPayload().defaultContext,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat composer command failed' });
+  });
+
+  it('redacts structured backend errors without leaking conversation or content detail', async () => {
+    const privateContent = 'private-composer-content';
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `conversation ${CHAT_COMPOSER_FIXTURE_CONVERSATION} with content ${privateContent} was not found`,
+      context: {
+        operation: 'chat_composer_send_message',
+        resource: 'conversation',
+        conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
+      },
+    });
+
+    const error = await new TauriChatComposerService()
+      .sendMessage(
+        sendChatMessageInput(
+          CHAT_COMPOSER_FIXTURE_WORKSPACE,
+          CHAT_COMPOSER_FIXTURE_CONVERSATION,
+          privateContent,
+          createChatComposerConfigurationPayload().defaultContext,
+        ),
+      )
+      .catch((cause) => cause);
+
+    expect(error.code).toBe('NOT_FOUND');
+    expect(error.message).toBe('Requested chat composer scope was not found');
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain(CHAT_COMPOSER_FIXTURE_CONVERSATION);
+    expect(String(error)).not.toContain(privateContent);
+  });
+
+  it('normalizes legacy string rejections without leaking backend text', async () => {
+    invokeMock.mockRejectedValueOnce('legacy chat composer failure');
+
+    await expect(
+      new TauriChatComposerService().loadConfiguration(
+        chatComposerScopeInput(CHAT_COMPOSER_FIXTURE_WORKSPACE, CHAT_COMPOSER_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Chat composer command failed',
+    });
   });
 });

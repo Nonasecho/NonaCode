@@ -5,12 +5,14 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, conversation, health_check, history_search, ledger, memory, memory_organizer,
-    provider_model_settings, scm, skill_library, transcript, workspace, workspace_files,
+    agent_settings, chat_composer, conversation, health_check, history_search, ledger, memory,
+    memory_organizer, provider_model_settings, scm, skill_library, transcript, workspace,
+    workspace_files,
 };
 use db::AppDatabase;
 use services::{
     agent_settings::store::AgentSettingsStore,
+    chat_composer::ChatComposerStore,
     conversation::store::ConversationCatalogStore,
     history_search::store::HistorySearchStore,
     ledger::store::PipelineLedgerStore,
@@ -47,6 +49,7 @@ pub struct AppState {
     pub skill_library_store: SkillLibraryStore,
     pub scm_store: ScmStore,
     pub git_review_store: GitReviewStore,
+    pub chat_composer_store: ChatComposerStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -71,6 +74,7 @@ pub fn run() {
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
     let scm_store = ScmStore::new();
     let git_review_store = GitReviewStore::new();
+    let chat_composer_store = ChatComposerStore::new();
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
     });
@@ -95,6 +99,7 @@ pub fn run() {
             skill_library_store,
             scm_store,
             git_review_store,
+            chat_composer_store,
             workspace_guard: Mutex::new(()),
             supervisor: LifecycleSupervisor::new(SupervisorConfig::default()),
         })
@@ -166,7 +171,9 @@ pub fn run() {
             scm::scm_history,
             scm::git_review_diff,
             scm::git_review_review,
-            scm::git_review_set_viewed
+            scm::git_review_set_viewed,
+            chat_composer::chat_composer_load_configuration,
+            chat_composer::chat_composer_send_message
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))

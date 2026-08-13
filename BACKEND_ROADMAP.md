@@ -462,7 +462,23 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：message write path、commands、adapter/mapper、tests。
 **依赖**：Task 1.4.1, Task 2.1.1
 **验收**：provider/model validation、多部分消息、idempotency、conversation/segment persistence 和错误恢复有覆盖。
+**状态**：已完成（2026-08-13）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：`services/chat_composer/`（`mod.rs` DTO + `store.rs` loadConfiguration/sendMessage + `append_user_message` write path）；这是**第一个写入 `chatHistorySegment.messages_json` 的生产代码**，消息格式与 `transcript/store.rs::PersistedChatMessage` 字节级兼容（round-trip 测试验证）；2 个同步 command `chat_composer_load_configuration`/`chat_composer_send_message`；12 个单元测试（loadConfiguration catalog 投影、sendMessage 校验/写入/sequence 递增/provider-model 回填/conversation 不存在/空 content/非法 modelId）。
+- **TS 侧**：`TauriChatComposerService` + `ipc/chatComposer.ts` + `chatComposerMapper.ts`（复用 `mapChatMessageIpc`）+ 12 个 mapper 测试 + transport 测试；`chatComposer` feature key 路由（默认 tauri），Mock fallback 保留。
+- **安全**：conversation 的 `cwd_key` 匹配 workspace；`security-capability-policy.json` 加 chatComposer feature key + composition import。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(272) + `pnpm tsc`/`vitest`(1578)/`pnpm build`（含 check:security）全绿。
+
+**已知限制**：
+
+- **幂等性**：基本覆盖（事务内 sequence 计算防并发），无客户端重试幂等键（requestId）。
+- **单段 0**：所有用户消息追加到 segment_index=0，多段滚动留待后续。
+- **working_directories**：真实后端只返回 workspace 根目录（Mock fixture 有更多子目录）。
+- **attachment_candidates**：返回空（真实后端先不支持附件候选扫描）；附件仍被校验和回显。
+- **助手回复**：不在范围（Task 5.3.1 Streaming）。
 
 ### Task 5.2.1: Chat Turn Queue Vertical Slice
 
@@ -721,7 +737,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `conversationCatalog` | `ConversationCatalogService` | IPC complete | chat-history `chatHistory`/`chatHistoryActiveConversation` | Task 1.1.1 |
 | `historySearch` | `HistorySearchService` | IPC complete | chat-history FTS5 tables + chatHistory JOIN | Task 1.3.1 |
 | `chatTranscript` | `ChatTranscriptService` | IPC complete | chat-history `chatHistorySegment.messages_json` 只读投影 | Task 1.2.1 |
-| `chatComposer` | `ChatComposerService` | Mock-only | message + provider stores | Task 5.1.1 |
+| `chatComposer` | `ChatComposerService` | IPC complete | chat-history message write path + provider model catalog；保留独立 Mock fallback | Task 5.1.1 |
 | `chatStreaming` | `ChatStreamingService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
 | `chatToolApproval` | `ChatToolApprovalService` | Mock-only | shared `MockChatStreamingService` | Task 5.3.1 |
 | `chatTurnQueue` | `ChatTurnQueueService` | Mock-only | provider store | Task 5.2.1 |
@@ -799,4 +815,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1 和 4.4.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.1.1 Chat Composer Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1 和 5.1.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.2.1 Chat Turn Queue Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

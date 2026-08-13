@@ -43,6 +43,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'fileTree',
   'workspaceDocument',
   'scm',
+  'chatComposer',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -75,6 +76,7 @@ export interface RuntimeConfig {
     fileTree: DataSource;
     workspaceDocument: DataSource;
     scm: DataSource;
+    chatComposer: DataSource;
   };
 
   /**
@@ -160,6 +162,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       fileTree: featureSource('fileTree'),
       workspaceDocument: featureSource('workspaceDocument'),
       scm: featureSource('scm'),
+      chatComposer: featureSource('chatComposer'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

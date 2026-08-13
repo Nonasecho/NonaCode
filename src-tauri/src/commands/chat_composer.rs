@@ -1,0 +1,38 @@
+//! Tauri commands for the Chat Composer slice (Task 5.1.1).
+//!
+//! The commands are synchronous: the underlying store does a bounded amount of
+//! SQLite I/O (one settings read for configuration, one segment upsert + one
+//! optional back-fill for send). This mirrors the `conversation` commands.
+
+use tauri::State;
+
+use super::error::{CommandError, CommandResult};
+use crate::{
+    services::chat_composer::{
+        ChatComposerConfigurationDto, ChatComposerScopeRequest, SendMessageRequest,
+        SendMessageResultDto,
+    },
+    AppState,
+};
+
+#[tauri::command]
+pub fn chat_composer_load_configuration(
+    input: ChatComposerScopeRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<ChatComposerConfigurationDto> {
+    state
+        .chat_composer_store
+        .load_configuration(&state.db, input.workspace_path.as_str(), &input)
+        .map_err(|error| CommandError::from_anyhow("chat_composer_load_configuration", error))
+}
+
+#[tauri::command]
+pub fn chat_composer_send_message(
+    input: SendMessageRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<SendMessageResultDto> {
+    state
+        .chat_composer_store
+        .send_message(&state.db, input.workspace_path.as_str(), &input)
+        .map_err(|error| CommandError::from_anyhow("chat_composer_send_message", error))
+}

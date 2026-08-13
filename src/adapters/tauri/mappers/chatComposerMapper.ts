@@ -1,0 +1,137 @@
+import type {
+  ChatComposerAttachment,
+  ChatComposerConfiguration,
+  ChatComposerContext,
+  ChatComposerModeId,
+  ChatComposerModeOption,
+  ChatComposerModelOption,
+  ChatComposerWorkingDirectoryOption,
+  SendChatMessageInput,
+  SendChatMessageResult,
+} from '../../../domain/chatComposer';
+import {
+  cloneChatComposerContext,
+} from '../../../domain/chatComposer';
+import { cloneChatMessage } from '../../../domain/chatTranscript';
+import { AppError } from '../../../shared/types';
+import {
+  expectArray,
+  expectEnum,
+  expectNumber,
+  expectRecord,
+  expectString,
+  type WireRecord,
+} from './validation';
+import { mapChatMessageIpc } from './chatTranscriptMapper';
+
+const CHAT_COMPOSER_MODE_IDS = ['agent', 'plan', 'ask'] as const satisfies readonly ChatComposerModeId[];
+
+export function mapChatComposerConfigurationIpc(value: unknown): ChatComposerConfiguration {
+  const context = 'ChatComposer configuration';
+  const dto = expectRecord(value, context);
+  // The wire DTO carries a top-level defaultModelId mirroring the backend's
+  // model catalog; the TS domain encodes the default only through
+  // defaultContext.modelId, so we decode the field defensively (to reject
+  // malformed backends early) but do not surface it on the returned value.
+  expectString(dto, 'defaultModelId', context);
+  const configuration: ChatComposerConfiguration = {
+    workspacePath: expectString(dto, 'workspacePath', context),
+    conversationId: expectString(dto, 'conversationId', context),
+    models: expectArray(dto, 'models', context).map((model, index) => (
+      mapModelOption(model, `${context} model ${index}`)
+    )),
+    modes: expectArray(dto, 'modes', context).map((mode, index) => (
+      mapModeOption(mode, `${context} mode ${index}`)
+    )),
+    workingDirectories: expectArray(dto, 'workingDirectories', context).map((directory, index) => (
+      mapWorkingDirectoryOption(directory, `${context} workingDirectory ${index}`)
+    )),
+    attachmentCandidates: expectArray(dto, 'attachmentCandidates', context).map((attachment, index) => (
+      mapAttachment(attachment, `${context} attachmentCandidate ${index}`)
+    )),
+    defaultContext: mapChatComposerContext(dto.defaultContext, `${context} defaultContext`),
+  };
+  return configuration;
+}
+
+export function mapSendMessageResultIpc(
+  value: unknown,
+  input: SendChatMessageInput,
+): SendChatMessageResult {
+  const context = 'SendMessage result';
+  const dto = expectRecord(value, context);
+  const workspacePath = expectString(dto, 'workspacePath', context);
+  const conversationId = expectString(dto, 'conversationId', context);
+  const result: SendChatMessageResult = {
+    workspacePath,
+    conversationId,
+    message: cloneChatMessage(mapChatMessageIpc(expectRecordField(dto, 'message', context))),
+    acceptedContext: mapChatComposerContext(dto.acceptedContext, `${context} acceptedContext`),
+  };
+  // Guard against a backend serving a different scope than the request so a
+  // mismatched workspace or conversation cannot reach the application.
+  if (result.workspacePath !== input.workspacePath || result.conversationId !== input.conversationId) {
+    throw invalidDomain(context, 'scope mismatch');
+  }
+  return result;
+}
+
+function mapChatComposerContext(value: unknown, context: string): ChatComposerContext {
+  const dto = expectRecord(value, context);
+  const mapped: ChatComposerContext = {
+    workingDirectory: expectString(dto, 'workingDirectory', context),
+    modelId: expectString(dto, 'modelId', context),
+    modeId: expectEnum(dto, 'modeId', CHAT_COMPOSER_MODE_IDS, context),
+    attachments: expectArray(dto, 'attachments', context).map((attachment, index) => (
+      mapAttachment(attachment, `${context} attachment ${index}`)
+    )),
+  };
+  return cloneChatComposerContext(mapped);
+}
+
+function mapModelOption(value: unknown, context: string): ChatComposerModelOption {
+  const dto = expectRecord(value, context);
+  return {
+    id: expectString(dto, 'id', context),
+    providerId: expectString(dto, 'providerId', context),
+    label: expectString(dto, 'label', context),
+    description: expectString(dto, 'description', context),
+  };
+}
+
+function mapModeOption(value: unknown, context: string): ChatComposerModeOption {
+  const dto = expectRecord(value, context);
+  return {
+    id: expectEnum(dto, 'id', CHAT_COMPOSER_MODE_IDS, context),
+    label: expectString(dto, 'label', context),
+    description: expectString(dto, 'description', context),
+  };
+}
+
+function mapWorkingDirectoryOption(value: unknown, context: string): ChatComposerWorkingDirectoryOption {
+  const dto = expectRecord(value, context);
+  return {
+    path: expectString(dto, 'path', context),
+    label: expectString(dto, 'label', context),
+  };
+}
+
+function mapAttachment(value: unknown, context: string): ChatComposerAttachment {
+  const dto = expectRecord(value, context);
+  return {
+    id: expectString(dto, 'id', context),
+    name: expectString(dto, 'name', context),
+    path: expectString(dto, 'path', context),
+    mimeType: expectString(dto, 'mimeType', context),
+    sizeBytes: expectNumber(dto, 'sizeBytes', context),
+  };
+}
+
+function expectRecordField(record: WireRecord, key: string, context: string): unknown {
+  const fieldContext = `${context} ${key}`;
+  return expectRecord(record[key] as unknown, fieldContext);
+}
+
+function invalidDomain(context: string, detail: string): AppError {
+  return new AppError('IPC_ERROR', `Invalid ${context} payload`, { context, detail });
+}
