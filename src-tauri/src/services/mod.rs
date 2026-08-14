@@ -8,6 +8,7 @@ mod chat_runtime_integration_tests;
 pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod conversation;
+pub mod cron_task;
 pub(crate) mod error;
 pub mod execution_coordination;
 pub mod execution_policy;

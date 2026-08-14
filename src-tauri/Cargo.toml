@@ -17,6 +17,10 @@ tauri-build = { version = "2", features = [] }
 aes-gcm = "0.10"
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
+# croner: cron expression parsing and next-occurrence projection for the
+# persisted Cron task catalog (Task 7.1.1). Same library family as the
+# TypeScript croner used by src/domain/cronTask.ts; 5-part UTC schedules only.
+croner = "1.0.5"
 dirs = "6"
 # futures-util: StreamExt for consuming reqwest bytes_stream SSE chunks (Task 5.3.1).
 futures-util = "0.3"

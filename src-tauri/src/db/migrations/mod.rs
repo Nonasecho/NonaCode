@@ -199,6 +199,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/010_stage_workflow.sql")),
         M::up(include_str!("config/011_execution_policy.sql")),
         M::up(include_str!("config/012_execution_coordination.sql")),
+        M::up(include_str!("config/013_cron_task_catalog.sql")),
     ])
 }
 
@@ -729,7 +730,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -750,6 +751,10 @@ mod tests {
         assert!(table_exists(&conn, "execution_coordination_message"));
         assert!(table_exists(&conn, "execution_coordination_todo_state"));
         assert!(table_exists(&conn, "execution_coordination_todo_item"));
+        assert!(table_exists(&conn, "cron_task_catalog_state"));
+        assert!(table_exists(&conn, "cron_task"));
+        assert!(column_exists(&conn, "cron_task", "kind"));
+        assert!(column_exists(&conn, "cron_task", "headers_json"));
         assert!(column_exists(&conn, "skill_library_entry_state", "source"));
         assert!(column_exists(
             &conn,
@@ -922,7 +927,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1034,7 +1039,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1089,7 +1094,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1147,7 +1152,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1203,6 +1208,88 @@ mod tests {
             )
             .expect("count cascade-deleted credential rows");
         assert_eq!(credential_count, 0);
+    }
+
+    #[test]
+    fn config_v12_fixture_upgrades_to_v13_adding_cron_task_catalog() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 12)
+            .expect("create config v12 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v12', 'Workspace v12', 'fixture-v12', 'fixture-v12-key',
+                       'managed', '2026-08-14T00:00:00Z', '2026-08-14T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v12 workspace");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v12 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 13);
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v12 workspace");
+        assert_eq!(workspace_count, 1);
+
+        assert!(table_exists(&conn, "cron_task_catalog_state"));
+        assert!(table_exists(&conn, "cron_task"));
+        let catalog_revision: i64 = conn
+            .query_row(
+                "SELECT catalog_revision FROM cron_task_catalog_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read seeded cron catalog revision");
+        assert_eq!(catalog_revision, 1);
+        let task_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM cron_task", [], |row| row.get(0))
+            .expect("count seeded cron tasks");
+        assert_eq!(task_count, 3);
+        let (enabled, remaining_runs, next_run_at): (i64, Option<i64>, Option<String>) = conn
+            .query_row(
+                "SELECT enabled, remaining_runs, next_run_at
+                 FROM cron_task WHERE id = 'cron-workspace-check'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read seeded cron workspace task");
+        assert_eq!(enabled, 1);
+        assert_eq!(remaining_runs, Some(6));
+        assert_eq!(next_run_at.as_deref(), Some("2026-07-18T00:30:00.000Z"));
+
+        // The catalog is writable after the upgrade: membership and target
+        // mutations both land.
+        conn.execute(
+            "INSERT INTO cron_task (
+                id, revision, enabled, name, description, cron_expression, remaining_runs,
+                next_run_at, created_at, updated_at, kind, script, working_directory,
+                method, url, headers_json, body, prompt
+             ) VALUES (
+                'cron-after-upgrade', 1, 0, 'After upgrade', NULL, '0 0 * * *', NULL,
+                NULL, '2026-08-14T00:00:00.000Z', '2026-08-14T00:00:00.000Z',
+                'bash', 'printf upgrade', NULL, NULL, NULL, NULL, NULL, NULL
+             )",
+            [],
+        )
+        .expect("cron task table is writable after upgrade");
+        conn.execute(
+            "UPDATE cron_task_catalog_state SET catalog_revision = 2 WHERE singleton_id = 1",
+            [],
+        )
+        .expect("cron catalog state is writable after upgrade");
     }
 
     #[test]

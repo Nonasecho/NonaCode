@@ -263,7 +263,11 @@ export function useCronTaskState(
     const token = Symbol('cron-task-delete-confirmation');
     const epoch = projectionEpochRef.current;
     confirmationTokenRef.current = token;
-    const confirmed = await confirmPort.confirm('确认删除该 Cron 任务？此操作仅影响当前 Mock 会话。');
+    const confirmed = await confirmPort.confirm(
+      snapshotRef.current?.capabilities.persistence === 'config'
+        ? '确认删除该 Cron 任务？此操作将持久化删除该配置。'
+        : '确认删除该 Cron 任务？此操作仅影响当前 Mock 会话。',
+    );
     if (!confirmed || confirmationTokenRef.current !== token
       || projectionEpochRef.current !== epoch || !activeRef.current) {
       if (confirmationTokenRef.current === token) confirmationTokenRef.current = null;

@@ -7,6 +7,7 @@ import { TauriConversationCatalogService } from './TauriConversationCatalogServi
 import { TauriChatTranscriptService } from './TauriChatTranscriptService';
 import { TauriHistorySearchService } from './TauriHistorySearchService';
 import { TauriProviderModelSettingsService } from './TauriProviderModelSettingsService';
+import { TauriCronTaskService } from './TauriCronTaskService';
 import { TauriAgentCatalogService } from './TauriAgentCatalogService';
 import { TauriDelegationService } from './TauriDelegationService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
@@ -32,6 +33,12 @@ import {
   chatToolScopeInput,
 } from '../domain/chatTools';
 import { historySearchInput, loadHistorySegmentInput } from '../domain/historySearch';
+import {
+  createCronTaskCreateInput,
+  createCronTaskTargetInput,
+  createCronTaskUpdateInput,
+  type CronTaskDraft,
+} from '../domain/cronTask';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
 import { projectAgentSettingsSnapshot, type AgentSettingsSnapshot, type DelegationReceipt } from '../domain/agentSettings';
@@ -838,6 +845,167 @@ describe('Tauri service transport boundaries', () => {
       message: 'Provider settings command failed',
     });
     expect(String(legacy)).not.toContain(secret);
+  });
+
+  it('maps Cron task loads and locks every command payload', async () => {
+    const snapshot = createCronTaskSnapshotPayload();
+    const service = new TauriCronTaskService();
+    const draft: CronTaskDraft = {
+      name: 'Workspace backup',
+      description: null,
+      cronExpression: '30 9 * * *',
+      remainingRuns: 2,
+      action: { kind: 'bash', script: 'pnpm backup', workingDirectory: '/workspace' },
+    };
+    const create = createCronTaskCreateInput(1, draft, true);
+    const current = snapshot.tasks[0] as { id: string; revision: number };
+    const update = createCronTaskUpdateInput(
+      { id: current.id, revision: current.revision },
+      1,
+      draft,
+    );
+    const disable = createCronTaskTargetInput('disable', current, 1);
+    invokeMock
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ action: 'create', taskId: 'cron-created', snapshot: { ...snapshot, catalogRevision: 2 } })
+      .mockResolvedValueOnce({ action: 'update', taskId: current.id, snapshot: { ...snapshot, catalogRevision: 2 } })
+      .mockResolvedValueOnce({ action: 'disable', taskId: current.id, snapshot: { ...snapshot, catalogRevision: 2 } });
+
+    await expect(service.load()).resolves.toEqual(snapshot);
+    await expect(service.create(create)).resolves.toMatchObject({ action: 'create' });
+    await expect(service.update(update)).resolves.toMatchObject({ action: 'update' });
+    await expect(service.disable(disable)).resolves.toMatchObject({ action: 'disable' });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ['cron_task_load'],
+      ['cron_task_create', { input: createPayload('create', {
+        expectedCatalogRevision: 1,
+        enabled: true,
+        draft: draftPayload(draft),
+      }) }],
+      ['cron_task_update', { input: createPayload('update', {
+        taskId: current.id,
+        expectedCatalogRevision: 1,
+        expectedTaskRevision: current.revision,
+        draft: draftPayload(draft),
+      }) }],
+      ['cron_task_disable', { input: createPayload('disable', {
+        taskId: current.id,
+        expectedCatalogRevision: 1,
+        expectedTaskRevision: current.revision,
+      }) }],
+    ]);
+  });
+
+  it('projects Cron task mutation inputs onto closed IPC DTOs', async () => {
+    const snapshot = createCronTaskSnapshotPayload();
+    const service = new TauriCronTaskService();
+    const current = snapshot.tasks[0] as { id: string; revision: number };
+    invokeMock.mockResolvedValue({
+      action: 'create',
+      taskId: 'cron-poisoned',
+      snapshot,
+    });
+
+    await service.create({
+      action: 'create',
+      expectedCatalogRevision: 1,
+      enabled: false,
+      draft: {
+        name: 'Poisoned',
+        description: null,
+        cronExpression: '0 0 * * *',
+        remainingRuns: 1,
+        action: {
+          kind: 'http',
+          method: 'POST',
+          url: 'https://fixtures.invalid',
+          headers: [{
+            name: 'Authorization',
+            value: 'declared-header-value',
+            secret: 'must-not-cross-ipc',
+          }],
+          body: 'declared-body',
+          secret: 'action-secret-must-not-cross-ipc',
+        },
+        secret: 'draft-secret-must-not-cross-ipc',
+      },
+      secret: 'input-secret-must-not-cross-ipc',
+    } as never);
+    await service.enable(createCronTaskTargetInput('enable', current, 1));
+
+    const createCall = invokeMock.mock.calls[0][1] as { input: Record<string, unknown> };
+    const serialized = JSON.stringify(createCall);
+    expect(serialized).not.toContain('must-not-cross-ipc');
+    expect(serialized).not.toContain('draft-secret');
+    expect(serialized).not.toContain('action-secret');
+    expect(serialized).not.toContain('input-secret');
+    expect(serialized).toContain('declared-header-value');
+    expect(serialized).toContain('declared-body');
+    const draft = createCall.input.draft as Record<string, unknown>;
+    expect(draft.action).toEqual({
+      kind: 'http',
+      method: 'POST',
+      url: 'https://fixtures.invalid',
+      headers: [{ name: 'Authorization', value: 'declared-header-value' }],
+      body: 'declared-body',
+    });
+    expect(invokeMock.mock.calls[1]).toEqual([
+      'cron_task_enable',
+      { input: { action: 'enable', taskId: current.id, expectedCatalogRevision: 1, expectedTaskRevision: current.revision } },
+    ]);
+  });
+
+  it('normalizes malformed Cron task payloads as redacted IPC errors', async () => {
+    const payload = createCronTaskSnapshotPayload();
+    invokeMock.mockResolvedValueOnce({ ...payload, catalogRevision: '1' });
+
+    await expect(new TauriCronTaskService().load()).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Cron task command failed',
+    });
+  });
+
+  it('preserves Cron task error codes while redacting structured and legacy text', async () => {
+    const service = new TauriCronTaskService();
+    const secret = 'cron-header-secret-from-legacy-backend';
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: `Invalid header ${secret}`,
+      context: { field: secret },
+    });
+    const structured = await service.create({
+      action: 'create',
+      expectedCatalogRevision: 1,
+      enabled: false,
+      draft: {
+        name: 'Task',
+        description: null,
+        cronExpression: '0 0 * * *',
+        remainingRuns: null,
+        action: { kind: 'bash', script: 'echo hi', workingDirectory: null },
+      },
+    }).catch((error: unknown) => error);
+    expect(structured).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Cron task input is invalid',
+    });
+    expect(structured).toHaveProperty('context', undefined);
+    expect(String(structured)).not.toContain(secret);
+
+    invokeMock.mockRejectedValueOnce(`legacy cron failure ${secret}`);
+    const legacy = await service.load().catch((error: unknown) => error);
+    expect(legacy).toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Cron task command failed',
+    });
+    expect(String(legacy)).not.toContain(secret);
+  });
+
+  it('advertises Cron task catalog reset as unavailable without invoking transport', () => {
+    const service = new TauriCronTaskService();
+    expect(() => service.reset()).toThrow(/not supported/i);
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it('maps Agent catalog and Delegation commands with exact camelCase arguments', async () => {
@@ -2780,3 +2948,76 @@ describe('Tauri Todo transport', () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });
+
+function createCronTaskSnapshotPayload(): {
+  catalogRevision: number;
+  capabilities: Record<string, unknown>;
+  tasks: Array<{
+    id: string;
+    revision: number;
+    enabled: boolean;
+    name: string;
+    description: string | null;
+    cronExpression: string;
+    remainingRuns: number | null;
+    nextRunAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    action: Record<string, unknown>;
+  }>;
+} {
+  return {
+    catalogRevision: 1,
+    capabilities: {
+      adapter: 'tauri',
+      persistence: 'config',
+      scheduler: 'simulated',
+      mutations: 'simulated',
+      hostExecution: 'disabled',
+      networkAccess: 'disabled',
+      modelExecution: 'disabled',
+      logs: 'simulated',
+      results: 'simulated',
+      promptHandoff: 'simulated',
+    },
+    tasks: [
+      {
+        id: 'cron-workspace-check',
+        revision: 1,
+        enabled: true,
+        name: 'Workspace health check',
+        description: 'A finite Bash configuration.',
+        cronExpression: '*/30 * * * *',
+        remainingRuns: 6,
+        nextRunAt: '2026-07-18T00:30:00.000Z',
+        createdAt: '2026-07-17T08:00:00.000Z',
+        updatedAt: '2026-07-17T08:00:00.000Z',
+        action: { kind: 'bash', script: 'pnpm check', workingDirectory: '/workspace/nona' },
+      },
+    ],
+  };
+}
+
+function createPayload(action: string, fields: Record<string, unknown>): Record<string, unknown> {
+  return { action, ...fields };
+}
+
+function draftPayload(draft: CronTaskDraft): Record<string, unknown> {
+  return {
+    name: draft.name,
+    description: draft.description,
+    cronExpression: draft.cronExpression,
+    remainingRuns: draft.remainingRuns,
+    action: draft.action.kind === 'http'
+      ? {
+          kind: 'http',
+          method: draft.action.method,
+          url: draft.action.url,
+          headers: draft.action.headers.map((header) => ({ name: header.name, value: header.value })),
+          body: draft.action.body,
+        }
+      : draft.action.kind === 'bash'
+        ? { kind: 'bash', script: draft.action.script, workingDirectory: draft.action.workingDirectory }
+        : { kind: 'prompt', prompt: draft.action.prompt, workingDirectory: draft.action.workingDirectory },
+  };
+}

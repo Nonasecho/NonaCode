@@ -26,8 +26,8 @@ export type CronHttpMethod = (typeof CRON_HTTP_METHODS)[number];
 export type CronTaskMutationAction = (typeof CRON_TASK_MUTATION_ACTIONS)[number];
 
 export interface CronTaskCapabilities {
-  adapter: 'mock-scenario';
-  persistence: 'session-only';
+  adapter: 'mock-scenario' | 'tauri';
+  persistence: 'session-only' | 'config';
   scheduler: 'simulated';
   mutations: 'simulated';
   hostExecution: 'disabled';
@@ -583,7 +583,12 @@ function validatedMutationInput(input: CronTaskMutationInput): CronTaskMutationI
 
 function cronTaskCapabilitiesValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Cron task capabilities are invalid';
+  if ((value.adapter !== 'mock-scenario' && value.adapter !== 'tauri')
+    || (value.persistence !== 'session-only' && value.persistence !== 'config')) {
+    return 'Cron task capabilities are invalid';
+  }
   for (const [key, expected] of Object.entries(CRON_TASK_CAPABILITIES)) {
+    if (key === 'adapter' || key === 'persistence') continue;
     if (value[key] !== expected) return 'Cron task capabilities are invalid';
   }
   return null;

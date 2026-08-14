@@ -176,7 +176,9 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
             <h2 id="cron-task-heading" className="text-base font-semibold text-stone-900">Cron 任务</h2>
           </div>
           <p className="mt-1 max-w-3xl text-xs leading-5 text-stone-600">
-            Mock · 仅当前会话 · UTC 模拟排期；不会执行脚本、网络请求或模型调用。
+            {state.snapshot?.capabilities.persistence === 'config'
+              ? '配置数据库持久化 · UTC 排期；不会执行脚本、网络请求或模型调用。'
+              : 'Mock · 仅当前会话 · UTC 模拟排期；不会执行脚本、网络请求或模型调用。'}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">

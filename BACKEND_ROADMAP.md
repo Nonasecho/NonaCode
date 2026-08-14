@@ -22,10 +22,10 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
+- IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`、`cronTasks`(catalog 持久化 + enablement)。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
-- 其余 13 个槽在当前 composition 中仍固定使用 Mock(`capability`、`terminal`、`backgroundJobs`、`tunnel`、`mcpHub`、`mcpServer`、`clawHub`、`cronTasks`、`cronRuns`、`appSettings`、`appUpdates`、`systemToolSettings`、`hooks`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 101 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个。
+- 其余 12 个槽在当前 composition 中仍固定使用 Mock(`capability`、`terminal`、`backgroundJobs`、`tunnel`、`mcpHub`、`mcpServer`、`clawHub`、`cronRuns`、`appSettings`、`appUpdates`、`systemToolSettings`、`hooks`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 107 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个。
 
 ### 2.2 数据库边界
 
@@ -655,6 +655,15 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.8.1, Task 6.2.1
 **验收**：时区/DST、无效表达式、enable/disable、reset test boundary 和升级 fixture 有覆盖。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **Config migration 013**（`cron_task_catalog_state` 单例 + `cron_task` 行表，含 seed 3 条 fixture，与 Mock `cronTaskFixtures.ts` 同源）：v12 → v13 升级 fixture 保留 workspace/provider 数据且新表可写；`user_version` 断言更新。
+- **Rust store**（`services/cron_task/store.rs`）：双乐观锁（catalogRevision 锁 create/delete，taskRevision 锁 update/enable/disable），create 只锁 catalog；校验与 `src/domain/cronTask.ts` 对齐（CRON_TASK_BOUNDS 上限按 UTF-16 码元、kind/method 枚举、headers ≤50 且名称大小写不敏感唯一、URL http(s)、五字段 cron 表达式、Etc/UTC 下一次运行用 `croner` 计算并输出毫秒 `Z` 时间戳）；enable/disable 语义与 Mock 一致（重复 enable/disable、耗尽启用拒绝）；`reset()` 为幂等的 seed 恢复（store 级测试锁定边界，不暴露 IPC 命令）；capabilities 报告 `adapter=tauri`/`persistence=config`（沿用 Agent Catalog 先例，domain 放宽为联合类型，Mock 保持 mock-scenario/session-only）。
+- **6 个命令**：`cron_task_load/create/update/delete/enable/disable`，全部注册进 `generate_handler!`（107 个）；TS 侧 `TauriCronTaskService` + IPC DTO + runtime mapper（拒绝畸形 payload/枚举），authored header/script 封闭投影且错误只保留 code（message/context 用 code-owned 常量替换）。
+- **Feature 路由**：`cronTasks` 独立 key（RuntimeConfig/security policy/composition 同步），desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock 覆盖；Mock fallback 保留。UI copy（CronTaskView 头部 + 删除确认）按 `persistence=config` 分支，不再把持久化描述为 session-only。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ### Task 7.2.1: Cron Run And Retry Vertical Slice
 
@@ -849,7 +858,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `memoryBrowser` | `MemoryBrowserService` | IPC complete | memory index `memory_meta`/FTS 只读投影；保留独立 Mock fallback | Task 3.1.1 |
 | `memoryMutation` | `MemoryMutationService` | IPC complete | memory index + app-owned body files + catalog revision；保留独立 Mock fallback | Task 3.1.1 |
 | `memoryOrganizer` | `MemoryOrganizerService` | IPC complete | config DB aggregate (settings/history) + memory-index quota；fixture decisions (no LLM until Phase 5)；保留独立 Mock fallback | Tasks 3.2.1, 3.2.2 |
-| `cronTasks` | `CronTaskService` | Mock-only | shared cron task store | Task 7.1.1 |
+| `cronTasks` | `CronTaskService` | IPC complete | config DB catalog（双乐观锁 + croner UTC 排期）；保留独立 Mock fallback | Task 7.1.1 |
 | `cronRuns` | `CronRunService` | Mock-only | cron + conversation + composer | Tasks 7.2.1, 7.2.2 |
 | `appSettings` | `AppSettingsService` | Mock-only | shared app settings store | Task 10.1.1 |
 | `appUpdates` | `AppUpdateService` | Mock-only / platform candidate | shared app settings store | Task 10.2.1 |
@@ -901,4 +910,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 6.5.1（Phase 0-6）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution) 全部完成。下一个实施任务是 **Task 7.1.1 Cron Task Vertical Slice**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 7.1.1（Phase 0-7 部分）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Task 7.1.1 (Cron Task Catalog) 全部完成。下一个实施任务是 **Task 7.2.1 Cron Run And Retry Vertical Slice**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

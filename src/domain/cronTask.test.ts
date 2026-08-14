@@ -149,6 +149,31 @@ describe('Cron task domain', () => {
     expect(source.tasks[0].action.kind).toBe('bash');
   });
 
+  it('accepts persisted Tauri capabilities and rejects unknown capability values', () => {
+    const persisted: CronTaskSnapshot = {
+      catalogRevision: 1,
+      capabilities: {
+        ...CRON_TASK_CAPABILITIES,
+        adapter: 'tauri',
+        persistence: 'config',
+      },
+      tasks: [task()],
+    };
+    expect(cronTaskSnapshotValidationError(persisted)).toBeNull();
+    expect(cronTaskSnapshotValidationError({
+      ...persisted,
+      capabilities: { ...persisted.capabilities, adapter: 'unknown-adapter' },
+    })).toMatch(/capabilities/i);
+    expect(cronTaskSnapshotValidationError({
+      ...persisted,
+      capabilities: { ...persisted.capabilities, persistence: 'cloud' },
+    })).toMatch(/capabilities/i);
+    expect(cronTaskSnapshotValidationError({
+      ...persisted,
+      capabilities: { ...persisted.capabilities, hostExecution: 'allowed' },
+    })).toMatch(/capabilities/i);
+  });
+
   it('constructs revisioned mutations, excludes authored drafts from retry, and clones before use', () => {
     const current = task();
     const update = createCronTaskUpdateInput(current, 1, {

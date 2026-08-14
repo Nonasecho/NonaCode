@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CRON_TASK_CAPABILITIES, type CronTaskDraft } from '../../domain/cronTask';
+import { CRON_TASK_CAPABILITIES, type CronTaskDraft, type CronTaskSnapshot } from '../../domain/cronTask';
 import { createCronRunFixture } from '../../mocks/fixtures/cronRunFixtures';
 import { createCronTaskFixture } from '../../mocks/fixtures/cronTaskFixtures';
 import type { CronRunState } from '../../shared/cronRunState';
@@ -217,6 +217,20 @@ describe('CronTaskView', () => {
 
     const exhaustedButton = within(screen.getByRole('button', { name: /Review prompt handoff/ }));
     expect(exhaustedButton.getByText('已耗尽')).toBeInTheDocument();
+  });
+
+  it('describes persisted config catalogs instead of session-only Mock copy', () => {
+    const fixture = createCronTaskFixture();
+    const persisted: CronTaskSnapshot = {
+      ...fixture,
+      capabilities: { ...fixture.capabilities, adapter: 'tauri', persistence: 'config' },
+    };
+    const { rerender } = render(<CronTaskView state={cronState({ snapshot: fixture })} />);
+    expect(screen.getByText(/Mock · 仅当前会话/)).toBeInTheDocument();
+
+    rerender(<CronTaskView state={cronState({ snapshot: persisted })} />);
+    expect(screen.getByText(/配置数据库持久化 · UTC 排期/)).toBeInTheDocument();
+    expect(screen.queryByText(/Mock · 仅当前会话/)).not.toBeInTheDocument();
   });
 });
 
