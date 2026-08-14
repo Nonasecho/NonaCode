@@ -587,7 +587,14 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：policy aggregate、commands、adapter/mapper、enforcement integration API、tests。
 **依赖**：Task 0.4.1, Task 6.1.1
 **验收**：default deny/allow 决策明确；File/Process/Network policies 可被调用方一致执行和审计。
+**状态**：已完成（2026-08-14）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：config migration 011（`execution_policy_state` + `execution_policy_preference` 两张表，per-workspace 以 workspace_path_key 分区，惰性 seed 默认 fixture）；`services/execution_policy/`（store load/update/restore：双乐观锁 policy revision + stage workflow revision、四种合法 mode/apply/path 组合校验、路径校验（正斜杠、workspace 相对、normalize、无 `..`/`.`/空段、≤24 条、≤512 UTF-16 字符）、no-op 不 bump、restore 可见变化才 bump、全删全插 persist、per-workspace 隔离、persist 重开；18 个单元测试）+ `enforcement` 内部 API（`evaluate_file_write` readonly→deny / worktree 命中→allow、`evaluate_process`/`evaluate_network` 恒 deny + tracing 审计；不暴露 IPC；5 个单元测试）；3 个同步 command；config migration 011 schema/版本测试（含版本号 11 全量更新）。
+- **TS 侧**：`TauriExecutionPolicyService`（3 方法）+ IPC args + runtime 校验 mapper（30 个 mapper 测试）；`executionPolicy` feature key 路由（runtimeConfig + security policy inventory）；capabilities persistence 扩宽为 `'session-only' | 'config'`；Mock fallback 保留；messageBus/todo 继续共享 Mock coordination（Task 6.3.1）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(376) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 6.3.1: Message Bus And Todo Vertical Slice
 
@@ -805,7 +812,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `agentCatalog` | `AgentCatalogService` | IPC complete | config DB aggregate；独立 Mock fallback | Task 2.2.1 |
 | `delegation` | `DelegationService` | IPC complete | config-backed validation/receipt simulation；混源 fail-closed | Task 2.2.1 |
 | `stageWorkflow` | `StageWorkflowService` | IPC complete | config DB per-workspace aggregate + model/skill reference 校验；保留独立 Mock fallback | Task 6.1.1 |
-| `executionPolicy` | `ExecutionPolicyService` | Mock-only | shared execution coordination | Task 6.2.1 |
+| `executionPolicy` | `ExecutionPolicyService` | IPC complete | config DB per-workspace aggregate（双乐观锁）+ enforcement 内部 API；保留独立 Mock fallback；messageBus/todo 仍 Mock | Task 6.2.1 |
 | `messageBus` | `MessageBusService` | Mock-only | shared execution coordination | Task 6.3.1 |
 | `todo` | `TodoService` | Mock-only | shared execution coordination | Task 6.3.1 |
 | `terminal` | `TerminalService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
@@ -870,4 +877,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 5.5.1（Phase 0-5）以及 Task 6.1.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git) 与 Phase 5 (Chat Runtime) 全部完成。下一个实施任务是 **Task 6.2.1 Execution Policy Vertical Slice**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 5.5.1（Phase 0-5）、Task 6.1.1 与 Task 6.2.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime) 全部完成，Phase 6 (Workflow & Execution) 已开始。下一个实施任务是 **Task 6.3.1 Message Bus And Todo Vertical Slice**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

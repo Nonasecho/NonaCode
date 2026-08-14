@@ -80,6 +80,7 @@ import { SourceMismatchDelegationService } from '../services/SourceMismatchDeleg
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { TauriStageWorkflowService } from '../services/TauriStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
+import { TauriExecutionPolicyService } from '../services/TauriExecutionPolicyService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
@@ -274,12 +275,18 @@ export function createAppServices(
       skillLibraryStore,
     )
     : new TauriStageWorkflowService();
-  const executionCoordinationService = new MockExecutionCoordinationService(
+  // Execution Policy 真实路由走 Rust slice；Message Bus / Todo 保持 Mock
+  // （Task 6.3.1），二者与 Mock Execution Policy 共享同一 coordination
+  // store 编排（Stage 目录、Agent 身份引用）。
+  const mockExecutionCoordinationService = new MockExecutionCoordinationService(
     runtime,
     new MockExecutionCoordinationStore(),
     agentSettingsStore,
     mockStageWorkflowStore,
   );
+  const executionPolicyService: ExecutionPolicyService = isMock(config.features.executionPolicy)
+    ? mockExecutionCoordinationService
+    : new TauriExecutionPolicyService();
   const terminalJobsService = new MockTerminalJobsService(
     runtime,
     new MockTerminalJobsStore(),
@@ -355,9 +362,9 @@ export function createAppServices(
     agentCatalog: agentCatalogService,
     delegation: delegationService,
     stageWorkflow: stageWorkflowService,
-    executionPolicy: executionCoordinationService,
-    messageBus: executionCoordinationService,
-    todo: executionCoordinationService,
+    executionPolicy: executionPolicyService,
+    messageBus: mockExecutionCoordinationService,
+    todo: mockExecutionCoordinationService,
     terminal: terminalJobsService,
     backgroundJobs: terminalJobsService,
     tunnel: tunnelService,

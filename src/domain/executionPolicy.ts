@@ -6,7 +6,7 @@ export interface ExecutionPolicyCapabilities {
   execution: 'unavailable';
   worktrees: 'unavailable';
   apply: 'unavailable';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   scope: 'workspace';
 }
 
@@ -396,7 +396,9 @@ function executionPolicyCapabilitiesValidationError(value: unknown): string | nu
   if (value.execution !== 'unavailable') return 'Execution policy execution capability is invalid';
   if (value.worktrees !== 'unavailable') return 'Execution policy worktree capability is invalid';
   if (value.apply !== 'unavailable') return 'Execution policy apply capability is invalid';
-  if (value.persistence !== 'session-only') return 'Execution policy persistence capability is invalid';
+  if (value.persistence !== 'session-only' && value.persistence !== 'config') {
+    return 'Execution policy persistence capability is invalid';
+  }
   if (value.scope !== 'workspace') return 'Execution policy scope capability is invalid';
   return null;
 }

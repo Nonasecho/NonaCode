@@ -37,6 +37,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'agentCatalog',
   'delegation',
   'stageWorkflow',
+  'executionPolicy',
   'skillLibrary',
   'memoryBrowser',
   'memoryMutation',
@@ -74,6 +75,7 @@ export interface RuntimeConfig {
     agentCatalog: DataSource;
     delegation: DataSource;
     stageWorkflow: DataSource;
+    executionPolicy: DataSource;
     skillLibrary: DataSource;
     memoryBrowser: DataSource;
     memoryMutation: DataSource;
@@ -164,6 +166,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       agentCatalog: featureSource('agentCatalog'),
       delegation: featureSource('delegation'),
       stageWorkflow: featureSource('stageWorkflow'),
+      executionPolicy: featureSource('executionPolicy'),
       skillLibrary: featureSource('skillLibrary'),
       memoryBrowser: featureSource('memoryBrowser'),
       memoryMutation: featureSource('memoryMutation'),

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "config aggregate 约定"}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "enforcement API 是高风险服务的 authorization 来源"}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "executionPolicy feature key"}
+{"file": ".trellis/tasks/08-14-execution-policy-vertical-slice/prd.md", "reason": "本任务需求"}
