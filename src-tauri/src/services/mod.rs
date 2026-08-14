@@ -1,4 +1,6 @@
 pub mod agent_settings;
+#[cfg(test)]
+mod automation_integration_tests;
 pub mod chat_composer;
 pub mod chat_context;
 #[cfg(test)]

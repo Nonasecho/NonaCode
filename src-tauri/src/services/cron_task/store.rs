@@ -191,7 +191,7 @@ impl CronTaskStore {
     }
 
     #[cfg(test)]
-    fn with_now(now: fn() -> DateTime<Utc>) -> Self {
+    pub(crate) fn with_now(now: fn() -> DateTime<Utc>) -> Self {
         Self { now }
     }
 

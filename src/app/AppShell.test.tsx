@@ -88,6 +88,10 @@ function renderAppShellWithServices() {
 }
 
 describe('AppShell', () => {
+  // 该套件 109 个重负载真实计时测试在 maxWorkers:2 并行下常超过默认 5s
+  // 超时上限(不同测试随机超时),文件级提高到 20s 保证全量运行稳定。
+  vi.setConfig({ testTimeout: 20_000 });
+
   beforeEach(() => {
     document.body.innerHTML = '';
     delete document.documentElement.dataset.appTheme;

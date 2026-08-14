@@ -706,6 +706,19 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 7.1.1, Task 7.2.1, Task 7.2.2
 **验收**：时钟 fixture、并发 runs、恢复、policy 与 Mock rollback 通过。
 **估时**：S (1-2 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **Rust 集成测试**（`services/automation_integration_tests.rs`，5 个测试，仅测试代码）：
+  - `cron_task_run_retry_handoff_share_one_database`：单库共享 fixture 串联 Phase 7 全链——create Prompt task（013，catalog revision 1→2）→ run（attempt 1、history revision、有限 remaining 消耗）→ HTTP run + retry 链（014，retryOf 链接、attempt 递增）→ handoff create 会话（固定标题 'Cron Prompt handoff' + prompt 消息逐字一致）→ handoff select 既有会话（不新建、消息追加）→ task 过滤 history 可追溯（两条 Prompt run 均带 handoff 收据、HTTP 链 retryOf 可回溯）。
+  - `clock_fixture_determines_next_run_and_timestamps`：`with_now` 注入固定时钟，create/enable 的 next_run_at 投影、run 的 started_at/completed_at/duration_ms、consume 后 next_run_at 重算全部确定性（7.1.1/7.2.1 injectable clock）。
+  - `concurrent_run_and_retry_reject_stale_revisions_with_unique_attempts`：两个线程以相同 expected 修订竞跑同一 task，恰好一个提交、败者以 stale expectedTaskRevision 拒绝（双乐观锁）；attempt 唯一且按 task 隔离；成员变更后 stale catalog revision 拒绝；retry 跨 task 拒绝（NotFound run）。
+  - `automation_state_recovers_after_reopen_without_re_execution`：create → run → handoff 后重开数据库，catalog（revision/remaining/next_run_at）、run history（history_revision 不变 = 不重复执行）、handoff 记录（workspace/conversation/message）完整可读；重开后的幂等重放不重发消息；会话与消息记录存活。
+  - `policy_default_deny_keeps_cron_host_execution_disabled`：cron task/run capabilities 的 host_execution/network_access/model_execution 恒为 disabled（execution/logs/results/retry/handoff=simulated）；enforcement evaluator 对任意 stage preference 仍拒绝 process/network。
+- **测试支撑**：`cron_task::store`/`cron_run::store` 的 `with_now` 从私有 `#[cfg(test)]` 放宽为 `pub(crate)`（仅测试可见性，无行为变化）。
+- **TS composition 核对**：`createAppServices.test.ts` 已有 cronTasks/cronRuns 两个 key 的逐键 Tauri 路由断言（others stay Mock）与逐键 Mock rollback 断言（others stay Tauri）——核对通过，无需改动。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ## Phase 8: MCP And Hubs
 
@@ -927,4 +940,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 7.2.2（Phase 0-7 部分）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Task 7.1.1 (Cron Task Catalog)、Task 7.2.1 (Cron Run And Retry)、Task 7.2.2 (Cron Chat Handoff) 全部完成。下一个实施任务是 **Task 7.3.1 Automation Integration Gate**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 7.3.1（Phase 0-7）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Phase 7 (Automation) 全部完成。下一个实施任务是 **Task 8.1.1 MCP Hub Vertical Slice**（Phase 8 MCP And Hubs）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
