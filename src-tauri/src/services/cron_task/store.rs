@@ -601,7 +601,9 @@ fn next_occurrence(expression: &str, reference: DateTime<Utc>) -> Result<DateTim
     Ok(next)
 }
 
-fn project_next_run_at(
+/// Projects the next-run timestamp for a task state. Shared with the cron run
+/// store, which recomputes next_run_at after consuming one remaining run.
+pub(crate) fn project_next_run_at(
     expression: &str,
     enabled: bool,
     remaining_runs: Option<i64>,
@@ -684,7 +686,9 @@ fn validate_catalog_revision(catalog_revision: i64) -> Result<()> {
     Ok(())
 }
 
-fn valid_id(value: &str) -> bool {
+/// Matches the domain's Cron task ID rule (lowercase/digit/dash, max 100).
+/// Shared with the cron run store, which validates task/run IDs.
+pub(crate) fn valid_id(value: &str) -> bool {
     if value.is_empty() || value.len() > 100 {
         return false;
     }
@@ -700,7 +704,9 @@ fn utf16_len(value: &str) -> usize {
     value.encode_utf16().count()
 }
 
-fn iso_millis_z(value: &DateTime<Utc>) -> String {
+/// Formats a UTC timestamp as the domain's millisecond-precision `Z` ISO
+/// string. Shared with the cron run store for run timestamps.
+pub(crate) fn iso_millis_z(value: &DateTime<Utc>) -> String {
     value.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
@@ -708,7 +714,10 @@ fn iso_millis_z(value: &DateTime<Utc>) -> String {
 // Persistence helpers
 // ===========================================================================
 
-fn load_snapshot(connection: &Connection) -> Result<CronTaskSnapshotDto> {
+/// Loads the full catalog snapshot from an open connection. Shared with the
+/// cron run store (Task 7.2.1), which returns the current task snapshot as
+/// part of a run/retry mutation result.
+pub(crate) fn load_snapshot(connection: &Connection) -> Result<CronTaskSnapshotDto> {
     let catalog_revision = connection
         .query_row(
             "SELECT catalog_revision FROM cron_task_catalog_state WHERE singleton_id = 1",
@@ -948,7 +957,9 @@ fn assert_task_revision(
     Ok(task)
 }
 
-fn load_task(connection: &Connection, task_id: &str) -> Result<Option<CronTaskDto>> {
+/// Loads one task row from an open connection. Shared with the cron run store,
+/// which validates the task before executing a simulated run/retry.
+pub(crate) fn load_task(connection: &Connection, task_id: &str) -> Result<Option<CronTaskDto>> {
     let mut statement = connection
         .prepare(
             "SELECT id, revision, enabled, name, description, cron_expression, remaining_runs,
@@ -1520,14 +1531,70 @@ mod tests {
 
         store.reset(&db)?;
         let after_first = store.load(&db)?;
-        assert_eq!(after_first, initial);
         assert_eq!(after_first.catalog_revision, 1);
         assert_eq!(after_first.tasks.len(), 3);
+        // The migration seed and the store reset seed must agree on every
+        // task-shaped field. The multi-line authored script is compared by
+        // normalized content so a CRLF checkout of the SQL file does not turn
+        // a byte-identical seed into a spurious difference.
+        for task in &after_first.tasks {
+            let seeded = initial
+                .tasks
+                .iter()
+                .find(|candidate| candidate.id == task.id)
+                .expect("seed task exists");
+            assert_eq!(task.id, seeded.id);
+            assert_eq!(task.revision, seeded.revision);
+            assert_eq!(task.enabled, seeded.enabled);
+            assert_eq!(task.name, seeded.name);
+            assert_eq!(task.description, seeded.description);
+            assert_eq!(task.cron_expression, seeded.cron_expression);
+            assert_eq!(task.remaining_runs, seeded.remaining_runs);
+            assert_eq!(task.next_run_at, seeded.next_run_at);
+            assert_eq!(task.created_at, seeded.created_at);
+            assert_eq!(task.updated_at, seeded.updated_at);
+            assert_eq!(
+                normalize_action_line_endings(&task.action),
+                normalize_action_line_endings(&seeded.action),
+            );
+        }
 
         // Idempotent: a second reset produces the same catalog.
         store.reset(&db)?;
-        assert_eq!(store.load(&db)?, initial);
+        assert_eq!(store.load(&db)?, after_first);
         Ok(())
+    }
+
+    /// Normalizes multi-line authored content so a CRLF checkout of the SQL
+    /// seed file compares equal to the LF store constants.
+    fn normalize_action_line_endings(action: &CronTaskActionDto) -> CronTaskActionDto {
+        match action {
+            CronTaskActionDto::Bash {
+                script,
+                working_directory,
+            } => CronTaskActionDto::Bash {
+                script: script.replace("\r\n", "\n"),
+                working_directory: working_directory.clone(),
+            },
+            CronTaskActionDto::Http {
+                method,
+                url,
+                headers,
+                body,
+            } => CronTaskActionDto::Http {
+                method: method.clone(),
+                url: url.clone(),
+                headers: headers.clone(),
+                body: body.clone(),
+            },
+            CronTaskActionDto::Prompt {
+                prompt,
+                working_directory,
+            } => CronTaskActionDto::Prompt {
+                prompt: prompt.replace("\r\n", "\n"),
+                working_directory: working_directory.clone(),
+            },
+        }
     }
 
     #[test]

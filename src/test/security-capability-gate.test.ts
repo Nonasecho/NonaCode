@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -61,6 +61,7 @@ function createRepo() {
     import { TauriMemoryMutationService } from '../services/TauriMemoryMutationService';
     import { TauriMemoryOrganizerService } from '../services/TauriMemoryOrganizerService';
     import { TauriCronTaskService } from '../services/TauriCronTaskService';
+    import { TauriCronRunService } from '../services/TauriCronRunService';
     import { TauriFileTreeService } from '../services/TauriFileTreeService';
     import { TauriWorkspaceDocumentService } from '../services/TauriWorkspaceDocumentService';
     import { TauriScmService } from '../services/TauriScmService';

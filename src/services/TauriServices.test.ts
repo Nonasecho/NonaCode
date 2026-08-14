@@ -8,6 +8,7 @@ import { TauriChatTranscriptService } from './TauriChatTranscriptService';
 import { TauriHistorySearchService } from './TauriHistorySearchService';
 import { TauriProviderModelSettingsService } from './TauriProviderModelSettingsService';
 import { TauriCronTaskService } from './TauriCronTaskService';
+import { TauriCronRunService } from './TauriCronRunService';
 import { TauriAgentCatalogService } from './TauriAgentCatalogService';
 import { TauriDelegationService } from './TauriDelegationService';
 import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../domain/pipeline';
@@ -39,6 +40,10 @@ import {
   createCronTaskUpdateInput,
   type CronTaskDraft,
 } from '../domain/cronTask';
+import {
+  createCronRunInput,
+  createCronRunRetryInput,
+} from '../domain/cronRun';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 import { createAgentSettingsFixture } from '../mocks/fixtures/agentSettingsFixtures';
 import { projectAgentSettingsSnapshot, type AgentSettingsSnapshot, type DelegationReceipt } from '../domain/agentSettings';
@@ -1005,6 +1010,167 @@ describe('Tauri service transport boundaries', () => {
   it('advertises Cron task catalog reset as unavailable without invoking transport', () => {
     const service = new TauriCronTaskService();
     expect(() => service.reset()).toThrow(/not supported/i);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('maps Cron run loads and locks every command payload', async () => {
+    const snapshot = createCronRunSnapshotPayload();
+    const service = new TauriCronRunService();
+    const task = snapshot.taskSnapshot.tasks[0] as { id: string; revision: number };
+    const run = createCronRunInput(task, 1);
+    const retry = createCronRunRetryInput(task, 1, 'cron-run-http-1');
+    const mutationResult = {
+      action: 'run',
+      run: snapshot.runs[0],
+      taskSnapshot: snapshot.taskSnapshot,
+      history: { ...snapshot.history, historyRevision: 2 },
+    };
+    invokeMock
+      .mockResolvedValueOnce(snapshot.history)
+      .mockResolvedValueOnce(mutationResult)
+      .mockResolvedValueOnce({ ...mutationResult, action: 'retry' });
+
+    await expect(service.load()).resolves.toEqual(snapshot.history);
+    await expect(service.run(run)).resolves.toMatchObject({ action: 'run' });
+    await expect(service.retry(retry)).resolves.toMatchObject({ action: 'retry' });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ['cron_run_load', { taskId: null, status: null }],
+      ['cron_run_run', { input: {
+        action: 'run',
+        taskId: task.id,
+        expectedCatalogRevision: 1,
+        expectedTaskRevision: task.revision,
+        trigger: 'manual',
+      } }],
+      ['cron_run_retry', { input: {
+        action: 'retry',
+        taskId: task.id,
+        expectedCatalogRevision: 1,
+        expectedTaskRevision: task.revision,
+        originalRunId: 'cron-run-http-1',
+        trigger: 'retry',
+      } }],
+    ]);
+  });
+
+  it('forwards the Cron run history filter as explicit null arguments', async () => {
+    const service = new TauriCronRunService();
+    invokeMock.mockResolvedValue(createCronRunSnapshotPayload().history);
+
+    await expect(service.load('cron-workspace-check', 'failed')).resolves.toBeDefined();
+    await expect(service.load(null, null)).resolves.toBeDefined();
+
+    expect(invokeMock.mock.calls).toEqual([
+      ['cron_run_load', { taskId: 'cron-workspace-check', status: 'failed' }],
+      ['cron_run_load', { taskId: null, status: null }],
+    ]);
+  });
+
+  it('projects Cron run mutation inputs onto closed IPC DTOs', async () => {
+    const payload = createCronRunSnapshotPayload();
+    const service = new TauriCronRunService();
+    invokeMock.mockResolvedValue({
+      action: 'run',
+      run: payload.runs[0],
+      taskSnapshot: payload.taskSnapshot,
+      history: payload.history,
+    });
+
+    await service.run({
+      action: 'run',
+      taskId: 'cron-workspace-check',
+      expectedCatalogRevision: 1,
+      expectedTaskRevision: 1,
+      trigger: 'manual',
+      secret: 'input-secret-must-not-cross-ipc',
+    } as never);
+    await service.retry({
+      action: 'retry',
+      taskId: 'cron-workspace-check',
+      expectedCatalogRevision: 1,
+      expectedTaskRevision: 1,
+      originalRunId: 'cron-run-http-1',
+      trigger: 'retry',
+      secret: 'retry-secret-must-not-cross-ipc',
+    } as never);
+
+    expect(invokeMock.mock.calls[0]).toEqual([
+      'cron_run_run',
+      { input: {
+        action: 'run',
+        taskId: 'cron-workspace-check',
+        expectedCatalogRevision: 1,
+        expectedTaskRevision: 1,
+        trigger: 'manual',
+      } },
+    ]);
+    expect(invokeMock.mock.calls[1]).toEqual([
+      'cron_run_retry',
+      { input: {
+        action: 'retry',
+        taskId: 'cron-workspace-check',
+        expectedCatalogRevision: 1,
+        expectedTaskRevision: 1,
+        originalRunId: 'cron-run-http-1',
+        trigger: 'retry',
+      } },
+    ]);
+    expect(JSON.stringify(invokeMock.mock.calls)).not.toContain('must-not-cross-ipc');
+  });
+
+  it('normalizes malformed Cron run payloads as redacted IPC errors', async () => {
+    const payload = createCronRunSnapshotPayload();
+    invokeMock.mockResolvedValueOnce({ ...payload.history, historyRevision: '1' });
+
+    await expect(new TauriCronRunService().load()).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Cron run command failed',
+    });
+  });
+
+  it('preserves Cron run error codes while redacting structured and legacy text', async () => {
+    const service = new TauriCronRunService();
+    const secret = 'cron-run-secret-from-legacy-backend';
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: `Missing run ${secret}`,
+      context: { field: secret },
+    });
+    const structured = await service.retry({
+      action: 'retry',
+      taskId: 'cron-workspace-check',
+      expectedCatalogRevision: 1,
+      expectedTaskRevision: 1,
+      originalRunId: 'cron-run-http-1',
+      trigger: 'retry',
+    }).catch((error: unknown) => error);
+    expect(structured).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Requested Cron run resource was not found',
+    });
+    expect(structured).toHaveProperty('context', undefined);
+    expect(String(structured)).not.toContain(secret);
+
+    invokeMock.mockRejectedValueOnce(`legacy cron run failure ${secret}`);
+    const legacy = await service.load().catch((error: unknown) => error);
+    expect(legacy).toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Cron run command failed',
+    });
+    expect(String(legacy)).not.toContain(secret);
+  });
+
+  it('advertises Cron run handoff and reset as unavailable without invoking transport', () => {
+    const service = new TauriCronRunService();
+    expect(() => service.reset()).toThrow(/not supported/i);
+    expect(() => service.handoff({
+      action: 'handoff',
+      runId: 'cron-run-prompt-1',
+      expectedHistoryRevision: 1,
+      workspacePath: '/mock/workspace',
+      conversationId: null,
+    })).toThrow(/not supported/i);
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
@@ -2996,6 +3162,81 @@ function createCronTaskSnapshotPayload(): {
       },
     ],
   };
+}
+
+function createCronRunSnapshotPayload(): {
+  history: Record<string, unknown>;
+  taskSnapshot: ReturnType<typeof createCronTaskSnapshotPayload>;
+  runs: Array<Record<string, unknown>>;
+} {
+  const taskSnapshot = createCronTaskSnapshotPayload();
+  const httpRun: Record<string, unknown> = {
+    id: 'cron-run-http-1',
+    taskId: 'cron-http-summary',
+    taskRevision: 1,
+    attempt: 1,
+    trigger: 'manual',
+    retryOf: null,
+    status: 'failed',
+    startedAt: '2026-07-17T09:15:00.000Z',
+    completedAt: '2026-07-17T09:15:00.000Z',
+    durationMs: 24,
+    logs: [
+      {
+        timestamp: '2026-07-17T09:15:00.000Z',
+        level: 'warn',
+        message: 'Mock HTTP action failed without network access.',
+      },
+    ],
+    result: null,
+    failure: {
+      code: 'SIMULATED_HTTP_FAILURE',
+      message: 'The Mock HTTP action was rejected without contacting the configured endpoint.',
+      retryable: true,
+    },
+    handoff: null,
+  };
+  const bashRun: Record<string, unknown> = {
+    id: 'cron-run-bash-1',
+    taskId: 'cron-workspace-check',
+    taskRevision: 1,
+    attempt: 1,
+    trigger: 'manual',
+    retryOf: null,
+    status: 'succeeded',
+    startedAt: '2026-07-17T08:30:00.000Z',
+    completedAt: '2026-07-17T08:30:00.000Z',
+    durationMs: 18,
+    logs: [
+      {
+        timestamp: '2026-07-17T08:30:00.000Z',
+        level: 'info',
+        message: 'Mock Bash action completed without host execution.',
+      },
+    ],
+    result: { kind: 'bash', exitCode: 0, summary: 'Mock Bash action completed in 18 ms.' },
+    failure: null,
+    handoff: null,
+  };
+  const runs = [httpRun, bashRun];
+  const history: Record<string, unknown> = {
+    historyRevision: 1,
+    capabilities: {
+      adapter: 'tauri',
+      persistence: 'config',
+      execution: 'simulated',
+      logs: 'simulated',
+      results: 'simulated',
+      retry: 'simulated',
+      promptHandoff: 'simulated',
+      hostExecution: 'disabled',
+      networkAccess: 'disabled',
+      modelExecution: 'disabled',
+    },
+    filter: { taskId: null, status: null },
+    runs,
+  };
+  return { history, taskSnapshot, runs };
 }
 
 function createPayload(action: string, fields: Record<string, unknown>): Record<string, unknown> {

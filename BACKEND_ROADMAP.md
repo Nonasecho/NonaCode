@@ -673,6 +673,15 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.7.1, Task 6.2.1, Task 7.1.1
 **验收**：restart 不重复执行、retry policy、取消/shutdown、history filter 和失败隔离有覆盖。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **Config migration 014**（`cron_run_history_state` 单例 + `cron_run` 行表，含 seed 3 条 fixture，与 Mock `cronRunFixtures.ts` 同源）：v13 → v14 升级 fixture 保留 workspace/cron task 数据且新表可写（含 CHECK 拒绝非法 trigger）；`user_version` 断言与 recovery LATEST 更新为 14。run 行无 FK 指向 cron_task（删除 task 保留 run 历史，与 Mock 一致），`handoff_json` 为 7.2.2 预留（本任务恒 NULL）。
+- **Rust store**（`services/cron_run/store.rs`）：双乐观锁（expectedCatalogRevision 锁 catalog、expectedTaskRevision 锁目标 task，stale → typed ServiceError::Validation）；`load(taskId, status)` 历史过滤 + 快照聚合校验（唯一 id、filter 匹配、completedAt DESC 排序、run/result/failure 一致性、UTF-16 bounds 240/20/240/240）；run/retry 单事务原子提交（校验 → 模拟执行投影 → 插入 run → historyRevision+1 → 消费有限任务 remainingRuns/启停/nextRunAt 重算，语义与 Mock `completeRun` 一致）；attempt = 该 task 历史最大 attempt + 1；retry 仅允许 failed+retryable 且同 task（retryOf 链）；模拟执行与 domain `projectCronRunOutcome` 逐字对齐（bash exitCode 0 / http 503 SIMULATED_HTTP_FAILURE retryable / prompt handoffAvailable），duration 与 Mock 一致（run=18，retry 按 originalRunId UTF-16 奇偶 24/22）；capabilities 报告 `adapter=tauri`/`persistence=config`，execution/logs/results/retry/promptHandoff=simulated、host/network/model=disabled；`reset()` 幂等 seed 恢复（store 级测试锁定边界，不暴露 IPC 命令）；共享 `cron_task::store` 的 load_snapshot/load_task/project_next_run_at/valid_id/iso_millis_z（pub(crate)）。
+- **3 个命令**：`cron_run_load/run/retry`，全部注册进 `generate_handler!`（110 个）；TS 侧 `TauriCronRunService` + IPC DTO + runtime mapper（拒绝畸形 payload/枚举/聚合不变量），`handoff`/`reset` 保持 unsupported（7.2.2 / fixture 边界），错误只保留 code（message/context 用 code-owned 常量替换）。
+- **Feature 路由**：`cronRuns` 独立 key（RuntimeConfig/security policy/composition 同步），desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock 覆盖；Mock fallback 保留（`MockCronRunService` 继续消费共享 `MockCronTaskStore`）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(424) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。附带修复：7.1.1 cron_task reset 测试改为行尾无关比较（CRLF checkout 下 migration seed 与 store seed 的脚本字节差异）。
 
 ### Task 7.2.2: Cron Chat Handoff
 
@@ -859,7 +868,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `memoryMutation` | `MemoryMutationService` | IPC complete | memory index + app-owned body files + catalog revision；保留独立 Mock fallback | Task 3.1.1 |
 | `memoryOrganizer` | `MemoryOrganizerService` | IPC complete | config DB aggregate (settings/history) + memory-index quota；fixture decisions (no LLM until Phase 5)；保留独立 Mock fallback | Tasks 3.2.1, 3.2.2 |
 | `cronTasks` | `CronTaskService` | IPC complete | config DB catalog（双乐观锁 + croner UTC 排期）；保留独立 Mock fallback | Task 7.1.1 |
-| `cronRuns` | `CronRunService` | Mock-only | cron + conversation + composer | Tasks 7.2.1, 7.2.2 |
+| `cronRuns` | `CronRunService` | IPC complete | config DB run history（双乐观锁 + 模拟执行 + attempt/retryOf 链 + 重启恢复）；handoff 保持 unsupported 至 Task 7.2.2；保留独立 Mock fallback | Task 7.2.1 |
 | `appSettings` | `AppSettingsService` | Mock-only | shared app settings store | Task 10.1.1 |
 | `appUpdates` | `AppUpdateService` | Mock-only / platform candidate | shared app settings store | Task 10.2.1 |
 | `systemToolSettings` | `SystemToolSettingsService` | Mock-only | shared system tools store | Task 9.3.1 |
@@ -910,4 +919,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 7.1.1（Phase 0-7 部分）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Task 7.1.1 (Cron Task Catalog) 全部完成。下一个实施任务是 **Task 7.2.1 Cron Run And Retry Vertical Slice**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 7.2.1（Phase 0-7 部分）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Task 7.1.1 (Cron Task Catalog)、Task 7.2.1 (Cron Run And Retry) 全部完成。下一个实施任务是 **Task 7.2.2 Cron Chat Handoff**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

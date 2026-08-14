@@ -511,12 +511,17 @@ function CronRunTimeline({
   runState: CronRunState;
   catalogRevision: number;
 }) {
+  const persistedRunHistory = runState.snapshot?.capabilities.persistence === 'config';
   return (
     <section className="mt-6 min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-run-history-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 id="cron-run-history-heading" className="text-xs font-semibold uppercase text-stone-500">运行历史</h4>
-          <p className="mt-1 text-[11px] text-stone-500">仅记录 Mock 模拟回执，不会执行动作。</p>
+          <p className="mt-1 text-[11px] text-stone-500">
+            {persistedRunHistory
+              ? '运行历史持久化于配置数据库；仅记录模拟执行，不会执行脚本、网络请求或模型调用。'
+              : '仅记录 Mock 模拟回执，不会执行动作。'}
+          </p>
         </div>
         <button
           type="button"

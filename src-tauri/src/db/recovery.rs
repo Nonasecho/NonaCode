@@ -445,10 +445,20 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             "agent_settings_state",
             "skill_library_state",
             "skill_library_entry_state",
+            "cron_run_history_state",
+            "cron_run",
         ] {
             if !table_exists(connection, table)? {
                 bail!("config upgrade did not create required table");
             }
+        }
+        let history_revision: i64 = connection.query_row(
+            "SELECT history_revision FROM cron_run_history_state WHERE singleton_id = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        if history_revision != 1 {
+            bail!("config upgrade did not seed the cron run history revision");
         }
         if !column_exists(connection, "skill_library_entry_state", "source")? {
             bail!("config upgrade did not add the Skill source column");
@@ -643,7 +653,7 @@ mod tests {
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 18,
-        config: 13,
+        config: 14,
         memory_index: 4,
     };
 
@@ -787,7 +797,7 @@ mod tests {
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 18,
-                config: 13,
+                config: 14,
                 memory_index: 5,
             }
         );

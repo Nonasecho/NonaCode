@@ -96,8 +96,8 @@ export function createCronRunFilter(
 }
 
 export interface CronRunCapabilities {
-  adapter: 'mock-scenario';
-  persistence: 'session-only';
+  adapter: 'mock-scenario' | 'tauri';
+  persistence: 'session-only' | 'config';
   execution: 'simulated';
   logs: 'simulated';
   results: 'simulated';
@@ -554,7 +554,12 @@ function cronRunHandoffValidationError(value: unknown): string | null {
 
 function cronRunCapabilitiesValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Cron run capabilities are invalid';
+  if ((value.adapter !== 'mock-scenario' && value.adapter !== 'tauri')
+    || (value.persistence !== 'session-only' && value.persistence !== 'config')) {
+    return 'Cron run capabilities are invalid';
+  }
   for (const [key, expected] of Object.entries(CRON_RUN_CAPABILITIES)) {
+    if (key === 'adapter' || key === 'persistence') continue;
     if (value[key] !== expected) return 'Cron run capabilities are invalid';
   }
   return null;

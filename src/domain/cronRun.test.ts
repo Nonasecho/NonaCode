@@ -43,6 +43,31 @@ describe('cronRun domain', () => {
     );
   });
 
+  it('accepts persisted Tauri capabilities and rejects unknown capability values', () => {
+    const snapshot = createCronRunFixture();
+    const persisted = {
+      ...snapshot,
+      capabilities: {
+        ...snapshot.capabilities,
+        adapter: 'tauri' as const,
+        persistence: 'config' as const,
+      },
+    };
+    expect(cronRunSnapshotValidationError(persisted)).toBeNull();
+    expect(cronRunSnapshotValidationError({
+      ...persisted,
+      capabilities: { ...persisted.capabilities, adapter: 'unknown-adapter' },
+    })).toMatch(/capabilities/i);
+    expect(cronRunSnapshotValidationError({
+      ...persisted,
+      capabilities: { ...persisted.capabilities, persistence: 'cloud' },
+    })).toMatch(/capabilities/i);
+    expect(cronRunSnapshotValidationError({
+      ...persisted,
+      capabilities: { ...persisted.capabilities, execution: 'real' },
+    })).toMatch(/capabilities/i);
+  });
+
   it('creates revision-bound run and handoff inputs without authored payloads', () => {
     const task = createCronTaskFixture().tasks[0];
     const run = createCronRunInput(task, 1);

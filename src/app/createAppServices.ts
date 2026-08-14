@@ -99,6 +99,7 @@ import { MockMemoryOrganizerService } from '../services/MockMemoryOrganizerServi
 import { MockCronTaskService } from '../services/MockCronTaskService';
 import { TauriCronTaskService } from '../services/TauriCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
+import { TauriCronRunService } from '../services/TauriCronRunService';
 import { MockAppSettingsService } from '../services/MockAppSettingsService';
 import { MockAppUpdateService } from '../services/MockAppUpdateService';
 import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
@@ -328,12 +329,17 @@ export function createAppServices(
   const cronTaskService: CronTaskService = isMock(config.features.cronTasks)
     ? new MockCronTaskService(runtime, cronTaskStore)
     : new TauriCronTaskService();
-  const cronRunService: CronRunService = new MockCronRunService(
-    runtime,
-    cronTaskStore,
-    conversationCatalogService,
-    chatComposerService,
-  );
+  // Cron runs share the Cron task aggregate: the real route persists the run
+  // history in the config DB while the Mock route keeps the shared Mock store.
+  // handoff (Task 7.2.2) stays unavailable on the Tauri route.
+  const cronRunService: CronRunService = isMock(config.features.cronRuns)
+    ? new MockCronRunService(
+      runtime,
+      cronTaskStore,
+      conversationCatalogService,
+      chatComposerService,
+    )
+    : new TauriCronRunService();
   const appSettingsService: AppSettingsService = new MockAppSettingsService(
     runtime,
     appSettingsStore,
