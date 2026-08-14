@@ -201,6 +201,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/012_execution_coordination.sql")),
         M::up(include_str!("config/013_cron_task_catalog.sql")),
         M::up(include_str!("config/014_cron_run_history.sql")),
+        M::up(include_str!("config/015_mcp_hub_catalog.sql")),
     ])
 }
 
@@ -731,7 +732,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -756,6 +757,37 @@ mod tests {
         assert!(table_exists(&conn, "cron_task"));
         assert!(table_exists(&conn, "cron_run_history_state"));
         assert!(table_exists(&conn, "cron_run"));
+        assert!(table_exists(&conn, "mcp_hub_catalog_state"));
+        assert!(table_exists(&conn, "mcp_hub_category"));
+        assert!(table_exists(&conn, "mcp_hub_entry"));
+        assert!(column_exists(&conn, "mcp_hub_entry", "installation_status"));
+        assert!(column_exists(&conn, "mcp_hub_entry", "staging_path"));
+        let (hub_revision, hub_category_count, hub_entry_count): (i64, i64, i64) = conn
+            .query_row(
+                "SELECT state.catalog_revision,
+                        (SELECT COUNT(*) FROM mcp_hub_category),
+                        (SELECT COUNT(*) FROM mcp_hub_entry)
+                 FROM mcp_hub_catalog_state state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read seeded MCP Hub catalog state");
+        assert_eq!(hub_revision, 1);
+        assert_eq!(hub_category_count, 4);
+        assert_eq!(hub_entry_count, 6);
+        let (schema_status, schema_installed_at): (String, Option<String>) = conn
+            .query_row(
+                "SELECT installation_status, installed_at
+                 FROM mcp_hub_entry WHERE id = 'schema-lens'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded MCP Hub schema entry");
+        assert_eq!(schema_status, "installed");
+        assert_eq!(
+            schema_installed_at.as_deref(),
+            Some("2026-07-18T00:00:00.000Z")
+        );
         assert!(column_exists(&conn, "cron_task", "kind"));
         assert!(column_exists(&conn, "cron_task", "headers_json"));
         assert!(column_exists(&conn, "cron_run", "trigger"));
@@ -933,7 +965,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1045,7 +1077,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1100,7 +1132,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1158,7 +1190,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1240,7 +1272,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1324,7 +1356,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1393,6 +1425,103 @@ mod tests {
             [],
         )
         .expect("cron run history state is writable after upgrade");
+    }
+
+    #[test]
+    fn config_v14_fixture_upgrades_to_v15_adding_mcp_hub_catalog() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 14)
+            .expect("create config v14 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v14', 'Workspace v14', 'fixture-v14', 'fixture-v14-key',
+                       'managed', '2026-08-15T00:00:00Z', '2026-08-15T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v14 workspace");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v14 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 15);
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v14 workspace");
+        assert_eq!(workspace_count, 1);
+
+        // The catalog cache is seeded with the Mock fixture values.
+        let catalog_revision: i64 = conn
+            .query_row(
+                "SELECT catalog_revision FROM mcp_hub_catalog_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read seeded MCP Hub catalog revision");
+        assert_eq!(catalog_revision, 1);
+        let category_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mcp_hub_category", [], |row| {
+                row.get(0)
+            })
+            .expect("count seeded MCP Hub categories");
+        let entry_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mcp_hub_entry", [], |row| row.get(0))
+            .expect("count seeded MCP Hub entries");
+        assert_eq!(category_count, 4);
+        assert_eq!(entry_count, 6);
+        let (status, installed_at): (String, Option<String>) = conn
+            .query_row(
+                "SELECT installation_status, installed_at
+                 FROM mcp_hub_entry WHERE id = 'schema-lens'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded schema entry");
+        assert_eq!(status, "installed");
+        assert_eq!(installed_at.as_deref(), Some("2026-07-18T00:00:00.000Z"));
+
+        // The catalog is writable after the upgrade and rejects invalid rows.
+        conn.execute(
+            "INSERT INTO mcp_hub_entry (
+                id, sort_order, name, publisher, summary, tags_json, category_ids_json,
+                installation_status, installed_at, staging_path
+             ) VALUES (
+                'after-upgrade', 70, 'After Upgrade', 'Fixture Co', 'Post-upgrade entry.',
+                '[\"upgrade\"]', '[\"developer-tools\"]',
+                'available', NULL, NULL
+             )",
+            [],
+        )
+        .expect("MCP Hub catalog is writable after upgrade");
+        conn.execute(
+            "UPDATE mcp_hub_catalog_state SET catalog_revision = 2 WHERE singleton_id = 1",
+            [],
+        )
+        .expect("MCP Hub catalog state is writable after upgrade");
+        assert!(conn
+            .execute(
+                "INSERT INTO mcp_hub_entry (
+                    id, sort_order, name, publisher, summary, tags_json, category_ids_json,
+                    installation_status, installed_at, staging_path
+                 ) VALUES (
+                    'broken-status', 80, 'Broken', 'Fixture Co', 'Invalid status row.',
+                    '[\"upgrade\"]', '[\"developer-tools\"]',
+                    'executing', NULL, NULL
+                 )",
+                [],
+            )
+            .is_err());
     }
 
     #[test]

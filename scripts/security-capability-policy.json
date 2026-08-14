@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "todo", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "todo", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriChatTranscriptService",
@@ -35,6 +35,7 @@
       "TauriFileTreeService",
       "TauriHealthService",
       "TauriHistorySearchService",
+      "TauriMcpHubService",
       "TauriMemoryBrowserService",
       "TauriMemoryMutationService",
       "TauriMemoryOrganizerService",
@@ -127,7 +128,7 @@
       "enabled": false,
       "serviceSlots": ["mcpHub", "mcpServer"],
       "implementations": {
-        "mcpHub": { "constructor": "MockMcpHubService", "module": "../services/MockMcpHubService" },
+        "mcpHub": { "constructor": "TauriMcpHubService", "module": "../services/TauriMcpHubService", "mockFallback": { "constructor": "MockMcpHubService", "module": "../services/MockMcpHubService" } },
         "mcpServer": { "constructor": "MockMcpServerService", "module": "../services/MockMcpServerService" }
       },
       "ownerTasks": ["Task 8.1.1", "Task 8.2.1", "Task 8.2.2"],

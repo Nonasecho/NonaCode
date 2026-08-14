@@ -5,11 +5,16 @@ import {
   cloneMcpHubCatalogState,
   createMcpHubBrowseInput,
   createMcpHubInstallInput,
+  mcpHubAdapterLabel,
   mcpHubBrowseResultValidationError,
   mcpHubCapabilities,
+  mcpHubCatalogLabel,
   mcpHubCatalogStateValidationError,
   mcpHubEntryMatchesQuery,
   mcpHubInstallationStatusLabel,
+  mcpHubPersistenceLabel,
+  mcpHubScopeDescription,
+  mcpHubTauriCapabilities,
   mergeMcpHubInstallResult,
   normalizeMcpHubQuery,
   projectMcpHubEntryInstallation,
@@ -52,6 +57,10 @@ describe('MCP Hub domain', () => {
     const fixture = createMcpHubFixture();
     expect(mcpHubCatalogStateValidationError(fixture)).toBeNull();
     expect(mcpHubBrowseResultValidationError(result())).toBeNull();
+    expect(mcpHubBrowseResultValidationError({
+      ...result(),
+      capabilities: { ...mcpHubTauriCapabilities },
+    })).toBeNull();
     expect(mcpHubCatalogStateValidationError({
       ...fixture,
       categories: [...fixture.categories, { ...fixture.categories[0] }],
@@ -71,6 +80,14 @@ describe('MCP Hub domain', () => {
     expect(mcpHubBrowseResultValidationError({ ...result(), hasMore: true })).toContain('bounded-result');
     expect(mcpHubBrowseResultValidationError({ ...result(), nextCursor: 'cursor' })).toContain('bounded-result');
     expect(mcpHubBrowseResultValidationError({ ...result(), total: 999 })).toContain('total');
+    expect(mcpHubBrowseResultValidationError({
+      ...result(),
+      capabilities: { ...mcpHubCapabilities, adapter: 'cloud' },
+    })).toContain('capabilities');
+    expect(mcpHubBrowseResultValidationError({
+      ...result(),
+      capabilities: { ...mcpHubTauriCapabilities, networkAccess: 'enabled' },
+    })).toContain('capabilities');
   });
 
   it('enforces installation timestamp invariants', () => {
@@ -133,5 +150,16 @@ describe('MCP Hub domain', () => {
     expect(mcpHubInstallationStatusLabel('available')).toBe('可安装');
     expect(mcpHubInstallationStatusLabel('installing')).toBe('正在安装');
     expect(mcpHubInstallationStatusLabel('installed')).toBe('已安装');
+  });
+
+  it('reports implementation-aware capability labels and descriptions', () => {
+    expect(mcpHubAdapterLabel(mcpHubCapabilities)).toBe('Mock 场景');
+    expect(mcpHubAdapterLabel(mcpHubTauriCapabilities)).toBe('Tauri 后端');
+    expect(mcpHubCatalogLabel(mcpHubCapabilities)).toBe('Mock 目录');
+    expect(mcpHubCatalogLabel(mcpHubTauriCapabilities)).toBe('持久化目录');
+    expect(mcpHubPersistenceLabel(mcpHubCapabilities)).toBe('仅当前会话');
+    expect(mcpHubPersistenceLabel(mcpHubTauriCapabilities)).toBe('跨会话持久化');
+    expect(mcpHubScopeDescription(mcpHubCapabilities)).toContain('模拟安装');
+    expect(mcpHubScopeDescription(mcpHubTauriCapabilities)).toContain('跨会话保留');
   });
 });

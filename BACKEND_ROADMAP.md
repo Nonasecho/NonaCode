@@ -730,6 +730,17 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.7.1, Task 6.2.1
 **验收**：offline/cache、package integrity、path safety、network policy、冲突和清理有覆盖。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-16）
+
+**实际交付**：
+
+- **config DB migration 015**（`mcp_hub_catalog_state` + `mcp_hub_category` + `mcp_hub_entry`）：catalog revision 乐观锁 + 惰性 seed 与 `src/mocks/fixtures/mcpHubFixtures.ts` 完全一致（4 categories / 6 entries，schema-lens 预置 installed）；offline cache 即唯一来源，无运行时网络拉取。
+- **Rust store**（`services/mcp_hub/store.rs`）：`browse` 按 domain 语义过滤（trim + lowercase 归一、categoryId 校验、排序/total/hasMore=false/nextCursor=null、query ≤200 / id ≤96 / name/publisher ≤120 / summary ≤500 / tag ≤60 / categories ≤24 / entries ≤100 / tags/entry ≤12 / categories/entry ≤8，UTF-16 长度对齐）；`install` 单事务两阶段状态机（available → installing → installed，与 Mock 一致），expectedRevision 乐观锁 + 冲突/NotFound typed error；`staging_path_for` 记录 `<data_dir>/staging/mcp-hub/<entry_id>` 边界（含 drive-prefix/遍历拒绝，`rejects_package_traversal` 测试），不产生真实文件副作用；capabilities 如实投影（adapter=tauri、catalog=config、persistence=config、installation=simulated、networkAccess=disabled）。
+- **3 个命令**：`mcp_hub_get_capabilities` / `mcp_hub_browse` / `mcp_hub_install`，已在 `tauri::generate_handler!` 注册，store 测试 8 个 + migration 升级测试 2 个全绿。
+- **TS adapter**：`ipc/mcpHub.ts` DTO + `mappers/mcpHubMapper.ts`（runtime 校验 + domain 校验）+ `TauriMcpHubService`（capabilities 静态投影，browse/install 走 IPC，错误码保留/文本代码自有）；feature key `mcpHub` 独立路由，Mock fallback 保留。
+- **R6 capabilities 域扩宽**：`src/domain/mcpHub.ts` adapter/catalog/persistence 支持真实变体（`mcpHubTauriCapabilities`），domain 校验按 7.1.1/7.2.1 交叉组合模式同步；UI `McpHubView` 徽标/描述改为 capability 驱动（Tauri 后端 / 持久化目录 / 跨会话持久化）。
+- **安全 gate**：`security-capability-policy.json` 的 `mcp` gate 的 `mcpHub` 槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin；runtime feature keys 与 composition imports 同步更新，`pnpm check:security` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(445) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ### Task 8.2.1: MCP Server Catalog And Configuration
 
@@ -881,7 +892,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `terminal` | `TerminalService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
 | `backgroundJobs` | `BackgroundJobService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
 | `tunnel` | `TunnelService` | Mock-only | tunnel store | Task 9.2.1 |
-| `mcpHub` | `McpHubService` | Mock-only | shared hub catalog | Task 8.1.1 |
+| `mcpHub` | `McpHubService` | IPC complete | config DB catalog cache（乐观锁 + 两阶段安装状态机 + staging 边界，无网络）；保留独立 Mock fallback | Task 8.1.1 |
 | `mcpServer` | `McpServerService` | Mock-only | reads hub catalog source | Tasks 8.2.1, 8.2.2 |
 | `skillLibrary` | `SkillLibraryService` | IPC complete | config DB aggregate (read + enablement + preview + import + authoring + packaging + delete)；保留独立 Mock fallback | Task 2.3.1, 2.3.2, 2.3.3 |
 | `clawHub` | `ClawHubService` | Mock-only | mutates skill registry | Task 8.3.1 |
@@ -940,4 +951,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 7.3.1（Phase 0-7）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Phase 7 (Automation) 全部完成。下一个实施任务是 **Task 8.1.1 MCP Hub Vertical Slice**（Phase 8 MCP And Hubs）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 8.1.1（Phase 0-7 及 Phase 8 首个任务）已完成。下一个实施任务是 **Task 8.2.1 MCP Server Catalog And Configuration**（Phase 8 MCP And Hubs）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

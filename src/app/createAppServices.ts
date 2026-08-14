@@ -86,6 +86,7 @@ import { TauriTodoService } from '../services/TauriTodoService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
+import { TauriMcpHubService } from '../services/TauriMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { TauriSkillLibraryService } from '../services/TauriSkillLibraryService';
@@ -306,7 +307,9 @@ export function createAppServices(
     new MockTunnelStore(),
   );
   const mcpHubStore = new MockMcpHubStore();
-  const mcpHubService: McpHubService = new MockMcpHubService(runtime, mcpHubStore);
+  const mcpHubService: McpHubService = isMock(config.features.mcpHub)
+    ? new MockMcpHubService(runtime, mcpHubStore)
+    : new TauriMcpHubService();
   const mcpServerService: McpServerService = new MockMcpServerService(
     runtime,
     new MockMcpServerStore(() => mcpHubStore.read()),

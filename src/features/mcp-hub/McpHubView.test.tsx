@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { mcpHubCapabilities, type McpHubBrowseResult } from '../../domain/mcpHub';
+import { mcpHubCapabilities, mcpHubTauriCapabilities, type McpHubBrowseResult } from '../../domain/mcpHub';
 import { createMcpHubFixture } from '../../mocks/fixtures/mcpHubFixtures';
 import type { McpHubState } from './useMcpHubState';
 import { McpHubView } from './McpHubView';
@@ -146,5 +146,23 @@ describe('McpHubView', () => {
     })} />);
     expect(screen.getByText(longName)).toHaveClass('break-words');
     expect(screen.getByText(longSummary)).toHaveClass('break-words');
+  });
+
+  it('reports the effective implementation through capability-driven copy', () => {
+    const mockView = render(<McpHubView state={state()} />);
+    expect(screen.getByText('Mock 场景')).toBeInTheDocument();
+    expect(screen.getByText('Mock 目录')).toBeInTheDocument();
+    expect(screen.getByText('仅当前会话')).toBeInTheDocument();
+    expect(screen.getByText(/浏览并模拟安装 MCP 连接器/)).toBeInTheDocument();
+    mockView.unmount();
+
+    render(<McpHubView state={state({
+      result: browseResult({ capabilities: { ...mcpHubTauriCapabilities } }),
+    })} />);
+    expect(screen.getByText('Tauri 后端')).toBeInTheDocument();
+    expect(screen.getByText('持久化目录')).toBeInTheDocument();
+    expect(screen.getByText('跨会话持久化')).toBeInTheDocument();
+    expect(screen.getByText(/跨会话保留/)).toBeInTheDocument();
+    expect(screen.queryByText('仅当前会话')).not.toBeInTheDocument();
   });
 });

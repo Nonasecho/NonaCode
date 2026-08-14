@@ -12,7 +12,14 @@ import {
   Zap,
 } from 'lucide-react';
 import type { McpHubCatalogEntry } from '../../domain/mcpHub';
-import { MCP_HUB_QUERY_MAX_LENGTH, mcpHubInstallationStatusLabel } from '../../domain/mcpHub';
+import {
+  MCP_HUB_QUERY_MAX_LENGTH,
+  mcpHubAdapterLabel,
+  mcpHubCatalogLabel,
+  mcpHubInstallationStatusLabel,
+  mcpHubPersistenceLabel,
+  mcpHubScopeDescription,
+} from '../../domain/mcpHub';
 import type { McpHubState } from './useMcpHubState';
 
 export function McpHubView({
@@ -43,15 +50,24 @@ export function McpHubView({
           <div className="flex flex-wrap items-center gap-2">
             <Zap size={19} className="shrink-0 text-violet-500" aria-hidden="true" />
             <h1 className="text-[18px] font-semibold text-slate-900">MCP Hub</h1>
-            <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700">
-              Mock 目录
-            </span>
-            <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500">
-              仅当前会话
-            </span>
+            {result ? (
+              <>
+                <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700">
+                  {mcpHubAdapterLabel(result.capabilities)}
+                </span>
+                <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700">
+                  {mcpHubCatalogLabel(result.capabilities)}
+                </span>
+                <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                  {mcpHubPersistenceLabel(result.capabilities)}
+                </span>
+              </>
+            ) : null}
           </div>
           <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
-            浏览并模拟安装 MCP 连接器。安装不会自动创建 Server；已安装条目可转到 Servers 区域配置。
+            {result
+              ? mcpHubScopeDescription(result.capabilities)
+              : '浏览并模拟安装 MCP 连接器。安装不会自动创建 Server；已安装条目可转到 Servers 区域配置。'}
           </p>
         </div>
         <button

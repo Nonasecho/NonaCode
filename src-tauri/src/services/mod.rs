@@ -18,6 +18,7 @@ pub mod execution_policy;
 pub mod history_search;
 pub mod keystore;
 pub mod ledger;
+pub mod mcp_hub;
 #[cfg(test)]
 mod memory_integration_tests;
 // Task 0.7.1 establishes this foundation before the first long-running consumer.

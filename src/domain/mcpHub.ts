@@ -17,10 +17,10 @@ export const MCP_HUB_MAX_TAGS_PER_ENTRY = 12;
 export const MCP_HUB_MAX_CATEGORIES_PER_ENTRY = 8;
 
 export interface McpHubCapabilities {
-  adapter: 'mock-scenario';
-  catalog: 'fixture';
+  adapter: 'mock-scenario' | 'tauri';
+  catalog: 'fixture' | 'config';
   installation: 'simulated';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   networkAccess: 'disabled';
   serverManagement: 'unavailable';
   toolDiscovery: 'unavailable';
@@ -86,6 +86,24 @@ export const mcpHubCapabilities: McpHubCapabilities = {
   catalog: 'fixture',
   installation: 'simulated',
   persistence: 'session-only',
+  networkAccess: 'disabled',
+  serverManagement: 'unavailable',
+  toolDiscovery: 'unavailable',
+  pagination: 'bounded-complete',
+  scope: 'application',
+};
+
+/**
+ * Tauri 真实路由的能力投影（Task 8.1.1）：config DB 持久化目录缓存、
+ * 模拟安装、网络访问禁用。与 Rust `mcp_hub::store::capabilities()` 一致，
+ * 由 `TauriMcpHubService.getCapabilities()` 同步返回（与 Skill Library
+ * 的 Tauri 能力常量同一模式）。
+ */
+export const mcpHubTauriCapabilities: McpHubCapabilities = {
+  adapter: 'tauri',
+  catalog: 'config',
+  installation: 'simulated',
+  persistence: 'config',
   networkAccess: 'disabled',
   serverManagement: 'unavailable',
   toolDiscovery: 'unavailable',
@@ -423,17 +441,53 @@ function enumValidationError<T extends readonly string[]>(
   return typeof value === 'string' && values.includes(value as T[number]) ? null : `${label} is invalid`;
 }
 
-function capabilitiesEqual(value: unknown): boolean {
+function capabilitiesEqual(value: unknown): value is McpHubCapabilities {
   if (!isRecord(value)) return false;
-  return value.adapter === mcpHubCapabilities.adapter
-    && value.catalog === mcpHubCapabilities.catalog
+  // The adapter/catalog/persistence fields vary by implementation (Mock vs
+  // Tauri, 7.1.1/7.2.1 pattern); every other field is fixed across variants.
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && (value.catalog === 'fixture' || value.catalog === 'config')
     && value.installation === mcpHubCapabilities.installation
-    && value.persistence === mcpHubCapabilities.persistence
+    && (value.persistence === 'session-only' || value.persistence === 'config')
     && value.networkAccess === mcpHubCapabilities.networkAccess
     && value.serverManagement === mcpHubCapabilities.serverManagement
     && value.toolDiscovery === mcpHubCapabilities.toolDiscovery
     && value.pagination === mcpHubCapabilities.pagination
     && value.scope === mcpHubCapabilities.scope;
+}
+
+export function mcpHubAdapterLabel(capabilities: McpHubCapabilities): string {
+  switch (capabilities.adapter) {
+    case 'mock-scenario': return 'Mock 场景';
+    case 'tauri': return 'Tauri 后端';
+    default: return assertNever(capabilities.adapter);
+  }
+}
+
+export function mcpHubCatalogLabel(capabilities: McpHubCapabilities): string {
+  switch (capabilities.catalog) {
+    case 'fixture': return 'Mock 目录';
+    case 'config': return '持久化目录';
+    default: return assertNever(capabilities.catalog);
+  }
+}
+
+export function mcpHubPersistenceLabel(capabilities: McpHubCapabilities): string {
+  switch (capabilities.persistence) {
+    case 'session-only': return '仅当前会话';
+    case 'config': return '跨会话持久化';
+    default: return assertNever(capabilities.persistence);
+  }
+}
+
+export function mcpHubScopeDescription(capabilities: McpHubCapabilities): string {
+  switch (capabilities.adapter) {
+    case 'mock-scenario':
+      return '浏览并模拟安装 MCP 连接器。安装不会自动创建 Server；已安装条目可转到 Servers 区域配置。';
+    case 'tauri':
+      return '浏览持久化的 MCP 连接器目录并模拟安装，安装状态跨会话保留。安装不会自动创建 Server；已安装条目可转到 Servers 区域配置。';
+    default: return assertNever(capabilities.adapter);
+  }
 }
 
 function canonicalText(value: unknown, maximumLength: number): value is string {

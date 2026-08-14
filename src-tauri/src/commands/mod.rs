@@ -19,6 +19,7 @@ pub mod execution_policy;
 pub mod history_search;
 pub mod keystore;
 pub mod ledger;
+pub mod mcp_hub;
 pub mod memory;
 pub mod memory_organizer;
 pub mod provider_model_settings;

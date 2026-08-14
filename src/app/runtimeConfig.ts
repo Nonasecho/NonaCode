@@ -46,6 +46,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'memoryOrganizer',
   'cronTasks',
   'cronRuns',
+  'mcpHub',
   'fileTree',
   'workspaceDocument',
   'scm',
@@ -88,6 +89,7 @@ export interface RuntimeConfig {
     memoryOrganizer: DataSource;
     cronTasks: DataSource;
     cronRuns: DataSource;
+    mcpHub: DataSource;
     fileTree: DataSource;
     workspaceDocument: DataSource;
     scm: DataSource;
@@ -183,6 +185,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       memoryOrganizer: featureSource('memoryOrganizer'),
       cronTasks: featureSource('cronTasks'),
       cronRuns: featureSource('cronRuns'),
+      mcpHub: featureSource('mcpHub'),
       fileTree: featureSource('fileTree'),
       workspaceDocument: featureSource('workspaceDocument'),
       scm: featureSource('scm'),
