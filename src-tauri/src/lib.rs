@@ -7,7 +7,8 @@ use std::{sync::Mutex, time::Duration};
 use commands::{
     agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, conversation,
     health_check, history_search, keystore, ledger, memory, memory_organizer,
-    provider_model_settings, scm, skill_library, transcript, workspace, workspace_files,
+    provider_model_settings, scm, skill_library, stage_workflow, transcript, workspace,
+    workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -26,6 +27,7 @@ use services::{
     scm::GitReviewStore,
     scm::ScmStore,
     skill_library::store::SkillLibraryStore,
+    stage_workflow::store::StageWorkflowStore,
     transcript::store::ChatTranscriptStore,
     workspace::store::WorkspaceStore,
     workspace_files::store::WorkspaceFileStore,
@@ -50,6 +52,7 @@ pub struct AppState {
     pub agent_settings_store: AgentSettingsStore,
     pub memory_organizer_store: MemoryOrganizerStore,
     pub skill_library_store: SkillLibraryStore,
+    pub stage_workflow_store: StageWorkflowStore,
     pub scm_store: ScmStore,
     pub git_review_store: GitReviewStore,
     pub chat_composer_store: ChatComposerStore,
@@ -78,6 +81,7 @@ pub fn run() {
     let agent_settings_store = AgentSettingsStore::new();
     let memory_organizer_store = MemoryOrganizerStore::new();
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
+    let stage_workflow_store = StageWorkflowStore::new();
     let scm_store = ScmStore::new();
     let git_review_store = GitReviewStore::new();
     let chat_composer_store = ChatComposerStore::new();
@@ -111,6 +115,7 @@ pub fn run() {
             agent_settings_store,
             memory_organizer_store,
             skill_library_store,
+            stage_workflow_store,
             scm_store,
             git_review_store,
             chat_composer_store,
@@ -163,6 +168,9 @@ pub fn run() {
             skill_library::skill_library_validate_skill,
             skill_library::skill_library_package_skill,
             skill_library::skill_library_delete_skill,
+            stage_workflow::stage_workflow_load,
+            stage_workflow::stage_workflow_mutate,
+            stage_workflow::stage_workflow_restore_defaults,
             memory::memory_browse,
             memory::memory_read,
             memory::memory_create,

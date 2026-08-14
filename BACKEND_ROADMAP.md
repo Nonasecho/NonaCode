@@ -571,7 +571,14 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：config aggregate、commands、adapter/mapper、tests。
 **依赖**：Task 2.4.1
 **验收**：mutation semantics、defaults、reference validation 和版本兼容有覆盖；不新增 execute contract。
+**状态**：已完成（2026-08-14）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：config migration 010（`stage_workflow_state` + `stage_workflow_stage` + `stage_workflow_stage_skill` 三张表，per-workspace 以 workspace_path_key 分区）；`services/stage_workflow/`（store load/mutate/restore，6 个 mutation action，惰性 seed 默认 4 stage）；乐观锁 3 revision（state + model catalog + skill catalog）；model/skill reference 校验；no-op 不 bump revision；UTF-16 长度校验对齐 TS；全删全插 persist；3 个同步 command；19 个单元测试（seed/全 mutation/no-op/stale revision/reference 校验/restore/persist 重开/per-workspace 隔离/UTF-16）。
+- **TS 侧**：`TauriStageWorkflowService` + mapper（44 个测试）+ transport 测试；`stageWorkflow` feature key 路由；capabilities persistence 扩宽为 `'session-only' | 'config'`；Mock fallback 保留。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(353) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 6.2.1: Execution Policy Vertical Slice
 
@@ -797,7 +804,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `providerModelSettings` | `ProviderModelSettingsService` | IPC complete | config DB + process-local preview；保留独立 Mock fallback | Task 2.1.1 |
 | `agentCatalog` | `AgentCatalogService` | IPC complete | config DB aggregate；独立 Mock fallback | Task 2.2.1 |
 | `delegation` | `DelegationService` | IPC complete | config-backed validation/receipt simulation；混源 fail-closed | Task 2.2.1 |
-| `stageWorkflow` | `StageWorkflowService` | Mock-only | provider + skill stores | Task 6.1.1 |
+| `stageWorkflow` | `StageWorkflowService` | IPC complete | config DB per-workspace aggregate + model/skill reference 校验；保留独立 Mock fallback | Task 6.1.1 |
 | `executionPolicy` | `ExecutionPolicyService` | Mock-only | shared execution coordination | Task 6.2.1 |
 | `messageBus` | `MessageBusService` | Mock-only | shared execution coordination | Task 6.3.1 |
 | `todo` | `TodoService` | Mock-only | shared execution coordination | Task 6.3.1 |
@@ -863,4 +870,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1、5.1.1、5.2.1、5.3.1、5.4.1 和 5.5.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git) 与 Phase 5 (Chat Runtime) 全部完成。下一个实施任务是 **Task 6.1.1 Stage Workflow Vertical Slice**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 5.5.1（Phase 0-5）以及 Task 6.1.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git) 与 Phase 5 (Chat Runtime) 全部完成。下一个实施任务是 **Task 6.2.1 Execution Policy Vertical Slice**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
