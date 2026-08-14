@@ -58,7 +58,10 @@ export const CLAW_HUB_MAX_ENTRIES = 100;
 export const CLAW_HUB_MAX_TAGS = 12;
 export const CLAW_HUB_MAX_VERSIONS = 20;
 
-export interface ClawHubCapabilities {
+/**
+ * Mock 场景能力投影：fixture 目录、会话内状态、全部安装/冲突语义模拟。
+ */
+export interface MockClawHubCapabilities {
   adapter: 'mock-scenario';
   catalog: 'fixture';
   detail: 'fixture';
@@ -73,6 +76,31 @@ export interface ClawHubCapabilities {
   pagination: 'bounded-complete';
   scope: 'application';
 }
+
+/**
+ * Tauri 真实路由的能力投影（Task 8.3.1）：config DB 持久化目录缓存、
+ * fixture 详情、模拟安装/更新/冲突处理，mutation 同步到 canonical
+ * SkillLibrary（config DB + 应用自有目录）。与 Rust
+ * `claw_hub::store::capabilities()` 一致，由 `TauriClawHubService.getCapabilities()`
+ * 同步返回。网络、文件系统与包执行保持禁用。
+ */
+export interface TauriClawHubCapabilities {
+  adapter: 'tauri';
+  catalog: 'config';
+  detail: 'fixture';
+  installation: 'simulated';
+  update: 'simulated';
+  conflictResolution: 'simulated';
+  librarySync: 'canonical-skill-library';
+  persistence: 'config';
+  networkAccess: 'disabled';
+  filesystemAccess: 'disabled';
+  packageExecution: 'disabled';
+  pagination: 'bounded-complete';
+  scope: 'application';
+}
+
+export type ClawHubCapabilities = MockClawHubCapabilities | TauriClawHubCapabilities;
 
 export interface ClawHubCatalogEntry {
   id: string;
@@ -179,7 +207,7 @@ export const CLAW_HUB_CONFLICT_POLICY_OPTIONS: readonly ClawHubOption<ClawHubCon
   { value: 'overwrite', label: '确认后覆盖' },
 ];
 
-export const clawHubCapabilities: ClawHubCapabilities = {
+export const clawHubCapabilities: MockClawHubCapabilities = {
   adapter: 'mock-scenario',
   catalog: 'fixture',
   detail: 'fixture',
@@ -194,6 +222,47 @@ export const clawHubCapabilities: ClawHubCapabilities = {
   pagination: 'bounded-complete',
   scope: 'application',
 };
+
+export const clawHubTauriCapabilities: TauriClawHubCapabilities = {
+  adapter: 'tauri',
+  catalog: 'config',
+  detail: 'fixture',
+  installation: 'simulated',
+  update: 'simulated',
+  conflictResolution: 'simulated',
+  librarySync: 'canonical-skill-library',
+  persistence: 'config',
+  networkAccess: 'disabled',
+  filesystemAccess: 'disabled',
+  packageExecution: 'disabled',
+  pagination: 'bounded-complete',
+  scope: 'application',
+};
+
+/**
+ * 受支持的能力组合白名单：校验按“完整组合”进行，混搭字段（例如 Tauri
+ * adapter 配 fixture catalog）不属于任何已实现的实现方式，必须被拒绝。
+ */
+export const CLAW_HUB_SUPPORTED_CAPABILITIES = [
+  clawHubCapabilities,
+  clawHubTauriCapabilities,
+] as const satisfies readonly ClawHubCapabilities[];
+
+export const CLAW_HUB_CAPABILITY_FIELDS = [
+  'adapter',
+  'catalog',
+  'detail',
+  'installation',
+  'update',
+  'conflictResolution',
+  'librarySync',
+  'persistence',
+  'networkAccess',
+  'filesystemAccess',
+  'packageExecution',
+  'pagination',
+  'scope',
+] as const satisfies readonly (keyof ClawHubCapabilities)[];
 
 export function createClawHubBrowseInput(query: string, sort: ClawHubSort): ClawHubBrowseInput {
   const input: ClawHubBrowseInput = { query: query.trim(), sort };
@@ -822,20 +891,17 @@ function enumValidationError<T extends readonly string[]>(
 }
 
 function capabilitiesEqual(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  return value.adapter === clawHubCapabilities.adapter
-    && value.catalog === clawHubCapabilities.catalog
-    && value.detail === clawHubCapabilities.detail
-    && value.installation === clawHubCapabilities.installation
-    && value.update === clawHubCapabilities.update
-    && value.conflictResolution === clawHubCapabilities.conflictResolution
-    && value.librarySync === clawHubCapabilities.librarySync
-    && value.persistence === clawHubCapabilities.persistence
-    && value.networkAccess === clawHubCapabilities.networkAccess
-    && value.filesystemAccess === clawHubCapabilities.filesystemAccess
-    && value.packageExecution === clawHubCapabilities.packageExecution
-    && value.pagination === clawHubCapabilities.pagination
-    && value.scope === clawHubCapabilities.scope;
+  return clawHubCapabilitiesMatch(value) !== null;
+}
+
+/**
+ * 返回与载荷完全一致的受支持能力组合；没有任何组合完全匹配时返回 null。
+ */
+export function clawHubCapabilitiesMatch(value: unknown): ClawHubCapabilities | null {
+  if (!isRecord(value)) return null;
+  return CLAW_HUB_SUPPORTED_CAPABILITIES.find((candidate) => (
+    CLAW_HUB_CAPABILITY_FIELDS.every((field) => value[field] === candidate[field])
+  )) ?? null;
 }
 
 function canonicalText(value: unknown, maximumLength: number): value is string {

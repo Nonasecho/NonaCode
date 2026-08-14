@@ -38,6 +38,9 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
     : state.selectedEntry;
   const operation = selected ? state.targetOperations[selected.id] ?? null : null;
   const operationPending = Object.values(state.targetOperations).some((item) => item.pendingAction);
+  const capabilities = state.result?.capabilities ?? null;
+  const adapterLabel = capabilities?.adapter === 'tauri' ? '本地后端' : 'Mock';
+  const persistenceLabel = capabilities?.persistence === 'config' ? '已持久化' : '会话内';
 
   const handleCatalogKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -74,8 +77,8 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Store size={19} className="shrink-0 text-emerald-600" aria-hidden="true" />
               <h1 className="text-[18px] font-semibold text-slate-900">ClawHub</h1>
-              <StatusChip tone="emerald">Mock</StatusChip>
-              <StatusChip tone="slate">会话内</StatusChip>
+              <StatusChip tone="emerald">{adapterLabel}</StatusChip>
+              <StatusChip tone="slate">{persistenceLabel}</StatusChip>
               <StatusChip tone="amber">无网络与包执行</StatusChip>
             </div>
           </div>

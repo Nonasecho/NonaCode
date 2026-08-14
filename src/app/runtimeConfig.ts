@@ -48,6 +48,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'cronRuns',
   'mcpHub',
   'mcpServer',
+  'clawHub',
   'fileTree',
   'workspaceDocument',
   'scm',
@@ -92,6 +93,7 @@ export interface RuntimeConfig {
     cronRuns: DataSource;
     mcpHub: DataSource;
     mcpServer: DataSource;
+    clawHub: DataSource;
     fileTree: DataSource;
     workspaceDocument: DataSource;
     scm: DataSource;
@@ -189,6 +191,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       cronRuns: featureSource('cronRuns'),
       mcpHub: featureSource('mcpHub'),
       mcpServer: featureSource('mcpServer'),
+      clawHub: featureSource('clawHub'),
       fileTree: featureSource('fileTree'),
       workspaceDocument: featureSource('workspaceDocument'),
       scm: featureSource('scm'),

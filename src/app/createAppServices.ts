@@ -92,6 +92,7 @@ import { TauriMcpServerService } from '../services/TauriMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { TauriSkillLibraryService } from '../services/TauriSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
+import { TauriClawHubService } from '../services/TauriClawHubService';
 import { MockMemoryBrowserService } from '../services/MockMemoryBrowserService';
 import { TauriMemoryBrowserService } from '../services/TauriMemoryBrowserService';
 import { MockMemoryMutationService } from '../services/MockMemoryMutationService';
@@ -319,7 +320,11 @@ export function createAppServices(
   const skillLibraryService: SkillLibraryService = isMock(config.features.skillLibrary)
     ? new MockSkillLibraryService(runtime, skillLibraryStore, mockStageWorkflowStore)
     : new TauriSkillLibraryService();
-  const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
+  // ClawHub 独立路由：真实后端把 mutation 同步到 canonical SkillLibrary
+  //（config DB + 应用自有目录），Mock 路由继续消费共享 Mock store。
+  const clawHubService: ClawHubService = isMock(config.features.clawHub)
+    ? new MockClawHubService(runtime, skillLibraryStore)
+    : new TauriClawHubService();
   const memoryBrowserService: MemoryBrowserService = isMock(config.features.memoryBrowser)
     ? new MockMemoryBrowserService(runtime, memoryStore)
     : new TauriMemoryBrowserService();

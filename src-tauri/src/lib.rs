@@ -5,10 +5,11 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, conversation,
-    cron_run, cron_task, execution_coordination, execution_policy, health_check, history_search,
-    keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer, provider_model_settings, scm,
-    skill_library, stage_workflow, transcript, workspace, workspace_files,
+    agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, claw_hub,
+    conversation, cron_run, cron_task, execution_coordination, execution_policy, health_check,
+    history_search, keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer,
+    provider_model_settings, scm, skill_library, stage_workflow, transcript, workspace,
+    workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -17,6 +18,7 @@ use services::{
     chat_context::ChatContextStore,
     chat_streaming::ChatStreamingStore,
     chat_turn_queue::ChatTurnQueueStore,
+    claw_hub::store::ClawHubStore,
     conversation::store::ConversationCatalogStore,
     cron_run::store::CronRunStore,
     cron_task::store::CronTaskStore,
@@ -71,6 +73,7 @@ pub struct AppState {
     pub chat_turn_queue_store: ChatTurnQueueStore,
     pub chat_streaming_store: ChatStreamingStore,
     pub chat_context_store: ChatContextStore,
+    pub claw_hub_store: ClawHubStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -117,6 +120,7 @@ pub fn run() {
     let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
     let chat_streaming_store = ChatStreamingStore::new(supervisor.clone());
     let chat_context_store = ChatContextStore::new(supervisor.clone());
+    let claw_hub_store = ClawHubStore::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -146,6 +150,7 @@ pub fn run() {
             chat_turn_queue_store,
             chat_streaming_store,
             chat_context_store,
+            claw_hub_store,
             workspace_guard: Mutex::new(()),
             supervisor,
         })
@@ -272,6 +277,10 @@ pub fn run() {
             chat_turn_queue::chat_turn_queue_claim_next,
             chat_turn_queue::chat_turn_queue_complete,
             chat_turn_queue::chat_turn_queue_block,
+            claw_hub::claw_hub_get_capabilities,
+            claw_hub::claw_hub_browse,
+            claw_hub::claw_hub_load_detail,
+            claw_hub::claw_hub_mutate,
             chat_context::chat_context_get_scope_state,
             chat_context::chat_context_compact,
             chat_context::chat_context_follow_scope

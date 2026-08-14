@@ -203,6 +203,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/014_cron_run_history.sql")),
         M::up(include_str!("config/015_mcp_hub_catalog.sql")),
         M::up(include_str!("config/016_mcp_server_catalog.sql")),
+        M::up(include_str!("config/017_clawhub_catalog.sql")),
     ])
 }
 
@@ -733,7 +734,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -830,6 +831,17 @@ mod tests {
         assert_eq!(stream_kind, "streamable-http");
         assert_eq!(stream_url, "https://knowledge-stream.invalid/mcp");
         assert_eq!(stream_lifecycle, "running");
+        assert!(table_exists(&conn, "clawhub_catalog_state"));
+        assert!(table_exists(&conn, "clawhub_catalog_entry"));
+        assert!(table_exists(&conn, "clawhub_detail_content"));
+        // The ClawHub catalog is lazily seeded by the store, so the schema
+        // test only asserts the tables exist and the state starts empty.
+        let clawhub_state_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM clawhub_catalog_state", [], |row| {
+                row.get(0)
+            })
+            .expect("count ClawHub catalog state");
+        assert_eq!(clawhub_state_count, 0);
         assert!(column_exists(&conn, "cron_task", "kind"));
         assert!(column_exists(&conn, "cron_task", "headers_json"));
         assert!(column_exists(&conn, "cron_run", "trigger"));
@@ -1007,7 +1019,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1119,7 +1131,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1174,7 +1186,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1232,7 +1244,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1314,7 +1326,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1398,7 +1410,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1493,7 +1505,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1590,7 +1602,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1672,6 +1684,117 @@ mod tests {
                     'disabled', 'untested', '2026-08-15T00:00:00.000Z',
                     '2026-08-15T00:00:00.000Z', NULL, NULL, NULL, NULL, NULL, NULL
                  )",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn config_v16_fixture_upgrades_to_v17_adding_clawhub_catalog() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 16)
+            .expect("create config v16 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v16', 'Workspace v16', 'fixture-v16', 'fixture-v16-key',
+                       'managed', '2026-08-15T00:00:00Z', '2026-08-15T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v16 workspace");
+        conn.execute(
+            "UPDATE mcp_server_catalog_state SET catalog_revision = 3 WHERE singleton_id = 1",
+            [],
+        )
+        .expect("customize config v16 MCP Server catalog revision");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v16 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 17);
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v16 workspace");
+        assert_eq!(workspace_count, 1);
+        let server_revision: i64 = conn
+            .query_row(
+                "SELECT catalog_revision FROM mcp_server_catalog_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read preserved MCP Server catalog revision");
+        assert_eq!(server_revision, 3);
+        // The ClawHub catalog schema exists after the upgrade; the store seeds
+        // the fixture lazily, so the state table starts empty here.
+        for table in [
+            "clawhub_catalog_state",
+            "clawhub_catalog_entry",
+            "clawhub_detail_content",
+        ] {
+            assert!(
+                table_exists(&conn, table),
+                "expected ClawHub table {table} to exist"
+            );
+        }
+        let state_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM clawhub_catalog_state", [], |row| {
+                row.get(0)
+            })
+            .expect("count ClawHub catalog state");
+        assert_eq!(state_count, 0);
+        // The schema is writable with a representative row and enforces the
+        // id grammar and detail ownership.
+        conn.execute(
+            "INSERT INTO clawhub_catalog_state (singleton_id, catalog_revision) VALUES (1, 1)",
+            [],
+        )
+        .expect("ClawHub catalog state is writable after upgrade");
+        conn.execute(
+            "INSERT INTO clawhub_catalog_entry (
+                id, sort_order, slug, name, publisher, summary, tags_json,
+                versions_json, latest_version, updated_at, downloads
+             ) VALUES (
+                'after-upgrade', 10, 'after-upgrade', 'After Upgrade', 'Fixture Co',
+                'A representative ClawHub entry.', '[\"fixture\"]', '[\"1.0.0\"]',
+                '1.0.0', '2026-08-15T00:00:00.000Z', 0
+             )",
+            [],
+        )
+        .expect("ClawHub catalog entry is writable after upgrade");
+        conn.execute(
+            "INSERT INTO clawhub_detail_content (entry_id, description, markdown)
+             VALUES ('after-upgrade', 'A representative description.', '# After Upgrade')",
+            [],
+        )
+        .expect("ClawHub detail content is writable after upgrade");
+        assert!(conn
+            .execute(
+                "INSERT INTO clawhub_catalog_entry (
+                    id, sort_order, slug, name, publisher, summary, tags_json,
+                    versions_json, latest_version, updated_at, downloads
+                 ) VALUES (
+                    'Broken ID', 20, 'broken', 'Broken', 'Fixture Co',
+                    'An invalid id row.', '[\"fixture\"]', '[\"1.0.0\"]',
+                    '1.0.0', '2026-08-15T00:00:00.000Z', 0
+                 )",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "INSERT INTO clawhub_detail_content (entry_id, description, markdown)
+                 VALUES ('missing-entry', 'A dangling detail.', '# Missing')",
                 [],
             )
             .is_err());

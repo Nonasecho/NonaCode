@@ -251,6 +251,43 @@ pub struct SkillLibraryDeleteResult {
     pub removed_skill_revision: i64,
 }
 
+/// Registry mutation request shared with ClawHub (Task 8.3.1). Mirrors
+/// `SkillLibraryRegistryMutationRequest` in src/mocks/MockSkillLibraryStore.ts:
+/// `install` carries a generated Skill ID while `update`/`replace` carry the
+/// installed target identity and expected revision.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryRegistryMutationRequest {
+    pub action: String,
+    pub expected_catalog_revision: i64,
+    pub skill_id: Option<String>,
+    pub expected_skill_revision: Option<i64>,
+    pub generated_skill_id: Option<String>,
+    pub candidate: SkillLibraryRegistryCandidate,
+}
+
+/// ClawHub-authored Skill candidate. Mirrors
+/// `SkillLibraryRegistryCandidate` in src/mocks/MockSkillLibraryStore.ts; the
+/// Markdown is always present because ClawHub detail content is required.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryRegistryCandidate {
+    pub name: String,
+    pub description: String,
+    pub version: String,
+    pub tags: Vec<String>,
+    pub markdown: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillLibraryRegistryMutationResult {
+    pub action: String,
+    pub catalog_revision: i64,
+    pub skill: SkillLibraryItem,
+    pub preview: SkillLibraryPreview,
+}
+
 #[derive(Debug, Clone)]
 struct ScannedSkill {
     id: String,
@@ -874,6 +911,213 @@ impl SkillLibraryStore {
         }
     }
 
+    /// ClawHub registry mutation (Task 8.3.1). Installs a new ClawHub Skill,
+    /// updates an existing ClawHub Skill, or replaces a same-named non-ClawHub
+    /// Skill with a ClawHub copy. Mirrors
+    /// `MockSkillLibraryStore.beginRegistryMutation`/`completeRegistryMutation`
+    /// against the real filesystem catalog + config state:
+    ///
+    /// - `install` publishes a new `skills/<generated-id>/SKILL.md` (catalog
+    ///   revision bumps on membership change), the new Skill is `clawhub` /
+    ///   `user-controlled` / disabled.
+    /// - `update` rewrites the manifest of an existing `clawhub` Skill in place
+    ///   (entry revision bumps, catalog revision stays).
+    /// - `replace` rewrites the manifest of a same-named non-ClawHub Skill and
+    ///   flips its stored source to `clawhub`, disables it, and resets
+    ///   `installedAt` (entry revision bumps, catalog revision stays).
+    ///
+    /// Writes are staged and atomically published; every failure path removes
+    /// the published directory (install) or restores the previous manifest
+    /// (update/replace) so no half-published Skill is observable.
+    pub fn registry_mutation(
+        &self,
+        db: &AppDatabase,
+        request: SkillLibraryRegistryMutationRequest,
+    ) -> Result<SkillLibraryRegistryMutationResult> {
+        validate_registry_request(&request)?;
+        let _catalog_guard = self.lock_catalog()?;
+        let now = now_iso();
+        match request.action.as_str() {
+            "install" => self.registry_install(db, &request, &now),
+            "update" => self.registry_update(db, &request, &now, false),
+            "replace" => self.registry_update(db, &request, &now, true),
+            _ => validation("action"),
+        }
+    }
+
+    fn registry_install(
+        &self,
+        db: &AppDatabase,
+        request: &SkillLibraryRegistryMutationRequest,
+        now: &str,
+    ) -> Result<SkillLibraryRegistryMutationResult> {
+        let generated_skill_id = request.generated_skill_id.clone().ok_or_else(|| {
+            ServiceError::validation("skillId", "ClawHub install requires a generated Skill ID")
+        })?;
+        if validate_skill_id(&generated_skill_id).is_err() {
+            return validation("skillId");
+        }
+        let canonical_root = self.canonical_skill_root()?;
+        let destination = canonical_root.join(&generated_skill_id);
+        let initial = self.reconcile_current(db, "registry install preflight")?;
+        check_registry_install_preconditions(&initial, request, &generated_skill_id)?;
+        let manifest_bytes = render_registry_manifest(request)?;
+        let staging = self.create_staging_directory(&canonical_root, "skill-registry")?;
+        let mut published = false;
+        let result = (|| -> Result<SkillLibraryRegistryMutationResult> {
+            write_new_manifest(&staging, &manifest_bytes)?;
+            let current = self.reconcile_current(db, "registry install publish preflight")?;
+            check_registry_install_preconditions(&current, request, &generated_skill_id)?;
+            ensure_child_absent(&destination, "skillId")?;
+            self.publish_staged_directory(&canonical_root, &staging, &destination)?;
+            published = true;
+
+            let snapshot = db.with_config_mut(|connection| {
+                let transaction = connection
+                    .transaction()
+                    .context("start ClawHub registry install reconciliation")?;
+                let scanned = self.scan()?;
+                let mut reconciled = reconcile(&transaction, &scanned, now)?;
+                // Re-validate the name graph immediately before commit so a
+                // same-named Skill published concurrently is never shadowed.
+                if reconciled.projected.iter().any(|entry| {
+                    entry.item.id != generated_skill_id
+                        && normalize_name(&entry.item.name)
+                            == normalize_name(request.candidate.name.as_str())
+                }) {
+                    return validation("skillId");
+                }
+                let stored = reconciled
+                    .entries
+                    .get_mut(&generated_skill_id)
+                    .ok_or_else(|| {
+                        ServiceError::not_found("skill", "ClawHub Skill state is missing")
+                    })?;
+                stored.source = "clawhub".to_owned();
+                persist_entry(&transaction, &generated_skill_id, stored)?;
+                reconciled.projected = project_entries(&scanned, &reconciled.entries);
+                let skill = find_projected(&reconciled.projected, &generated_skill_id)?
+                    .item
+                    .clone();
+                transaction
+                    .commit()
+                    .context("commit ClawHub registry install reconciliation")?;
+                Ok::<_, anyhow::Error>(SkillLibraryRegistryMutationResult {
+                    action: "install".to_owned(),
+                    catalog_revision: reconciled.catalog_revision,
+                    preview: SkillLibraryPreview {
+                        skill_id: skill.id.clone(),
+                        skill_revision: skill.revision,
+                        name: skill.name.clone(),
+                        description: skill.description.clone(),
+                        version: skill.version.clone(),
+                        markdown: Some(request.candidate.markdown.clone()),
+                    },
+                    skill,
+                })
+            })?;
+            Ok(snapshot)
+        })();
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                if published {
+                    self.cleanup_owned_directory(
+                        &canonical_root,
+                        &destination,
+                        "registry-install-compensation",
+                    );
+                } else {
+                    self.cleanup_owned_directory(
+                        &canonical_root,
+                        &staging,
+                        "registry-install-staging",
+                    );
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn registry_update(
+        &self,
+        db: &AppDatabase,
+        request: &SkillLibraryRegistryMutationRequest,
+        now: &str,
+        replacing: bool,
+    ) -> Result<SkillLibraryRegistryMutationResult> {
+        let skill_id = request.skill_id.clone().ok_or_else(|| {
+            ServiceError::validation("skillId", "ClawHub mutation requires a target Skill ID")
+        })?;
+        if validate_skill_id(&skill_id).is_err() {
+            return validation("skillId");
+        }
+        let canonical_root = self.canonical_skill_root()?;
+        let directory = self.owned_skill_directory(&canonical_root, &skill_id)?;
+        let previous_manifest = self.read_owned_manifest(&canonical_root, &skill_id)?;
+        let current = self.reconcile_current(db, "registry mutation preflight")?;
+        check_registry_update_preconditions(&current, request, &skill_id, replacing)?;
+        let manifest_bytes = render_registry_manifest(request)?;
+        let manifest_path = directory.join(SKILL_MANIFEST_FILE);
+        let staging = directory.join(format!(
+            ".manifest-{}",
+            self.next_mutation_id.fetch_add(1, Ordering::Relaxed)
+        ));
+        write_new_file(&staging, &manifest_bytes).context("stage ClawHub registry manifest")?;
+        let published =
+            fs::rename(&staging, &manifest_path).context("publish ClawHub registry manifest");
+        if let Err(error) = published {
+            let _ = fs::remove_file(&staging);
+            return Err(error);
+        }
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start ClawHub registry mutation reconciliation")?;
+            if read_catalog_revision(&transaction)? != request.expected_catalog_revision {
+                return validation("expectedCatalogRevision");
+            }
+            let scanned = self.scan()?;
+            let mut reconciled = reconcile(&transaction, &scanned, now)?;
+            let stored = reconciled.entries.get_mut(&skill_id).ok_or_else(|| {
+                ServiceError::not_found("skill", "ClawHub Skill state is missing")
+            })?;
+            stored.source = "clawhub".to_owned();
+            if replacing {
+                stored.enabled = false;
+                stored.installed_at = now.to_owned();
+            }
+            persist_entry(&transaction, &skill_id, stored)?;
+            reconciled.projected = project_entries(&scanned, &reconciled.entries);
+            let skill = find_projected(&reconciled.projected, &skill_id)?
+                .item
+                .clone();
+            transaction
+                .commit()
+                .context("commit ClawHub registry mutation reconciliation")?;
+            Ok::<_, anyhow::Error>(SkillLibraryRegistryMutationResult {
+                action: request.action.clone(),
+                catalog_revision: reconciled.catalog_revision,
+                preview: SkillLibraryPreview {
+                    skill_id: skill.id.clone(),
+                    skill_revision: skill.revision,
+                    name: skill.name.clone(),
+                    description: skill.description.clone(),
+                    version: skill.version.clone(),
+                    markdown: Some(request.candidate.markdown.clone()),
+                },
+                skill,
+            })
+        });
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                let _ = replace_manifest_bytes(&directory, &previous_manifest);
+                Err(error)
+            }
+        }
+    }
+
     fn lock_catalog(&self) -> Result<MutexGuard<'_, ()>> {
         self.mutation_guard.lock().map_err(|_| {
             ServiceError::conflict(
@@ -1465,6 +1709,184 @@ fn check_import_preconditions(
     Ok(())
 }
 
+/// Validates the closed registry-mutation shape (Task 8.3.1), mirroring
+/// `MockSkillLibraryStore.assertRegistryRequest`.
+fn validate_registry_request(request: &SkillLibraryRegistryMutationRequest) -> Result<()> {
+    if !matches!(request.action.as_str(), "install" | "update" | "replace") {
+        return validation("action");
+    }
+    if request.expected_catalog_revision < 1 {
+        return validation("expectedCatalogRevision");
+    }
+    let target_shape_valid = if request.action == "install" {
+        request.skill_id.is_none()
+            && request.expected_skill_revision.is_none()
+            && request
+                .generated_skill_id
+                .as_ref()
+                .is_some_and(|id| validate_skill_id(id).is_ok())
+    } else {
+        request
+            .skill_id
+            .as_ref()
+            .is_some_and(|id| validate_skill_id(id).is_ok())
+            && request
+                .expected_skill_revision
+                .is_some_and(|revision| revision >= 1)
+            && request.generated_skill_id.is_none()
+    };
+    if !target_shape_valid {
+        return validation("skillId");
+    }
+    validate_registry_candidate(&request.candidate)
+}
+
+/// Validates the ClawHub-authored candidate bounds (Task 8.3.1), mirroring
+/// `MockSkillLibraryStore.assertRegistryCandidate` plus the manifest bounds
+/// used by `validate_create_input`.
+fn validate_registry_candidate(candidate: &SkillLibraryRegistryCandidate) -> Result<()> {
+    validate_frontmatter_scalar(&candidate.name, MAX_NAME_LENGTH, "name")?;
+    validate_frontmatter_scalar(
+        &candidate.description,
+        MAX_DESCRIPTION_LENGTH,
+        "description",
+    )?;
+    validate_frontmatter_scalar(&candidate.version, MAX_VERSION_LENGTH, "version")?;
+    if !is_semantic_version(&candidate.version) {
+        return validation("version");
+    }
+    if candidate.tags.is_empty() || candidate.tags.len() > MAX_TAGS {
+        return validation("tags");
+    }
+    let mut normalized_tags = HashSet::new();
+    for tag in &candidate.tags {
+        validate_frontmatter_scalar(tag, MAX_TAG_LENGTH, "tags")?;
+        if tag.contains(',') || !normalized_tags.insert(normalize_name(tag)) {
+            return validation("tags");
+        }
+    }
+    if utf16_len(&candidate.markdown) < 24
+        || utf16_len(&candidate.markdown) > MAX_MANIFEST_BYTES as usize
+        || candidate.markdown != candidate.markdown.trim()
+        || candidate.markdown.contains('\0')
+    {
+        return validation("markdown");
+    }
+    Ok(())
+}
+
+fn check_registry_install_preconditions(
+    catalog: &ReconciledCatalog,
+    request: &SkillLibraryRegistryMutationRequest,
+    generated_skill_id: &str,
+) -> Result<()> {
+    if catalog.catalog_revision != request.expected_catalog_revision {
+        return validation("expectedCatalogRevision");
+    }
+    if catalog.projected.len() >= MAX_SKILLS {
+        return validation("catalog");
+    }
+    let normalized_name = normalize_name(&request.candidate.name);
+    if catalog.projected.iter().any(|entry| {
+        entry.item.id == generated_skill_id || normalize_name(&entry.item.name) == normalized_name
+    }) {
+        return validation("skillId");
+    }
+    Ok(())
+}
+
+fn check_registry_update_preconditions(
+    catalog: &ReconciledCatalog,
+    request: &SkillLibraryRegistryMutationRequest,
+    skill_id: &str,
+    replacing: bool,
+) -> Result<()> {
+    if catalog.catalog_revision != request.expected_catalog_revision {
+        return validation("expectedCatalogRevision");
+    }
+    let target = find_projected(&catalog.projected, skill_id)?.clone();
+    if target.item.revision != request.expected_skill_revision.unwrap_or(0) {
+        return validation("expectedSkillRevision");
+    }
+    if target.item.enablement_policy == "always-on" && replacing {
+        return validation("skillId");
+    }
+    if normalize_name(&target.item.name) != normalize_name(&request.candidate.name) {
+        return validation("candidate");
+    }
+    if !replacing && target.item.source != "clawhub" {
+        return validation("skillId");
+    }
+    if replacing && target.item.source == "clawhub" {
+        return validation("skillId");
+    }
+    Ok(())
+}
+
+/// Renders the canonical `SKILL.md` for a ClawHub registry candidate, mirroring
+/// `render_canonical_manifest` for authored skills.
+fn render_registry_manifest(request: &SkillLibraryRegistryMutationRequest) -> Result<Vec<u8>> {
+    let mut manifest = String::with_capacity(request.candidate.markdown.len() + 256);
+    manifest.push_str("---\nname: \"");
+    manifest.push_str(&request.candidate.name);
+    manifest.push_str("\"\ndescription: \"");
+    manifest.push_str(&request.candidate.description);
+    manifest.push_str("\"\nversion: \"");
+    manifest.push_str(&request.candidate.version);
+    manifest.push_str("\"\ntags: [");
+    for (index, tag) in request.candidate.tags.iter().enumerate() {
+        if index > 0 {
+            manifest.push_str(", ");
+        }
+        manifest.push('"');
+        manifest.push_str(tag);
+        manifest.push('"');
+    }
+    manifest.push_str("]\nenabled-by-default: false\n---\n");
+    manifest.push_str(&request.candidate.markdown);
+    if manifest.len() as u64 > MAX_MANIFEST_BYTES || parse_manifest(&manifest).is_none() {
+        return validation("manifest");
+    }
+    Ok(manifest.into_bytes())
+}
+
+/// Writes a new file with `create_new` semantics at an explicit path (used for
+/// staged registry manifests inside an owned Skill directory).
+fn write_new_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    if bytes.is_empty() || bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return validation("manifest");
+    }
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .context("create staged registry manifest")?;
+    file.write_all(bytes)
+        .context("write staged registry manifest")?;
+    file.sync_all().context("sync staged registry manifest")?;
+    Ok(())
+}
+
+/// Best-effort restore of a previous manifest after a failed update/replace.
+fn replace_manifest_bytes(directory: &Path, bytes: &[u8]) -> Result<()> {
+    let manifest_path = directory.join(SKILL_MANIFEST_FILE);
+    if bytes.is_empty() || bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return validation("manifest");
+    }
+    let staging = manifest_path.with_extension("restore");
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .open(&staging)
+        .context("create registry manifest restore staging")?;
+    file.write_all(bytes)
+        .context("write registry manifest restore staging")?;
+    file.sync_all()
+        .context("sync registry manifest restore staging")?;
+    drop(file);
+    fs::rename(&staging, &manifest_path).context("restore previous registry manifest")
+}
+
 fn reconcile(
     transaction: &Transaction<'_>,
     scanned: &[ScannedSkill],
@@ -1576,6 +1998,16 @@ fn reconcile(
         entries,
         projected,
     })
+}
+
+fn read_catalog_revision(transaction: &Transaction<'_>) -> Result<i64> {
+    transaction
+        .query_row(
+            "SELECT catalog_revision FROM skill_library_state WHERE singleton_id = 1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .context("query Skill catalog revision")
 }
 
 fn load_entries(transaction: &Transaction<'_>) -> Result<BTreeMap<String, StoredEntry>> {
@@ -1971,6 +2403,7 @@ fn tauri_capabilities() -> SkillLibraryCapabilities {
 fn source_str(source: &str) -> &'static str {
     match source {
         "imported" => "imported",
+        "clawhub" => "clawhub",
         _ => "local",
     }
 }
@@ -3262,7 +3695,7 @@ mod tests {
             assert_bounded(&item.description, 600);
             assert_bounded(&item.version, 48);
             assert!(
-                matches!(item.source, "local" | "imported"),
+                matches!(item.source, "local" | "imported" | "clawhub"),
                 "unexpected source {}",
                 item.source
             );
@@ -4021,6 +4454,328 @@ mod tests {
             "expectedCatalogRevision",
         );
         assert!(!fixture.skills_dir().join("stale-import").exists());
+        Ok(())
+    }
+
+    fn registry_candidate(name: &str, version: &str) -> super::SkillLibraryRegistryCandidate {
+        super::SkillLibraryRegistryCandidate {
+            name: name.to_owned(),
+            description: "A ClawHub-authored Skill candidate for deterministic tests.".to_owned(),
+            version: version.to_owned(),
+            tags: vec!["clawhub".to_owned()],
+            markdown: "# ClawHub Candidate\n\nDeterministic bounded instructions for the registry mutation tests.".to_owned(),
+        }
+    }
+
+    fn registry_install_request(
+        catalog_revision: i64,
+        generated_id: &str,
+        name: &str,
+        version: &str,
+    ) -> super::SkillLibraryRegistryMutationRequest {
+        super::SkillLibraryRegistryMutationRequest {
+            action: "install".to_owned(),
+            expected_catalog_revision: catalog_revision,
+            skill_id: None,
+            expected_skill_revision: None,
+            generated_skill_id: Some(generated_id.to_owned()),
+            candidate: registry_candidate(name, version),
+        }
+    }
+
+    fn registry_update_request(
+        action: &str,
+        catalog_revision: i64,
+        skill_id: &str,
+        skill_revision: i64,
+        name: &str,
+        version: &str,
+    ) -> super::SkillLibraryRegistryMutationRequest {
+        super::SkillLibraryRegistryMutationRequest {
+            action: action.to_owned(),
+            expected_catalog_revision: catalog_revision,
+            skill_id: Some(skill_id.to_owned()),
+            expected_skill_revision: Some(skill_revision),
+            generated_skill_id: None,
+            candidate: registry_candidate(name, version),
+        }
+    }
+
+    #[test]
+    fn registry_install_publishes_a_disabled_clawhub_skill() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let initial = fixture.load()?;
+        assert_eq!(initial.catalog_revision, 1);
+
+        let installed = fixture.store.registry_mutation(
+            &fixture.db,
+            registry_install_request(1, "clawhub-test-skill", "Context Lens", "1.4.0"),
+        )?;
+        assert_eq!(installed.action, "install");
+        assert_eq!(installed.catalog_revision, 2);
+        assert_eq!(installed.skill.source, "clawhub");
+        assert_eq!(installed.skill.enablement_policy, "user-controlled");
+        assert!(!installed.skill.enabled);
+        assert_eq!(installed.skill.health, "ready");
+        assert_eq!(installed.skill.version, "1.4.0");
+        assert_eq!(installed.skill.revision, 1);
+        assert_eq!(installed.preview.skill_id, installed.skill.id);
+        assert_eq!(
+            installed.preview.markdown.as_deref(),
+            Some("# ClawHub Candidate\n\nDeterministic bounded instructions for the registry mutation tests.")
+        );
+
+        let snapshot = fixture.load()?;
+        assert_eq!(snapshot.catalog_revision, 2);
+        let skill = skill(&snapshot, "clawhub-test-skill");
+        assert_eq!(skill.source, "clawhub");
+        assert!(!skill.enabled);
+        assert_eq!(skill.version, "1.4.0");
+        // The published manifest is readable and valid on disk.
+        let preview = fixture.load_preview("clawhub-test-skill", 1)?;
+        assert_eq!(preview.name, "Context Lens");
+        assert!(preview.markdown.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn registry_update_advances_an_installed_clawhub_skill() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let installed = fixture.store.registry_mutation(
+            &fixture.db,
+            registry_install_request(1, "clawhub-update-skill", "Context Lens", "1.2.0"),
+        )?;
+        assert_eq!(installed.catalog_revision, 2);
+
+        let updated = fixture.store.registry_mutation(
+            &fixture.db,
+            registry_update_request(
+                "update",
+                2,
+                "clawhub-update-skill",
+                1,
+                "Context Lens",
+                "1.4.0",
+            ),
+        )?;
+        assert_eq!(updated.action, "update");
+        assert_eq!(
+            updated.catalog_revision, 2,
+            "update must not bump the catalog revision"
+        );
+        assert_eq!(updated.skill.revision, 2);
+        assert_eq!(updated.skill.version, "1.4.0");
+        assert_eq!(updated.skill.source, "clawhub");
+        assert_eq!(updated.skill.health, "ready");
+
+        let snapshot = fixture.load()?;
+        assert_eq!(snapshot.catalog_revision, 2);
+        let skill = skill(&snapshot, "clawhub-update-skill");
+        assert_eq!(skill.revision, 2);
+        assert_eq!(skill.version, "1.4.0");
+        let preview = fixture.load_preview("clawhub-update-skill", 2)?;
+        assert_eq!(preview.version, "1.4.0");
+        Ok(())
+    }
+
+    #[test]
+    fn registry_replace_flips_source_and_disables_a_same_named_skill() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let created = fixture.create_skill(
+            1,
+            "release-notes-local",
+            "Release Notes",
+            "A local Skill that collides with a ClawHub entry name.",
+            "# Release Notes\n\nLocal deterministic instructions for the replace test.",
+        )?;
+        assert_eq!(created.catalog_revision, 2);
+        assert_eq!(created.skill.source, "local");
+
+        let replaced = fixture.store.registry_mutation(
+            &fixture.db,
+            registry_update_request(
+                "replace",
+                2,
+                "release-notes-local",
+                1,
+                "Release Notes",
+                "1.2.0",
+            ),
+        )?;
+        assert_eq!(replaced.action, "replace");
+        assert_eq!(
+            replaced.catalog_revision, 2,
+            "replace must not bump the catalog revision"
+        );
+        assert_eq!(replaced.skill.source, "clawhub");
+        assert!(!replaced.skill.enabled);
+        assert_eq!(replaced.skill.version, "1.2.0");
+        assert_eq!(replaced.skill.revision, 2);
+
+        let snapshot = fixture.load()?;
+        let skill = skill(&snapshot, "release-notes-local");
+        assert_eq!(skill.source, "clawhub");
+        assert!(!skill.enabled);
+        assert_eq!(skill.version, "1.2.0");
+        assert_eq!(skill.health, "ready");
+        Ok(())
+    }
+
+    #[test]
+    fn registry_mutation_rejects_stale_revisions_and_invalid_shapes() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let installed = fixture.store.registry_mutation(
+            &fixture.db,
+            registry_install_request(1, "clawhub-guard-skill", "Context Lens", "1.2.0"),
+        )?;
+
+        // Stale catalog revision on install.
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(
+                    &fixture.db,
+                    registry_install_request(1, "clawhub-second", "Dependency Ledger", "1.3.0"),
+                )
+                .expect_err("install must reject a stale catalog revision"),
+            "expectedCatalogRevision",
+        );
+        assert!(!fixture.skills_dir().join("clawhub-second").exists());
+
+        // Update with a stale skill revision.
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(
+                    &fixture.db,
+                    registry_update_request(
+                        "update",
+                        installed.catalog_revision,
+                        "clawhub-guard-skill",
+                        5,
+                        "Context Lens",
+                        "1.4.0",
+                    ),
+                )
+                .expect_err("update must reject a stale skill revision"),
+            "expectedSkillRevision",
+        );
+
+        // Update a non-ClawHub Skill is refused.
+        let created = fixture.create_skill(
+            installed.catalog_revision,
+            "local-guard",
+            "Local Guard",
+            "A local Skill that must not be updated by ClawHub.",
+            "# Local Guard\n\nLocal instructions must stay local.",
+        )?;
+        let catalog_revision = created.catalog_revision;
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(
+                    &fixture.db,
+                    registry_update_request(
+                        "update",
+                        catalog_revision,
+                        "local-guard",
+                        1,
+                        "Local Guard",
+                        "1.1.0",
+                    ),
+                )
+                .expect_err("update must require a clawhub source"),
+            "skillId",
+        );
+
+        // Replacing an existing ClawHub Skill is refused (must use update).
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(
+                    &fixture.db,
+                    registry_update_request(
+                        "replace",
+                        catalog_revision,
+                        "clawhub-guard-skill",
+                        1,
+                        "Context Lens",
+                        "1.4.0",
+                    ),
+                )
+                .expect_err("replace must refuse an existing clawhub source"),
+            "skillId",
+        );
+
+        // Candidate/name mismatch is refused.
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(
+                    &fixture.db,
+                    registry_update_request(
+                        "update",
+                        catalog_revision,
+                        "clawhub-guard-skill",
+                        1,
+                        "Different Name",
+                        "1.4.0",
+                    ),
+                )
+                .expect_err("update must refuse a name mismatch"),
+            "candidate",
+        );
+
+        // Invalid request shapes are refused before any write.
+        let invalid_action = registry_update_request(
+            "install",
+            1,
+            "clawhub-guard-skill",
+            1,
+            "Context Lens",
+            "1.4.0",
+        );
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(&fixture.db, invalid_action)
+                .expect_err("install requires a generated id shape"),
+            "skillId",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn registry_install_rejects_a_same_named_skill_and_leaves_no_directory() -> Result<()> {
+        // Both the publish preflight and the final transaction re-check the
+        // name graph; a same-named Skill already in the catalog must block the
+        // install before any directory is published.
+        let fixture = Fixture::new()?;
+        let generated = "clawhub-collision";
+        fixture.write_skill(
+            "existing-same-name",
+            "---\nname: Collision Name\ndescription: Same normalized name.\n---\n# Collision\nInstructions.\n",
+        )?;
+        let snapshot = fixture.load()?;
+        assert_validation(
+            fixture
+                .store
+                .registry_mutation(
+                    &fixture.db,
+                    registry_install_request(
+                        snapshot.catalog_revision,
+                        generated,
+                        "Collision Name",
+                        "1.0.0",
+                    ),
+                )
+                .expect_err("same-named Skill must block registry install"),
+            "skillId",
+        );
+        assert!(
+            !fixture.skills_dir().join(generated).exists(),
+            "no partial directory may remain after a rejected install"
+        );
         Ok(())
     }
 }

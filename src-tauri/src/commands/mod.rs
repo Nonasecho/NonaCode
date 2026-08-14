@@ -10,6 +10,7 @@ pub mod chat_composer;
 pub mod chat_context;
 pub mod chat_streaming;
 pub mod chat_turn_queue;
+pub mod claw_hub;
 pub mod conversation;
 pub mod cron_run;
 pub mod cron_task;
