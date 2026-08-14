@@ -50,6 +50,12 @@ const MAX_INSTALLED_SOURCES: usize = 100;
 const MAX_ARGUMENTS: usize = 64;
 const MAX_CONFIGURED_VALUES: usize = 64;
 const MAX_DIAGNOSTIC_CHECKS: usize = 32;
+const MAX_TOOL_DESCRIPTION_LENGTH: usize = 1_000;
+const MAX_TOOL_PROPERTY_DESCRIPTION_LENGTH: usize = 500;
+const MAX_TOOL_ENUM_VALUE_LENGTH: usize = 240;
+const MAX_TOOLS: usize = 100;
+const MAX_TOOL_PROPERTIES: usize = 64;
+const MAX_TOOL_ENUM_VALUES: usize = 32;
 
 const LIFECYCLE_STATUSES: [&str; 6] = [
     "disabled",
@@ -62,6 +68,7 @@ const LIFECYCLE_STATUSES: [&str; 6] = [
 const HEALTH_STATUSES: [&str; 3] = ["untested", "healthy", "unhealthy"];
 const CONFIGURED_VALUE_STATUSES: [&str; 2] = ["configured", "needs-attention"];
 const DIAGNOSTIC_SEVERITIES: [&str; 3] = ["pass", "warning", "fail"];
+const TOOL_PROPERTY_TYPES: [&str; 4] = ["string", "number", "integer", "boolean"];
 
 // ===========================================================================
 // Wire DTOs (camelCase). Output DTOs Serialize; input DTOs Deserialize.
@@ -256,6 +263,129 @@ pub struct McpServerDeleteResultDto {
     pub catalog_revision: i64,
     pub server_id: String,
     pub server_revision: i64,
+}
+
+/// Shared target-operation input (Task 8.2.2): enable / disable / restart /
+/// test-connection / run-diagnostics / list-tools all carry the same closed
+/// shape (`action`, `serverId`, `expectedServerRevision`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerTargetInputDto {
+    pub action: String,
+    pub server_id: String,
+    pub expected_server_revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerEnableResultDto {
+    pub action: &'static str,
+    pub server: McpServerDto,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerDisableResultDto {
+    pub action: &'static str,
+    pub server: McpServerDto,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerRestartResultDto {
+    pub action: &'static str,
+    pub server: McpServerDto,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerTestResultDto {
+    pub action: &'static str,
+    pub server: McpServerDto,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerDiagnoseResultDto {
+    pub action: &'static str,
+    pub server: McpServerDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerToolInputPropertyDto {
+    #[serde(rename = "type")]
+    pub property_type: String,
+    pub description: Option<String>,
+    pub enum_values: Option<Vec<String>>,
+}
+
+/// Ordered tool input-property map. serde_json's `Map` only serializes
+/// `Value` payloads, so this wrapper keeps fixture order and type safety while
+/// emitting a JSON object on the wire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerToolProperties(pub Vec<(String, McpServerToolInputPropertyDto)>);
+
+impl McpServerToolProperties {
+    #[cfg(test)]
+    fn get(&self, name: &str) -> Option<&McpServerToolInputPropertyDto> {
+        self.0
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+    }
+}
+
+impl Serialize for McpServerToolProperties {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (name, property) in &self.0 {
+            map.serialize_entry(name, property)?;
+        }
+        map.end()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerToolInputSchemaDto {
+    #[serde(rename = "type")]
+    pub schema_type: String,
+    pub properties: McpServerToolProperties,
+    pub required: Vec<String>,
+    pub additional_properties: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerToolHintsDto {
+    pub read_only: bool,
+    pub destructive: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerToolDefinitionDto {
+    pub id: String,
+    pub sort_order: i64,
+    pub name: String,
+    pub description: String,
+    pub input_schema: McpServerToolInputSchemaDto,
+    pub hints: Option<McpServerToolHintsDto>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerToolsResultDto {
+    pub action: &'static str,
+    pub server_id: String,
+    pub server_revision: i64,
+    pub tools_revision: i64,
+    pub tools: Vec<McpServerToolDefinitionDto>,
+    pub total: i64,
+    pub has_more: bool,
+    pub next_cursor: Option<String>,
 }
 
 // ===========================================================================
@@ -457,6 +587,323 @@ impl McpServerStore {
         Ok(result)
     }
 
+    /// Simulated lifecycle start (Task 8.2.2). No OS process is spawned: the
+    /// capability gate keeps `hostExecution` disabled and the execution policy
+    /// process evaluator is always-deny, so the transition is a deterministic
+    /// state change mirroring `MockMcpServerStore.completeLifecycle` exactly.
+    /// Only `disabled` and `error` servers may be enabled; the result is
+    /// `running` with health reset to `untested` and stale test/diagnostic
+    /// data cleared.
+    pub fn enable(
+        &self,
+        db: &AppDatabase,
+        input: McpServerTargetInputDto,
+    ) -> Result<McpServerEnableResultDto> {
+        validate_target_input("enable", &input)?;
+        let now = iso_millis_z(&(self.now)());
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start MCP Server enable transaction")?;
+            let current = require_target(&transaction, &input)?;
+            if !matches!(current.lifecycle_status.as_str(), "disabled" | "error") {
+                return validation(
+                    "serverId",
+                    "MCP Server cannot be enabled from its current state",
+                );
+            }
+            let updated = lifecycle_record(
+                &current,
+                "running",
+                &now,
+                Some(now.clone()),
+                current.last_restarted_at.clone(),
+            );
+            update_server(&transaction, &updated)?;
+            let updated_dto = load_server(&transaction, &updated.id)?
+                .ok_or_else(|| ServiceError::not_found("server", "MCP Server was not found"))?;
+            transaction
+                .commit()
+                .context("commit MCP Server enable transaction")?;
+            validate_server(&updated_dto)?;
+            Ok(McpServerEnableResultDto {
+                action: "enable",
+                server: updated_dto,
+            })
+        })?;
+        validate_server_status_result(&result.server, "running")?;
+        Ok(result)
+    }
+
+    /// Simulated lifecycle stop. `running` and `error` servers may be disabled;
+    /// the result is `disabled` with `lastStartedAt` preserved and health reset
+    /// to `untested`. Mirrors `MockMcpServerStore.completeLifecycle` disable.
+    pub fn disable(
+        &self,
+        db: &AppDatabase,
+        input: McpServerTargetInputDto,
+    ) -> Result<McpServerDisableResultDto> {
+        validate_target_input("disable", &input)?;
+        let now = iso_millis_z(&(self.now)());
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start MCP Server disable transaction")?;
+            let current = require_target(&transaction, &input)?;
+            if !matches!(current.lifecycle_status.as_str(), "running" | "error") {
+                return validation(
+                    "serverId",
+                    "MCP Server cannot be disabled from its current state",
+                );
+            }
+            let updated = lifecycle_record(
+                &current,
+                "disabled",
+                &now,
+                current.last_started_at.clone(),
+                current.last_restarted_at.clone(),
+            );
+            update_server(&transaction, &updated)?;
+            let updated_dto = load_server(&transaction, &updated.id)?
+                .ok_or_else(|| ServiceError::not_found("server", "MCP Server was not found"))?;
+            transaction
+                .commit()
+                .context("commit MCP Server disable transaction")?;
+            validate_server(&updated_dto)?;
+            Ok(McpServerDisableResultDto {
+                action: "disable",
+                server: updated_dto,
+            })
+        })?;
+        validate_server_status_result(&result.server, "disabled")?;
+        Ok(result)
+    }
+
+    /// Simulated lifecycle restart. Only `running` servers may restart; the
+    /// result stays `running` with both `lastStartedAt` and `lastRestartedAt`
+    /// advanced and health reset to `untested`.
+    pub fn restart(
+        &self,
+        db: &AppDatabase,
+        input: McpServerTargetInputDto,
+    ) -> Result<McpServerRestartResultDto> {
+        validate_target_input("restart", &input)?;
+        let now = iso_millis_z(&(self.now)());
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start MCP Server restart transaction")?;
+            let current = require_target(&transaction, &input)?;
+            if current.lifecycle_status != "running" {
+                return validation("serverId", "MCP Server can only restart while running");
+            }
+            let updated = lifecycle_record(
+                &current,
+                "running",
+                &now,
+                Some(now.clone()),
+                Some(now.clone()),
+            );
+            update_server(&transaction, &updated)?;
+            let updated_dto = load_server(&transaction, &updated.id)?
+                .ok_or_else(|| ServiceError::not_found("server", "MCP Server was not found"))?;
+            transaction
+                .commit()
+                .context("commit MCP Server restart transaction")?;
+            validate_server(&updated_dto)?;
+            Ok(McpServerRestartResultDto {
+                action: "restart",
+                server: updated_dto,
+            })
+        })?;
+        validate_server_status_result(&result.server, "running")?;
+        Ok(result)
+    }
+
+    /// Simulated connection test. Available for every stable lifecycle status;
+    /// the outcome and summary come from the per-server fixture template
+    /// (mirroring `MockMcpServerStore.connectionTemplate`), the receipt id and
+    /// `testedAt` are fresh, and the server revision advances once. Headers and
+    /// environment values never appear in the receipt (secret boundary).
+    pub fn test_connection(
+        &self,
+        db: &AppDatabase,
+        input: McpServerTargetInputDto,
+    ) -> Result<McpServerTestResultDto> {
+        validate_target_input("test-connection", &input)?;
+        let now = iso_millis_z(&(self.now)());
+        let receipt_id = format!("connection-{}", Uuid::new_v4());
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start MCP Server connection test transaction")?;
+            let current = require_target(&transaction, &input)?;
+            if !is_stable_status(&current.lifecycle_status) {
+                return validation(
+                    "serverId",
+                    "MCP Server connection test is unavailable while transitioning",
+                );
+            }
+            let (outcome, summary) = connection_outcome(&current.id);
+            let receipt = McpServerConnectionTestReceiptDto {
+                id: receipt_id,
+                outcome: outcome.to_owned(),
+                summary: summary.to_owned(),
+                tested_at: now.clone(),
+            };
+            let updated = ServerRecord {
+                id: current.id.clone(),
+                revision: current.revision + 1,
+                sort_order: current.sort_order,
+                name: current.name.clone(),
+                description: current.description.clone(),
+                source_entry_id: current.source_entry_id.clone(),
+                transport_kind: current.transport.kind().to_owned(),
+                command: current.transport.command().map(str::to_owned),
+                arguments: current.transport.arguments().to_vec(),
+                working_directory: current.transport.working_directory().map(str::to_owned),
+                environment: current.transport.environment().to_vec(),
+                url: current.transport.url().map(str::to_owned),
+                headers: current.transport.headers().to_vec(),
+                lifecycle_status: current.lifecycle_status.clone(),
+                health_status: outcome.to_owned(),
+                created_at: current.created_at.clone(),
+                updated_at: now.clone(),
+                last_started_at: current.last_started_at.clone(),
+                last_restarted_at: current.last_restarted_at.clone(),
+                last_test: Some(receipt),
+                last_diagnostics: current.last_diagnostics.clone(),
+            };
+            update_server(&transaction, &updated)?;
+            let updated_dto = load_server(&transaction, &updated.id)?
+                .ok_or_else(|| ServiceError::not_found("server", "MCP Server was not found"))?;
+            transaction
+                .commit()
+                .context("commit MCP Server connection test transaction")?;
+            validate_server(&updated_dto)?;
+            Ok(McpServerTestResultDto {
+                action: "test-connection",
+                server: updated_dto,
+            })
+        })?;
+        validate_server_result(&result.server)?;
+        if result.server.last_test.is_none() {
+            return validation(
+                "snapshot",
+                "MCP Server connection-test result is incomplete",
+            );
+        }
+        Ok(result)
+    }
+
+    /// Deterministic diagnostic run. Available for every stable lifecycle
+    /// status; checks come from the per-server fixture template (mirroring
+    /// `MockMcpServerStore.diagnosticTemplate`), the report id and
+    /// `generatedAt` are fresh, and the server revision advances once. The
+    /// report contains only code-owned copy, never env/header values.
+    pub fn run_diagnostics(
+        &self,
+        db: &AppDatabase,
+        input: McpServerTargetInputDto,
+    ) -> Result<McpServerDiagnoseResultDto> {
+        validate_target_input("run-diagnostics", &input)?;
+        let now = iso_millis_z(&(self.now)());
+        let report_id = format!("diagnostic-{}", Uuid::new_v4());
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start MCP Server diagnostics transaction")?;
+            let current = require_target(&transaction, &input)?;
+            if !is_stable_status(&current.lifecycle_status) {
+                return validation(
+                    "serverId",
+                    "MCP Server diagnostics are unavailable while transitioning",
+                );
+            }
+            let (overall_severity, checks) = diagnostic_template(&current.id);
+            let report = McpServerDiagnosticReportDto {
+                id: report_id,
+                overall_severity: overall_severity.to_owned(),
+                generated_at: now.clone(),
+                checks,
+            };
+            let updated = ServerRecord {
+                id: current.id.clone(),
+                revision: current.revision + 1,
+                sort_order: current.sort_order,
+                name: current.name.clone(),
+                description: current.description.clone(),
+                source_entry_id: current.source_entry_id.clone(),
+                transport_kind: current.transport.kind().to_owned(),
+                command: current.transport.command().map(str::to_owned),
+                arguments: current.transport.arguments().to_vec(),
+                working_directory: current.transport.working_directory().map(str::to_owned),
+                environment: current.transport.environment().to_vec(),
+                url: current.transport.url().map(str::to_owned),
+                headers: current.transport.headers().to_vec(),
+                lifecycle_status: current.lifecycle_status.clone(),
+                health_status: current.health_status.clone(),
+                created_at: current.created_at.clone(),
+                updated_at: now.clone(),
+                last_started_at: current.last_started_at.clone(),
+                last_restarted_at: current.last_restarted_at.clone(),
+                last_test: current.last_test.clone(),
+                last_diagnostics: Some(report),
+            };
+            update_server(&transaction, &updated)?;
+            let updated_dto = load_server(&transaction, &updated.id)?
+                .ok_or_else(|| ServiceError::not_found("server", "MCP Server was not found"))?;
+            transaction
+                .commit()
+                .context("commit MCP Server diagnostics transaction")?;
+            validate_server(&updated_dto)?;
+            Ok(McpServerDiagnoseResultDto {
+                action: "run-diagnostics",
+                server: updated_dto,
+            })
+        })?;
+        validate_server_result(&result.server)?;
+        if result.server.last_diagnostics.is_none() {
+            return validation("snapshot", "MCP Server diagnostic result is incomplete");
+        }
+        Ok(result)
+    }
+
+    /// Fixture tool discovery. Available only while `running`; the catalog
+    /// comes from the per-server fixture template (mirroring
+    /// `MockMcpServerStore.toolCatalog`) and is returned without mutating any
+    /// server state (`serverRevision` is the current revision, not advanced).
+    pub fn list_tools(
+        &self,
+        db: &AppDatabase,
+        input: McpServerTargetInputDto,
+    ) -> Result<McpServerToolsResultDto> {
+        validate_target_input("list-tools", &input)?;
+        let result = db.with_config(|connection| {
+            let current = require_target(connection, &input)?;
+            if current.lifecycle_status != "running" {
+                return validation(
+                    "serverId",
+                    "MCP Server tools are available only while running",
+                );
+            }
+            let (tools_revision, tools) = tool_catalog(&current.id);
+            let total = tools.len() as i64;
+            Ok(McpServerToolsResultDto {
+                action: "list-tools",
+                server_id: current.id.clone(),
+                server_revision: current.revision,
+                tools_revision,
+                tools,
+                total,
+                has_more: false,
+                next_cursor: None,
+            })
+        })?;
+        validate_tools_result(&result)?;
+        Ok(result)
+    }
+
     /// Restores the seeded fixture catalog. Idempotent: clearing and re-seeding
     /// produces the same state on every call, mirroring the Mock store's
     /// `reset()` (src/mocks/MockMcpServerStore.ts). Test/fixture boundary,
@@ -542,7 +989,24 @@ fn validate_delete_input(input: &McpServerDeleteInputDto) -> Result<()> {
     Ok(())
 }
 
-/// Validates the draft and returns the normalized name (the domain normalizes
+/// Validates the closed target-operation shape shared by enable / disable /
+/// restart / test-connection / run-diagnostics / list-tools (Task 8.2.2),
+/// mirroring `targetOperationInputValidationError` in src/domain/mcpServer.ts.
+fn validate_target_input(action: &str, input: &McpServerTargetInputDto) -> Result<()> {
+    if input.action != action {
+        return validation("action", "MCP Server target operation action is invalid");
+    }
+    if !valid_protocol_id(&input.server_id) {
+        return validation("serverId", "MCP Server ID is invalid");
+    }
+    if input.expected_server_revision < 1 {
+        return validation(
+            "expectedServerRevision",
+            "MCP Server expected revision must be positive",
+        );
+    }
+    Ok(())
+}
 /// text before validation; the store re-validates trimmed/empty/bounds).
 fn validate_draft(draft: &McpServerDraftDto, allow_keep: bool) -> Result<String> {
     let name = draft.name.trim();
@@ -1206,6 +1670,188 @@ fn validate_delete_result(result: &McpServerDeleteResultDto) -> Result<()> {
     Ok(())
 }
 
+/// Mirrors `serverResultValidationError`: the server itself must be valid and
+/// its final lifecycle status must be the expected stable status (transient
+/// statuses are never observable in results).
+fn validate_server_status_result(server: &McpServerDto, expected_status: &str) -> Result<()> {
+    validate_server(server)?;
+    if server.lifecycle_status != expected_status || !is_stable_status(&server.lifecycle_status) {
+        return validation("snapshot", "MCP Server operation final status is invalid");
+    }
+    Ok(())
+}
+
+fn validate_server_result(server: &McpServerDto) -> Result<()> {
+    validate_server(server)?;
+    if !is_stable_status(&server.lifecycle_status) {
+        return validation(
+            "snapshot",
+            "MCP Server operation result cannot retain a transient status",
+        );
+    }
+    Ok(())
+}
+
+/// Mirrors `mcpServerToolsResultValidationError`: bounded, unique, ordered tool
+/// definitions; unique tool names; consistent total and bounded-result metadata.
+fn validate_tools_result(result: &McpServerToolsResultDto) -> Result<()> {
+    if result.action != "list-tools"
+        || !valid_protocol_id(&result.server_id)
+        || result.server_revision < 1
+        || result.tools_revision < 1
+        || result.tools.len() > MAX_TOOLS
+        || result.has_more
+        || result.next_cursor.is_some()
+        || result.total != result.tools.len() as i64
+    {
+        return validation("snapshot", "MCP Server tools result is invalid");
+    }
+    let mut names = HashSet::new();
+    let mut previous_order = 0_i64;
+    for tool in &result.tools {
+        validate_tool(tool)?;
+        if !names.insert(tool.name.to_lowercase()) || tool.sort_order <= previous_order {
+            return validation("snapshot", "MCP Server tool catalog is invalid");
+        }
+        previous_order = tool.sort_order;
+    }
+    Ok(())
+}
+
+fn validate_tool(tool: &McpServerToolDefinitionDto) -> Result<()> {
+    if !valid_protocol_id(&tool.id)
+        || tool.sort_order < 1
+        || tool.name.is_empty()
+        || tool.name != tool.name.trim()
+        || utf16_len(&tool.name) > MAX_NAME_LENGTH
+        || tool.description.is_empty()
+        || tool.description != tool.description.trim()
+        || utf16_len(&tool.description) > MAX_TOOL_DESCRIPTION_LENGTH
+    {
+        return validation("snapshot", "MCP Server tool definition is invalid");
+    }
+    validate_tool_schema(&tool.input_schema)?;
+    if let Some(hints) = &tool.hints {
+        if hints.read_only && hints.destructive {
+            return validation("snapshot", "MCP Server tool hints are inconsistent");
+        }
+    }
+    Ok(())
+}
+
+fn validate_tool_schema(schema: &McpServerToolInputSchemaDto) -> Result<()> {
+    if schema.schema_type != "object"
+        || schema.additional_properties
+        || schema.properties.0.len() > MAX_TOOL_PROPERTIES
+        || schema.required.len() > MAX_TOOL_PROPERTIES
+    {
+        return validation("snapshot", "MCP Server tool input schema is invalid");
+    }
+    let mut property_names = HashSet::new();
+    for (name, property) in &schema.properties.0 {
+        if !valid_configured_name(name) || !property_names.insert(name.clone()) {
+            return validation("snapshot", "MCP Server tool property name is invalid");
+        }
+        validate_tool_property(property)?;
+    }
+    let mut required = HashSet::new();
+    for name in &schema.required {
+        if !property_names.contains(name)
+            || !required.insert(name.clone())
+            || name.is_empty()
+            || utf16_len(name) > MAX_CONFIGURED_NAME_LENGTH
+        {
+            return validation("snapshot", "MCP Server tool required property is invalid");
+        }
+    }
+    Ok(())
+}
+
+fn validate_tool_property(property: &McpServerToolInputPropertyDto) -> Result<()> {
+    if !TOOL_PROPERTY_TYPES.contains(&property.property_type.as_str()) {
+        return validation("snapshot", "MCP Server tool property type is invalid");
+    }
+    if let Some(description) = &property.description {
+        if description.is_empty()
+            || description != description.trim()
+            || utf16_len(description) > MAX_TOOL_PROPERTY_DESCRIPTION_LENGTH
+        {
+            return validation(
+                "snapshot",
+                "MCP Server tool property description is invalid",
+            );
+        }
+    }
+    if let Some(enum_values) = &property.enum_values {
+        if property.property_type != "string" || enum_values.len() > MAX_TOOL_ENUM_VALUES {
+            return validation("snapshot", "MCP Server tool enum values are invalid");
+        }
+        let mut seen = HashSet::new();
+        for value in enum_values {
+            if value.is_empty()
+                || utf16_len(value) > MAX_TOOL_ENUM_VALUE_LENGTH
+                || !seen.insert(value.clone())
+            {
+                return validation("snapshot", "MCP Server tool enum value is invalid");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Loads the target server and asserts the optimistic server revision, sharing
+/// the not-found/stale classification across all Task 8.2.2 operations.
+fn require_target(
+    connection: &Connection,
+    input: &McpServerTargetInputDto,
+) -> Result<McpServerDto> {
+    let current = load_server(connection, &input.server_id)?
+        .ok_or_else(|| ServiceError::not_found("server", "MCP Server was not found"))?;
+    if current.revision != input.expected_server_revision {
+        return validation("expectedServerRevision", "MCP Server revision is stale");
+    }
+    Ok(current)
+}
+
+fn is_stable_status(status: &str) -> bool {
+    matches!(status, "disabled" | "running" | "error")
+}
+
+/// Builds the post-lifecycle record (Task 8.2.2): revision + 1, the stable
+/// final status, health reset to `untested`, stale test/diagnostic data
+/// cleared, and Mock `completeLifecycle` timestamp semantics.
+fn lifecycle_record(
+    current: &McpServerDto,
+    final_status: &str,
+    now: &str,
+    last_started_at: Option<String>,
+    last_restarted_at: Option<String>,
+) -> ServerRecord {
+    ServerRecord {
+        id: current.id.clone(),
+        revision: current.revision + 1,
+        sort_order: current.sort_order,
+        name: current.name.clone(),
+        description: current.description.clone(),
+        source_entry_id: current.source_entry_id.clone(),
+        transport_kind: current.transport.kind().to_owned(),
+        command: current.transport.command().map(str::to_owned),
+        arguments: current.transport.arguments().to_vec(),
+        working_directory: current.transport.working_directory().map(str::to_owned),
+        environment: current.transport.environment().to_vec(),
+        url: current.transport.url().map(str::to_owned),
+        headers: current.transport.headers().to_vec(),
+        lifecycle_status: final_status.to_owned(),
+        health_status: "untested".to_owned(),
+        created_at: current.created_at.clone(),
+        updated_at: now.to_owned(),
+        last_started_at,
+        last_restarted_at,
+        last_test: None,
+        last_diagnostics: None,
+    }
+}
+
 fn parse_iso(value: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(value)
         .map(|parsed| parsed.with_timezone(&Utc))
@@ -1661,9 +2307,217 @@ fn insert_seed_rows(transaction: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
+// ===========================================================================
+// Task 8.2.2 fixture templates (mirror src/mocks/fixtures/mcpServerFixtures.ts)
+// ===========================================================================
+//
+// testConnection / diagnose / listTools are deterministic simulated operations
+// (capabilities: connectionTest=simulated, diagnostics=fixture,
+// toolDiscovery=fixture). Their outcomes come from these code-owned templates
+// keyed by the seeded server id; any other server falls back to the default,
+// exactly like `MockMcpServerStore.connectionTemplate` /
+// `diagnosticTemplate` / `toolCatalog`. The copy is fixture-owned and free of
+// environment or header values (secret boundary).
+
+const LONG_DIAGNOSTIC_DETAIL: &str = "This deterministic diagnostic explains how the Mock profile is validated without opening a socket, spawning a process, reading host configuration, or contacting a registry. The intentionally long copy exercises wrapping inside the Server detail panel while remaining fixture-owned, bounded, repeatable, and free of environment or header values.";
+
+const LONG_TOOL_DESCRIPTION: &str = "Inspect a deterministic repository-shaped fixture and return bounded metadata only. The definition is deliberately verbose so the management surface must contain long MCP tool copy, schema property names, and descriptions locally without widening the application root.";
+
+fn connection_outcome(server_id: &str) -> (&'static str, &'static str) {
+    match server_id {
+        "knowledge-stream" => (
+            "healthy",
+            "The streamable HTTP fixture reports a healthy simulated handshake.",
+        ),
+        "legacy-events" => (
+            "unhealthy",
+            "The legacy SSE fixture reports a deterministic compatibility warning.",
+        ),
+        _ => (
+            "healthy",
+            "The local Mock profile accepts its deterministic configuration.",
+        ),
+    }
+}
+
+fn diagnostic_template(server_id: &str) -> (&'static str, Vec<McpServerDiagnosticCheckDto>) {
+    match server_id {
+        "knowledge-stream" => (
+            "warning",
+            vec![
+                diagnostic_check(
+                    "knowledge-shape",
+                    10,
+                    "pass",
+                    "The streamable HTTP fixture shape is valid.",
+                    LONG_DIAGNOSTIC_DETAIL,
+                ),
+                diagnostic_check(
+                    "knowledge-review",
+                    20,
+                    "warning",
+                    "Configured header status should be reviewed periodically.",
+                    "Only status metadata is retained; the authored header value is never available here.",
+                ),
+            ],
+        ),
+        "legacy-events" => (
+            "fail",
+            vec![diagnostic_check(
+                "legacy-compatibility",
+                10,
+                "fail",
+                "The legacy fixture requires attention before enablement.",
+                "The failure is fixture data and does not represent live network or host telemetry.",
+            )],
+        ),
+        _ => (
+            "pass",
+            vec![diagnostic_check(
+                "local-shape",
+                10,
+                "pass",
+                "The stdio fixture shape is valid.",
+                "Command, arguments, working directory, and configured-value metadata are bounded.",
+            )],
+        ),
+    }
+}
+
+fn diagnostic_check(
+    id: &str,
+    sort_order: i64,
+    severity: &str,
+    summary: &str,
+    detail: &str,
+) -> McpServerDiagnosticCheckDto {
+    McpServerDiagnosticCheckDto {
+        id: id.to_owned(),
+        sort_order,
+        severity: severity.to_owned(),
+        summary: summary.to_owned(),
+        detail: detail.to_owned(),
+    }
+}
+
+fn tool_catalog(server_id: &str) -> (i64, Vec<McpServerToolDefinitionDto>) {
+    match server_id {
+        "knowledge-stream" => (2, vec![repository_inspect_tool(), schema_compare_tool()]),
+        "legacy-events" => (1, vec![legacy_status_tool()]),
+        _ => (1, Vec::new()),
+    }
+}
+
+fn repository_inspect_tool() -> McpServerToolDefinitionDto {
+    let properties = McpServerToolProperties(vec![
+        (
+            "path".to_owned(),
+            McpServerToolInputPropertyDto {
+                property_type: "string".to_owned(),
+                description: Some("A fixture-owned repository-relative path.".to_owned()),
+                enum_values: None,
+            },
+        ),
+        (
+            "detailLevel".to_owned(),
+            McpServerToolInputPropertyDto {
+                property_type: "string".to_owned(),
+                description: Some("The bounded detail projection to return.".to_owned()),
+                enum_values: Some(vec!["summary".to_owned(), "detailed".to_owned()]),
+            },
+        ),
+    ]);
+    McpServerToolDefinitionDto {
+        id: "repository-inspect".to_owned(),
+        sort_order: 10,
+        name: "repository.inspect".to_owned(),
+        description: LONG_TOOL_DESCRIPTION.to_owned(),
+        input_schema: McpServerToolInputSchemaDto {
+            schema_type: "object".to_owned(),
+            properties,
+            required: vec!["path".to_owned()],
+            additional_properties: false,
+        },
+        hints: Some(McpServerToolHintsDto {
+            read_only: true,
+            destructive: false,
+        }),
+    }
+}
+
+fn schema_compare_tool() -> McpServerToolDefinitionDto {
+    let properties = McpServerToolProperties(vec![
+        (
+            "baseline".to_owned(),
+            McpServerToolInputPropertyDto {
+                property_type: "string".to_owned(),
+                description: Some("Stable baseline fixture identity.".to_owned()),
+                enum_values: None,
+            },
+        ),
+        (
+            "candidate".to_owned(),
+            McpServerToolInputPropertyDto {
+                property_type: "string".to_owned(),
+                description: Some("Stable candidate fixture identity.".to_owned()),
+                enum_values: None,
+            },
+        ),
+        (
+            "includeUnchanged".to_owned(),
+            McpServerToolInputPropertyDto {
+                property_type: "boolean".to_owned(),
+                description: Some(
+                    "Whether unchanged fixture fields should be included.".to_owned(),
+                ),
+                enum_values: None,
+            },
+        ),
+    ]);
+    McpServerToolDefinitionDto {
+        id: "schema-compare".to_owned(),
+        sort_order: 20,
+        name: "schema.compare".to_owned(),
+        description:
+            "Compare two deterministic schema fixture revisions without reading a database."
+                .to_owned(),
+        input_schema: McpServerToolInputSchemaDto {
+            schema_type: "object".to_owned(),
+            properties,
+            required: vec!["baseline".to_owned(), "candidate".to_owned()],
+            additional_properties: false,
+        },
+        hints: Some(McpServerToolHintsDto {
+            read_only: true,
+            destructive: false,
+        }),
+    }
+}
+
+fn legacy_status_tool() -> McpServerToolDefinitionDto {
+    McpServerToolDefinitionDto {
+        id: "legacy-status".to_owned(),
+        sort_order: 10,
+        name: "legacy.status".to_owned(),
+        description: "Return the deterministic compatibility status for the legacy fixture."
+            .to_owned(),
+        input_schema: McpServerToolInputSchemaDto {
+            schema_type: "object".to_owned(),
+            properties: McpServerToolProperties(Vec::new()),
+            required: Vec::new(),
+            additional_properties: false,
+        },
+        hints: Some(McpServerToolHintsDto {
+            read_only: true,
+            destructive: false,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::NaiveDateTime;
+    use serde_json::json;
     use tempfile::TempDir;
 
     use super::*;
@@ -2300,5 +3154,449 @@ mod tests {
         assert_eq!(capabilities.mutations, "real");
         assert_eq!(capabilities.lifecycle, "simulated");
         assert_eq!(capabilities.network_access, "disabled");
+    }
+
+    fn target_input(
+        action: &str,
+        server_id: &str,
+        expected_server_revision: i64,
+    ) -> McpServerTargetInputDto {
+        McpServerTargetInputDto {
+            action: action.to_owned(),
+            server_id: server_id.to_owned(),
+            expected_server_revision,
+        }
+    }
+
+    #[test]
+    fn enable_transitions_disabled_to_running_with_health_reset() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let result = store.enable(&db, target_input("enable", "local-fixture", 1))?;
+        assert_eq!(result.action, "enable");
+        assert_eq!(result.server.revision, 2);
+        assert_eq!(result.server.lifecycle_status, "running");
+        assert_eq!(result.server.health_status, "untested");
+        assert_eq!(
+            result.server.last_started_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+        assert_eq!(result.server.last_restarted_at, None);
+        assert_eq!(result.server.last_test, None);
+        assert_eq!(result.server.last_diagnostics, None);
+        assert_eq!(result.server.updated_at, "2026-08-16T09:30:00.000Z");
+
+        let reloaded = store.load(&db)?;
+        let enabled = server(&reloaded, "local-fixture");
+        assert_eq!(enabled.revision, 2);
+        assert_eq!(enabled.lifecycle_status, "running");
+        Ok(())
+    }
+
+    #[test]
+    fn enable_recovers_from_error_state() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let result = store.enable(&db, target_input("enable", "legacy-events", 2))?;
+        assert_eq!(result.server.revision, 3);
+        assert_eq!(result.server.lifecycle_status, "running");
+        assert_eq!(result.server.health_status, "untested");
+        assert_eq!(result.server.last_test, None);
+        assert_eq!(
+            result.server.last_started_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn disable_preserves_started_at_and_resets_health() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let result = store.disable(&db, target_input("disable", "knowledge-stream", 3))?;
+        assert_eq!(result.action, "disable");
+        assert_eq!(result.server.revision, 4);
+        assert_eq!(result.server.lifecycle_status, "disabled");
+        assert_eq!(result.server.health_status, "untested");
+        assert_eq!(
+            result.server.last_started_at.as_deref(),
+            Some("2026-07-17T23:10:00.000Z")
+        );
+        assert_eq!(result.server.last_test, None);
+        assert_eq!(result.server.last_diagnostics, None);
+        Ok(())
+    }
+
+    #[test]
+    fn disable_from_error_state_does_not_require_a_prior_start() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let result = store.disable(&db, target_input("disable", "legacy-events", 2))?;
+        assert_eq!(result.server.revision, 3);
+        assert_eq!(result.server.lifecycle_status, "disabled");
+        assert_eq!(result.server.last_started_at, None);
+        Ok(())
+    }
+
+    #[test]
+    fn restart_requires_running_and_advances_both_timestamps() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let result = store.restart(&db, target_input("restart", "knowledge-stream", 3))?;
+        assert_eq!(result.action, "restart");
+        assert_eq!(result.server.revision, 4);
+        assert_eq!(result.server.lifecycle_status, "running");
+        assert_eq!(result.server.health_status, "untested");
+        assert_eq!(
+            result.server.last_started_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+        assert_eq!(
+            result.server.last_restarted_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+        assert_eq!(result.server.last_test, None);
+        assert_eq!(result.server.last_diagnostics, None);
+        Ok(())
+    }
+
+    #[test]
+    fn lifecycle_rejects_stale_revision_and_illegal_transitions() -> Result<()> {
+        let (_dir, db, store) = fixture();
+
+        let stale = store
+            .enable(&db, target_input("enable", "local-fixture", 9))
+            .expect_err("stale server revision must fail");
+        assert!(matches!(
+            stale.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "expectedServerRevision"
+        ));
+
+        let already_running = store
+            .enable(&db, target_input("enable", "knowledge-stream", 3))
+            .expect_err("enabling a running server must fail");
+        assert!(matches!(
+            already_running.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let restart_disabled = store
+            .restart(&db, target_input("restart", "local-fixture", 1))
+            .expect_err("restarting a disabled server must fail");
+        assert!(matches!(
+            restart_disabled.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let disable_disabled = store
+            .disable(&db, target_input("disable", "local-fixture", 1))
+            .expect_err("disabling a disabled server must fail");
+        assert!(matches!(
+            disable_disabled.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let missing = store
+            .disable(&db, target_input("disable", "missing-server", 1))
+            .expect_err("missing server must be classified");
+        assert!(matches!(
+            missing.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "server"
+        ));
+
+        let bad_action = store
+            .enable(&db, target_input("upsert", "local-fixture", 1))
+            .expect_err("invalid action must fail");
+        assert!(matches!(
+            bad_action.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "action"
+        ));
+
+        let bad_id = store
+            .restart(&db, target_input("restart", "bad id", 1))
+            .expect_err("invalid server id must fail");
+        assert!(matches!(
+            bad_id.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let zero_revision = store
+            .test_connection(&db, target_input("test-connection", "local-fixture", 0))
+            .expect_err("non-positive revision must fail");
+        assert!(matches!(
+            zero_revision.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "expectedServerRevision"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn test_connection_uses_the_per_server_fixture_template() -> Result<()> {
+        let (_dir, db, store) = fixture();
+
+        let local =
+            store.test_connection(&db, target_input("test-connection", "local-fixture", 1))?;
+        assert_eq!(local.action, "test-connection");
+        assert_eq!(local.server.revision, 2);
+        assert_eq!(local.server.health_status, "healthy");
+        let local_receipt = local.server.last_test.as_ref().expect("receipt");
+        assert_eq!(local_receipt.outcome, "healthy");
+        assert_eq!(
+            local_receipt.summary,
+            "The local Mock profile accepts its deterministic configuration."
+        );
+        assert_eq!(local_receipt.tested_at, "2026-08-16T09:30:00.000Z");
+        assert!(local_receipt.id.starts_with("connection-"));
+
+        let legacy =
+            store.test_connection(&db, target_input("test-connection", "legacy-events", 2))?;
+        assert_eq!(legacy.server.health_status, "unhealthy");
+        assert_eq!(
+            legacy.server.last_test.as_ref().expect("receipt").summary,
+            "The legacy SSE fixture reports a deterministic compatibility warning."
+        );
+
+        let knowledge =
+            store.test_connection(&db, target_input("test-connection", "knowledge-stream", 3))?;
+        assert_eq!(knowledge.server.revision, 4);
+        assert_eq!(knowledge.server.health_status, "healthy");
+        assert_eq!(
+            knowledge
+                .server
+                .last_test
+                .as_ref()
+                .expect("receipt")
+                .summary,
+            "The streamable HTTP fixture reports a healthy simulated handshake."
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn run_diagnostics_uses_the_per_server_fixture_template_and_preserves_health() -> Result<()> {
+        let (_dir, db, store) = fixture();
+
+        let local =
+            store.run_diagnostics(&db, target_input("run-diagnostics", "local-fixture", 1))?;
+        assert_eq!(local.action, "run-diagnostics");
+        assert_eq!(local.server.revision, 2);
+        assert_eq!(local.server.health_status, "untested");
+        let local_report = local.server.last_diagnostics.as_ref().expect("report");
+        assert_eq!(local_report.overall_severity, "pass");
+        assert_eq!(local_report.checks.len(), 1);
+        assert_eq!(local_report.checks[0].id, "local-shape");
+        assert_eq!(local_report.generated_at, "2026-08-16T09:30:00.000Z");
+        assert!(local_report.id.starts_with("diagnostic-"));
+
+        let knowledge =
+            store.run_diagnostics(&db, target_input("run-diagnostics", "knowledge-stream", 3))?;
+        assert_eq!(knowledge.server.revision, 4);
+        let knowledge_report = knowledge.server.last_diagnostics.as_ref().expect("report");
+        assert_eq!(knowledge_report.overall_severity, "warning");
+        assert_eq!(knowledge_report.checks.len(), 2);
+        assert_eq!(knowledge_report.checks[1].id, "knowledge-review");
+        // Diagnostics preserves the retained health receipt.
+        assert_eq!(knowledge.server.health_status, "healthy");
+        assert!(knowledge.server.last_test.is_some());
+
+        let legacy =
+            store.run_diagnostics(&db, target_input("run-diagnostics", "legacy-events", 2))?;
+        assert_eq!(
+            legacy
+                .server
+                .last_diagnostics
+                .as_ref()
+                .expect("report")
+                .overall_severity,
+            "fail"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_and_diagnose_reject_persisted_transient_status() -> Result<()> {
+        // A transient lifecycle status is never produced by this store (every
+        // operation commits a stable status atomically), but a corrupted row
+        // must be rejected rather than tested/diagnosed (crash-cleanup guard).
+        let (_dir, db, store) = fixture();
+        db.with_config_mut(|connection| {
+            connection
+                .execute(
+                    "UPDATE mcp_server SET lifecycle_status = 'enabling' WHERE id = 'local-fixture'",
+                    [],
+                )
+                .context("corrupt lifecycle status")?;
+            Ok(())
+        })?;
+
+        let test_error = store
+            .test_connection(&db, target_input("test-connection", "local-fixture", 1))
+            .expect_err("transient status must fail the connection test");
+        assert!(matches!(
+            test_error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let diagnose_error = store
+            .run_diagnostics(&db, target_input("run-diagnostics", "local-fixture", 1))
+            .expect_err("transient status must fail diagnostics");
+        assert!(matches!(
+            diagnose_error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn list_tools_returns_the_fixture_catalog_without_mutating_state() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let before = store.load(&db)?;
+
+        let result = store.list_tools(&db, target_input("list-tools", "knowledge-stream", 3))?;
+        assert_eq!(result.action, "list-tools");
+        assert_eq!(result.server_id, "knowledge-stream");
+        assert_eq!(result.server_revision, 3);
+        assert_eq!(result.tools_revision, 2);
+        assert_eq!(result.total, 2);
+        assert!(!result.has_more);
+        assert_eq!(result.next_cursor, None);
+        assert_eq!(result.tools[0].name, "repository.inspect");
+        assert_eq!(result.tools[1].name, "schema.compare");
+        let inspect_schema = &result.tools[0].input_schema;
+        assert_eq!(
+            inspect_schema
+                .properties
+                .get("detailLevel")
+                .expect("property")
+                .enum_values,
+            Some(vec!["summary".to_owned(), "detailed".to_owned()])
+        );
+
+        let after = store.load(&db)?;
+        assert_eq!(after, before, "list-tools must not mutate canonical state");
+        Ok(())
+    }
+
+    #[test]
+    fn list_tools_requires_running_and_validates_inputs() -> Result<()> {
+        let (_dir, db, store) = fixture();
+
+        let disabled = store
+            .list_tools(&db, target_input("list-tools", "local-fixture", 1))
+            .expect_err("tools of a disabled server must fail");
+        assert!(matches!(
+            disabled.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let error_state = store
+            .list_tools(&db, target_input("list-tools", "legacy-events", 2))
+            .expect_err("tools of an error server must fail");
+        assert!(matches!(
+            error_state.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "serverId"
+        ));
+
+        let stale = store
+            .list_tools(&db, target_input("list-tools", "knowledge-stream", 99))
+            .expect_err("stale server revision must fail");
+        assert!(matches!(
+            stale.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "expectedServerRevision"
+        ));
+
+        let missing = store
+            .list_tools(&db, target_input("list-tools", "missing-server", 1))
+            .expect_err("missing server must be classified");
+        assert!(matches!(
+            missing.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "server"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn created_servers_default_to_empty_tool_catalog_after_enable() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let created = store.create(&db, create_input(stdio_draft(), 1))?;
+        let enabled = store.enable(
+            &db,
+            target_input("enable", &created.server.id, created.server.revision),
+        )?;
+        let result = store.list_tools(
+            &db,
+            target_input("list-tools", &enabled.server.id, enabled.server.revision),
+        )?;
+        assert_eq!(result.tools_revision, 1);
+        assert_eq!(result.tools, Vec::<McpServerToolDefinitionDto>::new());
+        assert_eq!(result.total, 0);
+        assert_eq!(result.server_revision, enabled.server.revision);
+        Ok(())
+    }
+
+    #[test]
+    fn lifecycle_test_diagnose_and_tools_chain_with_exact_revision_advancement() -> Result<()> {
+        let (_dir, db, store) = fixture();
+
+        let tested =
+            store.test_connection(&db, target_input("test-connection", "local-fixture", 1))?;
+        assert_eq!(tested.server.revision, 2);
+
+        let diagnosed = store.run_diagnostics(
+            &db,
+            target_input("run-diagnostics", "local-fixture", tested.server.revision),
+        )?;
+        assert_eq!(diagnosed.server.revision, 3);
+        assert_eq!(diagnosed.server.last_test, tested.server.last_test);
+
+        let enabled = store.enable(
+            &db,
+            target_input("enable", "local-fixture", diagnosed.server.revision),
+        )?;
+        assert_eq!(enabled.server.revision, 4);
+        assert_eq!(enabled.server.lifecycle_status, "running");
+        assert_eq!(enabled.server.last_test, None);
+        assert_eq!(enabled.server.last_diagnostics, None);
+
+        let restarted = store.restart(
+            &db,
+            target_input("restart", "local-fixture", enabled.server.revision),
+        )?;
+        assert_eq!(restarted.server.revision, 5);
+
+        let tools = store.list_tools(
+            &db,
+            target_input("list-tools", "local-fixture", restarted.server.revision),
+        )?;
+        assert_eq!(
+            tools.server_revision, 5,
+            "tools does not advance the revision"
+        );
+
+        let disabled = store.disable(
+            &db,
+            target_input("disable", "local-fixture", restarted.server.revision),
+        )?;
+        assert_eq!(disabled.server.revision, 6);
+        assert_eq!(disabled.server.lifecycle_status, "disabled");
+        Ok(())
+    }
+
+    #[test]
+    fn fixtures_round_trip_on_the_wire_in_camel_case() -> Result<()> {
+        let tool = repository_inspect_tool();
+        let wire = serde_json::to_value(&tool).expect("serialize tool");
+        assert_eq!(wire["id"], "repository-inspect");
+        assert_eq!(wire["sortOrder"], 10);
+        assert_eq!(wire["inputSchema"]["type"], "object");
+        assert_eq!(wire["inputSchema"]["additionalProperties"], false);
+        assert_eq!(wire["inputSchema"]["required"], json!(["path"]));
+        assert_eq!(wire["inputSchema"]["properties"]["path"]["type"], "string");
+        assert_eq!(
+            wire["inputSchema"]["properties"]["detailLevel"]["enumValues"],
+            json!(["summary", "detailed"])
+        );
+        assert_eq!(wire["hints"]["readOnly"], true);
+
+        let legacy = legacy_status_tool();
+        let legacy_wire = serde_json::to_value(&legacy).expect("serialize legacy tool");
+        assert_eq!(legacy_wire["inputSchema"]["properties"], json!({}));
+        assert_eq!(legacy_wire["inputSchema"]["required"], json!([]));
+        Ok(())
     }
 }

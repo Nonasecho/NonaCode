@@ -7,12 +7,17 @@ import type {
   McpServerDeleteInput,
   McpServerDeleteResult,
   McpServerDiagnoseInput,
+  McpServerDiagnoseResult,
   McpServerDisableInput,
+  McpServerDisableResult,
   McpServerEnableInput,
+  McpServerEnableResult,
   McpServerListToolsInput,
   McpServerRestartInput,
+  McpServerRestartResult,
   McpServerSnapshot,
   McpServerTestInput,
+  McpServerTestResult,
   McpServerToolsResult,
   McpServerUpdateInput,
   McpServerUpdateResult,
@@ -21,7 +26,13 @@ import { mcpServerTauriCapabilities } from '../domain/mcpServer';
 import {
   mapMcpServerCreateResultIpc,
   mapMcpServerDeleteResultIpc,
+  mapMcpServerDiagnoseResultIpc,
+  mapMcpServerDisableResultIpc,
+  mapMcpServerEnableResultIpc,
+  mapMcpServerRestartResultIpc,
   mapMcpServerSnapshotIpc,
+  mapMcpServerTestResultIpc,
+  mapMcpServerToolsResultIpc,
   mapMcpServerUpdateResultIpc,
 } from '../adapters/tauri/mappers/mcpServerMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
@@ -108,36 +119,74 @@ export class TauriMcpServerService implements McpServerService {
     }
   }
 
-  // Task 8.2.2 owns lifecycle, connection tests, diagnostics, and tool
-  // discovery. These never touch the transport on this route.
-  async enable(input: McpServerEnableInput): Promise<never> {
-    void input;
-    throw AppError.unsupported('mcpServer.enable');
+  // Task 8.2.2 lifecycle/tools/diagnostics: simulated state transitions and
+  // fixture projections on the real backend. Inputs are projected onto the
+  // closed target-operation wire shape; results come back through the runtime
+  // mappers.
+  async enable(input: McpServerEnableInput): Promise<McpServerEnableResult> {
+    try {
+      const response: unknown = await invoke('mcp_server_enable', {
+        input: projectTargetOperation(input),
+      });
+      return mapMcpServerEnableResultIpc(response);
+    } catch (error) {
+      throw normalizeMcpServerError(error);
+    }
   }
 
-  async disable(input: McpServerDisableInput): Promise<never> {
-    void input;
-    throw AppError.unsupported('mcpServer.disable');
+  async disable(input: McpServerDisableInput): Promise<McpServerDisableResult> {
+    try {
+      const response: unknown = await invoke('mcp_server_disable', {
+        input: projectTargetOperation(input),
+      });
+      return mapMcpServerDisableResultIpc(response);
+    } catch (error) {
+      throw normalizeMcpServerError(error);
+    }
   }
 
-  async restart(input: McpServerRestartInput): Promise<never> {
-    void input;
-    throw AppError.unsupported('mcpServer.restart');
+  async restart(input: McpServerRestartInput): Promise<McpServerRestartResult> {
+    try {
+      const response: unknown = await invoke('mcp_server_restart', {
+        input: projectTargetOperation(input),
+      });
+      return mapMcpServerRestartResultIpc(response);
+    } catch (error) {
+      throw normalizeMcpServerError(error);
+    }
   }
 
-  async testConnection(input: McpServerTestInput): Promise<never> {
-    void input;
-    throw AppError.unsupported('mcpServer.testConnection');
+  async testConnection(input: McpServerTestInput): Promise<McpServerTestResult> {
+    try {
+      const response: unknown = await invoke('mcp_server_test_connection', {
+        input: projectTargetOperation(input),
+      });
+      return mapMcpServerTestResultIpc(response);
+    } catch (error) {
+      throw normalizeMcpServerError(error);
+    }
   }
 
-  async diagnose(input: McpServerDiagnoseInput): Promise<never> {
-    void input;
-    throw AppError.unsupported('mcpServer.diagnose');
+  async diagnose(input: McpServerDiagnoseInput): Promise<McpServerDiagnoseResult> {
+    try {
+      const response: unknown = await invoke('mcp_server_diagnose', {
+        input: projectTargetOperation(input),
+      });
+      return mapMcpServerDiagnoseResultIpc(response);
+    } catch (error) {
+      throw normalizeMcpServerError(error);
+    }
   }
 
-  async listTools(input: McpServerListToolsInput): Promise<never> {
-    void input;
-    throw AppError.unsupported('mcpServer.listTools');
+  async listTools(input: McpServerListToolsInput): Promise<McpServerToolsResult> {
+    try {
+      const response: unknown = await invoke('mcp_server_list_tools', {
+        input: projectTargetOperation(input),
+      });
+      return mapMcpServerToolsResultIpc(response);
+    } catch (error) {
+      throw normalizeMcpServerError(error);
+    }
   }
 }
 
@@ -174,6 +223,26 @@ function projectDraft(draft: McpServerCreateInput['draft']): {
     description: draft.description,
     sourceEntryId: draft.sourceEntryId,
     transport,
+  };
+}
+
+/**
+ * Closed projection of a target-operation input onto the declared wire shape.
+ * Unknown properties (including any stray `secret` field) never reach invoke.
+ */
+function projectTargetOperation(input: {
+  action: string;
+  serverId: string;
+  expectedServerRevision: number;
+}): {
+  action: string;
+  serverId: string;
+  expectedServerRevision: number;
+} {
+  return {
+    action: input.action,
+    serverId: input.serverId,
+    expectedServerRevision: input.expectedServerRevision,
   };
 }
 

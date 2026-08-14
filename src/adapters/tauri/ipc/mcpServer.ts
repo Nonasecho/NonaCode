@@ -1,10 +1,10 @@
 /**
- * MCP Server IPC wire types (Task 8.2.1).
+ * MCP Server IPC wire types (Task 8.2.1 configuration surface; Task 8.2.2
+ * lifecycle/tools/diagnostics surface).
  *
  * These types document the transport shape only. The Tauri service projects
  * caller inputs onto the declared request DTOs and the mapper validates every
- * response from `unknown` before it becomes domain data. Lifecycle, tools, and
- * diagnostics commands belong to Task 8.2.2 and never cross this boundary.
+ * response from `unknown` before it becomes domain data.
  */
 
 export interface McpServerCapabilitiesIpcDto {
@@ -180,4 +180,80 @@ export interface McpServerDeleteIpcArgs extends Record<string, unknown> {
     expectedCatalogRevision: number;
     expectedServerRevision: number;
   };
+}
+
+/**
+ * Shared target-operation wire shape (Task 8.2.2): enable / disable / restart /
+ * test-connection / run-diagnostics / list-tools all carry the same closed
+ * `input` object.
+ */
+export interface McpServerTargetOperationIpcArgs extends Record<string, unknown> {
+  input: {
+    action: 'enable' | 'disable' | 'restart' | 'test-connection' | 'run-diagnostics' | 'list-tools';
+    serverId: string;
+    expectedServerRevision: number;
+  };
+}
+
+export interface McpServerEnableResultIpcDto {
+  action: 'enable';
+  server: McpServerIpcDto;
+}
+
+export interface McpServerDisableResultIpcDto {
+  action: 'disable';
+  server: McpServerIpcDto;
+}
+
+export interface McpServerRestartResultIpcDto {
+  action: 'restart';
+  server: McpServerIpcDto;
+}
+
+export interface McpServerTestResultIpcDto {
+  action: 'test-connection';
+  server: McpServerIpcDto;
+}
+
+export interface McpServerDiagnoseResultIpcDto {
+  action: 'run-diagnostics';
+  server: McpServerIpcDto;
+}
+
+export interface McpServerToolInputPropertyIpcDto {
+  type: string;
+  description: string | null;
+  enumValues: string[] | null;
+}
+
+export interface McpServerToolInputSchemaIpcDto {
+  type: 'object';
+  properties: Record<string, McpServerToolInputPropertyIpcDto>;
+  required: string[];
+  additionalProperties: false;
+}
+
+export interface McpServerToolHintsIpcDto {
+  readOnly: boolean;
+  destructive: boolean;
+}
+
+export interface McpServerToolDefinitionIpcDto {
+  id: string;
+  sortOrder: number;
+  name: string;
+  description: string;
+  inputSchema: McpServerToolInputSchemaIpcDto;
+  hints: McpServerToolHintsIpcDto | null;
+}
+
+export interface McpServerToolsResultIpcDto {
+  action: 'list-tools';
+  serverId: string;
+  serverRevision: number;
+  toolsRevision: number;
+  tools: McpServerToolDefinitionIpcDto[];
+  total: number;
+  hasMore: false;
+  nextCursor: null;
 }

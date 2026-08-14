@@ -4,8 +4,10 @@ use super::error::{CommandError, CommandResult};
 use crate::{
     services::mcp_server::store::{
         McpServerCapabilitiesDto, McpServerCreateInputDto, McpServerCreateResultDto,
-        McpServerDeleteInputDto, McpServerDeleteResultDto, McpServerSnapshotDto,
-        McpServerUpdateInputDto, McpServerUpdateResultDto,
+        McpServerDeleteInputDto, McpServerDeleteResultDto, McpServerDiagnoseResultDto,
+        McpServerDisableResultDto, McpServerEnableResultDto, McpServerRestartResultDto,
+        McpServerSnapshotDto, McpServerTargetInputDto, McpServerTestResultDto,
+        McpServerToolsResultDto, McpServerUpdateInputDto, McpServerUpdateResultDto,
     },
     AppState,
 };
@@ -56,4 +58,70 @@ pub fn mcp_server_delete(
         .mcp_server_store
         .delete(&state.db, input)
         .map_err(|error| CommandError::from_anyhow("mcp_server_delete", error))
+}
+
+#[tauri::command]
+pub fn mcp_server_enable(
+    input: McpServerTargetInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<McpServerEnableResultDto> {
+    state
+        .mcp_server_store
+        .enable(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("mcp_server_enable", error))
+}
+
+#[tauri::command]
+pub fn mcp_server_disable(
+    input: McpServerTargetInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<McpServerDisableResultDto> {
+    state
+        .mcp_server_store
+        .disable(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("mcp_server_disable", error))
+}
+
+#[tauri::command]
+pub fn mcp_server_restart(
+    input: McpServerTargetInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<McpServerRestartResultDto> {
+    state
+        .mcp_server_store
+        .restart(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("mcp_server_restart", error))
+}
+
+#[tauri::command]
+pub fn mcp_server_test_connection(
+    input: McpServerTargetInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<McpServerTestResultDto> {
+    state
+        .mcp_server_store
+        .test_connection(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("mcp_server_test_connection", error))
+}
+
+#[tauri::command]
+pub fn mcp_server_diagnose(
+    input: McpServerTargetInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<McpServerDiagnoseResultDto> {
+    state
+        .mcp_server_store
+        .run_diagnostics(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("mcp_server_diagnose", error))
+}
+
+#[tauri::command]
+pub fn mcp_server_list_tools(
+    input: McpServerTargetInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<McpServerToolsResultDto> {
+    state
+        .mcp_server_store
+        .list_tools(&state.db, input)
+        .map_err(|error| CommandError::from_anyhow("mcp_server_list_tools", error))
 }

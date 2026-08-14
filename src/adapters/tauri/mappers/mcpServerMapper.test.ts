@@ -3,6 +3,7 @@ import { mcpServerTauriCapabilities } from '../../../domain/mcpServer';
 import type {
   McpServerCapabilities,
   McpServerSourceOption,
+  McpServerToolDefinition,
 } from '../../../domain/mcpServer';
 import { createMcpServerFixture } from '../../../mocks/fixtures/mcpServerFixtures';
 import { expectIpcMapperError } from '../../../test/tauriMapperTestUtils';
@@ -10,7 +11,13 @@ import {
   mapMcpServerCapabilitiesIpc,
   mapMcpServerCreateResultIpc,
   mapMcpServerDeleteResultIpc,
+  mapMcpServerDiagnoseResultIpc,
+  mapMcpServerDisableResultIpc,
+  mapMcpServerEnableResultIpc,
+  mapMcpServerRestartResultIpc,
   mapMcpServerSnapshotIpc,
+  mapMcpServerTestResultIpc,
+  mapMcpServerToolsResultIpc,
   mapMcpServerUpdateResultIpc,
 } from './mcpServerMapper';
 
@@ -209,5 +216,171 @@ describe('mcpServerMapper', () => {
       servers: [...payload.servers, { ...payload.servers[0], sortOrder: 100 }],
     };
     expectIpcMapperError(() => mapMcpServerSnapshotIpc(duplicate));
+  });
+
+  it('maps Task 8.2.2 lifecycle results into detached domain values', () => {
+    const fixture = createMcpServerFixture([]);
+    const servers = fixture.snapshot.servers;
+    const running = servers.find((server) => server.id === 'knowledge-stream')!;
+    const disabled = servers.find((server) => server.id === 'local-fixture')!;
+
+    const enabled = mapMcpServerEnableResultIpc({ action: 'enable', server: running });
+    expect(enabled).toEqual({ action: 'enable', server: running });
+    expect(enabled.server).not.toBe(running);
+
+    const disabledResult = mapMcpServerDisableResultIpc({ action: 'disable', server: disabled });
+    expect(disabledResult.action).toBe('disable');
+    expect(disabledResult.server.id).toBe('local-fixture');
+
+    const restarted = mapMcpServerRestartResultIpc({ action: 'restart', server: running });
+    expect(restarted.action).toBe('restart');
+    expect(restarted.server.lifecycleStatus).toBe('running');
+
+    const tested = mapMcpServerTestResultIpc({ action: 'test-connection', server: running });
+    expect(tested.action).toBe('test-connection');
+    expect(tested.server.lastTest).not.toBeNull();
+
+    const diagnosed = mapMcpServerDiagnoseResultIpc({ action: 'run-diagnostics', server: running });
+    expect(diagnosed.action).toBe('run-diagnostics');
+    expect(diagnosed.server.lastDiagnostics).not.toBeNull();
+  });
+
+  it('maps a list-tools result with the fixture tool catalog detached', () => {
+    const fixture = createMcpServerFixture([]);
+    const catalog = fixture.toolCatalogs.find((entry) => entry.serverId === 'knowledge-stream')!;
+    const payload = {
+      action: 'list-tools',
+      serverId: 'knowledge-stream',
+      serverRevision: 3,
+      toolsRevision: catalog.toolsRevision,
+      tools: catalog.tools,
+      total: catalog.tools.length,
+      hasMore: false,
+      nextCursor: null,
+    };
+    const result = mapMcpServerToolsResultIpc(payload);
+    expect(result).toEqual(payload);
+    expect(result).not.toBe(payload);
+    expect(result.tools[0]).not.toBe(payload.tools[0]);
+    expect(result.tools[0].name).toBe('repository.inspect');
+    expect(result.tools[0].inputSchema.properties.detailLevel.enumValues).toEqual([
+      'summary',
+      'detailed',
+    ]);
+    expect(result.tools[0].hints).toEqual({ readOnly: true, destructive: false });
+    expect(result.tools[1].inputSchema.properties.includeUnchanged.type).toBe('boolean');
+  });
+
+  it('rejects malformed Task 8.2.2 result fields', () => {
+    const fixture = createMcpServerFixture([]);
+    const running = fixture.snapshot.servers.find((server) => server.id === 'knowledge-stream')!;
+    const catalog = fixture.toolCatalogs.find((entry) => entry.serverId === 'knowledge-stream')!;
+
+    expectIpcMapperError(
+      () => mapMcpServerEnableResultIpc({ action: 'enable', server: { ...running, revision: '3' } }),
+      { context: { context: 'MCP Server enable result server', field: 'revision' } },
+    );
+    expectIpcMapperError(
+      () => mapMcpServerDisableResultIpc({ action: 'disable', server: { ...running, revision: 3 } }),
+    );
+    expectIpcMapperError(
+      () => mapMcpServerRestartResultIpc({ action: 'restart', server: null }),
+    );
+    expectIpcMapperError(
+      () => mapMcpServerTestResultIpc({ action: 'test-connection', server: { ...running, lastTest: null } }),
+    );
+    expectIpcMapperError(
+      () => mapMcpServerDiagnoseResultIpc({ action: 'run-diagnostics', server: { ...running, lastDiagnostics: null } }),
+    );
+    expectIpcMapperError(
+      () => mapMcpServerToolsResultIpc({
+        action: 'list-tools',
+        serverId: 'knowledge-stream',
+        serverRevision: '3',
+        toolsRevision: catalog.toolsRevision,
+        tools: catalog.tools,
+        total: catalog.tools.length,
+        hasMore: false,
+        nextCursor: null,
+      }),
+      { context: { context: 'MCP Server tools result', field: 'serverRevision' } },
+    );
+    expectIpcMapperError(
+      () => mapMcpServerToolsResultIpc({
+        action: 'list-tools',
+        serverId: 'knowledge-stream',
+        serverRevision: 3,
+        toolsRevision: catalog.toolsRevision,
+        tools: catalog.tools,
+        total: catalog.tools.length,
+        hasMore: true,
+        nextCursor: null,
+      }),
+    );
+    expectIpcMapperError(
+      () => mapMcpServerToolsResultIpc({
+        action: 'list-tools',
+        serverId: 'knowledge-stream',
+        serverRevision: 3,
+        toolsRevision: catalog.toolsRevision,
+        tools: catalog.tools,
+        total: catalog.tools.length,
+        hasMore: false,
+        nextCursor: 'cursor',
+      }),
+    );
+  });
+
+  it('rejects malformed tool definitions and schema violations', () => {
+    const fixture = createMcpServerFixture([]);
+    const catalog = fixture.toolCatalogs.find((entry) => entry.serverId === 'knowledge-stream')!;
+    const base = {
+      action: 'list-tools',
+      serverId: 'knowledge-stream',
+      serverRevision: 3,
+      toolsRevision: catalog.toolsRevision,
+      tools: catalog.tools as McpServerToolDefinition[],
+      total: catalog.tools.length,
+      hasMore: false,
+      nextCursor: null,
+    };
+    const malformedTool = (patch: (tool: McpServerToolDefinition) => McpServerToolDefinition) => ({
+      ...base,
+      tools: [patch(catalog.tools[0])],
+      total: 1,
+    });
+
+    expectIpcMapperError(() => mapMcpServerToolsResultIpc(malformedTool((tool) => ({
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        additionalProperties: true,
+      } as unknown as McpServerToolDefinition['inputSchema'],
+    }))));
+    expectIpcMapperError(() => mapMcpServerToolsResultIpc(malformedTool((tool) => ({
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: {
+          ...tool.inputSchema.properties,
+          '1bad': { type: 'string', description: null, enumValues: null },
+        },
+      },
+    }))));
+    expectIpcMapperError(() => mapMcpServerToolsResultIpc(malformedTool((tool) => ({
+      ...tool,
+      hints: { readOnly: true, destructive: true },
+    }))));
+    expectIpcMapperError(() => mapMcpServerToolsResultIpc(malformedTool((tool) => ({
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: {
+          ...tool.inputSchema.properties,
+          extra: { type: 'string', description: null, enumValues: null },
+        },
+        required: ['path', 'missing'],
+      },
+    }))));
   });
 });

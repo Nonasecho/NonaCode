@@ -25,7 +25,7 @@
 - IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`、`cronTasks`(catalog 持久化 + enablement)、`cronRuns`(run history + Prompt handoff 跨服务协调)。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
 - 其余 9 个槽在当前 composition 中仍固定使用 Mock(`capability`、`terminal`、`backgroundJobs`、`tunnel`、`clawHub`、`appSettings`、`appUpdates`、`systemToolSettings`、`hooks`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 116 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Cron Run 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个、MCP Hub 3 个、MCP Server 5 个。
+- Rust invoke handler 当前注册 122 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Cron Run 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个、MCP Hub 3 个、MCP Server 11 个。
 
 ### 2.2 数据库边界
 
@@ -770,6 +770,21 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.7.1, Task 6.2.1, Task 8.2.1
 **验收**：stdio/受支持 transport、timeout、crash cleanup、tool schema validation、secret redaction 和诊断稳定性有覆盖。
 **估时**：XL (8-15 人日)
+**状态**：已完成（2026-08-16）
+
+**实际交付**：
+
+- **R2 决策（process/transport 边界）**：不真实 spawn 进程、不建立网络连接；6 个操作是确定性模拟状态机 + fixture 投影，与 Mock store 逐一致并由 config DB 持久化。理由：execution policy 的 `evaluate_process`/`evaluate_network` 恒 deny（6.2.1）、MCP security gate 把 `toolExecution`/`hostExecution`/`networkAccess` 钉死 disabled、domain `McpServerCapabilities` 只允许 `lifecycle=simulated`/`connectionTest=simulated`/`diagnostics=fixture`/`toolDiscovery=fixture`。验收在模拟边界内可测：timeout=确定性即时结果、crash cleanup=单事务原子提交（瞬态永不可观测/持久化，损坏的瞬态行被拒绝）、stop/close=disable 从 running/error 均确定性收敛 disabled、tool schema validation 镜像 domain 边界、secret redaction=receipt/report/tool 全 code-owned fixture copy、诊断稳定性=同输入同输出。
+- **Rust store**（`services/mcp_server/store.rs`）：6 方法 `enable`/`disable`/`restart`/`test_connection`/`run_diagnostics`/`list_tools`，共用闭式 `McpServerTargetInputDto`；转换规则与 domain `canEnable/canDisable/canRestart/canTest/canDiagnose/canListTools` 逐一致（enable: disabled|error→running、disable: running|error→disabled、restart: running→running、test/diagnose: 任意稳定态、listTools: 仅 running）；双乐观锁沿用 8.2.1（target 只锁 server revision）；lifecycle 清空 health/lastTest/lastDiagnostics、test/diagnose revision+1、listTools 纯读不 bump；connection/diagnostic/tool 模板以 Rust 常量镜像 `mcpServerFixtures.ts`（按 seeded serverId 查找，未知 server 落 default）；结果校验镜像 `serverResultValidationError`/`mcpServerToolsResultValidationError`；新增 16 个单元测试（enable/disable/restart 全转换、error 状态恢复、revision 链、fixture 模板逐 server、listTools 不突变、持久化瞬态行拒绝、wire camelCase）。
+- **6 个命令**：`mcp_server_enable`/`mcp_server_disable`/`mcp_server_restart`/`mcp_server_test_connection`/`mcp_server_diagnose`/`mcp_server_list_tools`，已在 `tauri::generate_handler!` 注册（122 个）；无新 migration（016 预留列，`tools_revision`/`tools_json` 保持 NULL 与 Mock 一致）。
+- **TS adapter**：`ipc/mcpServer.ts` 新增 target-operation args + 6 结果 DTO + tool DTO；`mappers/mcpServerMapper.ts` 6 个结果 mapper + tool/property/schema/hints mapper（hasMore/nextCursor/additionalProperties 用 expectBoolean+显式判定）；`TauriMcpServerService` 6 方法接真实 IPC（闭式 `projectTargetOperation` 投影 + 错误仅保留 code/code-owned 消息）；新增 mapper 测试（有效/畸形/枚举/domain 违反）+ transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败脱敏、IPC_ERROR 归一化）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- 模拟边界：无真实进程/网络/超时计时器；lifecycle/connectionTest 保持 simulated、diagnostics/toolDiscovery 保持 fixture。真实 spawn 承接 Task 9.1.1 process supervisor 与 Phase 10 release gate。
+- `tools_revision`/`tools_json` 预留列恒 NULL（不持久化 tools，与 Mock 一致）。
+- 并发：SQLite 单写事务序列化 target 操作；无 Mock 的 begin/complete 两阶段瞬态可见性。
 
 ### Task 8.3.1: ClawHub Vertical Slice
 
@@ -904,7 +919,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `backgroundJobs` | `BackgroundJobService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
 | `tunnel` | `TunnelService` | Mock-only | tunnel store | Task 9.2.1 |
 | `mcpHub` | `McpHubService` | IPC complete | config DB catalog cache（乐观锁 + 两阶段安装状态机 + staging 边界，无网络）；保留独立 Mock fallback | Task 8.1.1 |
-| `mcpServer` | `McpServerService` | IPC partial (配置面) | config DB catalog（双乐观锁 + hub source 投影 + 删除保护 + 配置 mutation 真实执行）；lifecycle/tools/diagnostics 留待 8.2.2；保留独立 Mock fallback | Task 8.2.1 |
+| `mcpServer` | `McpServerService` | IPC complete | config DB catalog（双乐观锁 + hub source 投影 + 删除保护 + 配置 mutation 真实执行）+ 确定性模拟 lifecycle/test/diagnose + fixture tool discovery（8.2.2，无真实进程/网络，toolExecution/hostExecution/networkAccess 保持 disabled）；保留独立 Mock fallback | Task 8.2.2 |
 | `skillLibrary` | `SkillLibraryService` | IPC complete | config DB aggregate (read + enablement + preview + import + authoring + packaging + delete)；保留独立 Mock fallback | Task 2.3.1, 2.3.2, 2.3.3 |
 | `clawHub` | `ClawHubService` | Mock-only | mutates skill registry | Task 8.3.1 |
 | `memoryBrowser` | `MemoryBrowserService` | IPC complete | memory index `memory_meta`/FTS 只读投影；保留独立 Mock fallback | Task 3.1.1 |
@@ -962,4 +977,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 8.2.1（Phase 0-7 及 Phase 8 的 8.1.1/8.2.1）已完成。下一个实施任务是 **Task 8.2.2 MCP Server Lifecycle, Tools And Diagnostics**（Phase 8 MCP And Hubs）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 8.2.2（Phase 0-7 及 Phase 8 的 8.1.1/8.2.1/8.2.2）已完成。下一个实施任务是 **Task 8.3.1 ClawHub Vertical Slice**（Phase 8 MCP And Hubs）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

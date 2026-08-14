@@ -5,10 +5,20 @@ import type {
   McpServerConnectionTestReceipt,
   McpServerCreateResult,
   McpServerDeleteResult,
+  McpServerDiagnoseResult,
   McpServerDiagnosticCheck,
   McpServerDiagnosticReport,
+  McpServerDisableResult,
+  McpServerEnableResult,
+  McpServerRestartResult,
   McpServerSnapshot,
   McpServerSourceOption,
+  McpServerTestResult,
+  McpServerToolDefinition,
+  McpServerToolHints,
+  McpServerToolInputProperty,
+  McpServerToolInputSchema,
+  McpServerToolsResult,
   McpServerTransport,
   McpServerUpdateResult,
 } from '../../../domain/mcpServer';
@@ -19,6 +29,7 @@ import {
 import { AppError } from '../../../shared/types';
 import {
   expectArray,
+  expectBoolean,
   expectEnum,
   expectNullableString,
   expectNumber,
@@ -49,6 +60,7 @@ const HEALTH_STATUSES = ['untested', 'healthy', 'unhealthy'] as const;
 const CONFIGURED_VALUE_STATUSES = ['configured', 'needs-attention'] as const;
 const CONNECTION_OUTCOMES = ['healthy', 'unhealthy'] as const;
 const DIAGNOSTIC_SEVERITIES = ['pass', 'warning', 'fail'] as const;
+const TOOL_PROPERTY_TYPES = ['string', 'number', 'integer', 'boolean'] as const;
 
 export function mapMcpServerCapabilitiesIpc(value: unknown): McpServerCapabilities {
   const context = 'MCP Server capabilities';
@@ -118,6 +130,90 @@ export function mapMcpServerDeleteResultIpc(value: unknown): McpServerDeleteResu
     catalogRevision: expectNumber(dto, 'catalogRevision', context),
     serverId: expectString(dto, 'serverId', context),
     serverRevision: expectNumber(dto, 'serverRevision', context),
+  };
+  const validationError = mcpServerOperationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapMcpServerEnableResultIpc(value: unknown): McpServerEnableResult {
+  const context = 'MCP Server enable result';
+  const dto = expectRecord(value, context);
+  const result: McpServerEnableResult = {
+    action: expectEnum(dto, 'action', ['enable'] as const, context),
+    server: mapServer(expectRecordField(dto, 'server', context), `${context} server`),
+  };
+  const validationError = mcpServerOperationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapMcpServerDisableResultIpc(value: unknown): McpServerDisableResult {
+  const context = 'MCP Server disable result';
+  const dto = expectRecord(value, context);
+  const result: McpServerDisableResult = {
+    action: expectEnum(dto, 'action', ['disable'] as const, context),
+    server: mapServer(expectRecordField(dto, 'server', context), `${context} server`),
+  };
+  const validationError = mcpServerOperationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapMcpServerRestartResultIpc(value: unknown): McpServerRestartResult {
+  const context = 'MCP Server restart result';
+  const dto = expectRecord(value, context);
+  const result: McpServerRestartResult = {
+    action: expectEnum(dto, 'action', ['restart'] as const, context),
+    server: mapServer(expectRecordField(dto, 'server', context), `${context} server`),
+  };
+  const validationError = mcpServerOperationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapMcpServerTestResultIpc(value: unknown): McpServerTestResult {
+  const context = 'MCP Server connection-test result';
+  const dto = expectRecord(value, context);
+  const result: McpServerTestResult = {
+    action: expectEnum(dto, 'action', ['test-connection'] as const, context),
+    server: mapServer(expectRecordField(dto, 'server', context), `${context} server`),
+  };
+  const validationError = mcpServerOperationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapMcpServerDiagnoseResultIpc(value: unknown): McpServerDiagnoseResult {
+  const context = 'MCP Server diagnostics result';
+  const dto = expectRecord(value, context);
+  const result: McpServerDiagnoseResult = {
+    action: expectEnum(dto, 'action', ['run-diagnostics'] as const, context),
+    server: mapServer(expectRecordField(dto, 'server', context), `${context} server`),
+  };
+  const validationError = mcpServerOperationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapMcpServerToolsResultIpc(value: unknown): McpServerToolsResult {
+  const context = 'MCP Server tools result';
+  const dto = expectRecord(value, context);
+  const hasMore = expectBoolean(dto, 'hasMore', context);
+  const nextCursor = expectNullableString(dto, 'nextCursor', context);
+  if (hasMore !== false || nextCursor !== null) {
+    throw invalidDomain(context, 'bounded-result metadata is invalid');
+  }
+  const result: McpServerToolsResult = {
+    action: expectEnum(dto, 'action', ['list-tools'] as const, context),
+    serverId: expectString(dto, 'serverId', context),
+    serverRevision: expectNumber(dto, 'serverRevision', context),
+    toolsRevision: expectNumber(dto, 'toolsRevision', context),
+    tools: expectArray(dto, 'tools', context).map((tool, index) =>
+      mapTool(tool, `${context} tool ${index}`)),
+    total: expectNumber(dto, 'total', context),
+    hasMore,
+    nextCursor,
   };
   const validationError = mcpServerOperationResultValidationError(result);
   if (validationError) throw invalidDomain(context, validationError);
@@ -195,6 +291,74 @@ function mapReport(value: unknown, context: string): McpServerDiagnosticReport {
     checks: expectArray(dto, 'checks', context).map((check, index) =>
       mapCheck(check, `${context} check ${index}`)),
   };
+}
+
+function mapTool(value: unknown, context: string): McpServerToolDefinition {
+  const dto = expectRecord(value, context);
+  return {
+    id: expectString(dto, 'id', context),
+    sortOrder: expectNumber(dto, 'sortOrder', context),
+    name: expectString(dto, 'name', context),
+    description: expectString(dto, 'description', context),
+    inputSchema: mapToolInputSchema(expectRecordField(dto, 'inputSchema', context), `${context} inputSchema`),
+    hints: mapNullableRecord(dto, 'hints', mapToolHints, `${context} hints`),
+  };
+}
+
+function mapToolInputSchema(value: unknown, context: string): McpServerToolInputSchema {
+  const dto = expectRecord(value, context);
+  const propertiesValue = expectRecordField(dto, 'properties', context);
+  const propertiesDto = expectRecord(propertiesValue, `${context} properties`);
+  const properties = Object.fromEntries(
+    Object.entries(propertiesDto).map(([name, property]) => [
+      name,
+      mapToolInputProperty(property, `${context} property ${name}`),
+    ]),
+  ) as Record<string, McpServerToolInputProperty>;
+  const additionalProperties = expectBoolean(dto, 'additionalProperties', context);
+  if (additionalProperties !== false) {
+    throw invalidDomain(context, 'additionalProperties must be false');
+  }
+  return {
+    type: expectEnum(dto, 'type', ['object'] as const, context),
+    properties,
+    required: expectArray(dto, 'required', context).map((name, index) =>
+      expectStringLike(name, `${context} required ${index}`)),
+    additionalProperties,
+  };
+}
+
+function mapToolInputProperty(value: unknown, context: string): McpServerToolInputProperty {
+  const dto = expectRecord(value, context);
+  return {
+    type: expectEnum(dto, 'type', TOOL_PROPERTY_TYPES, context),
+    description: expectNullableString(dto, 'description', context),
+    enumValues: mapNullableStringArray(dto, 'enumValues', context),
+  };
+}
+
+function mapToolHints(value: unknown, context: string): McpServerToolHints {
+  const dto = expectRecord(value, context);
+  return {
+    readOnly: expectBoolean(dto, 'readOnly', context),
+    destructive: expectBoolean(dto, 'destructive', context),
+  };
+}
+
+function mapNullableStringArray(
+  dto: WireRecord,
+  key: string,
+  context: string,
+): string[] | null {
+  let value: unknown;
+  try {
+    value = Reflect.get(dto, key);
+  } catch {
+    throw invalidDomain(context, `field ${key} is unreadable`);
+  }
+  if (value === null) return null;
+  return expectArray({ [key]: value } as WireRecord, key, context).map((entry, index) =>
+    expectStringLike(entry, `${context} ${key} ${index}`));
 }
 
 function mapServer(value: unknown, context: string): McpServer {

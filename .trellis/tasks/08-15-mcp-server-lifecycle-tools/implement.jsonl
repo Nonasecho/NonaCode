@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "runtime/supervisor 归属与 ServiceError 约定"}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "policy 保护与秘值脱敏"}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "mcpServer feature key 沿用"}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "command/DTO/错误边界约定"}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "schema 变化与恢复"}
+{"file": ".trellis/tasks/08-15-mcp-server-lifecycle-tools/prd.md", "reason": "本任务需求 R1-R7"}

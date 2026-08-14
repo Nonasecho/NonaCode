@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mcpServerTauriCapabilities } from '../domain/mcpServer';
 import type { McpServerCreateInput, McpServerUpdateInput } from '../domain/mcpServer';
+import { createMcpServerFixture } from '../mocks/fixtures/mcpServerFixtures';
 import { TauriMcpServerService } from './TauriMcpServerService';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -218,24 +219,140 @@ describe('TauriMcpServerService', () => {
     expect(String(hostileError)).not.toContain(privateText);
   });
 
-  it('throws unsupported for Task 8.2.2 operations without touching the transport', async () => {
+  it('invokes the exact Task 8.2.2 commands with camelCase target arguments', async () => {
     const service = new TauriMcpServerService();
-    const serverId = 'local-fixture';
-    const expectedServerRevision = 1;
+    const fixture = createMcpServerFixture([]);
+    const running = fixture.snapshot.servers.find((server) => server.id === 'knowledge-stream')!;
+    const disabled = fixture.snapshot.servers.find((server) => server.id === 'local-fixture')!;
+    const catalog = fixture.toolCatalogs.find((entry) => entry.serverId === 'knowledge-stream')!;
+    invokeMock
+      .mockResolvedValueOnce({ action: 'enable', server: running })
+      .mockResolvedValueOnce({ action: 'disable', server: disabled })
+      .mockResolvedValueOnce({ action: 'restart', server: running })
+      .mockResolvedValueOnce({ action: 'test-connection', server: running })
+      .mockResolvedValueOnce({ action: 'run-diagnostics', server: running })
+      .mockResolvedValueOnce({
+        action: 'list-tools',
+        serverId: 'knowledge-stream',
+        serverRevision: 3,
+        toolsRevision: catalog.toolsRevision,
+        tools: catalog.tools,
+        total: catalog.tools.length,
+        hasMore: false,
+        nextCursor: null,
+      });
 
-    await expect(service.enable({ action: 'enable', serverId, expectedServerRevision }))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    await expect(service.disable({ action: 'disable', serverId, expectedServerRevision }))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    await expect(service.restart({ action: 'restart', serverId, expectedServerRevision }))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    await expect(service.testConnection({ action: 'test-connection', serverId, expectedServerRevision }))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    await expect(service.diagnose({ action: 'run-diagnostics', serverId, expectedServerRevision }))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    await expect(service.listTools({ action: 'list-tools', serverId, expectedServerRevision }))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    expect(invokeMock).not.toHaveBeenCalled();
+    const enabled = await service.enable({ action: 'enable', serverId: 'local-fixture', expectedServerRevision: 1 });
+    const disabledResult = await service.disable({ action: 'disable', serverId: 'knowledge-stream', expectedServerRevision: 3 });
+    const restarted = await service.restart({ action: 'restart', serverId: 'knowledge-stream', expectedServerRevision: 3 });
+    const tested = await service.testConnection({ action: 'test-connection', serverId: 'local-fixture', expectedServerRevision: 1 });
+    const diagnosed = await service.diagnose({ action: 'run-diagnostics', serverId: 'knowledge-stream', expectedServerRevision: 3 });
+    const tools = await service.listTools({ action: 'list-tools', serverId: 'knowledge-stream', expectedServerRevision: 3 });
+
+    expect(enabled).toMatchObject({ action: 'enable' });
+    expect(disabledResult).toMatchObject({ action: 'disable' });
+    expect(restarted).toMatchObject({ action: 'restart' });
+    expect(tested).toMatchObject({ action: 'test-connection' });
+    expect(diagnosed).toMatchObject({ action: 'run-diagnostics' });
+    expect(tools).toMatchObject({ action: 'list-tools', total: 2, toolsRevision: 2 });
+    expect(invokeMock.mock.calls).toEqual([
+      ['mcp_server_enable', { input: { action: 'enable', serverId: 'local-fixture', expectedServerRevision: 1 } }],
+      ['mcp_server_disable', { input: { action: 'disable', serverId: 'knowledge-stream', expectedServerRevision: 3 } }],
+      ['mcp_server_restart', { input: { action: 'restart', serverId: 'knowledge-stream', expectedServerRevision: 3 } }],
+      ['mcp_server_test_connection', { input: { action: 'test-connection', serverId: 'local-fixture', expectedServerRevision: 1 } }],
+      ['mcp_server_diagnose', { input: { action: 'run-diagnostics', serverId: 'knowledge-stream', expectedServerRevision: 3 } }],
+      ['mcp_server_list_tools', { input: { action: 'list-tools', serverId: 'knowledge-stream', expectedServerRevision: 3 } }],
+    ]);
+  });
+
+  it('returns mapper output rather than the raw wire object for Task 8.2.2 results', async () => {
+    const service = new TauriMcpServerService();
+    const fixture = createMcpServerFixture([]);
+    const running = fixture.snapshot.servers.find((server) => server.id === 'knowledge-stream')!;
+    const payload = { action: 'enable', server: running };
+    invokeMock.mockResolvedValueOnce(payload);
+
+    const mapped = await service.enable({ action: 'enable', serverId: 'knowledge-stream', expectedServerRevision: 3 });
+
+    expect(mapped).not.toBe(payload);
+    expect(mapped.server).not.toBe(payload.server);
+    expect(mapped.server).toEqual(payload.server);
+  });
+
+  it('closes the Task 8.2.2 request DTOs against hostile extra fields including secrets', async () => {
+    const service = new TauriMcpServerService();
+    const fixture = createMcpServerFixture([]);
+    const running = fixture.snapshot.servers.find((server) => server.id === 'knowledge-stream')!;
+    invokeMock
+      .mockResolvedValueOnce({ action: 'enable', server: running })
+      .mockResolvedValueOnce({ action: 'list-tools', serverId: 'knowledge-stream', serverRevision: 3, toolsRevision: 1, tools: [], total: 0, hasMore: false, nextCursor: null });
+
+    await service.enable({
+      action: 'enable',
+      serverId: 'knowledge-stream',
+      expectedServerRevision: 3,
+      secret: 'enable-secret-must-not-cross-ipc',
+    } as never);
+    await service.listTools({
+      action: 'list-tools',
+      serverId: 'knowledge-stream',
+      expectedServerRevision: 3,
+      secret: 'tools-secret-must-not-cross-ipc',
+    } as never);
+
+    expect(invokeMock.mock.calls[0]).toEqual([
+      'mcp_server_enable',
+      { input: { action: 'enable', serverId: 'knowledge-stream', expectedServerRevision: 3 } },
+    ]);
+    expect(invokeMock.mock.calls[1]).toEqual([
+      'mcp_server_list_tools',
+      { input: { action: 'list-tools', serverId: 'knowledge-stream', expectedServerRevision: 3 } },
+    ]);
+    expect(JSON.stringify(invokeMock.mock.calls)).not.toContain('must-not-cross-ipc');
+  });
+
+  it('preserves the validated code but replaces backend text for Task 8.2.2 failures', async () => {
+    const privateText = 'private-server-lifecycle';
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: `MCP Server cannot be enabled from ${privateText}`,
+      context: { field: 'serverId' },
+    });
+
+    const error = await new TauriMcpServerService().enable({
+      action: 'enable',
+      serverId: 'local-fixture',
+      expectedServerRevision: 1,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'MCP Server input is invalid',
+    });
+    expect(error).toHaveProperty('context', undefined);
+    expect(String(error)).not.toContain(privateText);
+  });
+
+  it('normalizes hostile and mapper failures for Task 8.2.2 operations to IPC_ERROR', async () => {
+    const privateText = 'private-tools-failure';
+    const service = new TauriMcpServerService();
+    invokeMock.mockResolvedValueOnce({
+      action: 'list-tools',
+      serverId: 'knowledge-stream',
+      serverRevision: privateText,
+      toolsRevision: 1,
+      tools: [],
+      total: 0,
+      hasMore: false,
+      nextCursor: null,
+    });
+    const mapperError = await service.listTools({
+      action: 'list-tools',
+      serverId: 'knowledge-stream',
+      expectedServerRevision: 3,
+    }).catch((cause: unknown) => cause);
+    expect(mapperError).toMatchObject({ code: 'IPC_ERROR', message: 'MCP Server command failed' });
+    expect(String(mapperError)).not.toContain(privateText);
   });
 });
 
