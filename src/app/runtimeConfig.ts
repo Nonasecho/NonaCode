@@ -38,6 +38,8 @@ export const RUNTIME_FEATURE_KEYS = [
   'delegation',
   'stageWorkflow',
   'executionPolicy',
+  'messageBus',
+  'todo',
   'skillLibrary',
   'memoryBrowser',
   'memoryMutation',
@@ -76,6 +78,8 @@ export interface RuntimeConfig {
     delegation: DataSource;
     stageWorkflow: DataSource;
     executionPolicy: DataSource;
+    messageBus: DataSource;
+    todo: DataSource;
     skillLibrary: DataSource;
     memoryBrowser: DataSource;
     memoryMutation: DataSource;
@@ -167,6 +171,8 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       delegation: featureSource('delegation'),
       stageWorkflow: featureSource('stageWorkflow'),
       executionPolicy: featureSource('executionPolicy'),
+      messageBus: featureSource('messageBus'),
+      todo: featureSource('todo'),
       skillLibrary: featureSource('skillLibrary'),
       memoryBrowser: featureSource('memoryBrowser'),
       memoryMutation: featureSource('memoryMutation'),

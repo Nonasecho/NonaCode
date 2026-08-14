@@ -9,6 +9,7 @@ pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod conversation;
 pub(crate) mod error;
+pub mod execution_coordination;
 pub mod execution_policy;
 pub mod history_search;
 pub mod keystore;

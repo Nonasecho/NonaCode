@@ -6,9 +6,9 @@ use std::{sync::Mutex, time::Duration};
 
 use commands::{
     agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, conversation,
-    execution_policy, health_check, history_search, keystore, ledger, memory, memory_organizer,
-    provider_model_settings, scm, skill_library, stage_workflow, transcript, workspace,
-    workspace_files,
+    execution_coordination, execution_policy, health_check, history_search, keystore, ledger,
+    memory, memory_organizer, provider_model_settings, scm, skill_library, stage_workflow,
+    transcript, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -18,6 +18,7 @@ use services::{
     chat_streaming::ChatStreamingStore,
     chat_turn_queue::ChatTurnQueueStore,
     conversation::store::ConversationCatalogStore,
+    execution_coordination::store::ExecutionCoordinationStore,
     execution_policy::store::ExecutionPolicyStore,
     history_search::store::HistorySearchStore,
     ledger::store::PipelineLedgerStore,
@@ -55,6 +56,7 @@ pub struct AppState {
     pub skill_library_store: SkillLibraryStore,
     pub stage_workflow_store: StageWorkflowStore,
     pub execution_policy_store: ExecutionPolicyStore,
+    pub execution_coordination_store: ExecutionCoordinationStore,
     pub scm_store: ScmStore,
     pub git_review_store: GitReviewStore,
     pub chat_composer_store: ChatComposerStore,
@@ -85,6 +87,7 @@ pub fn run() {
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
     let stage_workflow_store = StageWorkflowStore::new();
     let execution_policy_store = ExecutionPolicyStore::new();
+    let execution_coordination_store = ExecutionCoordinationStore::new();
     let scm_store = ScmStore::new();
     let git_review_store = GitReviewStore::new();
     let chat_composer_store = ChatComposerStore::new();
@@ -120,6 +123,7 @@ pub fn run() {
             skill_library_store,
             stage_workflow_store,
             execution_policy_store,
+            execution_coordination_store,
             scm_store,
             git_review_store,
             chat_composer_store,
@@ -178,6 +182,10 @@ pub fn run() {
             execution_policy::execution_policy_load,
             execution_policy::execution_policy_update_stage,
             execution_policy::execution_policy_restore_defaults,
+            execution_coordination::execution_coordination_message_load,
+            execution_coordination::execution_coordination_message_send,
+            execution_coordination::execution_coordination_todo_load,
+            execution_coordination::execution_coordination_todo_mutate,
             memory::memory_browse,
             memory::memory_read,
             memory::memory_create,

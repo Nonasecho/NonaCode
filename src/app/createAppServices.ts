@@ -81,6 +81,8 @@ import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
 import { TauriStageWorkflowService } from '../services/TauriStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { TauriExecutionPolicyService } from '../services/TauriExecutionPolicyService';
+import { TauriMessageBusService } from '../services/TauriMessageBusService';
+import { TauriTodoService } from '../services/TauriTodoService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
@@ -275,9 +277,9 @@ export function createAppServices(
       skillLibraryStore,
     )
     : new TauriStageWorkflowService();
-  // Execution Policy 真实路由走 Rust slice；Message Bus / Todo 保持 Mock
-  // （Task 6.3.1），二者与 Mock Execution Policy 共享同一 coordination
-  // store 编排（Stage 目录、Agent 身份引用）。
+  // Execution Policy、Message Bus 与 Todo 在 Mock 模式共享同一 coordination
+  // store 编排（Stage 目录、Agent 身份引用）；Tauri 模式下三者各自路由到
+  // 独立 adapter，共享同一 config DB aggregate。
   const mockExecutionCoordinationService = new MockExecutionCoordinationService(
     runtime,
     new MockExecutionCoordinationStore(),
@@ -287,6 +289,12 @@ export function createAppServices(
   const executionPolicyService: ExecutionPolicyService = isMock(config.features.executionPolicy)
     ? mockExecutionCoordinationService
     : new TauriExecutionPolicyService();
+  const messageBusService: MessageBusService = isMock(config.features.messageBus)
+    ? mockExecutionCoordinationService
+    : new TauriMessageBusService();
+  const todoService: TodoService = isMock(config.features.todo)
+    ? mockExecutionCoordinationService
+    : new TauriTodoService();
   const terminalJobsService = new MockTerminalJobsService(
     runtime,
     new MockTerminalJobsStore(),
@@ -363,8 +371,8 @@ export function createAppServices(
     delegation: delegationService,
     stageWorkflow: stageWorkflowService,
     executionPolicy: executionPolicyService,
-    messageBus: mockExecutionCoordinationService,
-    todo: mockExecutionCoordinationService,
+    messageBus: messageBusService,
+    todo: todoService,
     terminal: terminalJobsService,
     backgroundJobs: terminalJobsService,
     tunnel: tunnelService,

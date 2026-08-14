@@ -603,7 +603,14 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：shared store、commands、两个 adapters/mappers、tests。
 **依赖**：Task 2.2.1, Task 6.1.1
 **验收**：agent identity validation、scope isolation、ordering、todo mutation parity 和并发写入有覆盖。
+**状态**：已完成（2026-08-15）
 **估时**：L (4-8 人日)
+
+**实际交付**：
+
+- **Rust 侧**：config migration 012（`execution_coordination_message_state`/`execution_coordination_message`/`execution_coordination_todo_state`/`execution_coordination_todo_item` 四张表，per-workspace 以 workspace_path_key 分区）；`services/execution_coordination/`（store load_messages/send_message/load_todos/mutate_todo，惰性 seed fixture 消息/items，Message Bus 双乐观锁（bus revision + agent catalog revision，agent identity 校验 = source/target 必须是当前 enabled Agent），Todo 单乐观锁 + domain 状态转移，no-op 不 bump、全删全插 persist、per-workspace 隔离、消息身份在发送时冻结）；消息 id/timestamp 由 command 层注入（`message-<uuid>` / `todo-<uuid>` + UTC ISO）；4 个同步 command；19 个单元测试（fixture seed、send 追加、双 stale revision、缺失/禁用 participant、agent 改名后历史冻结、participant 排除禁用 Agent、per-workspace 隔离、reopen 持久化、CRUD + 全合法转移、非法转移拒绝、no-op、stale revision、NOT_FOUND、UTF-16/pattern 校验、camelCase wire、serde decode）。
+- **TS 侧**：`TauriMessageBusService` / `TauriTodoService`（closed DTO projection、scope guard、authored-content redaction——只保留 validated code、code-owned 消息、无 context）+ `ipc/messageBus.ts` / `ipc/todo.ts` + `messageBusMapper.ts` / `todoMapper.ts`（31+25 mapper 测试）+ 13 个 transport 测试（payload 锁定、scope mismatch、malformed、redaction、legacy string、pre-invoke scope 拒绝）；`messageBus` / `todo` feature key 路由（默认 tauri），Mock fallback 保留；domain capabilities persistence 扩宽为 `'session-only' | 'config'`（Mock 保持 session-only，Tauri 投影 config）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(395) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ### Task 6.4.1: Pipeline Lifecycle Completion
 
@@ -812,9 +819,9 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `agentCatalog` | `AgentCatalogService` | IPC complete | config DB aggregate；独立 Mock fallback | Task 2.2.1 |
 | `delegation` | `DelegationService` | IPC complete | config-backed validation/receipt simulation；混源 fail-closed | Task 2.2.1 |
 | `stageWorkflow` | `StageWorkflowService` | IPC complete | config DB per-workspace aggregate + model/skill reference 校验；保留独立 Mock fallback | Task 6.1.1 |
-| `executionPolicy` | `ExecutionPolicyService` | IPC complete | config DB per-workspace aggregate（双乐观锁）+ enforcement 内部 API；保留独立 Mock fallback；messageBus/todo 仍 Mock | Task 6.2.1 |
-| `messageBus` | `MessageBusService` | Mock-only | shared execution coordination | Task 6.3.1 |
-| `todo` | `TodoService` | Mock-only | shared execution coordination | Task 6.3.1 |
+| `executionPolicy` | `ExecutionPolicyService` | IPC complete | config DB per-workspace aggregate（双乐观锁）+ enforcement 内部 API；保留独立 Mock fallback | Task 6.2.1 |
+| `messageBus` | `MessageBusService` | IPC complete | config DB per-workspace aggregate（双乐观锁 + Agent identity 校验 + 冻结身份快照）；保留独立 Mock fallback | Task 6.3.1 |
+| `todo` | `TodoService` | IPC complete | config DB per-workspace aggregate（单乐观锁 + domain 状态转移）；保留独立 Mock fallback | Task 6.3.1 |
 | `terminal` | `TerminalService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
 | `backgroundJobs` | `BackgroundJobService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
 | `tunnel` | `TunnelService` | Mock-only | tunnel store | Task 9.2.1 |
@@ -877,4 +884,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 5.5.1（Phase 0-5）、Task 6.1.1 与 Task 6.2.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime) 全部完成，Phase 6 (Workflow & Execution) 已开始。下一个实施任务是 **Task 6.3.1 Message Bus And Todo Vertical Slice**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 5.5.1（Phase 0-5）、Task 6.1.1、Task 6.2.1 与 Task 6.3.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime) 全部完成，Phase 6 (Workflow & Execution) 已进行到一半。下一个实施任务是 **Task 6.4.1 Pipeline Lifecycle Completion**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

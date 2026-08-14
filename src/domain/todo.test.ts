@@ -44,6 +44,15 @@ describe('todo domain', () => {
     expect(fixtureItem.title).toBe('Review policy boundaries');
   });
 
+  it('accepts the config persistence capability so both routes share one validator', () => {
+    const projected = snapshot();
+    const configured = {
+      ...projected,
+      capabilities: { ...projected.capabilities, persistence: 'config' as const },
+    };
+    expect(todoSnapshotValidationError(configured)).toBeNull();
+  });
+
   it('constructs normalized authored mutations from the current scope and revision', () => {
     expect(createTodoMutationInput(snapshot(), ' New Todo ', ' Description ')).toMatchObject({
       action: 'create-todo',

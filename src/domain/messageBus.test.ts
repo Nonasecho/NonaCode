@@ -60,6 +60,15 @@ describe('messageBus domain', () => {
     expect(fixtureMessage.source.displayName).toBe('Nona Orchestrator');
   });
 
+  it('accepts the config persistence capability so both routes share one validator', () => {
+    const projected = snapshot();
+    const configured = {
+      ...projected,
+      capabilities: { ...projected.capabilities, persistence: 'config' as const },
+    };
+    expect(messageBusSnapshotValidationError(configured)).toBeNull();
+  });
+
   it('normalizes authored body and constructs both optimistic revisions', () => {
     const input = sendMessageInput(
       snapshot(),

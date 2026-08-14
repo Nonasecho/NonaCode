@@ -3,7 +3,7 @@ import type { AgentKind } from './agentSettings';
 export interface MessageBusCapabilities {
   delivery: 'simulated';
   execution: 'unavailable';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   scope: 'workspace';
 }
 
@@ -269,7 +269,9 @@ function messageBusCapabilitiesValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Message Bus capabilities must be an object';
   if (value.delivery !== 'simulated') return 'Message Bus delivery capability is invalid';
   if (value.execution !== 'unavailable') return 'Message Bus execution capability is invalid';
-  if (value.persistence !== 'session-only') return 'Message Bus persistence capability is invalid';
+  if (value.persistence !== 'session-only' && value.persistence !== 'config') {
+    return 'Message Bus persistence capability is invalid';
+  }
   if (value.scope !== 'workspace') return 'Message Bus scope capability is invalid';
   return null;
 }

@@ -86,6 +86,9 @@ import {
   GIT_REVIEW_FIXTURE_TARGET_ID,
   SCM_FIXTURE_WORKSPACE,
   SCM_FIXTURE_BRANCH,
+  MESSAGE_BUS_FIXTURE_WORKSPACE,
+  createMessageBusSnapshotPayload,
+  createTodoSnapshotPayload,
 } from '../test/tauriPayloadFixtures';
 import { TauriFileTreeService } from './TauriFileTreeService';
 import { TauriWorkspaceDocumentService } from './TauriWorkspaceDocumentService';
@@ -96,6 +99,8 @@ import { TauriChatTurnQueueService } from './TauriChatTurnQueueService';
 import { TauriChatStreamingService } from './TauriChatStreamingService';
 import { TauriChatToolApprovalService } from './TauriChatToolApprovalService';
 import { TauriChatContextService } from './TauriChatContextService';
+import { TauriMessageBusService } from './TauriMessageBusService';
+import { TauriTodoService } from './TauriTodoService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
@@ -2446,6 +2451,263 @@ describe('Tauri ChatContext transport', () => {
       chatContextCompactionInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, '  ', 'manual'),
       () => {},
     )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tauri Message Bus transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps execution_coordination_message_load responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createMessageBusSnapshotPayload());
+
+    const snapshot = await new TauriMessageBusService().loadMessages({
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+    });
+
+    expect(snapshot.revision).toBe(2);
+    expect(snapshot.agentCatalogRevision).toBe(1);
+    expect(snapshot.messages).toHaveLength(2);
+    expect(snapshot.capabilities.persistence).toBe('config');
+    expect(invokeMock).toHaveBeenCalledWith('execution_coordination_message_load', {
+      input: { workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE },
+    });
+  });
+
+  it('maps execution_coordination_message_send responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createMessageBusSnapshotPayload({ revision: 3 }));
+
+    const snapshot = await new TauriMessageBusService().sendMessage({
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 2,
+      expectedAgentCatalogRevision: 1,
+      sourceAgentId: 'orchestrator-main',
+      targetAgentId: 'research-specialist',
+      body: 'Inspect the policy boundary.',
+    });
+
+    expect(snapshot.revision).toBe(3);
+    expect(invokeMock).toHaveBeenCalledWith('execution_coordination_message_send', {
+      input: {
+        workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+        expectedRevision: 2,
+        expectedAgentCatalogRevision: 1,
+        sourceAgentId: 'orchestrator-main',
+        targetAgentId: 'research-specialist',
+        body: 'Inspect the policy boundary.',
+      },
+    });
+  });
+
+  it('rejects a load response whose scope does not match the request', async () => {
+    invokeMock.mockResolvedValueOnce(createMessageBusSnapshotPayload({
+      workspacePath: '/workspace/other',
+    }));
+
+    await expect(
+      new TauriMessageBusService().loadMessages({ workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE }),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Message Bus command failed' });
+  });
+
+  it('rejects malformed message bus payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createMessageBusSnapshotPayload(),
+      messages: null,
+    });
+
+    await expect(
+      new TauriMessageBusService().loadMessages({ workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE }),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('redacts structured backend errors without leaking bodies or paths', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: `participant ghost at ${MESSAGE_BUS_FIXTURE_WORKSPACE} body Inspect the policy boundary`,
+      context: {
+        operation: 'execution_coordination_message_send',
+        field: 'participant',
+        workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+        body: 'Inspect the policy boundary',
+      },
+    });
+
+    const error = await new TauriMessageBusService().sendMessage({
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 2,
+      expectedAgentCatalogRevision: 1,
+      sourceAgentId: 'orchestrator-main',
+      targetAgentId: 'ghost-agent',
+      body: 'Inspect the policy boundary.',
+    }).catch((cause) => cause);
+
+    expect(error.code).toBe('VALIDATION_ERROR');
+    expect(error.message).toBe('Message Bus input is invalid');
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain(MESSAGE_BUS_FIXTURE_WORKSPACE);
+    expect(String(error)).not.toContain('Inspect the policy boundary');
+  });
+
+  it('normalizes legacy string rejections without leaking backend text', async () => {
+    invokeMock.mockRejectedValueOnce('legacy message bus failure');
+
+    await expect(
+      new TauriMessageBusService().loadMessages({ workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE }),
+    ).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Message Bus command failed',
+    });
+  });
+
+  it('rejects empty workspace scopes before issuing any command', async () => {
+    await expect(
+      new TauriMessageBusService().loadMessages({ workspacePath: '  ' }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      new TauriMessageBusService().sendMessage({
+        workspacePath: '',
+        expectedRevision: 1,
+        expectedAgentCatalogRevision: 1,
+        sourceAgentId: 'orchestrator-main',
+        targetAgentId: 'research-specialist',
+        body: 'Body',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tauri Todo transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('maps execution_coordination_todo_load responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createTodoSnapshotPayload());
+
+    const snapshot = await new TauriTodoService().loadTodos({
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+    });
+
+    expect(snapshot.revision).toBe(3);
+    expect(snapshot.items).toHaveLength(2);
+    expect(snapshot.capabilities.persistence).toBe('config');
+    expect(invokeMock).toHaveBeenCalledWith('execution_coordination_todo_load', {
+      input: { workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE },
+    });
+  });
+
+  it.each([
+    ['create-todo', {
+      action: 'create-todo' as const,
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 3,
+      title: 'New Todo',
+      description: 'A fresh item.',
+    }],
+    ['update-todo', {
+      action: 'update-todo' as const,
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 3,
+      todoId: 'todo-1',
+      title: 'Updated Todo',
+      description: '',
+    }],
+    ['set-status', {
+      action: 'set-status' as const,
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 3,
+      todoId: 'todo-1',
+      status: 'completed' as const,
+    }],
+    ['remove-todo', {
+      action: 'remove-todo' as const,
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 3,
+      todoId: 'todo-1',
+    }],
+  ])('maps an execution_coordination_todo_mutate %s response and locks the payload', async (_, input) => {
+    invokeMock.mockResolvedValueOnce(createTodoSnapshotPayload({ revision: 4 }));
+
+    const snapshot = await new TauriTodoService().mutateTodo(input);
+
+    expect(snapshot.revision).toBe(4);
+    expect(invokeMock).toHaveBeenCalledWith('execution_coordination_todo_mutate', { input });
+  });
+
+  it('rejects a mutate response whose scope does not match the request', async () => {
+    invokeMock.mockResolvedValueOnce(createTodoSnapshotPayload({
+      workspacePath: '/workspace/other',
+    }));
+
+    await expect(
+      new TauriTodoService().loadTodos({ workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE }),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Todo command failed' });
+  });
+
+  it('rejects malformed todo payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createTodoSnapshotPayload(),
+      items: null,
+    });
+
+    await expect(
+      new TauriTodoService().loadTodos({ workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE }),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('redacts structured backend errors without leaking titles or paths', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'CONFLICT',
+      message: `stale revision for todo-1 at ${MESSAGE_BUS_FIXTURE_WORKSPACE}`,
+      context: {
+        operation: 'execution_coordination_todo_mutate',
+        resource: 'todo_item',
+        todoId: 'todo-1',
+        workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      },
+    });
+
+    const error = await new TauriTodoService().mutateTodo({
+      action: 'set-status',
+      workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+      expectedRevision: 99,
+      todoId: 'todo-1',
+      status: 'completed',
+    }).catch((cause) => cause);
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toBe('Todo command conflicts with current application state');
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain('todo-1');
+    expect(String(error)).not.toContain(MESSAGE_BUS_FIXTURE_WORKSPACE);
+  });
+
+  it('normalizes legacy string rejections without leaking backend text', async () => {
+    invokeMock.mockRejectedValueOnce('legacy todo failure');
+
+    await expect(
+      new TauriTodoService().loadTodos({ workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE }),
+    ).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Todo command failed',
+    });
+  });
+
+  it('rejects empty workspace scopes before issuing any command', async () => {
+    await expect(
+      new TauriTodoService().loadTodos({ workspacePath: '  ' }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      new TauriTodoService().mutateTodo({
+        action: 'remove-todo',
+        workspacePath: '',
+        expectedRevision: 1,
+        todoId: 'todo-1',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });

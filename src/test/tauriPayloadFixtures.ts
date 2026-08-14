@@ -50,6 +50,8 @@ import type {
   ChatContextCompactionUpdateIpcDto,
   ChatContextScopeStateIpcDto,
 } from '../adapters/tauri/ipc/chatContext';
+import type { MessageBusSnapshotIpcDto } from '../adapters/tauri/ipc/messageBus';
+import type { TodoSnapshotIpcDto } from '../adapters/tauri/ipc/todo';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -1018,5 +1020,92 @@ export function createChatContextCompactionUpdatePayload(
     return { kind, state: failedState, checkpoint: failed };
   }
   return { kind, state: result.state, checkpoint: result.checkpoint };
+}
+
+export const MESSAGE_BUS_FIXTURE_WORKSPACE = '/workspace/alpha';
+
+const messageBusParticipants = [
+  {
+    id: 'orchestrator-main',
+    kind: 'orchestrator',
+    displayName: 'Nona Orchestrator',
+    role: 'Coordinates work',
+  },
+  {
+    id: 'research-specialist',
+    kind: 'subagent',
+    displayName: 'Research Specialist',
+    role: 'Collects evidence',
+  },
+];
+
+export function createMessageBusSnapshotPayload(
+  overrides: Partial<MessageBusSnapshotIpcDto> = {},
+): MessageBusSnapshotIpcDto {
+  return {
+    workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+    revision: 2,
+    agentCatalogRevision: 1,
+    capabilities: {
+      delivery: 'simulated',
+      execution: 'unavailable',
+      persistence: 'config',
+      scope: 'workspace',
+    },
+    participants: messageBusParticipants.map((participant) => ({ ...participant })),
+    messages: [
+      {
+        id: 'message-fixture-1',
+        sentAt: '2026-07-17T23:58:00.000Z',
+        outcome: 'simulated',
+        source: { ...messageBusParticipants[0] },
+        target: { ...messageBusParticipants[1] },
+        body: 'Collect source-backed evidence for the current policy boundary.',
+      },
+      {
+        id: 'message-1',
+        sentAt: '2026-07-18T00:00:00.000Z',
+        outcome: 'simulated',
+        source: { ...messageBusParticipants[0] },
+        target: { ...messageBusParticipants[1] },
+        body: 'Inspect the policy boundary.',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function createTodoSnapshotPayload(
+  overrides: Partial<TodoSnapshotIpcDto> = {},
+): TodoSnapshotIpcDto {
+  return {
+    workspacePath: MESSAGE_BUS_FIXTURE_WORKSPACE,
+    revision: 3,
+    capabilities: {
+      mutations: 'simulated',
+      execution: 'unavailable',
+      persistence: 'config',
+      scope: 'workspace',
+    },
+    items: [
+      {
+        id: 'todo-fixture-1',
+        title: 'Review policy boundaries',
+        description: 'Confirm this remains a simulated execution.',
+        status: 'pending',
+        createdAt: '2026-07-17T23:56:00.000Z',
+        updatedAt: '2026-07-17T23:56:00.000Z',
+      },
+      {
+        id: 'todo-1',
+        title: 'Verify isolation',
+        description: '',
+        status: 'in-progress',
+        createdAt: '2026-07-18T00:00:05.000Z',
+        updatedAt: '2026-07-18T00:00:05.000Z',
+      },
+    ],
+    ...overrides,
+  };
 }
 

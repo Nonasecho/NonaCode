@@ -3,7 +3,7 @@ export type TodoStatus = 'pending' | 'in-progress' | 'completed' | 'cancelled';
 export interface TodoCapabilities {
   mutations: 'simulated';
   execution: 'unavailable';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   scope: 'workspace';
 }
 
@@ -324,7 +324,9 @@ function todoCapabilitiesValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Todo capabilities must be an object';
   if (value.mutations !== 'simulated') return 'Todo mutation capability is invalid';
   if (value.execution !== 'unavailable') return 'Todo execution capability is invalid';
-  if (value.persistence !== 'session-only') return 'Todo persistence capability is invalid';
+  if (value.persistence !== 'session-only' && value.persistence !== 'config') {
+    return 'Todo persistence capability is invalid';
+  }
   if (value.scope !== 'workspace') return 'Todo scope capability is invalid';
   return null;
 }
