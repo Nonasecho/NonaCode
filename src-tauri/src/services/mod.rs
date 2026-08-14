@@ -3,6 +3,8 @@ pub mod chat_composer;
 pub mod chat_context;
 #[cfg(test)]
 mod chat_history_integration_tests;
+#[cfg(test)]
+mod chat_runtime_integration_tests;
 pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod conversation;
