@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "ledger/lifecycle store 归属与 ServiceError 约定"}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "错误归一/审计与能力门禁"}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "pipeline feature key 与 IPC complete 证据"}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "command/DTO/错误边界约定"}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "lifecycle 持久化迁移与恢复"}
+{"file": ".trellis/tasks/08-15-pipeline-lifecycle-completion/prd.md", "reason": "本任务需求 R1-R7"}

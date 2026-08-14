@@ -6,6 +6,8 @@ import type {
 } from '../adapters/tauri/ipc/conversation';
 import type {
   PipelineDetailIpcDto,
+  PipelineLifecycleMutationResultIpcDto,
+  PipelineLifecycleSnapshotIpcDto,
   PipelineSummaryIpcDto,
 } from '../adapters/tauri/ipc/pipeline';
 import type { WorkspaceCatalogIpcDto } from '../adapters/tauri/ipc/workspace';
@@ -235,6 +237,49 @@ export function createPipelineDetailPayload(): PipelineDetailIpcDto {
         retry_count: 0,
       },
     ],
+  };
+}
+
+export function createPipelineLifecycleSnapshotPayload(
+  overrides: Partial<PipelineLifecycleSnapshotIpcDto> = {},
+): PipelineLifecycleSnapshotIpcDto {
+  return {
+    workspacePath: 'D:/code/NonaCode',
+    pipelineId: 'pipeline-1',
+    phase: 'executing',
+    revision: 1,
+    activeStageId: 'intake',
+    availableActions: ['complete-stage'],
+    rejectionReason: null,
+    appliedAt: null,
+    ...overrides,
+  };
+}
+
+export function createPipelineLifecycleMutationResultPayload(
+  overrides: Partial<PipelineLifecycleMutationResultIpcDto> = {},
+): PipelineLifecycleMutationResultIpcDto {
+  const detail = createPipelineDetailPayload();
+  const lifecycle = createPipelineLifecycleSnapshotPayload({ revision: 2 });
+  return {
+    workspacePath: 'D:/code/NonaCode',
+    summary: {
+      pipeline_id: detail.pipeline.pipeline_id,
+      cwd: detail.pipeline.cwd,
+      task_summary: detail.pipeline.task_summary,
+      pipeline_status: detail.pipeline.pipeline_status,
+      stages_snapshot_json: detail.pipeline.stages_snapshot_json,
+      created_at: detail.pipeline.created_at,
+      finished_at: detail.pipeline.finished_at,
+      last_stage_id: detail.entries.at(-1)?.stage_id ?? null,
+      last_model: null,
+      last_outcome: detail.entries.at(-1)?.outcome ?? null,
+      last_started_at: detail.entries.at(-1)?.started_at ?? null,
+      entry_count: detail.entries.length,
+    },
+    detail,
+    lifecycle,
+    ...overrides,
   };
 }
 

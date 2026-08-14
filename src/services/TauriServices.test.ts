@@ -52,6 +52,8 @@ import {
   createHistoryMessageSegmentPayload,
   createHistorySearchPagePayload,
   createPipelineDetailPayload,
+  createPipelineLifecycleMutationResultPayload,
+  createPipelineLifecycleSnapshotPayload,
   createPipelineSummaryPayload,
   createWorkspacePayload,
   createFileTreeMutationResultPayload,
@@ -168,7 +170,7 @@ describe('Tauri service transport boundaries', () => {
       source: 'tauri-ledger',
       execution: 'unavailable',
       detail: 'ledger',
-      lifecycleMutations: 'unavailable',
+      lifecycleMutations: 'simulated',
     });
     invokeMock.mockResolvedValueOnce([createPipelineSummaryPayload()]);
 
@@ -188,17 +190,84 @@ describe('Tauri service transport boundaries', () => {
     expect(invokeMock).toHaveBeenCalledWith('query_pipeline_detail', { pipelineId: 'pipeline-1' });
   });
 
-  it('rejects lifecycle reads and mutations without invoking a Tauri command', async () => {
+  it('maps lifecycle snapshots through the transport boundary', async () => {
+    invokeMock.mockResolvedValueOnce(createPipelineLifecycleSnapshotPayload());
+
+    await expect(new TauriPipelineService().queryLifecycle(
+      pipelineLifecycleScopeInput('D:/code/NonaCode', 'pipeline-1'),
+    )).resolves.toMatchObject({
+      workspacePath: 'D:/code/NonaCode',
+      pipelineId: 'pipeline-1',
+      phase: 'executing',
+      revision: 1,
+      activeStageId: 'intake',
+      availableActions: ['complete-stage'],
+    });
+    expect(invokeMock).toHaveBeenCalledWith('query_pipeline_lifecycle', {
+      input: { workspacePath: 'D:/code/NonaCode', pipelineId: 'pipeline-1' },
+    });
+  });
+
+  it('applies lifecycle mutations through one atomic command and validates the result', async () => {
+    invokeMock.mockResolvedValueOnce(createPipelineLifecycleMutationResultPayload());
+
+    await expect(new TauriPipelineService().mutateLifecycle(pipelineLifecycleMutationInput(
+      'D:/code/NonaCode',
+      'pipeline-1',
+      1,
+      'complete-stage',
+    ))).resolves.toMatchObject({
+      workspacePath: 'D:/code/NonaCode',
+      lifecycle: { phase: 'executing', revision: 2 },
+      detail: { pipeline: { pipelineId: 'pipeline-1' } },
+    });
+    expect(invokeMock).toHaveBeenCalledWith('mutate_pipeline_lifecycle', {
+      input: {
+        workspacePath: 'D:/code/NonaCode',
+        pipelineId: 'pipeline-1',
+        expectedRevision: 1,
+        action: 'complete-stage',
+        rejectionReason: null,
+      },
+    });
+  });
+
+  it('rejects invalid lifecycle mutation inputs without invoking a Tauri command', async () => {
     const service = new TauriPipelineService();
-    await expect(service.queryLifecycle(pipelineLifecycleScopeInput('D:/code/NonaCode', 'pipeline-1')))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
+    await expect(service.mutateLifecycle({
+      ...pipelineLifecycleMutationInput(
+        'D:/code/NonaCode',
+        'pipeline-1',
+        1,
+        'reject-review',
+        'valid',
+      ),
+      rejectionReason: '',
+    })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(service.queryLifecycle(
+      pipelineLifecycleScopeInput('', 'pipeline-1'),
+    )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('normalizes structured lifecycle rejections and mapper failures as stable errors', async () => {
+    const service = new TauriPipelineService();
+    invokeMock.mockRejectedValueOnce({
+      code: 'VALIDATION_ERROR',
+      message: 'Command input is invalid',
+      context: { operation: 'mutate_pipeline_lifecycle', field: 'expectedRevision' },
+    });
     await expect(service.mutateLifecycle(pipelineLifecycleMutationInput(
       'D:/code/NonaCode',
       'pipeline-1',
       1,
       'complete-stage',
-    ))).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION' });
-    expect(invokeMock).not.toHaveBeenCalled();
+    ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    invokeMock.mockResolvedValueOnce({ ...createPipelineLifecycleSnapshotPayload(), phase: 'paused' });
+    await expect(service.queryLifecycle(
+      pipelineLifecycleScopeInput('D:/code/NonaCode', 'pipeline-1'),
+    )).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 
   it('creates a running ledger pipeline through one atomic command', async () => {

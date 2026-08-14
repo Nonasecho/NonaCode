@@ -67,3 +67,38 @@ export interface PipelineDetailIpcDto {
   pipeline: PipelineRecordIpcDto;
   entries: PipelineLedgerEntryIpcDto[];
 }
+
+export interface QueryPipelineLifecycleIpcArgs extends Record<string, unknown> {
+  input: {
+    workspacePath: string;
+    pipelineId: string;
+  };
+}
+
+export interface MutatePipelineLifecycleIpcArgs extends Record<string, unknown> {
+  input: {
+    workspacePath: string;
+    pipelineId: string;
+    expectedRevision: number;
+    action: string;
+    rejectionReason: string | null;
+  };
+}
+
+export interface PipelineLifecycleSnapshotIpcDto {
+  workspacePath: string;
+  pipelineId: string;
+  phase: string;
+  revision: number;
+  activeStageId: string | null;
+  availableActions: string[];
+  rejectionReason: string | null;
+  appliedAt: string | null;
+}
+
+export interface PipelineLifecycleMutationResultIpcDto {
+  workspacePath: string;
+  summary: PipelineSummaryIpcDto;
+  detail: PipelineDetailIpcDto;
+  lifecycle: PipelineLifecycleSnapshotIpcDto;
+}

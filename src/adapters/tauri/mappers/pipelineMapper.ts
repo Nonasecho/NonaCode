@@ -1,11 +1,19 @@
 import type {
   PipelineDetail,
   PipelineLedgerEntry,
+  PipelineLifecycleAction,
+  PipelineLifecycleMutationResult,
+  PipelineLifecyclePhase,
+  PipelineLifecycleSnapshot,
   PipelineRecord,
   PipelineStageOutcome,
   PipelineStatus,
   PipelineSummary,
 } from '../../../domain/pipeline';
+import {
+  pipelineLifecycleSnapshotValidationError,
+} from '../../../domain/pipeline';
+import { AppError } from '../../../shared/types';
 import {
   expectArray,
   expectEnum,
@@ -14,6 +22,7 @@ import {
   expectRecord,
   expectString,
   expectValueArray,
+  invalidEnum,
 } from './validation';
 
 const TAURI_PIPELINE_STATUSES = [
@@ -26,6 +35,23 @@ const TAURI_PIPELINE_STATUSES = [
 ] as const satisfies readonly PipelineStatus[];
 
 const PIPELINE_STAGE_OUTCOMES = ['running', 'completed', 'failed', 'rejected'] as const satisfies readonly PipelineStageOutcome[];
+
+const PIPELINE_LIFECYCLE_PHASES = [
+  'idle',
+  'executing',
+  'reviewing',
+  'rejected',
+  'retrying',
+  'completed',
+  'applied',
+] as const satisfies readonly PipelineLifecyclePhase[];
+
+const PIPELINE_LIFECYCLE_ACTIONS = [
+  'complete-stage',
+  'reject-review',
+  'retry-stage',
+  'apply-result',
+] as const satisfies readonly PipelineLifecycleAction[];
 
 export function mapPipelineSummaryIpc(value: unknown, index?: number): PipelineSummary {
   const context = index === undefined ? 'pipeline summary' : `pipeline summary ${index}`;
@@ -97,4 +123,60 @@ export function mapPipelineDetailIpc(value: unknown): PipelineDetail {
     pipeline: mapPipelineRecordIpc(dto.pipeline, `${context} pipeline`),
     entries: expectArray(dto, 'entries', context).map((entry, index) => mapPipelineLedgerEntryIpc(entry, index)),
   };
+}
+
+export function mapPipelineLifecycleSnapshotIpc(value: unknown): PipelineLifecycleSnapshot {
+  const context = 'pipeline lifecycle snapshot';
+  const dto = expectRecord(value, context);
+
+  const workspacePath = expectString(dto, 'workspacePath', context);
+  const pipelineId = expectString(dto, 'pipelineId', context);
+  const phase = expectEnum(dto, 'phase', PIPELINE_LIFECYCLE_PHASES, context);
+  const revision = expectNumber(dto, 'revision', context);
+  const activeStageId = expectNullableString(dto, 'activeStageId', context);
+  const availableActions = expectArray(dto, 'availableActions', context).map((item, index) => {
+    if (typeof item !== 'string' || !PIPELINE_LIFECYCLE_ACTIONS.includes(item as PipelineLifecycleAction)) {
+      return invalidEnum(`${context} availableActions`, `availableActions ${index}`, String(item));
+    }
+    return item as PipelineLifecycleAction;
+  });
+  const rejectionReason = expectNullableString(dto, 'rejectionReason', context);
+  const appliedAt = expectNullableString(dto, 'appliedAt', context);
+
+  const snapshot: PipelineLifecycleSnapshot = {
+    workspacePath,
+    pipelineId,
+    phase,
+    revision,
+    activeStageId,
+    availableActions,
+    rejectionReason,
+    appliedAt,
+  };
+  const error = pipelineLifecycleSnapshotValidationError(snapshot, { workspacePath, pipelineId });
+  if (error) throw invalidDomain(context, error);
+  return snapshot;
+}
+
+export function mapPipelineLifecycleMutationResultIpc(value: unknown): PipelineLifecycleMutationResult {
+  const context = 'pipeline lifecycle mutation result';
+  const dto = expectRecord(value, context);
+
+  const workspacePath = expectString(dto, 'workspacePath', context);
+  const result: PipelineLifecycleMutationResult = {
+    workspacePath,
+    summary: mapPipelineSummaryIpc(dto.summary),
+    detail: mapPipelineDetailIpc(dto.detail),
+    lifecycle: mapPipelineLifecycleSnapshotIpc(dto.lifecycle),
+  };
+  const error = pipelineLifecycleSnapshotValidationError(result.lifecycle, {
+    workspacePath,
+    pipelineId: result.lifecycle.pipelineId,
+  });
+  if (error) throw invalidDomain(context, error);
+  return result;
+}
+
+function invalidDomain(context: string, detail: string): AppError {
+  return new AppError('IPC_ERROR', `Invalid ${context} payload`, { context, detail });
 }

@@ -22,18 +22,17 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`conversationCatalog`、`chatTranscript`、`historySearch`、`providerModelSettings`、`agentCatalog`、`delegation`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)。
-- IPC partial：`pipeline`。当前 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake，active/detail query 和兼容 ledger 写入可用；兼容 `start_pipeline` 对已 dispatched/running 状态幂等且不会降级 running；`queryLifecycle`、`mutateLifecycle` 仍显式 unsupported，execution capability unavailable。
+- IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
-- 其余 30 个槽在当前 composition 中仍固定使用 Mock；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 63 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 9 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个（file_tree_load/refresh/create/rename/delete、workspace_document_load/save）。
+- 其余 13 个槽在当前 composition 中仍固定使用 Mock(`capability`、`terminal`、`backgroundJobs`、`tunnel`、`mcpHub`、`mcpServer`、`clawHub`、`cronTasks`、`cronRuns`、`appSettings`、`appUpdates`、`systemToolSettings`、`hooks`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 101 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
-| `chat-history.sqlite3` | 14 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行 | 会话、消息/搜索、subagent run、pipeline ledger |
-| `config.sqlite3` | 8 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列)、`workspace_file_state`(workspace_key/revision/modified_at) | 工作区目录和用户配置/catalog aggregates、workspace file tree 修订计数 |
+| `chat-history.sqlite3` | 18 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `pipeline_lifecycle`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行；v15-v18 依次加入 pipeline ledger 状态索引、chat turn queue、chat context checkpoint、pipeline lifecycle | 会话、消息/搜索、subagent run、pipeline ledger/lifecycle |
+| `config.sqlite3` | 12 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列)、`workspace_file_state`(workspace_key/revision/modified_at)、`stage_workflow_state`/`stage_workflow_stage`/`stage_workflow_stage_skill`、`execution_policy_state`/`execution_policy_preference`、`execution_coordination_message_state`/`execution_coordination_message`/`execution_coordination_todo_state`/`execution_coordination_todo_item` | 工作区目录和用户配置/catalog aggregates、workspace file tree 修订计数、stage workflow/execution policy/execution coordination |
 | `memory/memory-index.sqlite3` | 4 | `memory_meta`(v4 加 `id`/`revision`/`workspace_path`/`review_status`/`confidence_auto_downgraded` 列)、`memory_fts`、`memory_fts_tri`、`memory_catalog_state` | 记忆元数据、全文/trigram 索引与 catalog revision 计数 |
 
 规则：
@@ -620,6 +619,13 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.7.1, Task 5.5.1, Task 6.2.1
 **验收**：状态转换、active workspace guard、restart recovery、unsupported capability 移除条件和旧 ledger 兼容有覆盖。
 **估时**：XL (8-15 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **Rust 侧**：chat-history migration 018（`pipeline_lifecycle` 表：pipelineId 主键 + cwd_key 分区 + phase CHECK + revision ≥1 + FK 级联）；`PipelineLedgerStore` 新增 `query_lifecycle`/`mutate_lifecycle`（单事务状态机，四种 action 按 domain 可用动作表执行；乐观锁 expectedRevision；active workspace guard = workspacePath 必须等于 pipeline.cwd；rejectionReason 必填/trimmed/≤500 UTF-16；apply 只写 ledger 收据、不触碰工作空间/Git/worktree；monotonic timestamp 与 Mock 一致）；旧 ledger 惰性 seed（created 无条目 → idle、running 末条 → executing/reviewing、rejected 末条带 summary → rejected、completed → completed，不重写既有数据）；17 个 ledger/migration 测试（完整链、legacy seed、非法输入、workspace 隔离、reopen 恢复、trigger 回滚、v17→v18 升级保留数据）。
+- **TS 侧**：`TauriPipelineService` 两个 unsupported 桩替换为真实 IPC（`query_pipeline_lifecycle`/`mutate_pipeline_lifecycle`，camelCase DTO + `unknown` 运行时 mapper + domain 校验），`capabilities.lifecycleMutations` → `simulated`；`ipc/pipeline.ts` DTO、`pipelineMapper.ts` 两个新 mapper（snapshot/mutation result）+ 12 个 mapper 测试 + 4 个 transport 测试；`pipeline` feature key（默认 tauri）与 security policy inventory 保持同步。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(402) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ### Task 6.5.1: Workflow And Execution Integration Gate
 
@@ -801,7 +807,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 |---|---|---|---|---|
 | `health` | `HealthService` | IPC complete | Rust health command | Maintain / Phase 0 gate |
 | `workspace` | `WorkspaceService` | IPC complete | config DB + workspace guard | Maintain / Phase 0 gate |
-| `pipeline` | `PipelineService` | IPC partial | ledger/create 已有，lifecycle 缺失 | Task 6.4.1 |
+| `pipeline` | `PipelineService` | IPC complete | chat-history ledger + lifecycle（单事务状态机 + 乐观锁 + 惰性 seed）；保留独立 Mock fallback | Task 6.4.1 |
 | `capability` | `CapabilityService` | Mock-only / retained candidate | UI catalog/fixture projection | Task 10.3.1 |
 | `conversationCatalog` | `ConversationCatalogService` | IPC complete | chat-history `chatHistory`/`chatHistoryActiveConversation` | Task 1.1.1 |
 | `historySearch` | `HistorySearchService` | IPC complete | chat-history FTS5 tables + chatHistory JOIN | Task 1.3.1 |

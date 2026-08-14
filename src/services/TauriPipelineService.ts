@@ -10,15 +10,24 @@ import type {
   PipelineLifecycleSnapshot,
   PipelineSummary,
 } from '../domain/pipeline';
+import {
+  pipelineLifecycleMutationInputValidationError,
+  pipelineLifecycleMutationResultValidationError,
+  pipelineLifecycleSnapshotValidationError,
+} from '../domain/pipeline';
 import type {
   CreatePipelineIpcArgs,
+  MutatePipelineLifecycleIpcArgs,
   PipelineDetailIpcDto,
   PipelineSummaryIpcDto,
   QueryActivePipelinesIpcArgs,
   QueryPipelineDetailIpcArgs,
+  QueryPipelineLifecycleIpcArgs,
 } from '../adapters/tauri/ipc/pipeline';
 import {
   mapPipelineDetailIpc,
+  mapPipelineLifecycleMutationResultIpc,
+  mapPipelineLifecycleSnapshotIpc,
   mapPipelineSummaryIpc,
   mapPipelineSummaryListIpc,
 } from '../adapters/tauri/mappers/pipelineMapper';
@@ -29,7 +38,7 @@ export class TauriPipelineService implements PipelineService {
     source: 'tauri-ledger',
     execution: 'unavailable',
     detail: 'ledger',
-    lifecycleMutations: 'unavailable',
+    lifecycleMutations: 'simulated',
   };
 
   async queryActive(cwd: string): Promise<PipelineSummary[]> {
@@ -52,12 +61,47 @@ export class TauriPipelineService implements PipelineService {
     }
   }
 
-  async queryLifecycle(_input: PipelineLifecycleScopeInput): Promise<PipelineLifecycleSnapshot> {
-    throw AppError.unsupported('pipeline lifecycle query');
+  async queryLifecycle(input: PipelineLifecycleScopeInput): Promise<PipelineLifecycleSnapshot> {
+    requireScope(input);
+    const args: QueryPipelineLifecycleIpcArgs = {
+      input: {
+        workspacePath: input.workspacePath,
+        pipelineId: input.pipelineId,
+      },
+    };
+    try {
+      const response: unknown = await invoke('query_pipeline_lifecycle', args);
+      const lifecycle = mapPipelineLifecycleSnapshotIpc(response);
+      const validationError = pipelineLifecycleSnapshotValidationError(lifecycle, input);
+      if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
+      return lifecycle;
+    } catch (error) {
+      throw AppError.fromUnknown(error, 'IPC_ERROR');
+    }
   }
 
-  async mutateLifecycle(_input: PipelineLifecycleMutationInput): Promise<PipelineLifecycleMutationResult> {
-    throw AppError.unsupported('pipeline lifecycle mutation');
+  async mutateLifecycle(input: PipelineLifecycleMutationInput): Promise<PipelineLifecycleMutationResult> {
+    requireScope(input);
+    const inputError = pipelineLifecycleMutationInputValidationError(input);
+    if (inputError) throw new AppError('VALIDATION_ERROR', inputError);
+    const args: MutatePipelineLifecycleIpcArgs = {
+      input: {
+        workspacePath: input.workspacePath,
+        pipelineId: input.pipelineId,
+        expectedRevision: input.expectedRevision,
+        action: input.action,
+        rejectionReason: input.rejectionReason,
+      },
+    };
+    try {
+      const response: unknown = await invoke('mutate_pipeline_lifecycle', args);
+      const result = mapPipelineLifecycleMutationResultIpc(response);
+      const validationError = pipelineLifecycleMutationResultValidationError(result, input);
+      if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
+      return result;
+    } catch (error) {
+      throw AppError.fromUnknown(error, 'IPC_ERROR');
+    }
   }
 
   async create(input: CreatePipelineInput): Promise<PipelineSummary> {
@@ -72,5 +116,11 @@ export class TauriPipelineService implements PipelineService {
     } catch (error) {
       throw AppError.fromUnknown(error, 'IPC_ERROR');
     }
+  }
+}
+
+function requireScope(input: PipelineLifecycleScopeInput): void {
+  if (!input.workspacePath.trim() || !input.pipelineId.trim()) {
+    throw new AppError('VALIDATION_ERROR', 'Pipeline lifecycle workspace and Pipeline ID are required');
   }
 }

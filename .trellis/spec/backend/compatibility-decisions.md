@@ -60,6 +60,8 @@ Task 0.2.1 recorded `Result<T, String>` as the original behavior. Task 0.3.1 mig
 
 Pipeline has ledger mutation commands but its `PipelineService` lifecycle operations remain unsupported and execution capability unavailable. Keep those capability values and unsupported methods until Task 6.4.1 supplies the missing contract behavior and tests.
 
+Task 6.4.1 (2026-08-15) completed the lifecycle contract: `queryLifecycle`/`mutateLifecycle` are real IPC commands backed by the persisted `pipeline_lifecycle` table, `lifecycleMutations` is advertised as `simulated`, and only `execution` remains `unavailable` (no pipeline execution engine). The ledger commands in the inventory below stay stable; the low-level `start_pipeline` semantics (created→dispatched, idempotent for dispatched/running, terminal rejection) are unchanged.
+
 For the compatible low-level handler, `start_pipeline` transitions `created` to `dispatched`, is idempotent for `dispatched` and `running`, and rejects terminal pipelines. The complete terminal-state lifecycle model remains owned by Task 6.4.1.
 
 The same rule applies to future services: parity requires contract method coverage, registration, mapper/transport boundary, composition routing, and tests.

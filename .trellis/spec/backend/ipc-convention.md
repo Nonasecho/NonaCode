@@ -107,7 +107,7 @@ Task 0.3.1 migrated the registered custom Rust commands to `CommandResult<T>` an
 - Capabilities describe executable behavior, not whether some Rust code exists.
 - Missing contract operations remain explicitly unavailable and throw `AppError.unsupported(operation)`.
 - Do not report parity until every contract method has transport, mapper, Rust implementation, registration, and boundary tests.
-- Keep `PipelineService` lifecycle capabilities unavailable until Task 6.4.1 completes the contract.
+- Keep `PipelineService` lifecycle capabilities unavailable until Task 6.4.1 completes the contract. Since Task 6.4.1, `queryLifecycle`/`mutateLifecycle` are real IPC commands (`query_pipeline_lifecycle`/`mutate_pipeline_lifecycle`); `lifecycleMutations` is advertised as `simulated` and only execution remains `unavailable`.
 - Before adding a high-risk Tauri feature route, permission, plugin, or service implementation, update and pass the [Security And Capability Gate](./security-capability-gate.md). Policy metadata alone does not enable a service; its prerequisites and named denial tests must exist.
 
 ## Required Tests

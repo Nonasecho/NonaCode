@@ -144,6 +144,8 @@ pub fn run() {
             ledger::increment_retry,
             ledger::query_active_pipelines,
             ledger::query_pipeline_detail,
+            ledger::query_pipeline_lifecycle,
+            ledger::mutate_pipeline_lifecycle,
             workspace::list_workspace_projects,
             workspace::add_workspace_project,
             workspace::set_active_workspace_project,

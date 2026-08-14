@@ -2,9 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { expectIpcMapperError } from '../../../test/tauriMapperTestUtils';
 import {
   createPipelineDetailPayload,
+  createPipelineLifecycleMutationResultPayload,
+  createPipelineLifecycleSnapshotPayload,
   createPipelineSummaryPayload,
 } from '../../../test/tauriPayloadFixtures';
-import { mapPipelineDetailIpc, mapPipelineSummaryIpc, mapPipelineSummaryListIpc } from './pipelineMapper';
+import {
+  mapPipelineDetailIpc,
+  mapPipelineLifecycleMutationResultIpc,
+  mapPipelineLifecycleSnapshotIpc,
+  mapPipelineSummaryIpc,
+  mapPipelineSummaryListIpc,
+} from './pipelineMapper';
 
 describe('pipeline IPC mappers', () => {
   it('maps transport fields and omits transport-only JSON from the domain model', () => {
@@ -59,5 +67,74 @@ describe('pipeline IPC mappers', () => {
     expectIpcMapperError(() => mapPipelineDetailIpc(invalidOutcome), {
       context: { context: 'pipeline ledger entry 0', field: 'outcome', value: 'pending' },
     });
+  });
+
+  it('maps lifecycle snapshots and projects detached domain data', () => {
+    const snapshot = mapPipelineLifecycleSnapshotIpc(createPipelineLifecycleSnapshotPayload());
+    expect(snapshot).toEqual({
+      workspacePath: 'D:/code/NonaCode',
+      pipelineId: 'pipeline-1',
+      phase: 'executing',
+      revision: 1,
+      activeStageId: 'intake',
+      availableActions: ['complete-stage'],
+      rejectionReason: null,
+      appliedAt: null,
+    });
+
+    const reviewing = mapPipelineLifecycleSnapshotIpc(createPipelineLifecycleSnapshotPayload({
+      phase: 'reviewing',
+      availableActions: ['complete-stage', 'reject-review'],
+    }));
+    expect(reviewing.availableActions).toEqual(['complete-stage', 'reject-review']);
+    reviewing.availableActions.length = 0;
+    expect(mapPipelineLifecycleSnapshotIpc(createPipelineLifecycleSnapshotPayload({
+      phase: 'reviewing',
+      availableActions: ['complete-stage', 'reject-review'],
+    })).availableActions).toEqual(['complete-stage', 'reject-review']);
+  });
+
+  it('maps atomic lifecycle mutation results with the legacy ledger shape nested', () => {
+    const result = mapPipelineLifecycleMutationResultIpc(createPipelineLifecycleMutationResultPayload());
+    expect(result).toEqual({
+      workspacePath: 'D:/code/NonaCode',
+      summary: expect.objectContaining({ pipelineId: 'pipeline-1', entryCount: 1 }),
+      detail: expect.objectContaining({
+        pipeline: expect.objectContaining({ pipelineId: 'pipeline-1' }),
+        entries: [expect.objectContaining({ stageId: 'intake', outcome: 'running' })],
+      }),
+      lifecycle: expect.objectContaining({ phase: 'executing', revision: 2 }),
+    });
+  });
+
+  it.each([
+    [{ ...createPipelineLifecycleSnapshotPayload(), phase: 'paused' }, 'phase'],
+    [{ ...createPipelineLifecycleSnapshotPayload(), revision: '1' }, 'revision'],
+    [{ ...createPipelineLifecycleSnapshotPayload(), activeStageId: 1 }, 'activeStageId'],
+    [{ ...createPipelineLifecycleSnapshotPayload(), appliedAt: 42 }, 'appliedAt'],
+  ])('rejects invalid lifecycle snapshot field types', (payload, field) => {
+    expectIpcMapperError(() => mapPipelineLifecycleSnapshotIpc(payload), { context: { field } });
+  });
+
+  it('rejects lifecycle actions that do not match the phase', () => {
+    expectIpcMapperError(() => mapPipelineLifecycleSnapshotIpc(createPipelineLifecycleSnapshotPayload({
+      availableActions: ['retry-stage'],
+    })), { context: { detail: /actions do not match its phase/ } });
+
+    const invalidAction = createPipelineLifecycleSnapshotPayload({
+      phase: 'reviewing',
+      availableActions: ['complete-stage', 'not-an-action'],
+    });
+    expectIpcMapperError(() => mapPipelineLifecycleSnapshotIpc(invalidAction), {
+      context: { context: 'pipeline lifecycle snapshot availableActions', field: 'availableActions 1', value: 'not-an-action' },
+    });
+  });
+
+  it('rejects lifecycle mutation results whose lifecycle belongs to another workspace', () => {
+    expectIpcMapperError(() => mapPipelineLifecycleMutationResultIpc(
+      createPipelineLifecycleMutationResultPayload({
+        lifecycle: createPipelineLifecycleSnapshotPayload({ workspacePath: 'D:/other' }),
+      }),
+    ), { context: { detail: /scope does not match the request/ } });
   });
 });

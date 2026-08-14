@@ -1094,7 +1094,7 @@ mod tests {
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
-            assert_eq!(version, 17);
+            assert_eq!(version, 18);
             assert_eq!(rowid, 73);
             assert_eq!(message_key, expected.path_key);
             Ok(())

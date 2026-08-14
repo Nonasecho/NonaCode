@@ -5,7 +5,10 @@ use tauri::State;
 use super::error::{CommandError, CommandResult};
 use crate::{
     services::{
-        ledger::store::{PipelineDetail, PipelineSummary},
+        ledger::store::{
+            MutatePipelineLifecycleRequest, PipelineDetail, PipelineLifecycleMutationResultDto,
+            PipelineLifecycleSnapshotDto, PipelineSummary, QueryPipelineLifecycleRequest,
+        },
         workspace::path::workspace_path_key,
     },
     AppState,
@@ -197,6 +200,62 @@ pub fn query_pipeline_detail(
     let store = &state.ledger_store;
     db.with_chat_history(|conn| store.query_pipeline_detail(conn, &workspace.cwd_key, &pipeline_id))
         .map_err(|error| CommandError::from_anyhow("query_pipeline_detail", error))
+}
+
+/// Loads (lazily seeding the initial phase from the ledger on first access)
+/// the lifecycle snapshot for one pipeline (Task 6.4.1).
+#[tauri::command]
+pub fn query_pipeline_lifecycle(
+    input: QueryPipelineLifecycleRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<PipelineLifecycleSnapshotDto> {
+    let _workspace_guard = lock_workspace(&state, "query_pipeline_lifecycle")?;
+    let workspace = resolve_active_workspace_scope(&state, "query_pipeline_lifecycle")?;
+    validate_workspace_argument(
+        "query_pipeline_lifecycle",
+        "workspacePath",
+        Some(&input.workspace_path),
+        &workspace.cwd_key,
+    )?;
+    state
+        .db
+        .with_chat_history_mut(|conn| {
+            state.ledger_store.query_lifecycle(
+                conn,
+                &workspace.cwd_key,
+                &input.workspace_path,
+                &input.pipeline_id,
+            )
+        })
+        .map_err(|error| CommandError::from_anyhow("query_pipeline_lifecycle", error))
+}
+
+/// Applies one lifecycle action (complete-stage / reject-review / retry-stage /
+/// apply-result) atomically with its ledger mutations (Task 6.4.1).
+#[tauri::command]
+pub fn mutate_pipeline_lifecycle(
+    input: MutatePipelineLifecycleRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<PipelineLifecycleMutationResultDto> {
+    let _workspace_guard = lock_workspace(&state, "mutate_pipeline_lifecycle")?;
+    let workspace = resolve_active_workspace_scope(&state, "mutate_pipeline_lifecycle")?;
+    validate_workspace_argument(
+        "mutate_pipeline_lifecycle",
+        "workspacePath",
+        Some(&input.workspace_path),
+        &workspace.cwd_key,
+    )?;
+    state
+        .db
+        .with_chat_history_mut(|conn| {
+            state.ledger_store.mutate_lifecycle(
+                conn,
+                &workspace.cwd_key,
+                &input.workspace_path,
+                &input,
+            )
+        })
+        .map_err(|error| CommandError::from_anyhow("mutate_pipeline_lifecycle", error))
 }
 
 struct ActiveWorkspaceScope {

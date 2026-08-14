@@ -86,6 +86,7 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         )),
         M::up(include_str!("chat_history/016_chat_turn_queue.sql")),
         M::up(include_str!("chat_history/017_chat_context_checkpoint.sql")),
+        M::up(include_str!("chat_history/018_pipeline_lifecycle.sql")),
     ])
 }
 
@@ -229,7 +230,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
 
         for table in [
             "chatHistory",
@@ -239,6 +240,7 @@ mod tests {
             "subagentRun",
             "pipeline_ledger",
             "pipeline_ledger_entry",
+            "pipeline_lifecycle",
             "chatHistoryActiveConversation",
             "chat_context_checkpoint",
         ] {
@@ -249,6 +251,9 @@ mod tests {
         }
         assert!(column_exists(&conn, "chatHistory", "cwd_key"));
         assert!(column_exists(&conn, "pipeline_ledger", "cwd_key"));
+        assert!(column_exists(&conn, "pipeline_lifecycle", "cwd_key"));
+        assert!(column_exists(&conn, "pipeline_lifecycle", "phase"));
+        assert!(column_exists(&conn, "pipeline_lifecycle", "revision"));
         assert!(column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
         assert!(column_exists(&conn, "chatHistory", "preview"));
         assert!(column_exists(&conn, "chatHistory", "unread_count"));
@@ -286,7 +291,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded user_version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
 
         let (preview, unread_count): (String, i64) = conn
             .query_row(
@@ -317,6 +322,77 @@ mod tests {
             )
             .expect("count active rows after cascade");
         assert_eq!(active_count, 0);
+    }
+
+    #[test]
+    fn chat_history_v17_fixture_upgrades_to_v18_preserving_pipeline_rows() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        chat_history_migrations()
+            .to_version(&mut conn, 17)
+            .expect("create chat history v17 fixture");
+        conn.execute(
+            "INSERT INTO pipeline_ledger (
+                pipeline_id, cwd, cwd_key, task_summary, pipeline_status,
+                stages_snapshot_json, created_at
+             ) VALUES (?1, ?2, ?3, ?4, 'running', ?5, ?6)",
+            params![
+                "pipeline-v17",
+                "E:/legacy",
+                "e:/legacy",
+                "Legacy pipeline",
+                r#"[{"id":"intake"},{"id":"design"}]"#,
+                "2026-08-10T00:00:00Z"
+            ],
+        )
+        .expect("insert v17 pipeline");
+        conn.execute(
+            "INSERT INTO pipeline_ledger_entry (
+                pipeline_id, stage_id, started_at, outcome
+             ) VALUES (?1, 'intake', ?2, 'running')",
+            params!["pipeline-v17", "2026-08-10T00:00:00Z"],
+        )
+        .expect("insert v17 pipeline entry");
+
+        chat_history_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade chat history to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded user_version");
+        assert_eq!(version, 18);
+        let pipeline_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pipeline_ledger WHERE pipeline_id = 'pipeline-v17'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v17 pipeline");
+        let entry_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pipeline_ledger_entry WHERE pipeline_id = 'pipeline-v17'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v17 pipeline entry");
+        assert_eq!(pipeline_count, 1);
+        assert_eq!(entry_count, 1);
+        assert!(table_exists(&conn, "pipeline_lifecycle"));
+        assert!(column_exists(
+            &conn,
+            "pipeline_lifecycle",
+            "active_stage_id"
+        ));
+        // The lifecycle table is writable after the upgrade.
+        conn.execute(
+            "INSERT INTO pipeline_lifecycle (
+                pipeline_id, cwd_key, phase, revision, active_stage_id
+             ) VALUES ('pipeline-v17', 'e:/legacy', 'executing', 1, 'intake')",
+            [],
+        )
+        .expect("lifecycle table is writable after upgrade");
     }
 
     #[test]
@@ -361,7 +437,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded user_version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert!(column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
         let (rowid, cwd_key, body): (i64, String, String) = conn
             .query_row(

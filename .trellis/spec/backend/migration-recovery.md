@@ -10,9 +10,9 @@ NonaCode owns three independent databases:
 
 | Logical id | Relative path | Task 0.5.1 fixture | Current version |
 |---|---|---:|---:|
-| `chat_history` | `chat-history.sqlite3` | 11 | 14 |
-| `config` | `config.sqlite3` | 1 | 2 |
-| `memory_index` | `memory/memory-index.sqlite3` | 2 | 3 |
+| `chat_history` | `chat-history.sqlite3` | 11 | 18 |
+| `config` | `config.sqlite3` | 1 | 12 |
+| `memory_index` | `memory/memory-index.sqlite3` | 2 | 4 |
 
 Task 0.5.1 provides a test-only executable harness in `src-tauri/src/db/recovery.rs`. It does not enable automatic startup backup, a user-facing restore command, or a cross-database transaction.
 
@@ -86,7 +86,7 @@ Atomicity contract:
 
 ### 6. Tests Required
 
-- Fixture upgrade: chat v11 -> v14 preserves chat/pipeline/message-FTS rows, creates both `cwd_key` indexes, applies the v13 `preview`/`unread_count` defaults plus `chatHistoryActiveConversation`, and guarantees `chatHistoryMessageFts.cwd_key`; config v1 -> v2 preserves workspace rows and adds valid seeded Provider/Model Settings state; memory v2 -> v3 preserves metadata/FTS and supports trigram MATCH.
+- Fixture upgrade: chat v11 -> latest preserves chat/pipeline/message-FTS rows, creates both `cwd_key` indexes, applies the v13 `preview`/`unread_count` defaults plus `chatHistoryActiveConversation`, and guarantees `chatHistoryMessageFts.cwd_key`; the v17 -> v18 fixture adds `pipeline_lifecycle` (phase CHECK, revision, FK cascade) and proves existing pipeline rows survive. config v1 -> latest preserves workspace rows and adds valid seeded Provider/Model Settings state; memory v2 -> latest preserves metadata/FTS and supports trigram MATCH.
 - Legacy schema repair: a v13 database whose message FTS predates the `cwd_key` column upgrades transactionally to v14, preserving FTS `rowid` and content; workspace initialization then recomputes normalized keys and makes the row searchable.
 - WAL snapshot: a committed WAL-resident chat row survives backup and restore while its writer remains open.
 - Publication: final/staging conflicts preserve sentinels; deterministic backup and restore failpoints remove helper-created staging and publish no final target.
