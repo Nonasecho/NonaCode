@@ -27,6 +27,8 @@ pub mod security;
 pub mod skill_library;
 pub mod stage_workflow;
 pub mod transcript;
+#[cfg(test)]
+mod workflow_execution_integration_tests;
 pub mod workspace;
 pub mod workspace_files;
 #[cfg(test)]

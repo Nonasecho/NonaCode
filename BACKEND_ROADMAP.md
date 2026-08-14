@@ -632,7 +632,18 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **目标**：验证 workflow、policy、coordination 与 pipeline lifecycle。
 **依赖**：Task 6.1.1, Task 6.2.1, Task 6.3.1, Task 6.4.1
 **验收**：policy 拒绝/允许、message/todo projection、pipeline recovery 和 feature rollback 通过。
+**状态**：已完成（2026-08-15）
 **估时**：M (2-4 人日)
+
+**实际交付**：
+
+- **Rust 集成测试**（`services/workflow_execution_integration_tests.rs`，4 个测试，无生产代码改动）：
+  - `workflow_policy_coordination_pipeline_share_one_database`：同一 workspace + 同一 AppDatabase（config + chat-history）串联四个聚合——Stage Workflow lazy seed + toggle（revision 1→2）→ Execution Policy 按新 workflow revision seed + update（双乐观锁）→ enforcement 按持久化 preference 判定（worktree 命中 allow / 未命中 deny / readonly deny / process·network 恒 deny）→ Message Bus send（agent catalog 校验 + revision 2）→ Todo create + set-status（revision 2→3）→ Pipeline create_with_intake + complete-stage（lifecycle executing / design）。
+  - `policy_enforcement_follows_preferences_and_rejects_stale_workflow`：默认 fixture 判定矩阵（design readonly deny、coding worktree src/tests 命中 allow、docs 未命中 deny）；update coding → docs/** 后判定翻转（docs allow / src deny）；stale stage workflow revision 拒绝 policy mutation（`expectedStageWorkflowRevision`）且不 bump revision。
+  - `message_bus_and_todo_project_snapshots_with_frozen_identity`：Message Bus seed → send（revision/ordering/身份快照）→ 改名后 participants 跟随 live catalog 而历史消息身份冻结；Todo seed → create → pending→in-progress→completed（revision 2→4）→ completed→cancelled 非法转移拒绝 → 同状态 no-op 不 bump。
+  - `pipeline_lifecycle_recovers_after_reopen_and_seeds_legacy`：create → complete-stage×4 → apply-result 后重开数据库，lifecycle 恢复 applied/revision 6/applied_at；仅含 ledger 行的旧 pipeline 惰性 seed 为 executing/design，且不重写 ledger。
+- **TS composition 覆盖**：`createAppServices.test.ts` 补齐 `stageWorkflow`/`executionPolicy` 两个 feature key 的逐键 Tauri 路由断言（others stay Mock）与逐键 Mock rollback 断言（others stay Tauri），与既有 `pipeline`/`messageBus`/`todo` 覆盖一致；五个 Phase 6 服务均可独立回退且不破坏其它槽。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(406) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ## Phase 7: Automation
 
@@ -890,4 +901,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 5.5.1（Phase 0-5）、Task 6.1.1、Task 6.2.1 与 Task 6.3.1 已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime) 全部完成，Phase 6 (Workflow & Execution) 已进行到一半。下一个实施任务是 **Task 6.4.1 Pipeline Lifecycle Completion**（Phase 6 Workflow & Execution）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 6.5.1（Phase 0-6）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution) 全部完成。下一个实施任务是 **Task 7.1.1 Cron Task Vertical Slice**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

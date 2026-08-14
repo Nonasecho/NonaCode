@@ -345,6 +345,26 @@ describe('createAppServices', () => {
     expect(todoOnly.todo).toBeInstanceOf(TauriTodoService);
     expect(todoOnly.messageBus).toBeInstanceOf(MockExecutionCoordinationService);
     expect(todoOnly.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
+
+    const stageWorkflowOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'tauri' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, todo: 'mock' as const},
+      platform: 'mock',
+    });
+    expect(stageWorkflowOnly.stageWorkflow).toBeInstanceOf(TauriStageWorkflowService);
+    expect(stageWorkflowOnly.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
+    expect(stageWorkflowOnly.messageBus).toBe(stageWorkflowOnly.executionPolicy);
+    expect(stageWorkflowOnly.todo).toBe(stageWorkflowOnly.executionPolicy);
+
+    const executionPolicyOnly = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'tauri' as const, messageBus: 'mock' as const, todo: 'mock' as const},
+      platform: 'mock',
+    });
+    expect(executionPolicyOnly.executionPolicy).toBeInstanceOf(TauriExecutionPolicyService);
+    expect(executionPolicyOnly.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
+    expect(executionPolicyOnly.messageBus).toBeInstanceOf(MockExecutionCoordinationService);
+    expect(executionPolicyOnly.todo).toBeInstanceOf(MockExecutionCoordinationService);
   });
 
   it('rolls back each single feature key to Mock while the others stay Tauri', () => {
@@ -486,6 +506,26 @@ describe('createAppServices', () => {
     expect(todoRolledBack.todo).toBeInstanceOf(MockExecutionCoordinationService);
     expect(todoRolledBack.messageBus).toBeInstanceOf(TauriMessageBusService);
     expect(todoRolledBack.executionPolicy).toBeInstanceOf(TauriExecutionPolicyService);
+
+    const stageWorkflowRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri', agentCatalog: 'tauri', delegation: 'tauri', skillLibrary: 'tauri', memoryBrowser: 'tauri', memoryMutation: 'tauri', memoryOrganizer: 'tauri' as const, fileTree: 'tauri' as const, workspaceDocument: 'tauri' as const, scm: 'tauri' as const, chatComposer: 'tauri' as const, chatTurnQueue: 'tauri' as const, chatStreaming: 'tauri' as const, chatContext: 'tauri' as const, stageWorkflow: 'mock' as const, executionPolicy: 'tauri' as const, messageBus: 'tauri' as const, todo: 'tauri' as const},
+      platform: 'tauri',
+    });
+    expect(stageWorkflowRolledBack.stageWorkflow).toBeInstanceOf(MockStageWorkflowService);
+    expect(stageWorkflowRolledBack.executionPolicy).toBeInstanceOf(TauriExecutionPolicyService);
+    expect(stageWorkflowRolledBack.messageBus).toBeInstanceOf(TauriMessageBusService);
+    expect(stageWorkflowRolledBack.todo).toBeInstanceOf(TauriTodoService);
+
+    const executionPolicyRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri', agentCatalog: 'tauri', delegation: 'tauri', skillLibrary: 'tauri', memoryBrowser: 'tauri', memoryMutation: 'tauri', memoryOrganizer: 'tauri' as const, fileTree: 'tauri' as const, workspaceDocument: 'tauri' as const, scm: 'tauri' as const, chatComposer: 'tauri' as const, chatTurnQueue: 'tauri' as const, chatStreaming: 'tauri' as const, chatContext: 'tauri' as const, stageWorkflow: 'tauri' as const, executionPolicy: 'mock' as const, messageBus: 'tauri' as const, todo: 'tauri' as const},
+      platform: 'tauri',
+    });
+    expect(executionPolicyRolledBack.executionPolicy).toBeInstanceOf(MockExecutionCoordinationService);
+    expect(executionPolicyRolledBack.stageWorkflow).toBeInstanceOf(TauriStageWorkflowService);
+    expect(executionPolicyRolledBack.messageBus).toBeInstanceOf(TauriMessageBusService);
+    expect(executionPolicyRolledBack.todo).toBeInstanceOf(TauriTodoService);
   });
 
   it('falls back to Mock implementations when tauri is requested without a Tauri runtime', () => {

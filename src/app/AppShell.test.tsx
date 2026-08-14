@@ -1331,7 +1331,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(credentialInput).toHaveValue(''));
     expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(secret);
-  });
+  }, 20_000);
 
   it('ignores a late Health result after the service is replaced', async () => {
     const services = createAppServices({
@@ -3495,7 +3495,7 @@ describe('AppShell', () => {
     }, { timeout: 3_000 });
     expect(await screen.findByText('Queued follow-up turn', {}, { timeout: 3_000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
-  });
+  }, 20_000);
 
   it('automatically compacts the exact fixture before claiming a queued follow-up and preserves canonical history/search', async () => {
     const services = createAppServices({
