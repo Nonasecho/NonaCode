@@ -1161,16 +1161,79 @@ describe('Tauri service transport boundaries', () => {
     expect(String(legacy)).not.toContain(secret);
   });
 
-  it('advertises Cron run handoff and reset as unavailable without invoking transport', () => {
-    const service = new TauriCronRunService();
-    expect(() => service.reset()).toThrow(/not supported/i);
-    expect(() => service.handoff({
+  it('routes Cron Prompt handoff through the real command with a closed DTO', async () => {
+    const snapshot = createCronRunSnapshotPayload();
+    const promptRun: Record<string, unknown> = {
+      id: 'cron-run-prompt-1',
+      taskId: 'cron-prompt-review',
+      taskRevision: 1,
+      attempt: 1,
+      trigger: 'manual',
+      retryOf: null,
+      status: 'succeeded',
+      startedAt: '2026-07-17T16:00:00.000Z',
+      completedAt: '2026-07-17T16:00:00.000Z',
+      durationMs: 16,
+      logs: [{
+        timestamp: '2026-07-17T16:00:00.000Z',
+        level: 'info',
+        message: 'Mock Prompt action is ready for conversation handoff.',
+      }],
+      result: {
+        kind: 'prompt',
+        handoffAvailable: true,
+        summary: 'Prompt accepted by the Mock runtime; assistant execution remains disabled.',
+      },
+      failure: null,
+      handoff: {
+        workspacePath: '/mock/workspace',
+        conversationId: 'conversation-handoff',
+        messageId: 'message-user-handoff',
+        acceptedAt: '2026-07-23T10:00:00.000Z',
+      },
+    };
+    invokeMock.mockResolvedValue({
+      run: promptRun,
+      history: {
+        ...snapshot.history,
+        historyRevision: 2,
+        runs: [promptRun, ...snapshot.runs],
+      },
+      taskSnapshot: snapshot.taskSnapshot,
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-handoff',
+      messageId: 'message-user-handoff',
+    });
+
+    const result = await new TauriCronRunService().handoff({
       action: 'handoff',
       runId: 'cron-run-prompt-1',
-      expectedHistoryRevision: 1,
+      expectedHistoryRevision: 2,
       workspacePath: '/mock/workspace',
       conversationId: null,
-    })).toThrow(/not supported/i);
+      secret: 'handoff-secret-must-not-cross-ipc',
+    } as never);
+
+    expect(result).toMatchObject({
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-handoff',
+      messageId: 'message-user-handoff',
+    });
+    expect(invokeMock.mock.calls).toEqual([
+      ['cron_run_handoff', { input: {
+        action: 'handoff',
+        runId: 'cron-run-prompt-1',
+        expectedHistoryRevision: 2,
+        workspacePath: '/mock/workspace',
+        conversationId: null,
+      } }],
+    ]);
+    expect(JSON.stringify(invokeMock.mock.calls)).not.toContain('must-not-cross-ipc');
+  });
+
+  it('advertises Cron run history reset as unavailable without invoking transport', () => {
+    const service = new TauriCronRunService();
+    expect(() => service.reset()).toThrow(/not supported/i);
     expect(invokeMock).not.toHaveBeenCalled();
   });
 

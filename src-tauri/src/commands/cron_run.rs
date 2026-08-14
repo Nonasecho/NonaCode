@@ -3,7 +3,8 @@ use tauri::State;
 use super::error::{CommandError, CommandResult};
 use crate::{
     services::cron_run::store::{
-        CronRunMutationInputDto, CronRunMutationResultDto, CronRunSnapshotDto,
+        CronRunHandoffInputDto, CronRunHandoffResultDto, CronRunMutationInputDto,
+        CronRunMutationResultDto, CronRunSnapshotDto,
     },
     AppState,
 };
@@ -40,4 +41,20 @@ pub fn cron_run_retry(
         .cron_run_store
         .retry(&state.db, input)
         .map_err(|error| CommandError::from_anyhow("cron_run_retry", error))
+}
+
+#[tauri::command]
+pub fn cron_run_handoff(
+    input: CronRunHandoffInputDto,
+    state: State<'_, AppState>,
+) -> CommandResult<CronRunHandoffResultDto> {
+    state
+        .cron_run_store
+        .handoff(
+            &state.db,
+            &state.conversation_store,
+            &state.chat_composer_store,
+            input,
+        )
+        .map_err(|error| CommandError::from_anyhow("cron_run_handoff", error))
 }

@@ -1,4 +1,5 @@
-//! Persisted Cron run history (Task 7.2.1).
+//! Persisted Cron run history (Task 7.2.1) and Prompt chat handoff
+//! (Task 7.2.2).
 //!
 //! Global singleton aggregate in the config database (the contract `load()`
 //! has no workspace parameter). Runs snapshot the task id and task revision at
@@ -12,6 +13,10 @@
 //! also consumes one remaining run of finite tasks exactly like the Mock
 //! (`MockCronTaskStore::completeRun`): revision+1, remainingRuns-1, enablement
 //! drops to false when exhausted, next_run_at is recomputed in UTC.
+//!
+//! `handoff` (Task 7.2.2) is the cross-service coordinator that hands a
+//! succeeded Prompt run's message into a conversation (see the method docs for
+//! the cross-database ordering, idempotency, and compensation semantics).
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -22,10 +27,13 @@ use uuid::Uuid;
 use crate::{
     db::AppDatabase,
     services::{
+        chat_composer::{ChatComposerScopeRequest, ChatComposerStore, SendMessageRequest},
+        conversation::store::ConversationCatalogStore,
         cron_task::store::{
             load_snapshot as load_task_snapshot, load_task, project_next_run_at, valid_id,
         },
         error::ServiceError,
+        transcript::store::PersistedChatRole,
     },
 };
 
@@ -35,6 +43,10 @@ const MAX_LOG_MESSAGE_LENGTH: usize = 240;
 const MAX_LOGS: usize = 20;
 const MAX_RESULT_SUMMARY_LENGTH: usize = 240;
 const MAX_FAILURE_MESSAGE_LENGTH: usize = 240;
+
+/// Conversation title for a handoff that creates a new conversation,
+/// matching the Mock service (`MockCronRunService::handoff`).
+const HANDOFF_CONVERSATION_TITLE: &str = "Cron Prompt handoff";
 
 const RUN_STATUSES: [&str; 2] = ["succeeded", "failed"];
 const RUN_TRIGGERS: [&str; 2] = ["manual", "retry"];
@@ -134,7 +146,9 @@ pub struct CronRunFailureDto {
     pub retryable: bool,
 }
 
-/// Reserved for Task 7.2.2 (Cron Chat Handoff); always `None` in this task.
+/// Persisted Prompt handoff record (Task 7.2.2): the conversation and message
+/// written for the run plus the acceptance timestamp. Written by `handoff`;
+/// null for runs that were never handed off.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CronRunHandoffDto {
@@ -178,6 +192,34 @@ pub struct CronRunMutationResultDto {
     pub run: CronRunDto,
     pub task_snapshot: crate::services::cron_task::store::CronTaskSnapshotDto,
     pub history: CronRunSnapshotDto,
+}
+
+/// Request DTO for `cron_run_handoff` (Task 7.2.2). The action field mirrors
+/// the tagged `CronRunHandoffInput` from src/domain/cronRun.ts and is
+/// validated to equal "handoff"; the conversation id selects an existing
+/// conversation when present and creates a new one when null.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CronRunHandoffInputDto {
+    pub action: String,
+    pub run_id: String,
+    pub expected_history_revision: i64,
+    pub workspace_path: String,
+    pub conversation_id: Option<String>,
+}
+
+/// Response DTO mirroring `CronRunHandoffResult` in src/domain/cronRun.ts:
+/// the updated run (with its persisted handoff), the refreshed history and
+/// task snapshots, plus the handoff receipt values.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CronRunHandoffResultDto {
+    pub run: CronRunDto,
+    pub history: CronRunSnapshotDto,
+    pub task_snapshot: crate::services::cron_task::store::CronTaskSnapshotDto,
+    pub workspace_path: String,
+    pub conversation_id: String,
+    pub message_id: String,
 }
 
 // ===========================================================================
@@ -247,6 +289,201 @@ impl CronRunStore {
                 .context("commit cron run reset transaction")?;
             Ok(())
         })
+    }
+
+    /// Cron Prompt handoff coordinator (Task 7.2.2).
+    ///
+    /// Handing a Prompt run off to a chat conversation spans two databases:
+    /// the config database owns the run history and the chat-history database
+    /// owns the conversation and its messages. There is no cross-database
+    /// transaction, so the operation is ordered to keep the run's terminal
+    /// state safe (R3) and to stay idempotent on replay (R2):
+    ///
+    /// 1. Config (read): validate the request, assert the optimistic lock
+    ///    (`expectedHistoryRevision`), and load the run. A run that already
+    ///    carries a handoff record is replayed: the recorded conversation and
+    ///    message ids are returned and no message is re-sent. Otherwise the
+    ///    run must be a succeeded Prompt run with `handoffAvailable`, and its
+    ///    task must still exist and be Prompt-kind so the message content is
+    ///    derived from the task's authored prompt exactly like the Mock.
+    /// 2. Chat history: create or select the conversation, load the composer
+    ///    configuration, and append the user message. Every store call is
+    ///    individually atomic on the chat-history database; a failure here
+    ///    leaves the run/history/handoff untouched. (An empty conversation
+    ///    created before a later failure is the known benign artifact; it is
+    ///    never referenced by a handoff record.)
+    /// 3. Config (write): re-assert the history revision (the optimistic lock
+    ///    rejects a concurrent handoff that committed between phases), then
+    ///    persist `run.handoff`, bump the history revision, and rebuild the
+    ///    result. The only residual window is a process crash between phases 2
+    ///    and 3, which orphans one message without a handoff record; retrying
+    ///    then re-sends, so the repair owner is the caller observing the typed
+    ///    error. The Mock orders its transaction identically (message first,
+    ///    record last).
+    pub fn handoff(
+        &self,
+        db: &AppDatabase,
+        conversation_store: &ConversationCatalogStore,
+        composer_store: &ChatComposerStore,
+        input: CronRunHandoffInputDto,
+    ) -> Result<CronRunHandoffResultDto> {
+        let input = validate_handoff_input(input)?;
+
+        // Phase 1: config read + optimistic lock + idempotent replay gate.
+        let resolution = db.with_config(|connection| {
+            assert_history_revision(connection, input.expected_history_revision)?;
+            let run = load_run(connection, &input.run_id)?
+                .ok_or_else(|| ServiceError::not_found("run", "Cron run was not found"))?;
+            if let Some(recorded) = &run.handoff {
+                return replay_handoff(connection, &input, recorded)
+                    .map(Box::new)
+                    .map(HandoffResolution::Replay);
+            }
+            if run.status != "succeeded"
+                || !matches!(
+                    run.result,
+                    Some(CronRunResultDto::Prompt {
+                        handoff_available: true,
+                        ..
+                    })
+                )
+            {
+                return validation("run", "Cron run cannot be handed off");
+            }
+            let task = load_task(connection, &run.task_id)?
+                .ok_or_else(|| ServiceError::not_found("task", "Cron Prompt task was not found"))?;
+            match task.action {
+                crate::services::cron_task::store::CronTaskActionDto::Prompt { prompt, .. } => {
+                    Ok(HandoffResolution::Proceed(prompt))
+                }
+                _ => Err(ServiceError::not_found("task", "Cron Prompt task was not found").into()),
+            }
+        })?;
+        if let HandoffResolution::Replay(result) = resolution {
+            tracing::info!(
+                target: "cron_run",
+                operation = "handoff",
+                resource = "run",
+                status = "replayed",
+            );
+            return Ok(*result);
+        }
+        let prompt = match resolution {
+            HandoffResolution::Proceed(prompt) => prompt,
+            HandoffResolution::Replay(_) => unreachable!("replay handled above"),
+        };
+
+        // Phase 2: conversation resolution + message send on the chat side.
+        let conversation = match &input.conversation_id {
+            None => db.with_chat_history_mut(|connection| {
+                conversation_store.create(
+                    connection,
+                    &input.workspace_path,
+                    Some(HANDOFF_CONVERSATION_TITLE),
+                )
+            })?,
+            Some(conversation_id) => db.with_chat_history_mut(|connection| {
+                conversation_store.select(connection, &input.workspace_path, conversation_id)
+            })?,
+        };
+        if conversation.workspace_path != input.workspace_path
+            || (input.conversation_id.is_some()
+                && conversation.id != input.conversation_id.as_deref().unwrap_or_default())
+        {
+            return validation("conversationId", "Cron run handoff scope is invalid");
+        }
+        let scope = ChatComposerScopeRequest {
+            workspace_path: input.workspace_path.clone(),
+            conversation_id: conversation.id.clone(),
+        };
+        let configuration = composer_store.load_configuration(db, &input.workspace_path, &scope)?;
+        if configuration.workspace_path != input.workspace_path
+            || configuration.conversation_id != conversation.id
+        {
+            return validation("conversationId", "Cron run handoff scope is invalid");
+        }
+        let sent = composer_store.send_message(
+            db,
+            &input.workspace_path,
+            &SendMessageRequest {
+                workspace_path: input.workspace_path.clone(),
+                conversation_id: conversation.id.clone(),
+                content: prompt.clone(),
+                context: configuration.default_context,
+            },
+        )?;
+        if sent.workspace_path != input.workspace_path
+            || sent.conversation_id != conversation.id
+            || sent.message.workspace_path != input.workspace_path
+            || sent.message.conversation_id != conversation.id
+            || sent.message.role != PersistedChatRole::User
+            || sent.message.content != prompt
+        {
+            return validation("message", "Cron run handoff message is invalid");
+        }
+
+        // Phase 3: persist the handoff record in the config database.
+        let accepted_at = iso_millis_z(&(self.now)());
+        let result = db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start cron run handoff transaction")?;
+            assert_history_revision(&transaction, input.expected_history_revision)?;
+            let run = load_run(&transaction, &input.run_id)?
+                .ok_or_else(|| ServiceError::not_found("run", "Cron run was not found"))?;
+            if run.handoff.is_some() {
+                // The optimistic lock in phase 1 should have caught a concurrent
+                // commit; this is a defensive re-check against a changed store.
+                return validation(
+                    "expectedHistoryRevision",
+                    "Cron run history revision is stale",
+                );
+            }
+            let handoff = CronRunHandoffDto {
+                workspace_path: input.workspace_path.clone(),
+                conversation_id: conversation.id.clone(),
+                message_id: sent.message.id.clone(),
+                accepted_at,
+            };
+            let handoff_json =
+                serde_json::to_string(&handoff).context("serialize cron run handoff")?;
+            transaction
+                .execute(
+                    "UPDATE cron_run SET handoff_json = ?2 WHERE id = ?1",
+                    params![input.run_id, handoff_json],
+                )
+                .context("persist cron run handoff")?;
+            bump_history_revision(&transaction)?;
+            let run = load_run(&transaction, &input.run_id)?
+                .ok_or_else(|| ServiceError::not_found("run", "Cron run was not found"))?;
+            let task_snapshot = load_task_snapshot(&transaction)?;
+            let history = load_run_snapshot(
+                &transaction,
+                &CronRunFilterDto {
+                    task_id: None,
+                    status: None,
+                },
+            )?;
+            transaction
+                .commit()
+                .context("commit cron run handoff transaction")?;
+            Ok(CronRunHandoffResultDto {
+                run,
+                history,
+                task_snapshot,
+                workspace_path: handoff.workspace_path,
+                conversation_id: handoff.conversation_id,
+                message_id: handoff.message_id,
+            })
+        })?;
+
+        tracing::info!(
+            target: "cron_run",
+            operation = "handoff",
+            resource = "run",
+            status = "completed",
+        );
+        Ok(result)
     }
 
     fn execute(
@@ -408,6 +645,95 @@ fn validate_filter(task_id: Option<String>, status: Option<String>) -> Result<Cr
         }
     }
     Ok(CronRunFilterDto { task_id, status })
+}
+
+/// Outcome of the phase-1 config read: either the run was already handed off
+/// (idempotent replay) or the operation proceeds with the task prompt.
+enum HandoffResolution {
+    Replay(Box<CronRunHandoffResultDto>),
+    Proceed(String),
+}
+
+/// Mirrors `cronRunHandoffInputValidationError` in src/domain/cronRun.ts:
+/// canonical action, valid run id, positive history revision, canonical
+/// workspace path, and a nullable canonical conversation id.
+fn validate_handoff_input(input: CronRunHandoffInputDto) -> Result<CronRunHandoffInputDto> {
+    if input.action != "handoff" {
+        return validation("action", "Cron handoff action is invalid");
+    }
+    if !valid_id(&input.run_id) {
+        return validation("runId", "Cron run ID is invalid");
+    }
+    if input.expected_history_revision < 1 {
+        return validation(
+            "expectedHistoryRevision",
+            "Cron history revision must be positive",
+        );
+    }
+    if input.workspace_path.trim().is_empty() || input.workspace_path != input.workspace_path.trim()
+    {
+        return validation("workspacePath", "Cron handoff workspace path is invalid");
+    }
+    if let Some(conversation_id) = &input.conversation_id {
+        if conversation_id.trim().is_empty() || conversation_id != conversation_id.trim() {
+            return validation("conversationId", "Cron handoff conversation ID is invalid");
+        }
+    }
+    Ok(input)
+}
+
+fn assert_history_revision(connection: &Connection, expected: i64) -> Result<()> {
+    let current: i64 = connection
+        .query_row(
+            "SELECT history_revision FROM cron_run_history_state WHERE singleton_id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .context("query cron run history revision")?;
+    if current != expected {
+        return validation(
+            "expectedHistoryRevision",
+            "Cron run history revision is stale",
+        );
+    }
+    Ok(())
+}
+
+/// Idempotent replay of an already-handed-off run (R2): the recorded
+/// conversation and message ids are returned and no message is re-sent. The
+/// request scope must still match the recorded handoff, mirroring the Mock's
+/// `completeHandoff` scope guard.
+fn replay_handoff(
+    connection: &Connection,
+    input: &CronRunHandoffInputDto,
+    recorded: &CronRunHandoffDto,
+) -> Result<CronRunHandoffResultDto> {
+    if recorded.workspace_path != input.workspace_path {
+        return validation("workspacePath", "Cron run handoff scope is invalid");
+    }
+    if input.conversation_id.is_some()
+        && recorded.conversation_id != input.conversation_id.as_deref().unwrap_or_default()
+    {
+        return validation("conversationId", "Cron run handoff scope is invalid");
+    }
+    let run = load_run(connection, &input.run_id)?
+        .ok_or_else(|| ServiceError::not_found("run", "Cron run was not found"))?;
+    let history = load_run_snapshot(
+        connection,
+        &CronRunFilterDto {
+            task_id: None,
+            status: None,
+        },
+    )?;
+    let task_snapshot = load_task_snapshot(connection)?;
+    Ok(CronRunHandoffResultDto {
+        run,
+        history,
+        task_snapshot,
+        workspace_path: recorded.workspace_path.clone(),
+        conversation_id: recorded.conversation_id.clone(),
+        message_id: recorded.message_id.clone(),
+    })
 }
 
 fn assert_runnable(task: &crate::services::cron_task::store::CronTaskDto) -> Result<()> {
@@ -1474,6 +1800,369 @@ mod tests {
             bad_id.downcast_ref::<ServiceError>(),
             Some(ServiceError::Validation { field, .. }) if *field == "taskId"
         ));
+        Ok(())
+    }
+
+    // =========================================================================
+    // Cron Prompt handoff (Task 7.2.2)
+    // =========================================================================
+
+    fn handoff_fixture() -> (
+        TempDir,
+        AppDatabase,
+        CronRunStore,
+        ConversationCatalogStore,
+        ChatComposerStore,
+    ) {
+        let temp_dir = TempDir::new().expect("create temp dir");
+        let db = AppDatabase::open_at(temp_dir.path().to_path_buf()).expect("open app database");
+        let store = CronRunStore::with_now(|| fixed_now("2026-07-23T10:00:00.000Z"));
+        let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
+        let composer_store = ChatComposerStore::new();
+        (temp_dir, db, store, conversation_store, composer_store)
+    }
+
+    fn workspace_path() -> String {
+        std::env::temp_dir()
+            .join("nonacode-cron-handoff-tests")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn handoff_input(
+        run_id: &str,
+        revision: i64,
+        workspace: &str,
+        conversation_id: Option<&str>,
+    ) -> CronRunHandoffInputDto {
+        CronRunHandoffInputDto {
+            action: "handoff".to_owned(),
+            run_id: run_id.to_owned(),
+            expected_history_revision: revision,
+            workspace_path: workspace.to_owned(),
+            conversation_id: conversation_id.map(ToOwned::to_owned),
+        }
+    }
+
+    fn transcript_messages(
+        db: &AppDatabase,
+        workspace: &str,
+        conversation_id: &str,
+    ) -> Result<Vec<crate::services::transcript::store::ChatMessageDto>> {
+        let transcript =
+            crate::services::transcript::store::ChatTranscriptStore::new(db.chat_history_path());
+        let page = db.with_chat_history(|conn| {
+            transcript.list_messages(conn, workspace, conversation_id, None, None)
+        })?;
+        Ok(page.items)
+    }
+
+    #[test]
+    fn handoff_creates_a_fixed_title_conversation_and_writes_the_prompt_message() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+
+        let result = store.handoff(
+            &db,
+            &conversation_store,
+            &composer_store,
+            handoff_input("cron-run-prompt-1", 1, &workspace, None),
+        )?;
+
+        assert_eq!(result.workspace_path, workspace);
+        assert_eq!(result.run.id, "cron-run-prompt-1");
+        assert_eq!(result.history.history_revision, 2);
+        let handoff = result.run.handoff.expect("run carries a handoff");
+        assert_eq!(handoff.workspace_path, workspace);
+        assert_eq!(handoff.conversation_id, result.conversation_id);
+        assert_eq!(handoff.message_id, result.message_id);
+        assert_eq!(handoff.accepted_at, "2026-07-23T10:00:00.000Z");
+        // The task snapshot is refreshed and still contains the Prompt task.
+        assert!(result
+            .task_snapshot
+            .tasks
+            .iter()
+            .any(|task| task.id == "cron-prompt-review"));
+
+        let page =
+            db.with_chat_history(|conn| conversation_store.list(conn, &workspace, None, Some(50)))?;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, result.conversation_id);
+        assert_eq!(page.items[0].title, "Cron Prompt handoff");
+        assert_eq!(
+            page.active_conversation_id.as_deref(),
+            Some(result.conversation_id.as_str())
+        );
+
+        let messages = transcript_messages(&db, &workspace, &result.conversation_id)?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].id, result.message_id);
+        assert_eq!(messages[0].role, PersistedChatRole::User);
+        assert_eq!(
+            messages[0].content,
+            "Review the current workspace changes and summarize unresolved risks."
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_selects_an_existing_conversation_without_creating_one() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+        let existing = db.with_chat_history_mut(|conn| {
+            conversation_store.create(conn, &workspace, Some("Existing"))
+        })?;
+
+        let result = store.handoff(
+            &db,
+            &conversation_store,
+            &composer_store,
+            handoff_input("cron-run-prompt-1", 1, &workspace, Some(&existing.id)),
+        )?;
+
+        assert_eq!(result.conversation_id, existing.id);
+        let page =
+            db.with_chat_history(|conn| conversation_store.list(conn, &workspace, None, Some(50)))?;
+        assert_eq!(page.total, 1, "select must not create a new conversation");
+        let messages = transcript_messages(&db, &workspace, &existing.id)?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].id, result.message_id);
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_replays_idempotently_without_duplicating_the_message() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+
+        let first = store.handoff(
+            &db,
+            &conversation_store,
+            &composer_store,
+            handoff_input("cron-run-prompt-1", 1, &workspace, None),
+        )?;
+        // Replay with the bumped history revision returns the recorded receipt
+        // and appends no second message (R2 idempotency key = run.handoff).
+        let replay = store.handoff(
+            &db,
+            &conversation_store,
+            &composer_store,
+            handoff_input(
+                "cron-run-prompt-1",
+                first.history.history_revision,
+                &workspace,
+                None,
+            ),
+        )?;
+
+        assert_eq!(replay.conversation_id, first.conversation_id);
+        assert_eq!(replay.message_id, first.message_id);
+        assert_eq!(replay.run.handoff, first.run.handoff);
+        assert_eq!(
+            replay.history.history_revision,
+            first.history.history_revision
+        );
+        let messages = transcript_messages(&db, &workspace, &first.conversation_id)?;
+        assert_eq!(messages.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_rejects_stale_revisions_and_ineligible_runs() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+
+        let stale = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-prompt-1", 99, &workspace, None),
+            )
+            .expect_err("stale history revision must fail");
+        assert!(matches!(
+            stale.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "expectedHistoryRevision"
+        ));
+
+        let bash = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-bash-1", 1, &workspace, None),
+            )
+            .expect_err("non-Prompt run must not be handoff-able");
+        assert!(matches!(
+            bash.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "run"
+        ));
+
+        let missing_run = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-missing", 1, &workspace, None),
+            )
+            .expect_err("missing run must be classified");
+        assert!(matches!(
+            missing_run.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "run"
+        ));
+
+        // Deleting the Prompt task (no FK from cron_run) makes the handoff
+        // target unresolvable without touching the run history.
+        db.with_config_mut(|conn| {
+            conn.execute("DELETE FROM cron_task WHERE id = 'cron-prompt-review'", [])?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+        let missing_task = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-prompt-1", 1, &workspace, None),
+            )
+            .expect_err("missing Prompt task must be classified");
+        assert!(matches!(
+            missing_task.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "task"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_failures_leave_run_and_history_unchanged() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+        let before = store.load(&db, None, None)?;
+        // A conversation owned by another workspace makes select fail with a
+        // typed NotFound; the run's terminal state must not change (R3).
+        let other = format!("{workspace}-other");
+        let foreign = db.with_chat_history_mut(|conn| {
+            conversation_store.create(conn, &other, Some("Foreign"))
+        })?;
+        let failed = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-prompt-1", 1, &workspace, Some(&foreign.id)),
+            )
+            .expect_err("cross-workspace select must fail");
+        assert!(matches!(
+            failed.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "conversation"
+        ));
+        assert_eq!(store.load(&db, None, None)?, before);
+        assert!(db
+            .with_config(|conn| load_run(conn, "cron-run-prompt-1"))?
+            .and_then(|run| run.handoff)
+            .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_rejects_replay_with_mismatched_scope() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+        let first = store.handoff(
+            &db,
+            &conversation_store,
+            &composer_store,
+            handoff_input("cron-run-prompt-1", 1, &workspace, None),
+        )?;
+        let revision = first.history.history_revision;
+
+        let other_workspace = format!("{workspace}-other");
+        let bad_workspace = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-prompt-1", revision, &other_workspace, None),
+            )
+            .expect_err("replay with a different workspace must fail");
+        assert!(matches!(
+            bad_workspace.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "workspacePath"
+        ));
+
+        let bad_conversation = store
+            .handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input(
+                    "cron-run-prompt-1",
+                    revision,
+                    &workspace,
+                    Some("conversation-other"),
+                ),
+            )
+            .expect_err("replay with a different conversation must fail");
+        assert!(matches!(
+            bad_conversation.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "conversationId"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn validates_the_handoff_input_shapes() -> Result<()> {
+        let (_dir, db, store, conversation_store, composer_store) = handoff_fixture();
+        let workspace = workspace_path();
+        let assert_field = |result: Result<CronRunHandoffResultDto>, field: &'static str| {
+            let error = result.expect_err("invalid handoff input must fail");
+            assert!(matches!(
+                error.downcast_ref::<ServiceError>(),
+                Some(ServiceError::Validation { field: actual, .. }) if *actual == field
+            ));
+        };
+
+        assert_field(
+            store.handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                CronRunHandoffInputDto {
+                    action: "run".to_owned(),
+                    run_id: "cron-run-prompt-1".to_owned(),
+                    expected_history_revision: 1,
+                    workspace_path: workspace.clone(),
+                    conversation_id: None,
+                },
+            ),
+            "action",
+        );
+        assert_field(
+            store.handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("Invalid ID", 1, &workspace, None),
+            ),
+            "runId",
+        );
+        assert_field(
+            store.handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-prompt-1", 1, "  ", None),
+            ),
+            "workspacePath",
+        );
+        assert_field(
+            store.handoff(
+                &db,
+                &conversation_store,
+                &composer_store,
+                handoff_input("cron-run-prompt-1", 1, &workspace, Some("  ")),
+            ),
+            "conversationId",
+        );
         Ok(())
     }
 }

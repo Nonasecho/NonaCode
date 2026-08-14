@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { CronRunService } from '../contracts/CronRunService';
 import {
+  mapCronRunHandoffResultIpc,
   mapCronRunMutationResultIpc,
   mapCronRunSnapshotIpc,
 } from '../adapters/tauri/mappers/cronRunMapper';
@@ -56,13 +57,19 @@ export class TauriCronRunService implements CronRunService {
   }
 
   /**
-   * Cron Prompt handoff belongs to Task 7.2.2. The persisted run history is
-   * readable and the reserved handoff column stays null until then; this
-   * method advertises the capability as unavailable without touching the
-   * transport.
+   * Cron Prompt handoff (Task 7.2.2) runs through the real `cron_run_handoff`
+   * command, which coordinates the conversation catalog, the chat composer,
+   * and the persisted run history on the Rust side.
    */
-  handoff(_input: CronRunHandoffInput): Promise<CronRunHandoffResult> {
-    throw AppError.unsupported('Cron Prompt handoff');
+  async handoff(input: CronRunHandoffInput): Promise<CronRunHandoffResult> {
+    try {
+      const response: unknown = await invoke('cron_run_handoff', {
+        input: projectHandoffInput(input),
+      });
+      return mapCronRunHandoffResultIpc(response);
+    } catch (error) {
+      throw normalizeCronRunError(error);
+    }
   }
 
   /**
@@ -118,4 +125,14 @@ function projectMutationInput(input: CronRunMutationInput): Record<string, unkno
         trigger: 'retry',
       };
   }
+}
+
+function projectHandoffInput(input: CronRunHandoffInput): Record<string, unknown> {
+  return {
+    action: 'handoff',
+    runId: input.runId,
+    expectedHistoryRevision: input.expectedHistoryRevision,
+    workspacePath: input.workspacePath,
+    conversationId: input.conversationId,
+  };
 }

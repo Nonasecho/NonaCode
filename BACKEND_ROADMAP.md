@@ -22,17 +22,17 @@
 ### 2.1 服务与 IPC
 
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
-- IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`、`cronTasks`(catalog 持久化 + enablement)。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
+- IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`、`cronTasks`(catalog 持久化 + enablement)、`cronRuns`(run history + Prompt handoff 跨服务协调)。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
-- 其余 12 个槽在当前 composition 中仍固定使用 Mock(`capability`、`terminal`、`backgroundJobs`、`tunnel`、`mcpHub`、`mcpServer`、`clawHub`、`cronRuns`、`appSettings`、`appUpdates`、`systemToolSettings`、`hooks`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 107 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个。
+- 其余 11 个槽在当前 composition 中仍固定使用 Mock(`capability`、`terminal`、`backgroundJobs`、`tunnel`、`mcpHub`、`mcpServer`、`clawHub`、`appSettings`、`appUpdates`、`systemToolSettings`、`hooks`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 111 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Cron Run 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个。
 
 ### 2.2 数据库边界
 
 | 数据库 | 当前版本 | 当前真实对象 | 责任边界 |
 |---|---:|---|---|
 | `chat-history.sqlite3` | 18 | `chatHistory`, `chatHistorySegment`, `chatHistoryShare`, `chatHistoryMessageFts`, `chatHistoryFtsSegmentIndex`, `chatHistorySegmentFts`, `subagentIdentity`, `subagentRun`, `subagentRunSegment`, `subagentMessage`, `pipeline_ledger`, `pipeline_ledger_entry`, `pipeline_lifecycle`, `chatHistoryActiveConversation`; `cwd_key`/`preview`/`unread_count` 是列；v14 修复 legacy v13 message FTS 缺失 `cwd_key` 的 schema drift 并保留索引行；v15-v18 依次加入 pipeline ledger 状态索引、chat turn queue、chat context checkpoint、pipeline lifecycle | 会话、消息/搜索、subagent run、pipeline ledger/lifecycle |
-| `config.sqlite3` | 12 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列)、`workspace_file_state`(workspace_key/revision/modified_at)、`stage_workflow_state`/`stage_workflow_stage`/`stage_workflow_stage_skill`、`execution_policy_state`/`execution_policy_preference`、`execution_coordination_message_state`/`execution_coordination_message`/`execution_coordination_todo_state`/`execution_coordination_todo_item` | 工作区目录和用户配置/catalog aggregates、workspace file tree 修订计数、stage workflow/execution policy/execution coordination |
+| `config.sqlite3` | 14 | `workspace_project`, `workspace_state`, `provider_model_settings_state`, `provider_model_provider`, `provider_model_model`, `agent_settings_state`, `agent_settings_template`, `agent_settings_route`, `skill_library_state`, `skill_library_entry_state`(含 `source` 列)、`workspace_file_state`(workspace_key/revision/modified_at)、`stage_workflow_state`/`stage_workflow_stage`/`stage_workflow_stage_skill`、`execution_policy_state`/`execution_policy_preference`、`execution_coordination_message_state`/`execution_coordination_message`/`execution_coordination_todo_state`/`execution_coordination_todo_item`、`cron_task_catalog_state`/`cron_task`(v13)、`cron_run_history_state`/`cron_run`(v14,handoff_json 由 7.2.2 写入) | 工作区目录和用户配置/catalog aggregates、workspace file tree 修订计数、stage workflow/execution policy/execution coordination、cron task catalog 与 run 历史 |
 | `memory/memory-index.sqlite3` | 4 | `memory_meta`(v4 加 `id`/`revision`/`workspace_path`/`review_status`/`confidence_auto_downgraded` 列)、`memory_fts`、`memory_fts_tri`、`memory_catalog_state` | 记忆元数据、全文/trigram 索引与 catalog revision 计数 |
 
 规则：
@@ -691,6 +691,14 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 1.4.1, Task 5.1.1, Task 7.2.1
 **验收**：create/select/send 失败不会改变 run 终态；重复 handoff 不重复消息；结果可追溯。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **Cross-service coordinator**（`services/cron_run/store.rs::handoff`）：三段式协调「config 读校验 → chat-history 会话/消息 → config 写 handoff 记录」。Phase 1 校验输入形状（action/runId/expectedHistoryRevision/workspacePath/conversationId，与 `cronRunHandoffInputValidationError` 逐条对齐）、乐观锁（history revision）、幂等重放（run.handoff 已存在 → 返回记录中的 conversationId/messageId，不重发消息，scope 不匹配 → typed Validation）与资格判定（仅 succeeded+prompt+handoffAvailable，task 必须存在且为 Prompt 以派生消息内容）；Phase 2 复用 `ConversationCatalogStore`（conversationId=null → create 固定标题 'Cron Prompt handoff'，非 null → select）与 `ChatComposerStore`（loadConfiguration → sendMessage，content 为 task 的 prompt 逐字一致），组合校验（workspace/conversation/message scope 与 Mock `handoffCompositionError` 对齐）；Phase 3 在 config 事务内二次校验 history revision（乐观锁拒绝并发/stale）后写入 `run.handoff`（workspacePath/conversationId/messageId/acceptedAt 毫秒 Z）+ historyRevision+1，结果含 run/history/taskSnapshot/workspacePath/conversationId/messageId。create/select/send 任一失败不改变 run 终态（R3），typed ServiceError 透传；跨库补偿语义与残余窗口按 migration-recovery 规则显式记录（消息先于记录提交，进程崩溃会孤儿一条消息且无 handoff 记录，修复 owner = 调用方重试）。审计日志仅 code-owned 值（target `cron_run`、operation=handoff、status=completed/replayed）。
+- **1 个命令**：`cron_run_handoff`，注册进 `generate_handler!`（111 个）；TS 侧 IPC DTO + `mapCronRunHandoffResultIpc`（runtime 校验）+ `TauriCronRunService.handoff` 接真实 IPC（closed DTO 投影，`reset` 保持 unsupported）；错误只保留 code（message/context 用 code-owned 常量替换）。
+- **幂等**：重复 handoff 同一 runId（history revision 已更新）返回同一 conversationId/messageId 且不新增消息（R2，以 run.handoff 为幂等键）；stale/并发由 expectedHistoryRevision 乐观锁拒绝。Mock 侧保留原「already handed off」拒绝语义（R4 枚举项之外，Mock 测试不变）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(431) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
 
 ### Task 7.3.1: Automation Integration Gate
 
@@ -868,7 +876,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `memoryMutation` | `MemoryMutationService` | IPC complete | memory index + app-owned body files + catalog revision；保留独立 Mock fallback | Task 3.1.1 |
 | `memoryOrganizer` | `MemoryOrganizerService` | IPC complete | config DB aggregate (settings/history) + memory-index quota；fixture decisions (no LLM until Phase 5)；保留独立 Mock fallback | Tasks 3.2.1, 3.2.2 |
 | `cronTasks` | `CronTaskService` | IPC complete | config DB catalog（双乐观锁 + croner UTC 排期）；保留独立 Mock fallback | Task 7.1.1 |
-| `cronRuns` | `CronRunService` | IPC complete | config DB run history（双乐观锁 + 模拟执行 + attempt/retryOf 链 + 重启恢复）；handoff 保持 unsupported 至 Task 7.2.2；保留独立 Mock fallback | Task 7.2.1 |
+| `cronRuns` | `CronRunService` | IPC complete | config DB run history（双乐观锁 + 模拟执行 + attempt/retryOf 链 + 重启恢复）+ Prompt handoff 跨服务协调（conversation/chat composer + 幂等重放 + 补偿语义）；保留独立 Mock fallback | Tasks 7.2.1, 7.2.2 |
 | `appSettings` | `AppSettingsService` | Mock-only | shared app settings store | Task 10.1.1 |
 | `appUpdates` | `AppUpdateService` | Mock-only / platform candidate | shared app settings store | Task 10.2.1 |
 | `systemToolSettings` | `SystemToolSettingsService` | Mock-only | shared system tools store | Task 9.3.1 |
@@ -919,4 +927,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 7.2.1（Phase 0-7 部分）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Task 7.1.1 (Cron Task Catalog)、Task 7.2.1 (Cron Run And Retry) 全部完成。下一个实施任务是 **Task 7.2.2 Cron Chat Handoff**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 7.2.2（Phase 0-7 部分）已完成。Phase 3 (Memory)、Phase 4 (Workspace Files & Git)、Phase 5 (Chat Runtime)、Phase 6 (Workflow & Execution)、Task 7.1.1 (Cron Task Catalog)、Task 7.2.1 (Cron Run And Retry)、Task 7.2.2 (Cron Chat Handoff) 全部完成。下一个实施任务是 **Task 7.3.1 Automation Integration Gate**（Phase 7 Automation）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

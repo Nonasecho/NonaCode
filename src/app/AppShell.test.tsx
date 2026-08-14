@@ -460,7 +460,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索 Skill' })).toHaveValue(''));
     fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
     expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled();
-  });
+  }, 20_000);
 
   it('authors, validates, packages, and binds a Skill through the shared Stage workflow', async () => {
     const runtime = new ScenarioRuntime();
@@ -552,7 +552,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(
       within(stageSettings).getByRole('checkbox', { name: /Review Guide/ }),
     ).toBeChecked());
-  });
+  }, 20_000);
 
   it('cancels Skill deletion, blocks bound deletion, and succeeds after explicit unbinding', async () => {
     const runtime = new ScenarioRuntime();

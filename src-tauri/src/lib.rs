@@ -205,6 +205,7 @@ pub fn run() {
             cron_run::cron_run_load,
             cron_run::cron_run_run,
             cron_run::cron_run_retry,
+            cron_run::cron_run_handoff,
             memory::memory_browse,
             memory::memory_read,
             memory::memory_create,

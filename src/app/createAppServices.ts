@@ -330,8 +330,9 @@ export function createAppServices(
     ? new MockCronTaskService(runtime, cronTaskStore)
     : new TauriCronTaskService();
   // Cron runs share the Cron task aggregate: the real route persists the run
-  // history in the config DB while the Mock route keeps the shared Mock store.
-  // handoff (Task 7.2.2) stays unavailable on the Tauri route.
+  // history in the config DB and coordinates Prompt handoff (Task 7.2.2)
+  // through the real conversation catalog + chat composer backend, while the
+  // Mock route keeps the shared Mock store.
   const cronRunService: CronRunService = isMock(config.features.cronRuns)
     ? new MockCronRunService(
       runtime,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { expectIpcMapperError } from '../../../test/tauriMapperTestUtils';
 import {
+  mapCronRunHandoffResultIpc,
   mapCronRunMutationResultIpc,
   mapCronRunSnapshotIpc,
 } from './cronRunMapper';
@@ -142,6 +143,48 @@ function createMutationResultPayload(): Record<string, unknown> {
   };
 }
 
+function createPromptRunPayload(overrides: Partial<CronRunPayload> = {}): CronRunPayload {
+  return {
+    ...createRunPayload({
+      id: 'cron-run-prompt-1',
+      taskId: 'cron-prompt-review',
+      durationMs: 16,
+      completedAt: '2026-07-17T16:00:00.000Z',
+      startedAt: '2026-07-17T16:00:00.000Z',
+      result: {
+        kind: 'prompt',
+        handoffAvailable: true,
+        summary: 'Prompt accepted by the Mock runtime; assistant execution remains disabled.',
+      },
+    }),
+    ...overrides,
+  };
+}
+
+function createHandoffResultPayload(): Record<string, unknown> {
+  const run = createPromptRunPayload({
+    handoff: {
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-handoff',
+      messageId: 'message-user-handoff',
+      acceptedAt: '2026-07-23T10:00:00.000Z',
+    },
+  });
+  return {
+    run,
+    history: {
+      historyRevision: 2,
+      capabilities: createSnapshotPayload().capabilities,
+      filter: { taskId: null, status: null },
+      runs: [run, createHttpRunPayload(), createRunPayload()],
+    },
+    taskSnapshot: createTaskSnapshotPayload(),
+    workspacePath: '/mock/workspace',
+    conversationId: 'conversation-handoff',
+    messageId: 'message-user-handoff',
+  };
+}
+
 describe('cronRunMapper', () => {
   it('maps a valid snapshot into a deeply detached domain value', () => {
     const payload = createSnapshotPayload();
@@ -168,6 +211,53 @@ describe('cronRunMapper', () => {
     expect(result.run).not.toBe(payload.run);
     expect(result.taskSnapshot).not.toBe(payload.taskSnapshot);
     expect(result.history).not.toBe(payload.history);
+  });
+
+  it('maps a valid handoff result into a detached domain value', () => {
+    const payload = createHandoffResultPayload();
+    const run = payload.run as Record<string, unknown>;
+    const result = mapCronRunHandoffResultIpc(payload);
+
+    expect(result).toEqual(payload);
+    expect(result).not.toBe(payload);
+    expect(result.run).not.toBe(payload.run);
+    expect(result.run.handoff).not.toBe(run.handoff);
+    expect(result.taskSnapshot).not.toBe(payload.taskSnapshot);
+    expect(result.history).not.toBe(payload.history);
+    expect(result.run.handoff).toMatchObject({
+      workspacePath: '/mock/workspace',
+      conversationId: 'conversation-handoff',
+      messageId: 'message-user-handoff',
+    });
+  });
+
+  it.each([
+    ['run', null, { context: 'cron run handoff result run', field: 'payload' }],
+    ['history', [], { context: 'cron run handoff result history', field: 'payload' }],
+    ['taskSnapshot', null, { context: 'cron run handoff result taskSnapshot', field: 'payload' }],
+    ['workspacePath', 7, { context: 'cron run handoff result', field: 'workspacePath' }],
+    ['conversationId', null, { context: 'cron run handoff result', field: 'conversationId' }],
+    ['messageId', '', { context: 'cron run handoff result' }],
+  ])('rejects malformed handoff result field %s', (field, value, expectedContext) => {
+    expectIpcMapperError(
+      () => mapCronRunHandoffResultIpc({ ...createHandoffResultPayload(), [field]: value }),
+      { context: expectedContext },
+    );
+  });
+
+  it('rejects a handoff result where a non-Prompt run carries the record', () => {
+    const payload = createHandoffResultPayload();
+    const run = payload.run as Record<string, unknown>;
+    expectIpcMapperError(
+      () => mapCronRunHandoffResultIpc({
+        ...payload,
+        run: {
+          ...run,
+          result: { kind: 'bash', exitCode: 0, summary: 'Mock Bash action completed in 18 ms.' },
+        },
+      }),
+      { context: { context: 'cron run handoff result' } },
+    );
   });
 
   it.each([

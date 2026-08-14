@@ -4,6 +4,7 @@ import type {
   CronRunFailure,
   CronRunFilter,
   CronRunHandoff,
+  CronRunHandoffResult,
   CronRunLog,
   CronRunMutationResult,
   CronRunResult,
@@ -14,6 +15,7 @@ import {
   CRON_RUN_LOG_LEVELS,
   CRON_RUN_STATUSES,
   CRON_RUN_TRIGGERS,
+  cronRunHandoffResultValidationError,
   cronRunMutationResultValidationError,
   cronRunSnapshotValidationError,
 } from '../../../domain/cronRun';
@@ -65,6 +67,22 @@ export function mapCronRunMutationResultIpc(value: unknown): CronRunMutationResu
     history: mapCronRunSnapshotIpc(expectRecordField(dto, 'history', context)),
   };
   const validationError = cronRunMutationResultValidationError(result);
+  if (validationError) throw invalidDomain(context, validationError);
+  return result;
+}
+
+export function mapCronRunHandoffResultIpc(value: unknown): CronRunHandoffResult {
+  const context = 'cron run handoff result';
+  const dto = expectRecord(value, context);
+  const result: CronRunHandoffResult = {
+    run: mapRun(expectRecordField(dto, 'run', context), `${context} run`),
+    history: mapCronRunSnapshotIpc(expectRecordField(dto, 'history', context)),
+    taskSnapshot: mapCronTaskSnapshotIpc(expectRecordField(dto, 'taskSnapshot', context)),
+    workspacePath: expectString(dto, 'workspacePath', context),
+    conversationId: expectString(dto, 'conversationId', context),
+    messageId: expectString(dto, 'messageId', context),
+  };
+  const validationError = cronRunHandoffResultValidationError(result);
   if (validationError) throw invalidDomain(context, validationError);
   return result;
 }

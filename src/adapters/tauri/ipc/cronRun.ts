@@ -82,6 +82,15 @@ export interface CronRunMutationResultIpcDto {
   history: CronRunSnapshotIpcDto;
 }
 
+export interface CronRunHandoffResultIpcDto {
+  run: CronRunIpcDto;
+  history: CronRunSnapshotIpcDto;
+  taskSnapshot: unknown;
+  workspacePath: string;
+  conversationId: string;
+  messageId: string;
+}
+
 /** Request wrapper: every mutation command takes one `input` argument. */
 export interface CronRunMutationIpcArgs extends Record<string, unknown> {
   input: Record<string, unknown>;
