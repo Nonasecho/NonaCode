@@ -818,6 +818,25 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 8.1.1, Task 8.2.1, Task 8.2.2, Task 8.3.1
 **验收**：离线、失败安装、进程崩溃、policy denial、逐服务 rollback 和资源清理通过。
 **估时**：M (2-4 人日)
+**状态**：已完成（2026-08-16）
+
+**实际交付**：
+
+- **Rust 集成测试**（`services/mcp_hubs_integration_tests.rs`，5 个测试，仅测试代码）：
+  - `mcp_hub_install_projects_into_server_lifecycle_and_stays_consistent`：hub seed（schema-lens 预置 installed）→ install repo-navigator（hub rev 1→2）→ server catalog 实时投影 installed source（installed_sources 出现 repo-navigator，server rev 不动）→ create 引用 installed source（server catalog 1→2、server rev 1）→ enable/restart/testConnection/diagnose/listTools/disable 全链（rev 1→6 精确推进；test 默认模板 healthy、diagnose 默认 pass/local-shape、listTools 默认 1 rev/空工具且不 bump；disable 清空 lastTest/lastDiagnostics、保留 lastStartedAt）→ 终态 load 双 aggregate revision 一致。
+  - `offline_failed_install_leaves_no_partial_state_and_rejects_unknown_sources`：未知/未安装 source 被 create 拒绝（Validation("sourceEntryId")）；未知 entry install 单事务回滚（rev 不变、无 installing 行）；stale revision install 回滚且只保留已提交安装；server catalog 只投影已安装来源（offline cache 唯一来源，无网络）。
+  - `transient_states_are_never_persisted_and_reopen_stays_consistent`：install + enable 后重开 DB，hub rev 2 / server running rev 2 原样恢复；SQL 直查无 `installing` / `enabling` / `disabling` / `restarting` 行；重开后 testConnection/listTools/disable 从恢复的 revision 继续可用（不重放生命周期）。
+  - `clawhub_mutation_syncs_skill_library_and_projection_rolls_back_on_delete`：install context-lens（lib 1→2）→ install planning-compass（2→3）→ update 1.6.0（catalog 不变、skill rev 2）→ create 本地 "Release Notes" 冲突（4）→ backup replace（catalog 不变、skill rev 2、source=clawhub、backup-recorded）→ 删除回退：磁盘移除 skill 目录后 reconcile 掉成员（4→5），ClawHub 投影回退 not-installed，其余 ClawHub Skill 投影保持 installed。
+  - `capabilities_stay_disabled_and_enforcement_denies_process_and_network`：hub/server/clawhub/skill capabilities 的 toolExecution/hostExecution/networkAccess/filesystemAccess/packageExecution 恒 disabled（lifecycle/connectionTest=simulated、diagnostics/toolDiscovery=fixture、librarySync=canonical-skill-library）；enforcement evaluate_process/evaluate_network 对 worktree preference 恒 Deny（code-owned reason）。
+- **TS composition 核对**：`createAppServices.test.ts` 已有 mcpHub/mcpServer/clawHub 逐键 Tauri 路由（其余 Mock，含 clawHub Tauri + skillLibrary Mock、mcpHub Tauri + mcpServer Mock 混源边界）与逐键 Mock 回退（其余 Tauri）断言——核对通过，无需改动。
+- **文档**：design.md / implement.md 更新；BACKEND_ROADMAP Task 8.4.1 标记完成 + "下一步" → Task 9.1.1。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- ClawHub 删除回退通过磁盘移除模拟（`delete_skill` 拒绝 clawhub source，与 Mock 一致）；真实删除路径是外部清理/回滚，投影语义与 domain 一致。
+- mcpHub `installing` 只在 install 单事务内可见（8.1.1 状态机），事务外永远不可观察；测试把该不变量写进断言。
+- 测试未覆盖真实进程/网络（8.2.2 模拟边界，承接 Task 9.1.1 与 Phase 10 release gate）。
 
 ## Phase 9: Terminal And System Tools
 
@@ -994,4 +1013,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 8.3.1（Phase 0-7 及 Phase 8 的 8.1.1/8.2.1/8.2.2/8.3.1）已完成。下一个实施任务是 **Task 8.4.1 MCP And Hubs Integration Gate**（Phase 8 MCP And Hubs）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 8.4.1（Phase 0-8）已完成。下一个实施任务是 **Task 9.1.1 Terminal And Background Job Supervisor**（Phase 9 Terminal And System Tools）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

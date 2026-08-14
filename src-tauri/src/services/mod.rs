@@ -20,6 +20,8 @@ pub mod history_search;
 pub mod keystore;
 pub mod ledger;
 pub mod mcp_hub;
+#[cfg(test)]
+mod mcp_hubs_integration_tests;
 pub mod mcp_server;
 #[cfg(test)]
 mod memory_integration_tests;
