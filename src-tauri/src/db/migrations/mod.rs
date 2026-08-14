@@ -204,6 +204,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/015_mcp_hub_catalog.sql")),
         M::up(include_str!("config/016_mcp_server_catalog.sql")),
         M::up(include_str!("config/017_clawhub_catalog.sql")),
+        M::up(include_str!("config/018_terminal_jobs.sql")),
     ])
 }
 
@@ -734,7 +735,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -834,6 +835,45 @@ mod tests {
         assert!(table_exists(&conn, "clawhub_catalog_state"));
         assert!(table_exists(&conn, "clawhub_catalog_entry"));
         assert!(table_exists(&conn, "clawhub_detail_content"));
+        assert!(table_exists(&conn, "terminal_jobs_workspace_state"));
+        assert!(column_exists(
+            &conn,
+            "terminal_jobs_workspace_state",
+            "terminal_revision"
+        ));
+        assert!(column_exists(
+            &conn,
+            "terminal_jobs_workspace_state",
+            "jobs_revision"
+        ));
+        // The Terminal/Jobs state table accepts valid rows and rejects invalid
+        // JSON or non-positive revisions.
+        conn.execute(
+            "INSERT INTO terminal_jobs_workspace_state (
+                workspace_path_key, terminal_revision, jobs_revision,
+                terminal_json, jobs_json, updated_at
+             ) VALUES ('e:/workspace', 1, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
+            [],
+        )
+        .expect("seed terminal jobs state row");
+        assert!(conn
+            .execute(
+                "INSERT INTO terminal_jobs_workspace_state (
+                    workspace_path_key, terminal_revision, jobs_revision,
+                    terminal_json, jobs_json, updated_at
+                 ) VALUES ('e:/bad-json', 1, 1, 'not-json', '[]', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "INSERT INTO terminal_jobs_workspace_state (
+                    workspace_path_key, terminal_revision, jobs_revision,
+                    terminal_json, jobs_json, updated_at
+                 ) VALUES ('e:/zero-revision', 0, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
         // The ClawHub catalog is lazily seeded by the store, so the schema
         // test only asserts the tables exist and the state starts empty.
         let clawhub_state_count: i64 = conn
@@ -1019,7 +1059,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1131,7 +1171,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1186,7 +1226,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1244,7 +1284,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1326,7 +1366,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1410,7 +1450,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1505,7 +1545,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1602,7 +1642,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1718,7 +1758,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -1795,6 +1835,71 @@ mod tests {
             .execute(
                 "INSERT INTO clawhub_detail_content (entry_id, description, markdown)
                  VALUES ('missing-entry', 'A dangling detail.', '# Missing')",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn config_v17_fixture_upgrades_to_v18_adding_terminal_jobs_state() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 17)
+            .expect("create config v17 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v17', 'Workspace v17', 'fixture-v17', 'fixture-v17-key',
+                       'managed', '2026-08-16T00:00:00Z', '2026-08-16T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v17 workspace");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v17 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 18);
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v17 workspace");
+        assert_eq!(workspace_count, 1);
+        // The Terminal Jobs state table exists after the upgrade; the store
+        // seeds rows lazily, so it starts empty.
+        assert!(table_exists(&conn, "terminal_jobs_workspace_state"));
+        let state_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM terminal_jobs_workspace_state",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count Terminal Jobs state rows");
+        assert_eq!(state_count, 0);
+        // The schema is writable with a representative row and enforces the
+        // revision and JSON invariants.
+        conn.execute(
+            "INSERT INTO terminal_jobs_workspace_state (
+                workspace_path_key, terminal_revision, jobs_revision,
+                terminal_json, jobs_json, updated_at
+             ) VALUES ('fixture-v17-key', 1, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
+            [],
+        )
+        .expect("Terminal Jobs state is writable after upgrade");
+        assert!(conn
+            .execute(
+                "INSERT INTO terminal_jobs_workspace_state (
+                    workspace_path_key, terminal_revision, jobs_revision,
+                    terminal_json, jobs_json, updated_at
+                 ) VALUES ('fixture-v17-bad', 0, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
                 [],
             )
             .is_err());

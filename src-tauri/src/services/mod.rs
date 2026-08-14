@@ -35,6 +35,7 @@ pub mod scm;
 pub mod security;
 pub mod skill_library;
 pub mod stage_workflow;
+pub mod terminal_jobs;
 pub mod transcript;
 #[cfg(test)]
 mod workflow_execution_integration_tests;

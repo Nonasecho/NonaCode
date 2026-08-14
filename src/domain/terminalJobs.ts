@@ -26,17 +26,17 @@ export const BACKGROUND_JOB_LOG_MAX_LINES = 500;
 export const BACKGROUND_JOB_LOG_TEXT_MAX_LENGTH = 2_000;
 
 export interface TerminalCapabilities {
-  adapter: 'mock-scenario';
+  adapter: 'mock-scenario' | 'tauri';
   execution: 'simulated';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   hostExecution: 'disabled';
   scope: 'workspace';
 }
 
 export interface BackgroundJobCapabilities {
-  adapter: 'mock-scenario';
+  adapter: 'mock-scenario' | 'tauri';
   execution: 'simulated';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   hostExecution: 'disabled';
   scope: 'workspace';
 }
@@ -181,6 +181,30 @@ export const backgroundJobCapabilities: BackgroundJobCapabilities = {
   adapter: 'mock-scenario',
   execution: 'simulated',
   persistence: 'session-only',
+  hostExecution: 'disabled',
+  scope: 'workspace',
+};
+
+/**
+ * Tauri 真实路由的能力投影（Task 9.1.1）：config DB per-workspace 持久化的
+ * 确定性模拟 supervisor（adapter=tauri、persistence=config），process 面仍为
+ * simulated、hostExecution 保持 disabled。与 Rust
+ * `terminal_jobs::store::{terminal_capabilities, background_job_capabilities}`
+ * 一致，由 `TauriTerminalService`/`TauriBackgroundJobService.getCapabilities()`
+ * 同步返回。
+ */
+export const terminalTauriCapabilities: TerminalCapabilities = {
+  adapter: 'tauri',
+  execution: 'simulated',
+  persistence: 'config',
+  hostExecution: 'disabled',
+  scope: 'workspace',
+};
+
+export const backgroundJobTauriCapabilities: BackgroundJobCapabilities = {
+  adapter: 'tauri',
+  execution: 'simulated',
+  persistence: 'config',
   hostExecution: 'disabled',
   scope: 'workspace',
 };
@@ -623,9 +647,11 @@ function capabilitiesEqual(
   expected: TerminalCapabilities | BackgroundJobCapabilities,
 ): boolean {
   if (!isRecord(value)) return false;
-  return value.adapter === expected.adapter
+  // The adapter/persistence fields vary by implementation (Mock vs Tauri,
+  // Task 9.1.1); every other field is fixed across variants.
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && (value.persistence === 'session-only' || value.persistence === 'config')
     && value.execution === expected.execution
-    && value.persistence === expected.persistence
     && value.hostExecution === expected.hostExecution
     && value.scope === expected.scope;
 }

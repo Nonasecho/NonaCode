@@ -84,6 +84,8 @@ import { TauriExecutionPolicyService } from '../services/TauriExecutionPolicySer
 import { TauriMessageBusService } from '../services/TauriMessageBusService';
 import { TauriTodoService } from '../services/TauriTodoService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
+import { TauriTerminalService } from '../services/TauriTerminalService';
+import { TauriBackgroundJobService } from '../services/TauriBackgroundJobService';
 import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { TauriMcpHubService } from '../services/TauriMcpHubService';
@@ -300,10 +302,19 @@ export function createAppServices(
   const todoService: TodoService = isMock(config.features.todo)
     ? mockExecutionCoordinationService
     : new TauriTodoService();
-  const terminalJobsService = new MockTerminalJobsService(
-    runtime,
-    new MockTerminalJobsStore(),
-  );
+  // Terminal 与 Background Job 共享同一 Mock store（roadmap：共享一个 Mock store
+  // 的契约共享一个真实 aggregate/store），但 security gate 要求 gated 槽的
+  // conditional 分支必须是 NewExpression，因此两个槽各自构造一个共享同一
+  // MockTerminalJobsStore 的 MockTerminalJobsService 实例；Tauri 侧两个 adapter
+  // 共享同一 Rust store。各自按 feature key 独立路由（desktop 默认 Tauri、
+  // 浏览器回退 Mock、单键回退 Mock，与 mcpHub/mcpServer 同款边界）。
+  const terminalJobsStore = new MockTerminalJobsStore();
+  const terminalService: TerminalService = isMock(config.features.terminal)
+    ? new MockTerminalJobsService(runtime, terminalJobsStore)
+    : new TauriTerminalService();
+  const backgroundJobsService: BackgroundJobService = isMock(config.features.backgroundJobs)
+    ? new MockTerminalJobsService(runtime, terminalJobsStore)
+    : new TauriBackgroundJobService();
   const tunnelService: TunnelService = new MockTunnelService(
     runtime,
     new MockTunnelStore(),
@@ -391,8 +402,8 @@ export function createAppServices(
     executionPolicy: executionPolicyService,
     messageBus: messageBusService,
     todo: todoService,
-    terminal: terminalJobsService,
-    backgroundJobs: terminalJobsService,
+    terminal: terminalService,
+    backgroundJobs: backgroundJobsService,
     tunnel: tunnelService,
     mcpHub: mcpHubService,
     mcpServer: mcpServerService,

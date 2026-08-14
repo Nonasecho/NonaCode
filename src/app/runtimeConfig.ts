@@ -49,6 +49,8 @@ export const RUNTIME_FEATURE_KEYS = [
   'mcpHub',
   'mcpServer',
   'clawHub',
+  'terminal',
+  'backgroundJobs',
   'fileTree',
   'workspaceDocument',
   'scm',
@@ -94,6 +96,8 @@ export interface RuntimeConfig {
     mcpHub: DataSource;
     mcpServer: DataSource;
     clawHub: DataSource;
+    terminal: DataSource;
+    backgroundJobs: DataSource;
     fileTree: DataSource;
     workspaceDocument: DataSource;
     scm: DataSource;
@@ -192,6 +196,8 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       mcpHub: featureSource('mcpHub'),
       mcpServer: featureSource('mcpServer'),
       clawHub: featureSource('clawHub'),
+      terminal: featureSource('terminal'),
+      backgroundJobs: featureSource('backgroundJobs'),
       fileTree: featureSource('fileTree'),
       workspaceDocument: featureSource('workspaceDocument'),
       scm: featureSource('scm'),

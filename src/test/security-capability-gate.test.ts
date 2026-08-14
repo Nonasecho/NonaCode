@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -76,6 +76,8 @@ function createRepo() {
     import { MockGitReviewService } from '../services/MockGitReviewService';
     import { TauriGitReviewService } from '../services/TauriGitReviewService';
     import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
+    import { TauriTerminalService } from '../services/TauriTerminalService';
+    import { TauriBackgroundJobService } from '../services/TauriBackgroundJobService';
     import { MockTunnelService } from '../services/MockTunnelService';
     import { MockMcpHubService } from '../services/MockMcpHubService';
     import { TauriMcpHubService } from '../services/TauriMcpHubService';
@@ -97,7 +99,12 @@ function createRepo() {
       const gitReviewService = isMock(config.features.scm)
         ? new MockGitReviewService()
         : new TauriGitReviewService();
-      const terminalJobsService = new MockTerminalJobsService();
+      const terminalService = isMock(config.features.terminal)
+        ? new MockTerminalJobsService()
+        : new TauriTerminalService();
+      const backgroundJobsService = isMock(config.features.backgroundJobs)
+        ? new MockTerminalJobsService()
+        : new TauriBackgroundJobService();
       const tunnelService = new MockTunnelService();
       const mcpHubService = isMock(config.features.mcpHub)
         ? new MockMcpHubService()
@@ -112,8 +119,8 @@ function createRepo() {
         workspaceDocument: workspaceDocumentService,
         scm: scmService,
         gitReview: gitReviewService,
-        terminal: terminalJobsService,
-        backgroundJobs: terminalJobsService,
+        terminal: terminalService,
+        backgroundJobs: backgroundJobsService,
         tunnel: tunnelService,
         mcpHub: mcpHubService,
         mcpServer: mcpServerService,
@@ -373,7 +380,7 @@ describe('security capability gate', () => {
     const currentComposition = readFileSync(compositionFile, 'utf8');
     writeFixture(fixture.root, 'src/app/createAppServices.ts', currentComposition.replace(
       "import { TauriHealthService } from '../services/TauriHealthService';",
-      "import { TauriHealthService } from '../services/TauriHealthService';\nimport { TauriTerminalService } from '../services/TauriTerminalService';",
+      "import { TauriHealthService } from '../services/TauriHealthService';\nimport { TauriUpgradeService } from '../services/TauriUpgradeService';",
     ));
 
     const result = runGate(fixture.root, fixture.metadataFile);

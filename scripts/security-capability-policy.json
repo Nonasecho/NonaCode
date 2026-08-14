@@ -18,9 +18,10 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "todo", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "terminal", "todo", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
+      "TauriBackgroundJobService",
       "TauriChatTranscriptService",
       "TauriChatComposerService",
       "TauriChatTurnQueueService",
@@ -49,6 +50,7 @@
       "TauriScmService",
       "TauriSkillLibraryService",
       "TauriStageWorkflowService",
+      "TauriTerminalService",
       "TauriTodoService",
       "TauriWorkspaceDocumentService",
       "TauriWorkspaceService"
@@ -109,8 +111,8 @@
       "enabled": false,
       "serviceSlots": ["terminal", "backgroundJobs"],
       "implementations": {
-        "terminal": { "constructor": "MockTerminalJobsService", "module": "../services/MockTerminalJobsService" },
-        "backgroundJobs": { "constructor": "MockTerminalJobsService", "module": "../services/MockTerminalJobsService" }
+        "terminal": { "constructor": "TauriTerminalService", "module": "../services/TauriTerminalService", "mockFallback": { "constructor": "MockTerminalJobsService", "module": "../services/MockTerminalJobsService" } },
+        "backgroundJobs": { "constructor": "TauriBackgroundJobService", "module": "../services/TauriBackgroundJobService", "mockFallback": { "constructor": "MockTerminalJobsService", "module": "../services/MockTerminalJobsService" } }
       },
       "ownerTasks": ["Task 9.1.1"],
       "prerequisites": ["process supervisor and shutdown cleanup", "ExecutionPolicy authorization", "canonical cwd and bounded env/output"],

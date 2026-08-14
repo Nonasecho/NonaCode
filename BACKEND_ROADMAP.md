@@ -848,6 +848,24 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.7.1, Task 6.2.1
 **验收**：policy、cwd/env validation、I/O backpressure、resize、stop/close distinction、shutdown child cleanup 和 log limits 有覆盖。
 **估时**：XL (8-15 人日)
+**状态**：已完成（2026-08-16）
+
+**实际交付**：
+
+- **R1 决策（process supervisor 边界）**：不真实 spawn OS 进程/PTY；`terminal` gate 保持 `enabled: false`（security gate 机制硬性要求），6.2.1 enforcement 的 `evaluate_process` 恒 deny，且 rustDependencies 是 exact allowlist——与 8.2.2 相同的确定性模拟边界。capabilities 如实投影：adapter=tauri、execution=simulated、persistence=config（config DB per-workspace aggregate）、hostExecution=disabled、scope=workspace；R4 的 shutdown child cleanup 由单测锁定「supervisor 从不注册 OS 子进程句柄、应用退出无需杀进程」。
+- **config DB migration 018**（`terminal_jobs_workspace_state`，per-workspace 单表：terminal/jobs 独立 revision 乐观锁 + 两个 JSON 状态块）：store 惰性 seed 与 `src/mocks/fixtures/terminalJobsFixtures.ts` 完全一致（`/mock/workspace` 平台化常量路径收 rich fixture，其余 workspace 空 state revision 1）；workspace 路径经 `workspace_path_key`（绝对路径 + 平台归一化）校验。
+- **Rust store**（`services/terminal_jobs/store.rs`，共享一个 aggregate 服务两个契约）：`load_sessions`/`create_session`/`submit_input`/`resize_session`/`stop_session`/`close_session`/`load_jobs`/`start_job`/`stop_job`；状态转移与 domain/Mock 逐一致（session create→running/stop→exited(130)/close 移除，job start→running(unshift)/stop→stopped(130)；容量 ≤12/≤50、output/log ≤500 行、text ≤2000、command ≤512、columns 40-240、rows 10-80、UTF-16 长度）；expectedRevision 乐观锁、语义 no-op（同尺寸 resize）不 bump；变更后全量镜像 domain validator（时间戳序/exit 一致性/序列连续/ID 唯一）单事务原子提交；`terminalCommandRecipes` 逐字镜像（8.2.2 fixture 模板决策），新变更行使用中性 code-owned 文案；16 个单测（转移全表、容量、stale/not-found、no-op、fixture 逐字一致、reopen 恢复、reset 幂等、shutdown 无子进程）。
+- **11 个命令**：`terminal_get_capabilities`/`terminal_load_sessions`/`terminal_create_session`/`terminal_submit_input`/`terminal_resize_session`/`terminal_stop_session`/`terminal_close_session`/`background_job_get_capabilities`/`background_job_load_jobs`/`background_job_start_job`/`background_job_stop_job`，已在 `tauri::generate_handler!` 注册（137 个）。
+- **TS adapter**：`ipc/terminalJobs.ts` DTO + `mappers/terminalJobsMapper.ts`（runtime 校验 + domain 校验）+ `TauriTerminalService`/`TauriBackgroundJobService`（capabilities 静态投影；load/mutation 走 IPC，closed DTO 投影 + 固定 code-owned 错误文案）；feature key `terminal`/`backgroundJobs` 独立路由，desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock（Mock 两槽共享同一 `MockTerminalJobsStore`，Tauri 两 adapter 共享同一 Rust store）；新增 mapper 测试（有效/畸形/枚举/domain 违反）+ transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败脱敏、IPC_ERROR 归一化）。
+- **R5 capabilities 域扩宽**：`src/domain/terminalJobs.ts` capabilities 联合（adapter mock-scenario|tauri、persistence session-only|config）+ `terminalTauriCapabilities`/`backgroundJobTauriCapabilities` + `capabilitiesEqual` 双变体；`security-capability-policy.json` 的 `terminal` gate 槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin，runtime feature keys 与 composition imports 同步更新。
+- **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.1.1 标记完成 + "下一步" → Task 9.2.1。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- 模拟边界：无真实进程/网络/超时计时器；execution 保持 simulated、hostExecution 保持 disabled。真实 spawn 承接 Phase 10 release gate（terminal gate 开启需 security review：policy、prerequisites、denial evidence 与 6.2.1 enforcement 授权同步落地）。
+- 终端/jobs 状态为 config DB 持久化数据行（重启确定性恢复），不是真实进程状态；`running` 会话/任务在重启后仍以 running 记录存在，可继续 stop/close（确定性模拟语义）。
+- workspace 路径经 `workspace_path_key` 归一化（Windows 大小写/分隔符共享同一行），Mock 按原始字符串 key——语义一致，平台差异与 4.2.1/6.2.1 相同。
 
 ### Task 9.2.1: Tunnel Vertical Slice
 
@@ -951,8 +969,8 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `executionPolicy` | `ExecutionPolicyService` | IPC complete | config DB per-workspace aggregate（双乐观锁）+ enforcement 内部 API；保留独立 Mock fallback | Task 6.2.1 |
 | `messageBus` | `MessageBusService` | IPC complete | config DB per-workspace aggregate（双乐观锁 + Agent identity 校验 + 冻结身份快照）；保留独立 Mock fallback | Task 6.3.1 |
 | `todo` | `TodoService` | IPC complete | config DB per-workspace aggregate（单乐观锁 + domain 状态转移）；保留独立 Mock fallback | Task 6.3.1 |
-| `terminal` | `TerminalService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
-| `backgroundJobs` | `BackgroundJobService` | Mock-only | shared `MockTerminalJobsService` | Task 9.1.1 |
+| `terminal` | `TerminalService` | IPC complete | config DB per-workspace aggregate（确定性模拟 supervisor：独立 revision 乐观锁 + JSON 状态块 + 惰性 seed fixture；无真实进程，hostExecution disabled）；保留独立 Mock fallback | Task 9.1.1 |
+| `backgroundJobs` | `BackgroundJobService` | IPC complete | config DB per-workspace aggregate（与 terminal 共享 store；确定性模拟 supervisor）；保留独立 Mock fallback | Task 9.1.1 |
 | `tunnel` | `TunnelService` | Mock-only | tunnel store | Task 9.2.1 |
 | `mcpHub` | `McpHubService` | IPC complete | config DB catalog cache（乐观锁 + 两阶段安装状态机 + staging 边界，无网络）；保留独立 Mock fallback | Task 8.1.1 |
 | `mcpServer` | `McpServerService` | IPC complete | config DB catalog（双乐观锁 + hub source 投影 + 删除保护 + 配置 mutation 真实执行）+ 确定性模拟 lifecycle/test/diagnose + fixture tool discovery（8.2.2，无真实进程/网络，toolExecution/hostExecution/networkAccess 保持 disabled）；保留独立 Mock fallback | Task 8.2.2 |
@@ -1013,4 +1031,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 8.4.1（Phase 0-8）已完成。下一个实施任务是 **Task 9.1.1 Terminal And Background Job Supervisor**（Phase 9 Terminal And System Tools）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 9.1.1（Phase 0-9 的 Terminal And Background Job Supervisor）已完成。下一个实施任务是 **Task 9.2.1 Tunnel Vertical Slice**（Phase 9 Terminal And System Tools）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

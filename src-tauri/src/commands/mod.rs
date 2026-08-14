@@ -28,6 +28,7 @@ pub mod provider_model_settings;
 pub mod scm;
 pub mod skill_library;
 pub mod stage_workflow;
+pub mod terminal_jobs;
 pub mod transcript;
 pub mod workspace;
 pub mod workspace_files;

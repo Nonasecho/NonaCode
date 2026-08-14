@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "supervisor 归属与 ServiceError 约定"}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "policy 保护与命令/环境脱敏"}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "terminal/backgroundJobs feature key"}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "command/DTO/错误边界约定"}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "状态持久化与恢复"}
+{"file": ".trellis/tasks/08-15-terminal-supervisor-vertical-slice/prd.md", "reason": "本任务需求 R1-R6"}
+{"file": ".trellis/tasks/08-15-terminal-supervisor-vertical-slice/design.md", "reason": "R1 边界决策与状态机设计"}
+{"file": ".trellis/tasks/08-15-terminal-supervisor-vertical-slice/implement.md", "reason": "执行清单与门禁"}

@@ -8,8 +8,8 @@ use commands::{
     agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, claw_hub,
     conversation, cron_run, cron_task, execution_coordination, execution_policy, health_check,
     history_search, keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer,
-    provider_model_settings, scm, skill_library, stage_workflow, transcript, workspace,
-    workspace_files,
+    provider_model_settings, scm, skill_library, stage_workflow, terminal_jobs, transcript,
+    workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -36,6 +36,7 @@ use services::{
     scm::ScmStore,
     skill_library::store::SkillLibraryStore,
     stage_workflow::store::StageWorkflowStore,
+    terminal_jobs::store::TerminalJobsStore,
     transcript::store::ChatTranscriptStore,
     workspace::store::WorkspaceStore,
     workspace_files::store::WorkspaceFileStore,
@@ -74,6 +75,7 @@ pub struct AppState {
     pub chat_streaming_store: ChatStreamingStore,
     pub chat_context_store: ChatContextStore,
     pub claw_hub_store: ClawHubStore,
+    pub terminal_jobs_store: TerminalJobsStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -121,6 +123,7 @@ pub fn run() {
     let chat_streaming_store = ChatStreamingStore::new(supervisor.clone());
     let chat_context_store = ChatContextStore::new(supervisor.clone());
     let claw_hub_store = ClawHubStore::new();
+    let terminal_jobs_store = TerminalJobsStore::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -151,6 +154,7 @@ pub fn run() {
             chat_streaming_store,
             chat_context_store,
             claw_hub_store,
+            terminal_jobs_store,
             workspace_guard: Mutex::new(()),
             supervisor,
         })
@@ -281,6 +285,17 @@ pub fn run() {
             claw_hub::claw_hub_browse,
             claw_hub::claw_hub_load_detail,
             claw_hub::claw_hub_mutate,
+            terminal_jobs::terminal_get_capabilities,
+            terminal_jobs::terminal_load_sessions,
+            terminal_jobs::terminal_create_session,
+            terminal_jobs::terminal_submit_input,
+            terminal_jobs::terminal_resize_session,
+            terminal_jobs::terminal_stop_session,
+            terminal_jobs::terminal_close_session,
+            terminal_jobs::background_job_get_capabilities,
+            terminal_jobs::background_job_load_jobs,
+            terminal_jobs::background_job_start_job,
+            terminal_jobs::background_job_stop_job,
             chat_context::chat_context_get_scope_state,
             chat_context::chat_context_compact,
             chat_context::chat_context_follow_scope
