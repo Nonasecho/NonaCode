@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -80,6 +80,7 @@ function createRepo() {
     import { MockMcpHubService } from '../services/MockMcpHubService';
     import { TauriMcpHubService } from '../services/TauriMcpHubService';
     import { MockMcpServerService } from '../services/MockMcpServerService';
+    import { TauriMcpServerService } from '../services/TauriMcpServerService';
     import { MockHookService } from '../services/MockHookService';
     import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
     export function createAppServices() {
@@ -100,7 +101,9 @@ function createRepo() {
       const mcpHubService = isMock(config.features.mcpHub)
         ? new MockMcpHubService()
         : new TauriMcpHubService();
-      const mcpServerService = new MockMcpServerService();
+      const mcpServerService = isMock(config.features.mcpServer)
+        ? new MockMcpServerService()
+        : new TauriMcpServerService();
       const hookService = new MockHookService();
       const systemToolSettingsService = new MockSystemToolSettingsService();
       return {

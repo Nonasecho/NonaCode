@@ -202,6 +202,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/013_cron_task_catalog.sql")),
         M::up(include_str!("config/014_cron_run_history.sql")),
         M::up(include_str!("config/015_mcp_hub_catalog.sql")),
+        M::up(include_str!("config/016_mcp_server_catalog.sql")),
     ])
 }
 
@@ -732,7 +733,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -788,6 +789,47 @@ mod tests {
             schema_installed_at.as_deref(),
             Some("2026-07-18T00:00:00.000Z")
         );
+        assert!(table_exists(&conn, "mcp_server_catalog_state"));
+        assert!(table_exists(&conn, "mcp_server"));
+        assert!(column_exists(&conn, "mcp_server", "transport_kind"));
+        assert!(column_exists(&conn, "mcp_server", "lifecycle_status"));
+        assert!(column_exists(&conn, "mcp_server", "health_status"));
+        assert!(column_exists(&conn, "mcp_server", "last_test_json"));
+        assert!(column_exists(&conn, "mcp_server", "last_diagnostics_json"));
+        assert!(column_exists(&conn, "mcp_server", "tools_json"));
+        let (server_revision, server_count): (i64, i64) = conn
+            .query_row(
+                "SELECT state.catalog_revision, (SELECT COUNT(*) FROM mcp_server)
+                 FROM mcp_server_catalog_state state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded MCP Server catalog state");
+        assert_eq!(server_revision, 1);
+        assert_eq!(server_count, 3);
+        let (kind, command, lifecycle, health): (String, Option<String>, String, String) = conn
+            .query_row(
+                "SELECT transport_kind, command, lifecycle_status, health_status
+                 FROM mcp_server WHERE id = 'local-fixture'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("read seeded MCP Server local fixture");
+        assert_eq!(kind, "stdio");
+        assert_eq!(command.as_deref(), Some("nona-mcp-fixture"));
+        assert_eq!(lifecycle, "disabled");
+        assert_eq!(health, "untested");
+        let (stream_kind, stream_url, stream_lifecycle): (String, String, String) = conn
+            .query_row(
+                "SELECT transport_kind, url, lifecycle_status
+                 FROM mcp_server WHERE id = 'knowledge-stream'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read seeded MCP Server knowledge fixture");
+        assert_eq!(stream_kind, "streamable-http");
+        assert_eq!(stream_url, "https://knowledge-stream.invalid/mcp");
+        assert_eq!(stream_lifecycle, "running");
         assert!(column_exists(&conn, "cron_task", "kind"));
         assert!(column_exists(&conn, "cron_task", "headers_json"));
         assert!(column_exists(&conn, "cron_run", "trigger"));
@@ -965,7 +1007,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1077,7 +1119,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1132,7 +1174,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1190,7 +1232,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1272,7 +1314,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1356,7 +1398,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1451,7 +1493,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1518,6 +1560,117 @@ mod tests {
                     'broken-status', 80, 'Broken', 'Fixture Co', 'Invalid status row.',
                     '[\"upgrade\"]', '[\"developer-tools\"]',
                     'executing', NULL, NULL
+                 )",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn config_v15_fixture_upgrades_to_v16_adding_mcp_server_catalog() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 15)
+            .expect("create config v15 fixture");
+        conn.execute(
+            "INSERT INTO workspace_project (
+                id, name, path, path_key, kind, created_at, updated_at
+             ) VALUES ('workspace-v15', 'Workspace v15', 'fixture-v15', 'fixture-v15-key',
+                       'managed', '2026-08-15T00:00:00Z', '2026-08-15T00:00:00Z')",
+            [],
+        )
+        .expect("insert config v15 workspace");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v15 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 16);
+        let workspace_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved v15 workspace");
+        assert_eq!(workspace_count, 1);
+        // The pre-existing MCP Hub catalog is preserved by the v16 migration.
+        let hub_revision: i64 = conn
+            .query_row(
+                "SELECT catalog_revision FROM mcp_hub_catalog_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read preserved MCP Hub catalog revision");
+        assert_eq!(hub_revision, 1);
+        let hub_entry_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mcp_hub_entry", [], |row| row.get(0))
+            .expect("count preserved MCP Hub entries");
+        assert_eq!(hub_entry_count, 6);
+
+        // The server catalog is seeded with the Mock fixture values.
+        let (server_revision, server_count): (i64, i64) = conn
+            .query_row(
+                "SELECT state.catalog_revision, (SELECT COUNT(*) FROM mcp_server)
+                 FROM mcp_server_catalog_state state WHERE singleton_id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded MCP Server catalog state");
+        assert_eq!(server_revision, 1);
+        assert_eq!(server_count, 3);
+        let (source_entry_id, transport_kind, command): (Option<String>, String, Option<String>) =
+            conn.query_row(
+                "SELECT source_entry_id, transport_kind, command
+                 FROM mcp_server WHERE id = 'local-fixture'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read seeded MCP Server local fixture");
+        assert_eq!(source_entry_id.as_deref(), Some("schema-lens"));
+        assert_eq!(transport_kind, "stdio");
+        assert_eq!(command.as_deref(), Some("nona-mcp-fixture"));
+
+        // The catalog is writable after the upgrade and rejects invalid rows.
+        conn.execute(
+            "INSERT INTO mcp_server (
+                id, revision, sort_order, name, description, source_entry_id,
+                transport_kind, command, arguments_json, working_directory,
+                environment_json, url, headers_json, lifecycle_status, health_status,
+                created_at, updated_at, last_started_at, last_restarted_at,
+                last_test_json, last_diagnostics_json, tools_revision, tools_json
+             ) VALUES (
+                'after-upgrade', 1, 40, 'After Upgrade', NULL, NULL,
+                'stdio', 'upgrade-fixture', '[]', NULL, '[]', NULL, NULL,
+                'disabled', 'untested', '2026-08-15T00:00:00.000Z',
+                '2026-08-15T00:00:00.000Z', NULL, NULL, NULL, NULL, NULL, NULL
+             )",
+            [],
+        )
+        .expect("MCP Server catalog is writable after upgrade");
+        conn.execute(
+            "UPDATE mcp_server_catalog_state SET catalog_revision = 2 WHERE singleton_id = 1",
+            [],
+        )
+        .expect("MCP Server catalog state is writable after upgrade");
+        assert!(conn
+            .execute(
+                "INSERT INTO mcp_server (
+                    id, revision, sort_order, name, description, source_entry_id,
+                    transport_kind, command, arguments_json, working_directory,
+                    environment_json, url, headers_json, lifecycle_status, health_status,
+                    created_at, updated_at, last_started_at, last_restarted_at,
+                    last_test_json, last_diagnostics_json, tools_revision, tools_json
+                 ) VALUES (
+                    'broken-kind', 1, 50, 'Broken', NULL, NULL,
+                    'spawn', 'upgrade-fixture', '[]', NULL, '[]', NULL, NULL,
+                    'disabled', 'untested', '2026-08-15T00:00:00.000Z',
+                    '2026-08-15T00:00:00.000Z', NULL, NULL, NULL, NULL, NULL, NULL
                  )",
                 [],
             )

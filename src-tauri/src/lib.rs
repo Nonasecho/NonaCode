@@ -7,7 +7,7 @@ use std::{sync::Mutex, time::Duration};
 use commands::{
     agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, conversation,
     cron_run, cron_task, execution_coordination, execution_policy, health_check, history_search,
-    keystore, ledger, mcp_hub, memory, memory_organizer, provider_model_settings, scm,
+    keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer, provider_model_settings, scm,
     skill_library, stage_workflow, transcript, workspace, workspace_files,
 };
 use db::AppDatabase;
@@ -26,6 +26,7 @@ use services::{
     ledger::store::PipelineLedgerStore,
     lifecycle::{LifecycleSupervisor, SupervisorConfig},
     mcp_hub::store::McpHubStore,
+    mcp_server::store::McpServerStore,
     memory::store::MemoryStore,
     memory_organizer::store::MemoryOrganizerStore,
     provider_model_settings::store::ProviderModelSettingsStore,
@@ -63,6 +64,7 @@ pub struct AppState {
     pub cron_task_store: CronTaskStore,
     pub cron_run_store: CronRunStore,
     pub mcp_hub_store: McpHubStore,
+    pub mcp_server_store: McpServerStore,
     pub scm_store: ScmStore,
     pub git_review_store: GitReviewStore,
     pub chat_composer_store: ChatComposerStore,
@@ -97,6 +99,7 @@ pub fn run() {
     let cron_task_store = CronTaskStore::new();
     let cron_run_store = CronRunStore::new();
     let mcp_hub_store = McpHubStore::new();
+    let mcp_server_store = McpServerStore::new();
     let scm_store = ScmStore::new();
     let git_review_store = GitReviewStore::new();
     let chat_composer_store = ChatComposerStore::new();
@@ -136,6 +139,7 @@ pub fn run() {
             cron_task_store,
             cron_run_store,
             mcp_hub_store,
+            mcp_server_store,
             scm_store,
             git_review_store,
             chat_composer_store,
@@ -213,6 +217,11 @@ pub fn run() {
             mcp_hub::mcp_hub_get_capabilities,
             mcp_hub::mcp_hub_browse,
             mcp_hub::mcp_hub_install,
+            mcp_server::mcp_server_get_capabilities,
+            mcp_server::mcp_server_load,
+            mcp_server::mcp_server_create,
+            mcp_server::mcp_server_update,
+            mcp_server::mcp_server_delete,
             memory::memory_browse,
             memory::memory_read,
             memory::memory_create,

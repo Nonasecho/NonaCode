@@ -50,10 +50,10 @@ export const MCP_SERVER_MAX_TOOL_PROPERTIES = 64;
 export const MCP_SERVER_MAX_TOOL_ENUM_VALUES = 32;
 
 export interface McpServerCapabilities {
-  adapter: 'mock-scenario';
-  persistence: 'session-only';
+  adapter: 'mock-scenario' | 'tauri';
+  persistence: 'session-only' | 'config';
   transports: 'stdio-streamable-http-sse';
-  mutations: 'simulated';
+  mutations: 'simulated' | 'real';
   lifecycle: 'simulated';
   connectionTest: 'simulated';
   diagnostics: 'fixture';
@@ -341,6 +341,28 @@ export const mcpServerCapabilities: McpServerCapabilities = {
   persistence: 'session-only',
   transports: 'stdio-streamable-http-sse',
   mutations: 'simulated',
+  lifecycle: 'simulated',
+  connectionTest: 'simulated',
+  diagnostics: 'fixture',
+  toolDiscovery: 'fixture',
+  toolExecution: 'disabled',
+  hostExecution: 'disabled',
+  networkAccess: 'disabled',
+  scope: 'application',
+};
+
+/**
+ * Tauri 真实路由的能力投影（Task 8.2.1）：config DB 持久化 server catalog、
+ * 配置面 mutation 真实执行；进程 lifecycle/tools/diagnostics 仍属 Task 8.2.2，
+ * 如实保留 simulated/fixture/disabled 语义。与 Rust
+ * `mcp_server::store::capabilities()` 一致，由
+ * `TauriMcpServerService.getCapabilities()` 同步返回。
+ */
+export const mcpServerTauriCapabilities: McpServerCapabilities = {
+  adapter: 'tauri',
+  persistence: 'config',
+  transports: 'stdio-streamable-http-sse',
+  mutations: 'real',
   lifecycle: 'simulated',
   connectionTest: 'simulated',
   diagnostics: 'fixture',
@@ -1833,10 +1855,12 @@ function enumValidationError<T extends readonly string[]>(
 
 function capabilitiesEqual(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return value.adapter === mcpServerCapabilities.adapter
-    && value.persistence === mcpServerCapabilities.persistence
+  // The adapter/persistence/mutations fields vary by implementation (Mock vs
+  // Tauri, Task 8.2.1); every other field is fixed across variants.
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && (value.persistence === 'session-only' || value.persistence === 'config')
+    && (value.mutations === 'simulated' || value.mutations === 'real')
     && value.transports === mcpServerCapabilities.transports
-    && value.mutations === mcpServerCapabilities.mutations
     && value.lifecycle === mcpServerCapabilities.lifecycle
     && value.connectionTest === mcpServerCapabilities.connectionTest
     && value.diagnostics === mcpServerCapabilities.diagnostics

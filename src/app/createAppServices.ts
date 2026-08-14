@@ -88,6 +88,7 @@ import { MockTunnelService } from '../services/MockTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { TauriMcpHubService } from '../services/TauriMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
+import { TauriMcpServerService } from '../services/TauriMcpServerService';
 import { MockSkillLibraryService } from '../services/MockSkillLibraryService';
 import { TauriSkillLibraryService } from '../services/TauriSkillLibraryService';
 import { MockClawHubService } from '../services/MockClawHubService';
@@ -310,10 +311,9 @@ export function createAppServices(
   const mcpHubService: McpHubService = isMock(config.features.mcpHub)
     ? new MockMcpHubService(runtime, mcpHubStore)
     : new TauriMcpHubService();
-  const mcpServerService: McpServerService = new MockMcpServerService(
-    runtime,
-    new MockMcpServerStore(() => mcpHubStore.read()),
-  );
+  const mcpServerService: McpServerService = isMock(config.features.mcpServer)
+    ? new MockMcpServerService(runtime, new MockMcpServerStore(() => mcpHubStore.read()))
+    : new TauriMcpServerService();
   // Skill Library 独立路由。Mock Stage Workflow 与 ClawHub 始终保留自己的共享
   // Mock store，真实目录不会写入该 store，也不会隐含 Stage 绑定能力。
   const skillLibraryService: SkillLibraryService = isMock(config.features.skillLibrary)

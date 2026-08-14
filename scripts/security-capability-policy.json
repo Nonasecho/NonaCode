@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "todo", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "todo", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriChatTranscriptService",
@@ -36,6 +36,7 @@
       "TauriHealthService",
       "TauriHistorySearchService",
       "TauriMcpHubService",
+      "TauriMcpServerService",
       "TauriMemoryBrowserService",
       "TauriMemoryMutationService",
       "TauriMemoryOrganizerService",
@@ -129,7 +130,7 @@
       "serviceSlots": ["mcpHub", "mcpServer"],
       "implementations": {
         "mcpHub": { "constructor": "TauriMcpHubService", "module": "../services/TauriMcpHubService", "mockFallback": { "constructor": "MockMcpHubService", "module": "../services/MockMcpHubService" } },
-        "mcpServer": { "constructor": "MockMcpServerService", "module": "../services/MockMcpServerService" }
+        "mcpServer": { "constructor": "TauriMcpServerService", "module": "../services/TauriMcpServerService", "mockFallback": { "constructor": "MockMcpServerService", "module": "../services/MockMcpServerService" } }
       },
       "ownerTasks": ["Task 8.1.1", "Task 8.2.1", "Task 8.2.2"],
       "prerequisites": ["package staging and integrity policy", "process and network authorization", "secret boundary and lifecycle cleanup"],
