@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check + Pre-Dev checklist"}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "DTO casing/mapper/Tauri Channel"}
+{"file": ".trellis/spec/backend/chat-history-data.md", "reason": "messages_json + assistant usage 结构"}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "chatContext feature key"}
+{"file": ".trellis/tasks/08-14-chat-context-vertical-slice/prd.md", "reason": "本任务需求"}

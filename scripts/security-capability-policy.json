@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatStreaming", "chatTranscript", "chatTurnQueue", "conversationCatalog", "delegation", "fileTree", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "pipeline", "providerModelSettings", "scm", "skillLibrary", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "conversationCatalog", "delegation", "fileTree", "health", "historySearch", "memoryBrowser", "memoryMutation", "memoryOrganizer", "pipeline", "providerModelSettings", "scm", "skillLibrary", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriChatTranscriptService",
@@ -26,6 +26,7 @@
       "TauriChatTurnQueueService",
       "TauriChatStreamingService",
       "TauriChatToolApprovalService",
+      "TauriChatContextService",
       "TauriConversationCatalogService",
       "TauriDelegationService",
       "TauriFileTreeService",

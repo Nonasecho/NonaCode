@@ -62,6 +62,7 @@ import { TauriChatToolApprovalService } from '../services/TauriChatToolApprovalS
 import { MockChatTurnQueueService } from '../services/MockChatTurnQueueService';
 import { TauriChatTurnQueueService } from '../services/TauriChatTurnQueueService';
 import { MockChatContextService } from '../services/MockChatContextService';
+import { TauriChatContextService } from '../services/TauriChatContextService';
 import { MockFileTreeService } from '../services/MockFileTreeService';
 import { TauriFileTreeService } from '../services/TauriFileTreeService';
 import { MockWorkspaceDocumentService } from '../services/MockWorkspaceDocumentService';
@@ -233,11 +234,9 @@ export function createAppServices(
           items: [],
         }),
       };
-  const chatContextService: ChatContextService = new MockChatContextService(
-    runtime,
-    chatMessageStore,
-    chatTurnQueueSnapshotSource,
-  );
+  const chatContextService: ChatContextService = isMock(config.features.chatContext)
+    ? new MockChatContextService(runtime, chatMessageStore, chatTurnQueueSnapshotSource)
+    : new TauriChatContextService();
   const fileTreeService: FileTreeService = isMock(config.features.fileTree)
     ? new MockFileTreeService(runtime, workspaceFileStore)
     : new TauriFileTreeService();

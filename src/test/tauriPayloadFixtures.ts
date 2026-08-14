@@ -45,6 +45,11 @@ import type {
   ChatToolScopeStateIpcDto,
   StreamEventIpcDto,
 } from '../adapters/tauri/ipc/chatStreaming';
+import type {
+  ChatContextCompactionResultIpcDto,
+  ChatContextCompactionUpdateIpcDto,
+  ChatContextScopeStateIpcDto,
+} from '../adapters/tauri/ipc/chatContext';
 
 export function createHealthPayload(): HealthStatusIpcDto {
   return {
@@ -798,5 +803,220 @@ export function createChatToolDecisionResultPayload(): ChatToolDecisionResultIpc
     conversationId: CHAT_STREAMING_FIXTURE_CONVERSATION,
     message: createChatAssistantMessagePayload(),
   };
+}
+
+// --- ChatContext fixtures ---------------------------------------------------
+
+export const CHAT_CONTEXT_FIXTURE_WORKSPACE = 'D:/code/NonaCode';
+export const CHAT_CONTEXT_FIXTURE_CONVERSATION = 'conversation-1';
+
+/**
+ * Six sources in the canonical order. The token sums (system + history + the
+ * four placeholders = 720 + 240 + 0 + 0 + 0 + 0 = 960) must equal
+ * budget.usedTokens so the domain invariant holds. The Rust store builds the
+ * same shape from its profile constants.
+ */
+function createChatContextSourceSnapshotArrayPayload(
+  historyTokens: number,
+  checkpointActive: boolean,
+): ChatContextScopeStateIpcDto['sources'] {
+  return [
+    {
+      kind: 'system',
+      label: '系统指令',
+      description: '当前 Agent 与安全约束',
+      tokens: 720,
+      injectionStatus: 'included',
+    },
+    {
+      kind: 'history',
+      label: '可见历史',
+      description: '当前 generation 使用的对话历史',
+      tokens: historyTokens,
+      injectionStatus: 'included',
+    },
+    {
+      kind: 'checkpoint',
+      label: 'Checkpoint 摘要',
+      description: '最近一次完成压缩后的摘要',
+      tokens: checkpointActive ? 760 : 0,
+      injectionStatus: checkpointActive ? 'included' : 'excluded',
+    },
+    {
+      kind: 'attachments',
+      label: '附件',
+      description: '附件上下文投影',
+      tokens: 0,
+      injectionStatus: 'excluded',
+    },
+    {
+      kind: 'memory',
+      label: 'Memory',
+      description: '当前会话的 Memory 注入投影',
+      tokens: 0,
+      injectionStatus: 'excluded',
+    },
+    {
+      kind: 'skills',
+      label: 'Skills',
+      description: '当前会话的 Skills 注入投影',
+      tokens: 0,
+      injectionStatus: 'excluded',
+    },
+  ];
+}
+
+/**
+ * A healthy scope state at generation 1: history 240 tokens, no active
+ * checkpoint, so usedTokens = 720 + 240 = 960. `usedTokens ===
+ * sum(sources.tokens)` is preserved by construction here.
+ */
+export function createChatContextScopeStatePayload(
+  overrides: Partial<ChatContextScopeStateIpcDto> = {},
+): ChatContextScopeStateIpcDto {
+  const historyTokens = 240;
+  const sources = createChatContextSourceSnapshotArrayPayload(historyTokens, false);
+  const usedTokens = sources.reduce((total, source) => total + source.tokens, 0);
+  const maxTokens = 8_192;
+  const reservedTokens = 1_024;
+  return {
+    workspacePath: CHAT_CONTEXT_FIXTURE_WORKSPACE,
+    conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION,
+    generation: 1,
+    status: 'healthy',
+    automaticCompactionPending: false,
+    budget: {
+      maxTokens,
+      usedTokens,
+      remainingTokens: Math.max(0, maxTokens - usedTokens - reservedTokens),
+      reservedTokens,
+      warningAtTokens: 5_200,
+      criticalAtTokens: 6_400,
+      projectedQueuedTokens: 0,
+    },
+    sources,
+    activeCheckpoint: null,
+    checkpoints: [],
+    ...overrides,
+  };
+}
+
+/**
+ * A terminal completed checkpoint at generation 2. `afterTokens` mirrors the
+ * post-compaction used tokens (system + checkpoint only) so the result stays
+ * internally consistent.
+ */
+export function createChatContextCheckpointPayload(
+  overrides: Partial<ChatContextScopeStateIpcDto['checkpoints'][number]> = {},
+): ChatContextScopeStateIpcDto['checkpoints'][number] {
+  const sources = createChatContextSourceSnapshotArrayPayload(0, true);
+  const afterTokens = sources.reduce((total, source) => total + source.tokens, 0);
+  return {
+    id: 'checkpoint-00000000-0000-4000-8000-000000000001',
+    generation: 2,
+    trigger: 'manual',
+    status: 'completed',
+    compactedThroughSequence: 5,
+    beforeTokens: 960,
+    afterTokens,
+    summary: '已将 generation 历史压缩到消息序列 5，完整 transcript 保持不变。',
+    retainedFacts: [
+      'Typed contracts remain the boundary.',
+      'Canonical messages keep their original sequence.',
+    ],
+    sources,
+    startedAt: '2026-08-14T00:00:00+00:00',
+    endedAt: '2026-08-14T00:00:01+00:00',
+    error: null,
+    ...overrides,
+  };
+}
+
+/**
+ * A compaction result whose scope state sits at generation 2 with one
+ * completed checkpoint. `state.checkpoints` mirrors the result checkpoint so
+ * the domain validator's generation chain holds.
+ */
+export function createChatContextCompactionResultPayload(
+  overrides: Partial<ChatContextCompactionResultIpcDto> = {},
+): ChatContextCompactionResultIpcDto {
+  const checkpoint = createChatContextCheckpointPayload();
+  const sources = checkpoint.sources;
+  const usedTokens = sources.reduce((total, source) => total + source.tokens, 0);
+  const maxTokens = 8_192;
+  const reservedTokens = 1_024;
+  const state: ChatContextScopeStateIpcDto = {
+    workspacePath: CHAT_CONTEXT_FIXTURE_WORKSPACE,
+    conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION,
+    generation: 2,
+    status: 'healthy',
+    automaticCompactionPending: false,
+    budget: {
+      maxTokens,
+      usedTokens,
+      remainingTokens: Math.max(0, maxTokens - usedTokens - reservedTokens),
+      reservedTokens,
+      warningAtTokens: 5_200,
+      criticalAtTokens: 6_400,
+      projectedQueuedTokens: 0,
+    },
+    sources,
+    activeCheckpoint: checkpoint,
+    checkpoints: [checkpoint],
+  };
+  return {
+    workspacePath: CHAT_CONTEXT_FIXTURE_WORKSPACE,
+    conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION,
+    state,
+    checkpoint,
+    ...overrides,
+  };
+}
+
+/**
+ * A compaction update of the given kind, wrapping the scope state + a
+ * checkpoint consistent with that kind. `started` carries a `compacting`
+ * checkpoint at the next generation; `completed`/`failed` carry a terminal
+ * checkpoint.
+ */
+export function createChatContextCompactionUpdatePayload(
+  kind: ChatContextCompactionUpdateIpcDto['kind'],
+): ChatContextCompactionUpdateIpcDto {
+  if (kind === 'started') {
+    const baseSources = createChatContextSourceSnapshotArrayPayload(240, false);
+    const usedTokens = baseSources.reduce((total, source) => total + source.tokens, 0);
+    const compacting = createChatContextCheckpointPayload({
+      generation: 2,
+      status: 'compacting',
+      afterTokens: null,
+      summary: '',
+      retainedFacts: [],
+      sources: baseSources.map((source) => ({ ...source })),
+      endedAt: null,
+      error: null,
+    });
+    const state = createChatContextScopeStatePayload({
+      generation: 1,
+      status: 'compacting',
+      activeCheckpoint: compacting,
+      budget: { ...createChatContextScopeStatePayload().budget, usedTokens },
+      sources: baseSources,
+    });
+    return { kind, state, checkpoint: compacting };
+  }
+  const result = createChatContextCompactionResultPayload();
+  if (kind === 'failed') {
+    const failed = createChatContextCheckpointPayload({
+      status: 'failed',
+      afterTokens: null,
+      summary: '',
+      retainedFacts: [],
+      endedAt: '2026-08-14T00:00:02+00:00',
+      error: 'summarize step failed',
+    });
+    const failedState = { ...result.state, status: 'failed' as const, activeCheckpoint: failed, checkpoints: [failed] };
+    return { kind, state: failedState, checkpoint: failed };
+  }
+  return { kind, state: result.state, checkpoint: result.checkpoint };
 }
 

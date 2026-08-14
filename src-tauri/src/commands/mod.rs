@@ -7,6 +7,7 @@ use self::error::{CommandError, CommandResult};
 
 pub mod agent_settings;
 pub mod chat_composer;
+pub mod chat_context;
 pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod conversation;

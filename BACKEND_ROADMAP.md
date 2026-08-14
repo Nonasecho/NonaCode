@@ -532,7 +532,19 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **交付物**：context coordinator、commands/events、adapter/mapper、tests。
 **依赖**：Task 1.4.1, Task 2.1.1, Task 3.1.1, Task 5.2.1
 **验收**：transcript/queue/memory scope、token budget、并发 compaction、follow semantics 和失败保留原状态有覆盖。
+**状态**：已完成（2026-08-14）
 **估时**：XL (8-15 人日)
+
+**实际交付**：
+
+- **Rust 侧**：migration 017（`chat_context_checkpoint` 表，chat_history DB）；`services/chat_context/`（store get_scope_state/compact/follow_scope）；token 预算投影（assistant 优先用 API usage 真实值，user 用 `len()/4`，budget usedTokens=sum(sources) 一致性）；compact 调 LLM summarize（复用 5.3.1 provider adapter，非流式调用，失败 fallback 固定模板）；checkpoint 持久化 + Channel events（started/completed/failed）；每 scope 单航班防护 + 空闲检查 + 失败恢复（generation 不推进）；3 个 command（含 Tauri Channel）；10 个单元测试。
+- **TS 侧**：`TauriChatContextService`（compact 用 Channel）+ mapper（32 个测试）+ transport 测试；`chatContext` feature key 路由；Mock fallback 保留。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(332) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
+
+**已知限制**：
+
+- **memory/skills source 固定值**：不真实投影 memory/skills token（先 0/固定值）。
+- **自动 compaction 简化**：手动 compact 优先，自动触发逻辑未完整实现。
 
 ### Task 5.5.1: Chat Runtime Integration Gate
 
@@ -768,7 +780,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `chatStreaming` | `ChatStreamingService` | IPC complete | reqwest SSE + OpenAI/Anthropic adapter + Tauri Channel；保留独立 Mock fallback | Task 5.3.1 |
 | `chatToolApproval` | `ChatToolApprovalService` | IPC partial | adapter 已接入（getScopeState/follow/decide），完整 tool gate 留待后续；保留独立 Mock fallback | Task 5.3.1 |
 | `chatTurnQueue` | `ChatTurnQueueService` | IPC complete | chat-history queue table（持久 + 重启恢复）；保留独立 Mock fallback | Task 5.2.1 |
-| `chatContext` | `ChatContextService` | Mock-only | message + queue state | Task 5.4.1 |
+| `chatContext` | `ChatContextService` | IPC complete | chat-history checkpoint table + LLM summarize compaction；保留独立 Mock fallback | Task 5.4.1 |
 | `fileTree` | `FileTreeService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `workspaceDocument` | `WorkspaceDocumentService` | IPC complete | shared workspace file store | Task 4.1.1 |
 | `scm` | `ScmService` | IPC complete | gix read-only repository access（unstaged/untracked/conflicted + history）；保留独立 Mock fallback | Task 4.2.1 |
@@ -842,4 +854,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1、5.1.1、5.2.1 和 5.3.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.4.1 Chat Context Vertical Slice**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1、0.2.1、0.3.1、0.4.1、0.5.1、0.6.1、0.7.1、0.8.1、1.1.1、1.2.1、1.3.1、1.4.1、2.1.1、2.2.1、2.3.1、2.3.2、2.3.3、2.4.1、3.1.1、3.2.1、3.2.2、3.3.1、4.1.1、4.2.1、4.3.1、4.4.1、5.1.1、5.2.1、5.3.1 和 5.4.1 已完成。Phase 3 (Memory) 与 Phase 4 (Workspace Files & Git) 全部完成。下一个实施任务是 **Task 5.5.1 Chat Runtime Integration Gate**（Phase 5 Chat Runtime）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

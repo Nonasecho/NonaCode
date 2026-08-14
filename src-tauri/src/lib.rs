@@ -5,14 +5,15 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, chat_composer, chat_streaming, chat_turn_queue, conversation, health_check,
-    history_search, keystore, ledger, memory, memory_organizer, provider_model_settings, scm,
-    skill_library, transcript, workspace, workspace_files,
+    agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, conversation,
+    health_check, history_search, keystore, ledger, memory, memory_organizer,
+    provider_model_settings, scm, skill_library, transcript, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
     agent_settings::store::AgentSettingsStore,
     chat_composer::ChatComposerStore,
+    chat_context::ChatContextStore,
     chat_streaming::ChatStreamingStore,
     chat_turn_queue::ChatTurnQueueStore,
     conversation::store::ConversationCatalogStore,
@@ -54,6 +55,7 @@ pub struct AppState {
     pub chat_composer_store: ChatComposerStore,
     pub chat_turn_queue_store: ChatTurnQueueStore,
     pub chat_streaming_store: ChatStreamingStore,
+    pub chat_context_store: ChatContextStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -92,6 +94,7 @@ pub fn run() {
 
     let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
     let chat_streaming_store = ChatStreamingStore::new(supervisor.clone());
+    let chat_context_store = ChatContextStore::new(supervisor.clone());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -113,6 +116,7 @@ pub fn run() {
             chat_composer_store,
             chat_turn_queue_store,
             chat_streaming_store,
+            chat_context_store,
             workspace_guard: Mutex::new(()),
             supervisor,
         })
@@ -202,7 +206,10 @@ pub fn run() {
             chat_turn_queue::chat_turn_queue_resume,
             chat_turn_queue::chat_turn_queue_claim_next,
             chat_turn_queue::chat_turn_queue_complete,
-            chat_turn_queue::chat_turn_queue_block
+            chat_turn_queue::chat_turn_queue_block,
+            chat_context::chat_context_get_scope_state,
+            chat_context::chat_context_compact,
+            chat_context::chat_context_follow_scope
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("error while running NonaCode: {err}"))
