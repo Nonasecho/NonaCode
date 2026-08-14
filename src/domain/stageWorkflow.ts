@@ -12,7 +12,8 @@ export interface StageWorkflowCapabilities {
   configuration: 'simulated';
   skillBinding: 'simulated';
   execution: 'unavailable';
-  persistence: 'session-only';
+  /** Mock 会话内投影为 'session-only'；Tauri 后端持久化到 config 数据库投影为 'config'。 */
+  persistence: 'session-only' | 'config';
   scope: 'workspace';
 }
 
@@ -369,7 +370,7 @@ export function stageWorkflowSnapshotValidationError(value: unknown): string | n
     value.capabilities.configuration !== 'simulated'
     || value.capabilities.skillBinding !== 'simulated'
     || value.capabilities.execution !== 'unavailable'
-    || value.capabilities.persistence !== 'session-only'
+    || (value.capabilities.persistence !== 'session-only' && value.capabilities.persistence !== 'config')
     || value.capabilities.scope !== 'workspace'
   ) {
     return 'Stage workflow capabilities are invalid';

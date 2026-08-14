@@ -78,6 +78,7 @@ import { TauriAgentCatalogService } from '../services/TauriAgentCatalogService';
 import { TauriDelegationService } from '../services/TauriDelegationService';
 import { SourceMismatchDelegationService } from '../services/SourceMismatchDelegationService';
 import { MockStageWorkflowService } from '../services/MockStageWorkflowService';
+import { TauriStageWorkflowService } from '../services/TauriStageWorkflowService';
 import { MockExecutionCoordinationService } from '../services/MockExecutionCoordinationService';
 import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { MockTunnelService } from '../services/MockTunnelService';
@@ -262,18 +263,22 @@ export function createAppServices(
     : delegationSource === 'mock'
       ? mockAgentSettingsService
       : new TauriDelegationService();
-  const stageWorkflowStore = new MockStageWorkflowStore(providerModelStore, skillLibraryStore);
-  const stageWorkflowService = new MockStageWorkflowService(
-    runtime,
-    stageWorkflowStore,
-    providerModelStore,
-    skillLibraryStore,
-  );
+  // Stage Workflow 真实路由走 Rust slice；Mock store 始终保留，供 Execution
+  // Coordination 与 Skill Library 的 Mock 编排（Stage 目录、Skill 绑定引用）使用。
+  const mockStageWorkflowStore = new MockStageWorkflowStore(providerModelStore, skillLibraryStore);
+  const stageWorkflowService: StageWorkflowService = isMock(config.features.stageWorkflow)
+    ? new MockStageWorkflowService(
+      runtime,
+      mockStageWorkflowStore,
+      providerModelStore,
+      skillLibraryStore,
+    )
+    : new TauriStageWorkflowService();
   const executionCoordinationService = new MockExecutionCoordinationService(
     runtime,
     new MockExecutionCoordinationStore(),
     agentSettingsStore,
-    stageWorkflowStore,
+    mockStageWorkflowStore,
   );
   const terminalJobsService = new MockTerminalJobsService(
     runtime,
@@ -292,7 +297,7 @@ export function createAppServices(
   // Skill Library 独立路由。Mock Stage Workflow 与 ClawHub 始终保留自己的共享
   // Mock store，真实目录不会写入该 store，也不会隐含 Stage 绑定能力。
   const skillLibraryService: SkillLibraryService = isMock(config.features.skillLibrary)
-    ? new MockSkillLibraryService(runtime, skillLibraryStore, stageWorkflowStore)
+    ? new MockSkillLibraryService(runtime, skillLibraryStore, mockStageWorkflowStore)
     : new TauriSkillLibraryService();
   const clawHubService: ClawHubService = new MockClawHubService(runtime, skillLibraryStore);
   const memoryBrowserService: MemoryBrowserService = isMock(config.features.memoryBrowser)

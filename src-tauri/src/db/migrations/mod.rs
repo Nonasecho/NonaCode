@@ -195,6 +195,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/007_organizer_settings_history.sql")),
         M::up(include_str!("config/008_workspace_file_state.sql")),
         M::up(include_str!("config/009_provider_credential.sql")),
+        M::up(include_str!("config/010_stage_workflow.sql")),
     ])
 }
 
@@ -650,7 +651,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -662,6 +663,9 @@ mod tests {
         assert!(table_exists(&conn, "agent_settings_state"));
         assert!(table_exists(&conn, "skill_library_state"));
         assert!(table_exists(&conn, "skill_library_entry_state"));
+        assert!(table_exists(&conn, "stage_workflow_state"));
+        assert!(table_exists(&conn, "stage_workflow_stage"));
+        assert!(table_exists(&conn, "stage_workflow_stage_skill"));
         assert!(column_exists(&conn, "skill_library_entry_state", "source"));
         assert!(column_exists(
             &conn,
@@ -804,7 +808,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -916,7 +920,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -971,7 +975,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1029,7 +1033,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
