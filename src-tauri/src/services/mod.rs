@@ -1,5 +1,6 @@
 pub mod agent_settings;
 pub mod chat_composer;
+pub mod chat_context;
 #[cfg(test)]
 mod chat_history_integration_tests;
 pub mod chat_streaming;

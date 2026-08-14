@@ -24,6 +24,9 @@ import {
   startChatResponseInput,
 } from '../domain/chatStreaming';
 import {
+  chatContextCompactionInput,
+} from '../domain/chatContext';
+import {
   chatToolDecisionInput,
   chatToolFollowInput,
   chatToolScopeInput,
@@ -68,12 +71,17 @@ import {
   createChatToolDecisionResultPayload,
   createChatToolScopeStatePayload,
   createStreamEventPayload,
+  createChatContextScopeStatePayload,
+  createChatContextCompactionResultPayload,
+  createChatContextCompactionUpdatePayload,
   CHAT_COMPOSER_FIXTURE_WORKSPACE,
   CHAT_COMPOSER_FIXTURE_CONVERSATION,
   CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
   CHAT_TURN_QUEUE_FIXTURE_CONVERSATION,
   CHAT_STREAMING_FIXTURE_WORKSPACE,
   CHAT_STREAMING_FIXTURE_CONVERSATION,
+  CHAT_CONTEXT_FIXTURE_WORKSPACE,
+  CHAT_CONTEXT_FIXTURE_CONVERSATION,
   GIT_REVIEW_FIXTURE_CHANGE_ID,
   GIT_REVIEW_FIXTURE_TARGET_ID,
   SCM_FIXTURE_WORKSPACE,
@@ -87,6 +95,7 @@ import { TauriChatComposerService } from './TauriChatComposerService';
 import { TauriChatTurnQueueService } from './TauriChatTurnQueueService';
 import { TauriChatStreamingService } from './TauriChatStreamingService';
 import { TauriChatToolApprovalService } from './TauriChatToolApprovalService';
+import { TauriChatContextService } from './TauriChatContextService';
 import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
@@ -2231,5 +2240,212 @@ describe('Tauri ChatToolApproval transport', () => {
     });
     expect(error.context).toBeUndefined();
     expect(String(error)).not.toContain('call-1');
+  });
+});
+
+describe('Tauri ChatContext transport', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    channelInstances.length = 0;
+  });
+
+  it('maps chat_context_get_scope_state responses and locks the command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createChatContextScopeStatePayload());
+
+    const state = await new TauriChatContextService().getScopeState(
+      chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+    );
+
+    expect(state.workspacePath).toBe(CHAT_CONTEXT_FIXTURE_WORKSPACE);
+    expect(state.conversationId).toBe(CHAT_CONTEXT_FIXTURE_CONVERSATION);
+    expect(state.generation).toBe(1);
+    expect(state.sources).toHaveLength(6);
+    expect(invokeMock).toHaveBeenCalledWith('chat_context_get_scope_state', {
+      input: {
+        workspacePath: CHAT_CONTEXT_FIXTURE_WORKSPACE,
+        conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION,
+      },
+    });
+  });
+
+  it('streams compaction updates over a Channel and returns the terminal result', async () => {
+    invokeMock.mockResolvedValueOnce(createChatContextCompactionResultPayload());
+    const seen: string[] = [];
+    const onUpdate = (update: { kind: string }) => seen.push(update.kind);
+
+    const result = await new TauriChatContextService().compact(
+      chatContextCompactionInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION, 'manual'),
+      onUpdate,
+    );
+
+    expect(result.workspacePath).toBe(CHAT_CONTEXT_FIXTURE_WORKSPACE);
+    expect(result.state.generation).toBe(2);
+    expect(result.checkpoint.status).toBe('completed');
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    const [command, args] = invokeMock.mock.calls[0];
+    expect(command).toBe('chat_context_compact');
+    expect(args).toMatchObject({
+      input: {
+        workspacePath: CHAT_CONTEXT_FIXTURE_WORKSPACE,
+        conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION,
+        trigger: 'manual',
+      },
+    });
+    // The Channel is forwarded under the camelCase onEvent key.
+    expect((args as { onEvent: unknown }).onEvent).toBeDefined();
+    // Driving the captured handler decodes the backend update through the mapper
+    // before it reaches the listener.
+    const channel = channelInstances[0];
+    channel.onmessage(createChatContextCompactionUpdatePayload('started'));
+    channel.onmessage(createChatContextCompactionUpdatePayload('completed'));
+    expect(seen).toEqual(['started', 'completed']);
+  });
+
+  it('maps chat_context_follow_scope responses when a terminal checkpoint exists', async () => {
+    invokeMock.mockResolvedValueOnce(createChatContextCompactionResultPayload());
+
+    const result = await new TauriChatContextService().followScope(
+      chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+    );
+
+    expect(result).not.toBeNull();
+    expect(result?.checkpoint.status).toBe('completed');
+    expect(invokeMock).toHaveBeenCalledWith('chat_context_follow_scope', {
+      input: {
+        workspacePath: CHAT_CONTEXT_FIXTURE_WORKSPACE,
+        conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION,
+      },
+    });
+  });
+
+  it('returns null when follow_scope reports an idle scope', async () => {
+    invokeMock.mockResolvedValueOnce(null);
+
+    const result = await new TauriChatContextService().followScope(
+      chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+    );
+
+    expect(result).toBeNull();
+  });
+
+  it('rejects a get_scope_state response whose scope does not match the request', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatContextScopeStatePayload(),
+      conversationId: 'other-conversation',
+    });
+
+    await expect(
+      new TauriChatContextService().getScopeState(
+        chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat context command failed' });
+  });
+
+  it('rejects a compact result whose scope does not match the request', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatContextCompactionResultPayload(),
+      workspacePath: 'D:/other/workspace',
+    });
+
+    await expect(
+      new TauriChatContextService().compact(
+        chatContextCompactionInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION, 'manual'),
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat context command failed' });
+  });
+
+  it('rejects malformed get_scope_state payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatContextScopeStatePayload(),
+      budget: null,
+    });
+
+    await expect(
+      new TauriChatContextService().getScopeState(
+        chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat context command failed' });
+  });
+
+  it('rejects malformed compact result payloads as stable IPC errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      ...createChatContextCompactionResultPayload(),
+      checkpoint: null,
+    });
+
+    await expect(
+      new TauriChatContextService().compact(
+        chatContextCompactionInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION, 'manual'),
+        () => {},
+      ),
+    ).rejects.toMatchObject({ code: 'IPC_ERROR', message: 'Chat context command failed' });
+  });
+
+  it('redacts structured backend errors without leaking scope detail', async () => {
+    const privateText = 'private-context-content';
+    invokeMock.mockRejectedValueOnce({
+      code: 'CONFLICT',
+      message: `compaction for ${CHAT_CONTEXT_FIXTURE_CONVERSATION} with ${privateText} already active`,
+      context: { operation: 'chat_context_compact', conversationId: CHAT_CONTEXT_FIXTURE_CONVERSATION },
+    });
+
+    const error = await new TauriChatContextService()
+      .compact(
+        chatContextCompactionInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION, 'manual'),
+        () => {},
+      )
+      .catch((cause) => cause);
+
+    expect(error).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Chat context command conflicts with current scope state',
+    });
+    expect(error.context).toBeUndefined();
+    expect(String(error)).not.toContain(CHAT_CONTEXT_FIXTURE_CONVERSATION);
+    expect(String(error)).not.toContain(privateText);
+  });
+
+  it('preserves structured not-found errors with a code-owned message', async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      message: 'scope missing',
+      context: { operation: 'chat_context_get_scope_state' },
+    });
+
+    await expect(
+      new TauriChatContextService().getScopeState(
+        chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Requested chat context scope was not found',
+    });
+  });
+
+  it('normalizes legacy string rejections without leaking backend text', async () => {
+    invokeMock.mockRejectedValueOnce('legacy chat context failure');
+
+    await expect(
+      new TauriChatContextService().getScopeState(
+        chatComposerScopeInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, CHAT_CONTEXT_FIXTURE_CONVERSATION),
+      ),
+    ).rejects.toMatchObject({
+      code: 'IPC_ERROR',
+      message: 'Chat context command failed',
+    });
+  });
+
+  it('rejects empty scope and trigger inputs before issuing any command', async () => {
+    const service = new TauriChatContextService();
+
+    await expect(service.getScopeState(
+      chatComposerScopeInput('  ', CHAT_CONTEXT_FIXTURE_CONVERSATION),
+    )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(service.compact(
+      chatContextCompactionInput(CHAT_CONTEXT_FIXTURE_WORKSPACE, '  ', 'manual'),
+      () => {},
+    )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });

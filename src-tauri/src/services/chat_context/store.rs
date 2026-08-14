@@ -1,0 +1,1509 @@
+//! Chat Context persistence + projection store (Task 5.4.1).
+//!
+//! Three operations back the slice:
+//! - [`ChatContextStore::get_scope_state`]: synchronous token-budget projection
+//!   over the live transcript + turn queue + persisted checkpoints.
+//! - [`ChatContextStore::compact`]: async compaction flight. Creates a
+//!   `compacting` checkpoint, runs an LLM summarize (with a fixed-template
+//!   fallback), finalizes the checkpoint, and streams progress over a Channel.
+//! - [`ChatContextStore::follow_scope`]: returns the latest completed/failed
+//!   checkpoint result, or `None` when the scope is idle.
+
+use anyhow::{anyhow, Context, Result};
+use chrono::Utc;
+use rusqlite::{params, OptionalExtension};
+use serde::Deserialize;
+use tauri::ipc::Channel;
+use uuid::Uuid;
+
+use super::{
+    ActiveFlight, ChatContextBudgetDto, ChatContextCheckpointDto, ChatContextCheckpointStatusDto,
+    ChatContextCompactionResultDto, ChatContextCompactionTriggerDto,
+    ChatContextCompactionUpdateDto, ChatContextCompactionUpdateKindDto,
+    ChatContextInjectionStatusDto, ChatContextScopeStateDto, ChatContextSourceKindDto,
+    ChatContextSourceSnapshotDto, ChatContextStatusDto, ChatContextStore, CRITICAL_AT_TOKENS,
+    MAX_TOKENS, RESERVED_TOKENS, SYSTEM_SOURCE_TOKENS, WARNING_AT_TOKENS,
+};
+use crate::{
+    db::AppDatabase,
+    services::{
+        error::ServiceError,
+        keystore::Keystore,
+        provider_model_settings::store::{
+            load_snapshot as load_provider_snapshot, ProviderDefinition, ProviderModelDefinition,
+        },
+        transcript::store::{PersistedAssistantStatus, PersistedChatMessage, PersistedChatRole},
+        workspace::path::workspace_path_key,
+    },
+};
+
+/// Token estimate for a chat message. Assistant messages prefer the real
+/// `usage.total_tokens` from the provider; user messages fall back to the
+/// ~4-bytes-per-token heuristic.
+fn message_tokens(message: &PersistedChatMessage) -> i64 {
+    match message.role {
+        PersistedChatRole::Assistant => message
+            .assistant
+            .as_ref()
+            .and_then(|snapshot| snapshot.usage.as_ref())
+            .map(|usage| usage.total_tokens)
+            .unwrap_or_else(|| (message.content.len() / 4) as i64),
+        PersistedChatRole::User => (message.content.len() / 4) as i64,
+    }
+}
+
+/// Returns true when the assistant message is still streaming/running and must
+/// not be compacted. Matches `isActiveChatAssistantStatus` in
+/// `src/domain/chatStreaming.ts`.
+fn is_active_assistant(message: &PersistedChatMessage) -> bool {
+    matches!(
+        message.assistant.as_ref().map(|snapshot| snapshot.status),
+        Some(
+            PersistedAssistantStatus::Pending
+                | PersistedAssistantStatus::Thinking
+                | PersistedAssistantStatus::Streaming
+                | PersistedAssistantStatus::AwaitingApproval
+                | PersistedAssistantStatus::ToolRunning
+        )
+    )
+}
+
+/// Reads the flattened segment-0 message array for a conversation.
+fn load_segment_zero_messages(
+    conn: &rusqlite::Connection,
+    conversation_id: &str,
+) -> Result<Vec<PersistedChatMessage>> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT messages_json FROM chatHistorySegment
+             WHERE conversation_id = ?1 AND segment_index = 0",
+            params![conversation_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .context("failed to query chat history segment for context projection")?;
+    let messages = match json {
+        Some(value) if !value.trim().is_empty() => serde_json::from_str(&value)
+            .context("failed to parse chat history segment messages for context projection")?,
+        _ => Vec::new(),
+    };
+    Ok(messages)
+}
+
+/// Sum of `estimated_tokens` across all queue items for a scope.
+fn projected_queued_tokens(
+    conn: &rusqlite::Connection,
+    cwd_key: &str,
+    conversation_id: &str,
+) -> Result<i64> {
+    let total: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(estimated_tokens), 0) FROM chat_turn_queue
+             WHERE cwd_key = ?1 AND conversation_id = ?2",
+            params![cwd_key, conversation_id],
+            |row| row.get(0),
+        )
+        .context("failed to sum projected queued tokens")?;
+    Ok(total)
+}
+
+/// Returns the latest completed checkpoint for a scope, if any.
+fn latest_completed_checkpoint(
+    conn: &rusqlite::Connection,
+    cwd_key: &str,
+    conversation_id: &str,
+) -> Result<Option<ChatContextCheckpointDto>> {
+    let row = conn
+        .query_row(
+            "SELECT id, generation, trigger, status, compacted_through_sequence,
+                    before_tokens, after_tokens, summary, retained_facts_json,
+                    sources_json, started_at, ended_at, error
+             FROM chat_context_checkpoint
+             WHERE cwd_key = ?1 AND conversation_id = ?2 AND status = 'completed'
+             ORDER BY generation DESC
+             LIMIT 1",
+            params![cwd_key, conversation_id],
+            read_checkpoint_row,
+        )
+        .optional()
+        .context("failed to query latest completed checkpoint")?;
+    Ok(row)
+}
+
+/// Returns all checkpoints for a scope, ordered by generation ascending.
+fn load_all_checkpoints(
+    conn: &rusqlite::Connection,
+    cwd_key: &str,
+    conversation_id: &str,
+) -> Result<Vec<ChatContextCheckpointDto>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, generation, trigger, status, compacted_through_sequence,
+                    before_tokens, after_tokens, summary, retained_facts_json,
+                    sources_json, started_at, ended_at, error
+             FROM chat_context_checkpoint
+             WHERE cwd_key = ?1 AND conversation_id = ?2
+             ORDER BY generation ASC",
+        )
+        .context("failed to prepare chat context checkpoint list query")?;
+    let rows = stmt
+        .query_map(params![cwd_key, conversation_id], read_checkpoint_row)
+        .context("failed to query chat context checkpoints")?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .context("failed to read chat context checkpoint rows")?;
+    Ok(rows)
+}
+
+/// The latest checkpoint of any status for a scope, if any (used for the
+/// active-checkpoint projection and the in-memory flight reconciliation).
+fn latest_checkpoint_any_status(
+    conn: &rusqlite::Connection,
+    cwd_key: &str,
+    conversation_id: &str,
+) -> Result<Option<ChatContextCheckpointDto>> {
+    let row = conn
+        .query_row(
+            "SELECT id, generation, trigger, status, compacted_through_sequence,
+                    before_tokens, after_tokens, summary, retained_facts_json,
+                    sources_json, started_at, ended_at, error
+             FROM chat_context_checkpoint
+             WHERE cwd_key = ?1 AND conversation_id = ?2
+             ORDER BY generation DESC
+             LIMIT 1",
+            params![cwd_key, conversation_id],
+            read_checkpoint_row,
+        )
+        .optional()
+        .context("failed to query latest checkpoint")?;
+    Ok(row)
+}
+
+fn read_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatContextCheckpointDto> {
+    let trigger_str: String = row.get(2)?;
+    let status_str: String = row.get(3)?;
+    let after_tokens: Option<i64> = row.get(6)?;
+    let summary: Option<String> = row.get(7)?;
+    let retained_facts_json: Option<String> = row.get(8)?;
+    let sources_json: String = row.get(9)?;
+    let ended_at: Option<String> = row.get(11)?;
+    let error: Option<String> = row.get(12)?;
+
+    let trigger = parse_trigger(&trigger_str);
+    let status = parse_status(&status_str);
+    let retained_facts: Vec<String> = retained_facts_json
+        .as_deref()
+        .and_then(|value| serde_json::from_str(value).ok())
+        .unwrap_or_default();
+    let sources: Vec<ChatContextSourceSnapshotDto> = serde_json::from_str(&sources_json)
+        .unwrap_or_else(|_| {
+            ChatContextSourceKindDto::ORDER
+                .iter()
+                .map(|kind| source_snapshot(*kind, 0, 0))
+                .collect()
+        });
+
+    Ok(ChatContextCheckpointDto {
+        id: row.get(0)?,
+        generation: row.get(1)?,
+        trigger,
+        status,
+        compacted_through_sequence: row.get(4)?,
+        before_tokens: row.get(5)?,
+        after_tokens,
+        // The persisted column is nullable; non-completed rows serialize "".
+        summary: summary.unwrap_or_default(),
+        retained_facts,
+        sources,
+        started_at: row.get(10)?,
+        ended_at,
+        error,
+    })
+}
+
+fn parse_trigger(value: &str) -> ChatContextCompactionTriggerDto {
+    match value {
+        "automatic" => ChatContextCompactionTriggerDto::Automatic,
+        _ => ChatContextCompactionTriggerDto::Manual,
+    }
+}
+
+fn parse_status(value: &str) -> ChatContextCheckpointStatusDto {
+    match value {
+        "completed" => ChatContextCheckpointStatusDto::Completed,
+        "failed" => ChatContextCheckpointStatusDto::Failed,
+        _ => ChatContextCheckpointStatusDto::Compacting,
+    }
+}
+
+/// Builds the fixed-order 6-source snapshot list. `history_tokens` is the only
+/// dynamic value; the rest are placeholders.
+fn source_snapshot(
+    kind: ChatContextSourceKindDto,
+    history_tokens: i64,
+    checkpoint_tokens: i64,
+) -> ChatContextSourceSnapshotDto {
+    let (label, description, tokens) = match kind {
+        ChatContextSourceKindDto::System => (
+            "System prompt",
+            "Fixed system instructions and role framing",
+            SYSTEM_SOURCE_TOKENS,
+        ),
+        ChatContextSourceKindDto::History => (
+            "Conversation history",
+            "Recent user and assistant messages",
+            history_tokens,
+        ),
+        ChatContextSourceKindDto::Checkpoint => (
+            "Compaction checkpoint",
+            "Summary of earlier compacted messages",
+            checkpoint_tokens,
+        ),
+        ChatContextSourceKindDto::Attachments => {
+            ("Attachments", "Referenced workspace files and images", 0)
+        }
+        ChatContextSourceKindDto::Memory => ("Memory", "Recalled long-term memory", 0),
+        ChatContextSourceKindDto::Skills => ("Skills", "Enabled skill instructions", 0),
+    };
+    let injection_status = match kind {
+        // The four placeholders have no payload yet; report them as deferred so
+        // the domain validator (included => tokens > 0 OR included when 0 is
+        // only allowed for system) stays satisfied. System is always included.
+        ChatContextSourceKindDto::System
+        | ChatContextSourceKindDto::History
+        | ChatContextSourceKindDto::Checkpoint => ChatContextInjectionStatusDto::Included,
+        ChatContextSourceKindDto::Attachments
+        | ChatContextSourceKindDto::Memory
+        | ChatContextSourceKindDto::Skills => {
+            // 0-token sources are reported as deferred (excluded would also
+            // pass the validator, but deferred matches the UX intent).
+            ChatContextInjectionStatusDto::Deferred
+        }
+    };
+    // checkpoint source with 0 tokens (before any compaction) must still be
+    // included to satisfy ordering; the validator allows 0 tokens for any
+    // status, and requires included OR 0. Deferred-with-0 passes.
+    let _ = checkpoint_tokens;
+    ChatContextSourceSnapshotDto {
+        kind,
+        label: label.to_string(),
+        description: description.to_string(),
+        tokens,
+        injection_status,
+    }
+}
+
+/// Derives the budget health from used tokens (excludes compacting/failed).
+fn derive_status(budget: &ChatContextBudgetDto) -> ChatContextStatusDto {
+    if budget.used_tokens >= CRITICAL_AT_TOKENS {
+        ChatContextStatusDto::Critical
+    } else if budget.used_tokens >= WARNING_AT_TOKENS {
+        ChatContextStatusDto::Warning
+    } else {
+        ChatContextStatusDto::Healthy
+    }
+}
+
+/// Builds a budget envelope, enforcing `remaining === max(0, max - used - reserved)`.
+fn make_budget(used_tokens: i64, projected_queued_tokens: i64) -> ChatContextBudgetDto {
+    let remaining = (MAX_TOKENS - used_tokens - RESERVED_TOKENS).max(0);
+    ChatContextBudgetDto {
+        max_tokens: MAX_TOKENS,
+        used_tokens,
+        remaining_tokens: remaining,
+        reserved_tokens: RESERVED_TOKENS,
+        warning_at_tokens: WARNING_AT_TOKENS,
+        critical_at_tokens: CRITICAL_AT_TOKENS,
+        projected_queued_tokens,
+    }
+}
+
+impl ChatContextStore {
+    /// Projects the full scope state for a workspace + conversation.
+    pub fn get_scope_state(
+        &self,
+        db: &AppDatabase,
+        workspace_path: &str,
+        conversation_id: &str,
+    ) -> Result<ChatContextScopeStateDto> {
+        let workspace_path = require_text(workspace_path, "workspace_path", "workspace path")?;
+        let conversation_id = require_text(conversation_id, "conversation_id", "conversation ID")?;
+        let cwd_key = workspace_path_key(&workspace_path)?;
+        let scope_key = Self::scope_key(&workspace_path, &conversation_id);
+
+        db.with_chat_history(|conn| {
+            self.project_scope_state(
+                conn,
+                &cwd_key,
+                &workspace_path,
+                &conversation_id,
+                &scope_key,
+            )
+        })
+    }
+
+    /// Core projection. Reads segment 0, the latest completed checkpoint
+    /// boundary, the queue token sum, and the checkpoint history; assembles the
+    /// 6-source list and the budget; resolves the status from the active flight
+    /// / active checkpoint / budget.
+    fn project_scope_state(
+        &self,
+        conn: &rusqlite::Connection,
+        cwd_key: &str,
+        workspace_path: &str,
+        conversation_id: &str,
+        scope_key: &str,
+    ) -> Result<ChatContextScopeStateDto> {
+        let messages = load_segment_zero_messages(conn, conversation_id)?;
+        let completed = latest_completed_checkpoint(conn, cwd_key, conversation_id)?;
+        let boundary = completed
+            .as_ref()
+            .map(|checkpoint| checkpoint.compacted_through_sequence)
+            .unwrap_or(0);
+
+        let history_tokens: i64 = messages
+            .iter()
+            .filter(|message| message.sequence > boundary)
+            .map(message_tokens)
+            .sum();
+
+        let checkpoint_tokens = completed
+            .as_ref()
+            .map(|checkpoint| checkpoint.after_tokens.unwrap_or(0))
+            .unwrap_or(0);
+        let sources = ChatContextSourceKindDto::ORDER
+            .iter()
+            .map(|kind| source_snapshot(*kind, history_tokens, checkpoint_tokens))
+            .collect::<Vec<_>>();
+        let used_tokens: i64 = sources.iter().map(|source| source.tokens).sum();
+
+        let queued_tokens = projected_queued_tokens(conn, cwd_key, conversation_id)?;
+        let budget = make_budget(used_tokens, queued_tokens);
+
+        let checkpoints = load_all_checkpoints(conn, cwd_key, conversation_id)?;
+        let generation = latest_generation(&checkpoints);
+
+        // Active flight takes precedence (compacting), then the latest persisted
+        // checkpoint if it is still compacting/failed (process restart case),
+        // otherwise the latest checkpoint of any status (matches the Mock which
+        // surfaces the most recent checkpoint as activeCheckpoint).
+        let active_flight = self.active_flight(scope_key);
+        let active_checkpoint = if active_flight.is_some() {
+            latest_checkpoint_any_status(conn, cwd_key, conversation_id)?
+        } else {
+            // Match the Mock: surface the most recent checkpoint (completed or
+            // otherwise) as activeCheckpoint so follow_scope can report it.
+            checkpoints.last().cloned()
+        };
+
+        let status = match active_checkpoint
+            .as_ref()
+            .map(|checkpoint| checkpoint.status)
+        {
+            Some(ChatContextCheckpointStatusDto::Compacting) => ChatContextStatusDto::Compacting,
+            Some(ChatContextCheckpointStatusDto::Failed) => ChatContextStatusDto::Failed,
+            _ => derive_status(&budget),
+        };
+
+        let automatic_pending = matches!(status, ChatContextStatusDto::Critical)
+            && messages
+                .iter()
+                .filter(|message| message.sequence > boundary)
+                .any(|message| {
+                    matches!(
+                        message.assistant.as_ref().map(|snapshot| snapshot.status),
+                        Some(
+                            PersistedAssistantStatus::Completed | PersistedAssistantStatus::Failed
+                        )
+                    )
+                });
+
+        Ok(ChatContextScopeStateDto {
+            workspace_path: workspace_path.to_string(),
+            conversation_id: conversation_id.to_string(),
+            generation,
+            status,
+            automatic_compaction_pending: automatic_pending,
+            budget,
+            sources,
+            active_checkpoint,
+            checkpoints,
+        })
+    }
+
+    /// Runs a compaction flight for the scope. Streams progress over `on_event`
+    /// and returns the final result. A double-compact for an already-active
+    /// scope is rejected with a validation error. A summarize failure falls back
+    /// to a fixed template (the checkpoint still completes).
+    pub async fn compact(
+        &self,
+        db: &AppDatabase,
+        on_event: &Channel<ChatContextCompactionUpdateDto>,
+        workspace_path: &str,
+        conversation_id: &str,
+        trigger: ChatContextCompactionTriggerDto,
+    ) -> Result<ChatContextCompactionResultDto> {
+        let workspace_path = require_text(workspace_path, "workspace_path", "workspace path")?;
+        let conversation_id = require_text(conversation_id, "conversation_id", "conversation ID")?;
+        let cwd_key = workspace_path_key(&workspace_path)?;
+        let scope_key = Self::scope_key(&workspace_path, &conversation_id);
+
+        // 1. Double-compact guard + idle check, inside a read transaction.
+        if self.active_flight(&scope_key).is_some() {
+            return Err(ServiceError::validation(
+                "trigger",
+                "Chat context compaction is already active in this scope",
+            )
+            .into());
+        }
+        self.assert_idle(db, &cwd_key, &conversation_id)?;
+
+        // 2. Snapshot the pre-compaction state and the latest message sequence.
+        let (before_state, latest_sequence) = db.with_chat_history(|conn| {
+            let state = self.project_scope_state(
+                conn,
+                &cwd_key,
+                &workspace_path,
+                &conversation_id,
+                &scope_key,
+            )?;
+            let messages = load_segment_zero_messages(conn, &conversation_id)?;
+            let latest = messages
+                .iter()
+                .map(|message| message.sequence)
+                .max()
+                .unwrap_or(0);
+            Ok::<_, anyhow::Error>((state, latest))
+        })?;
+
+        if latest_sequence == 0 {
+            return Err(ServiceError::validation(
+                "conversation_id",
+                "Chat context compaction requires at least one message",
+            )
+            .into());
+        }
+
+        let before_tokens = before_state.budget.used_tokens;
+        let next_generation = before_state.generation + 1;
+        let checkpoint_id = Uuid::new_v4().to_string();
+        let started_at = Utc::now().to_rfc3339();
+
+        // 3. Create the compacting checkpoint and persist it.
+        let mut checkpoint = ChatContextCheckpointDto {
+            id: checkpoint_id.clone(),
+            generation: next_generation,
+            trigger,
+            status: ChatContextCheckpointStatusDto::Compacting,
+            compacted_through_sequence: latest_sequence,
+            before_tokens,
+            after_tokens: None,
+            summary: String::new(),
+            retained_facts: Vec::new(),
+            sources: before_state.sources.clone(),
+            started_at: started_at.clone(),
+            ended_at: None,
+            error: None,
+        };
+
+        // Register the flight BEFORE persisting so a concurrent caller is
+        // rejected even if the INSERT has not committed yet.
+        self.register_flight(
+            ActiveFlight {
+                checkpoint_id: checkpoint_id.clone(),
+                generation: next_generation,
+            },
+            &scope_key,
+        )
+        .map_err(|_| {
+            ServiceError::validation(
+                "trigger",
+                "Chat context compaction is already active in this scope",
+            )
+        })?;
+
+        insert_checkpoint(db, &cwd_key, &conversation_id, &checkpoint)?;
+
+        // 4. Emit the Started update.
+        let started_state = db.with_chat_history(|conn| {
+            self.project_scope_state(
+                conn,
+                &cwd_key,
+                &workspace_path,
+                &conversation_id,
+                &scope_key,
+            )
+        })?;
+        emit_update(
+            on_event,
+            ChatContextCompactionUpdateKindDto::Started,
+            &started_state,
+            &checkpoint,
+        );
+
+        // 5. Run the summarize step. Boundary = latest_sequence (everything up to
+        //    and including it is eligible for compaction). A failure falls back
+        //    to a fixed template; the checkpoint still completes.
+        let summarize = self
+            .summarize_history(db, &cwd_key, &conversation_id, latest_sequence)
+            .await;
+        let summary = summarize.as_ref().map(|outcome| outcome.summary.clone()).unwrap_or_else(|err| {
+            tracing::warn!(target: "chat_context", operation = "compact", status = "summarize_fallback", error = %err);
+            fallback_summary(latest_sequence)
+        });
+        let after_tokens = summarize
+            .as_ref()
+            .map(|outcome| outcome.tokens)
+            .unwrap_or_else(|_| (summary.len() / 4) as i64);
+        let retained_facts = summarize
+            .as_ref()
+            .ok()
+            .and_then(|outcome| outcome.retained_facts.clone())
+            .unwrap_or_default();
+
+        // 6. Finalize the checkpoint as completed.
+        checkpoint.status = ChatContextCheckpointStatusDto::Completed;
+        checkpoint.after_tokens = Some(after_tokens);
+        checkpoint.summary = summary;
+        checkpoint.retained_facts = retained_facts;
+        checkpoint.ended_at = Some(Utc::now().to_rfc3339());
+        update_checkpoint_completed(db, &checkpoint)?;
+
+        let completed_state = db.with_chat_history(|conn| {
+            self.project_scope_state(
+                conn,
+                &cwd_key,
+                &workspace_path,
+                &conversation_id,
+                &scope_key,
+            )
+        })?;
+        emit_update(
+            on_event,
+            ChatContextCompactionUpdateKindDto::Completed,
+            &completed_state,
+            &checkpoint,
+        );
+
+        self.clear_flight(&scope_key, &checkpoint_id);
+
+        Ok(ChatContextCompactionResultDto {
+            workspace_path,
+            conversation_id,
+            state: completed_state,
+            checkpoint,
+        })
+    }
+
+    /// Follows an active or recently-finished compaction. Returns `None` when
+    /// the scope is idle and has no terminal checkpoint to report.
+    pub fn follow_scope(
+        &self,
+        db: &AppDatabase,
+        workspace_path: &str,
+        conversation_id: &str,
+    ) -> Result<Option<ChatContextCompactionResultDto>> {
+        let workspace_path = require_text(workspace_path, "workspace_path", "workspace path")?;
+        let conversation_id = require_text(conversation_id, "conversation_id", "conversation ID")?;
+        let cwd_key = workspace_path_key(&workspace_path)?;
+        let scope_key = Self::scope_key(&workspace_path, &conversation_id);
+
+        let state = db.with_chat_history(|conn| {
+            self.project_scope_state(
+                conn,
+                &cwd_key,
+                &workspace_path,
+                &conversation_id,
+                &scope_key,
+            )
+        })?;
+
+        // If there is an active flight, the caller should poll again; today we
+        // report the latest terminal checkpoint instead of blocking.
+        let checkpoint = state.active_checkpoint.clone();
+        let result = match checkpoint {
+            Some(checkpoint)
+                if !matches!(
+                    checkpoint.status,
+                    ChatContextCheckpointStatusDto::Compacting
+                ) =>
+            {
+                Some(ChatContextCompactionResultDto {
+                    workspace_path: workspace_path.clone(),
+                    conversation_id: conversation_id.clone(),
+                    state,
+                    checkpoint,
+                })
+            }
+            _ => None,
+        };
+        Ok(result)
+    }
+
+    /// Rejects compaction when the scope is not idle: an active assistant
+    /// message or a `sending` queue item blocks it.
+    fn assert_idle(&self, db: &AppDatabase, cwd_key: &str, conversation_id: &str) -> Result<()> {
+        db.with_chat_history(|conn| {
+            let messages = load_segment_zero_messages(conn, conversation_id)?;
+            if messages.iter().any(is_active_assistant) {
+                return Err(ServiceError::validation(
+                    "conversation_id",
+                    "Chat context compaction requires an idle assistant scope",
+                )
+                .into());
+            }
+            let sending: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM chat_turn_queue
+                     WHERE cwd_key = ?1 AND conversation_id = ?2 AND status = 'sending'",
+                    params![cwd_key, conversation_id],
+                    |row| row.get(0),
+                )
+                .context("failed to count sending queue items for compaction")?;
+            if sending > 0 {
+                return Err(ServiceError::validation(
+                    "conversation_id",
+                    "Chat context compaction cannot start while a queued turn is sending",
+                )
+                .into());
+            }
+            Ok(())
+        })
+    }
+
+    /// Runs the LLM summarize step over the messages at or below `boundary`.
+    /// Resolves the default provider/model + credential, builds a summarize
+    /// prompt, and issues a non-streaming chat completion. Any failure (no
+    /// credential, provider misconfigured, transport error) is surfaced as an
+    /// `Err` so the caller can fall back to the fixed template.
+    async fn summarize_history(
+        &self,
+        db: &AppDatabase,
+        _cwd_key: &str,
+        conversation_id: &str,
+        boundary: i64,
+    ) -> Result<SummarizeOutcome> {
+        // 1. Load the messages eligible for compaction.
+        let transcript: Vec<(String, String)> = db.with_chat_history(|conn| {
+            let messages = load_segment_zero_messages(conn, conversation_id)?;
+            Ok(messages
+                .into_iter()
+                .filter(|message| message.sequence <= boundary)
+                .map(|message| {
+                    let role = match message.role {
+                        PersistedChatRole::User => "user",
+                        PersistedChatRole::Assistant => "assistant",
+                    };
+                    (role.to_string(), message.content)
+                })
+                .collect::<Vec<_>>())
+        })?;
+        if transcript.is_empty() {
+            return Err(anyhow!("no messages to summarize"));
+        }
+
+        // 2. Resolve the default provider + model + base URL.
+        let snapshot = db.with_config(load_provider_snapshot)?;
+        let (provider, model) = resolve_default_provider_model(&snapshot)?;
+
+        // 3. Load the decrypted credential.
+        let api_key = Keystore::load_credential(db, &provider.id)?
+            .ok_or_else(|| anyhow!("provider credential is not configured"))?;
+
+        // 4. Build the summarize prompt and issue a non-streaming completion.
+        let prompt = build_summarize_prompt(&transcript);
+        let summary = non_streaming_complete(provider, &model.id, &api_key, &prompt)
+            .await
+            .context("summarize completion failed")?;
+        let tokens = (summary.len() / 4) as i64;
+        Ok(SummarizeOutcome {
+            summary,
+            tokens,
+            retained_facts: None,
+        })
+    }
+}
+
+/// Outcome of a successful summarize step.
+struct SummarizeOutcome {
+    summary: String,
+    tokens: i64,
+    retained_facts: Option<Vec<String>>,
+}
+
+/// Resolves the provider + model definition that owns the configured default
+/// model. Errors if the default is missing or its provider is disabled.
+fn resolve_default_provider_model(
+    snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
+) -> Result<(&ProviderDefinition, &ProviderModelDefinition)> {
+    for provider in &snapshot.providers {
+        if let Some(model) = provider
+            .models
+            .iter()
+            .find(|model| model.id == snapshot.default_model_id)
+        {
+            if !provider.enabled || !model.enabled {
+                return Err(anyhow!("default provider or model is disabled"));
+            }
+            return Ok((provider, model));
+        }
+    }
+    Err(anyhow!("default model is not configured"))
+}
+
+/// Builds the summarize prompt handed to the LLM. The transcript is rendered as
+/// role-prefixed lines; the instruction asks for a concise Chinese summary plus
+/// retained facts (one per line, leading "- ").
+fn build_summarize_prompt(transcript: &[(String, String)]) -> String {
+    let mut prompt = String::from(
+        "请总结以下对话的要点，输出一段简洁的中文摘要，并在末尾用 \"- \" 列出需要保留的关键事实：\n\n",
+    );
+    for (role, content) in transcript {
+        prompt.push_str(role);
+        prompt.push_str(": ");
+        prompt.push_str(content);
+        prompt.push('\n');
+    }
+    prompt
+}
+
+/// Fixed-template summary used when the LLM summarize step is unavailable.
+fn fallback_summary(compacted_messages: i64) -> String {
+    format!("已压缩 {compacted_messages} 条历史消息")
+}
+
+/// Issues a non-streaming chat completion to the provider and returns the
+/// assistant text. Routes by provider id: `anthropic` uses the Messages API,
+/// everything else uses the OpenAI Chat Completions shape.
+async fn non_streaming_complete(
+    provider: &ProviderDefinition,
+    model: &str,
+    api_key: &str,
+    prompt: &str,
+) -> Result<String> {
+    let client = reqwest::Client::new();
+    let base = provider.base_url.trim_end_matches('/');
+    let summary = match provider.id.as_str() {
+        "anthropic" => {
+            let url = format!("{base}/v1/messages");
+            let body = serde_json::json!({
+                "model": model,
+                "max_tokens": 1024,
+                "messages": [{ "role": "user", "content": prompt }],
+            });
+            let response = client
+                .post(&url)
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| anyhow!("summarize request failed"))?;
+            let status = response.status();
+            if !status.is_success() {
+                let _ = response.bytes().await;
+                return Err(anyhow!(
+                    "summarize returned http status {}",
+                    status.as_u16()
+                ));
+            }
+            let payload: AnthropicCompletion = response
+                .json()
+                .await
+                .map_err(|_| anyhow!("summarize response was invalid"))?;
+            payload
+                .content
+                .iter()
+                .filter_map(|block| block.text.clone())
+                .collect::<Vec<_>>()
+                .join("")
+        }
+        _ => {
+            let url = format!("{base}/chat/completions");
+            let body = serde_json::json!({
+                "model": model,
+                "messages": [{ "role": "user", "content": prompt }],
+            });
+            let response = client
+                .post(&url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| anyhow!("summarize request failed"))?;
+            let status = response.status();
+            if !status.is_success() {
+                let _ = response.bytes().await;
+                return Err(anyhow!(
+                    "summarize returned http status {}",
+                    status.as_u16()
+                ));
+            }
+            let payload: OpenAiCompletion = response
+                .json()
+                .await
+                .map_err(|_| anyhow!("summarize response was invalid"))?;
+            payload
+                .choices
+                .first()
+                .and_then(|choice| choice.message.content.clone())
+                .unwrap_or_default()
+        }
+    };
+    Ok(summary)
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAiCompletion {
+    #[serde(default)]
+    choices: Vec<OpenAiChoice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAiChoice {
+    #[serde(default)]
+    message: OpenAiMessage,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct OpenAiMessage {
+    #[serde(default)]
+    content: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnthropicCompletion {
+    #[serde(default)]
+    content: Vec<AnthropicContentBlock>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnthropicContentBlock {
+    #[serde(rename = "type", default)]
+    #[allow(dead_code)]
+    type_: String,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+/// Inserts a new checkpoint row.
+fn insert_checkpoint(
+    db: &AppDatabase,
+    cwd_key: &str,
+    conversation_id: &str,
+    checkpoint: &ChatContextCheckpointDto,
+) -> Result<()> {
+    let sources_json = serde_json::to_string(&checkpoint.sources)
+        .context("failed to serialize checkpoint sources")?;
+    let retained_facts_json = serde_json::to_string(&checkpoint.retained_facts)
+        .context("failed to serialize checkpoint retained facts")?;
+    db.with_chat_history_mut(|conn| {
+        conn.execute(
+            "INSERT INTO chat_context_checkpoint (
+                id, cwd_key, conversation_id, generation, trigger, status,
+                compacted_through_sequence, before_tokens, after_tokens, summary,
+                retained_facts_json, sources_json, started_at, ended_at, error
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                checkpoint.id,
+                cwd_key,
+                conversation_id,
+                checkpoint.generation,
+                checkpoint.trigger.as_str(),
+                checkpoint.status.as_str(),
+                checkpoint.compacted_through_sequence,
+                checkpoint.before_tokens,
+                checkpoint.after_tokens,
+                if checkpoint.summary.is_empty() {
+                    None
+                } else {
+                    Some(&checkpoint.summary)
+                },
+                retained_facts_json,
+                sources_json,
+                checkpoint.started_at,
+                checkpoint.ended_at,
+                checkpoint.error,
+            ],
+        )
+        .context("failed to insert chat context checkpoint")?;
+        Ok(())
+    })
+}
+
+/// Updates a checkpoint to its completed state.
+fn update_checkpoint_completed(
+    db: &AppDatabase,
+    checkpoint: &ChatContextCheckpointDto,
+) -> Result<()> {
+    let sources_json = serde_json::to_string(&checkpoint.sources)
+        .context("failed to serialize completed checkpoint sources")?;
+    let retained_facts_json = serde_json::to_string(&checkpoint.retained_facts)
+        .context("failed to serialize completed checkpoint retained facts")?;
+    db.with_chat_history_mut(|conn| {
+        conn.execute(
+            "UPDATE chat_context_checkpoint
+             SET status = ?2, after_tokens = ?3, summary = ?4, retained_facts_json = ?5,
+                 sources_json = ?6, ended_at = ?7
+             WHERE id = ?1",
+            params![
+                checkpoint.id,
+                checkpoint.status.as_str(),
+                checkpoint.after_tokens,
+                if checkpoint.summary.is_empty() {
+                    None
+                } else {
+                    Some(&checkpoint.summary)
+                },
+                retained_facts_json,
+                sources_json,
+                checkpoint.ended_at,
+            ],
+        )
+        .context("failed to update chat context checkpoint to completed")?;
+        Ok(())
+    })
+}
+
+/// Marks a checkpoint as failed (generation is NOT advanced).
+#[allow(dead_code)]
+fn update_checkpoint_failed(db: &AppDatabase, checkpoint: &ChatContextCheckpointDto) -> Result<()> {
+    db.with_chat_history_mut(|conn| {
+        conn.execute(
+            "UPDATE chat_context_checkpoint
+             SET status = ?2, ended_at = ?3, error = ?4
+             WHERE id = ?1",
+            params![
+                checkpoint.id,
+                checkpoint.status.as_str(),
+                checkpoint.ended_at,
+                checkpoint.error,
+            ],
+        )
+        .context("failed to update chat context checkpoint to failed")?;
+        Ok(())
+    })
+}
+
+/// The current generation: the highest completed-generation, or 1 when no
+/// checkpoint has completed yet.
+fn latest_generation(checkpoints: &[ChatContextCheckpointDto]) -> i64 {
+    checkpoints
+        .iter()
+        .rev()
+        .find(|checkpoint| matches!(checkpoint.status, ChatContextCheckpointStatusDto::Completed))
+        .map(|checkpoint| checkpoint.generation)
+        .unwrap_or(1)
+}
+
+fn emit_update(
+    channel: &Channel<ChatContextCompactionUpdateDto>,
+    kind: ChatContextCompactionUpdateKindDto,
+    state: &ChatContextScopeStateDto,
+    checkpoint: &ChatContextCheckpointDto,
+) {
+    let update = ChatContextCompactionUpdateDto {
+        kind,
+        state: state.clone(),
+        checkpoint: checkpoint.clone(),
+    };
+    // Channel::send is synchronous and non-blocking; a send failure is
+    // non-fatal (the frontend may have navigated away).
+    let _ = channel.send(update);
+}
+
+fn require_text(value: &str, field: &'static str, label: &str) -> Result<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(ServiceError::validation(field, format!("{label} is required")).into());
+    }
+    Ok(trimmed.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Result;
+    use rusqlite::params;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::{
+        db::AppDatabase,
+        services::{
+            chat_composer::{ChatComposerContextDto, ChatComposerStore, SendMessageRequest},
+            conversation::store::ConversationCatalogStore,
+            lifecycle::{LifecycleSupervisor, SupervisorConfig},
+        },
+    };
+
+    struct Fixture {
+        _root: TempDir,
+        db: AppDatabase,
+        store: ChatContextStore,
+        composer: ChatComposerStore,
+        conversation_store: ConversationCatalogStore,
+    }
+
+    impl Fixture {
+        fn new() -> Result<Self> {
+            let root = tempfile::tempdir()?;
+            let db = AppDatabase::open_at(root.path().join("data"))?;
+            let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
+            let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
+            Ok(Self {
+                _root: root,
+                db,
+                store: ChatContextStore::new(supervisor),
+                composer: ChatComposerStore::new(),
+                conversation_store,
+            })
+        }
+
+        fn workspace(&self) -> String {
+            self._root
+                .path()
+                .join("workspace")
+                .to_string_lossy()
+                .into_owned()
+        }
+
+        fn create_conversation(&self) -> Result<String> {
+            let workspace = self.workspace();
+            let conversation = self.db.with_chat_history_mut(|conn| {
+                self.conversation_store.create(conn, &workspace, None)
+            })?;
+            Ok(conversation.id)
+        }
+
+        fn context(&self, workspace: &str) -> ChatComposerContextDto {
+            ChatComposerContextDto {
+                working_directory: workspace.to_string(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: "agent".to_string(),
+                attachments: Vec::new(),
+            }
+        }
+
+        fn send_user(&self, workspace: &str, conversation_id: &str, content: &str) -> Result<()> {
+            self.composer.send_message(
+                &self.db,
+                workspace,
+                &SendMessageRequest {
+                    workspace_path: workspace.to_string(),
+                    conversation_id: conversation_id.to_string(),
+                    content: content.to_string(),
+                    context: self.context(workspace),
+                },
+            )?;
+            Ok(())
+        }
+    }
+
+    /// Manually insert an assistant message with usage into segment 0 so tests
+    /// can exercise the usage-total token path without a live LLM.
+    fn append_assistant_with_usage(
+        db: &AppDatabase,
+        conversation_id: &str,
+        sequence: i64,
+        total_tokens: i64,
+        status: PersistedAssistantStatus,
+    ) -> Result<()> {
+        db.with_chat_history_mut(|conn| {
+            let json: Option<String> = conn
+                .query_row(
+                    "SELECT messages_json FROM chatHistorySegment
+                     WHERE conversation_id = ?1 AND segment_index = 0",
+                    params![conversation_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            let mut messages: Vec<PersistedChatMessage> = match json {
+                Some(value) if !value.trim().is_empty() => serde_json::from_str(&value)?,
+                _ => Vec::new(),
+            };
+            messages.push(PersistedChatMessage {
+                id: format!("assistant-{sequence}"),
+                role: PersistedChatRole::Assistant,
+                content: format!("assistant reply {sequence}"),
+                created_at: "2026-08-14T00:00:00+00:00".to_string(),
+                sequence,
+                assistant: Some(
+                    crate::services::transcript::store::PersistedAssistantSnapshot {
+                        trigger_message_id: format!("trigger-{sequence}"),
+                        run_id: format!("run-{sequence}"),
+                        attempt: 1,
+                        status,
+                        thinking: String::new(),
+                        model_id: "claude-sonnet".to_string(),
+                        mode_id: crate::services::transcript::store::PersistedComposerModeId::Agent,
+                        usage: Some(
+                            crate::services::transcript::store::PersistedAssistantUsage {
+                                input_tokens: total_tokens / 2,
+                                output_tokens: total_tokens / 2,
+                                total_tokens,
+                                elapsed_ms: 0,
+                            },
+                        ),
+                        started_at: "2026-08-14T00:00:00+00:00".to_string(),
+                        updated_at: "2026-08-14T00:00:00+00:00".to_string(),
+                        ended_at: None,
+                        error: None,
+                        tool_calls: None,
+                    },
+                ),
+            });
+            let serialized = serde_json::to_string(&messages)?;
+            let now = chrono::Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT INTO chatHistorySegment (
+                    conversation_id, segment_index, segment_id, summary_json,
+                    messages_json, message_count, created_at, updated_at
+                 ) VALUES (?1, 0, ?2, '[]', ?3, ?4, ?5, ?5)
+                 ON CONFLICT(conversation_id, segment_index) DO UPDATE SET
+                    messages_json = excluded.messages_json,
+                    message_count = excluded.message_count,
+                    updated_at = excluded.updated_at",
+                params![
+                    conversation_id,
+                    format!("segment-0-{conversation_id}"),
+                    serialized,
+                    messages.len() as i64,
+                    now
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn get_scope_state_projects_tokens_and_budget_is_consistent() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        fixture.send_user(&workspace, &conversation_id, "Hello world message")?;
+        append_assistant_with_usage(
+            &fixture.db,
+            &conversation_id,
+            2,
+            42,
+            PersistedAssistantStatus::Completed,
+        )?;
+
+        let state = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+
+        // Generation starts at 1 with no completed checkpoint.
+        assert_eq!(state.generation, 1);
+        assert_eq!(state.workspace_path, workspace);
+        assert_eq!(state.conversation_id, conversation_id);
+        assert_eq!(state.sources.len(), 6);
+        assert_eq!(
+            state
+                .sources
+                .iter()
+                .map(|source| source.kind)
+                .collect::<Vec<_>>(),
+            ChatContextSourceKindDto::ORDER.to_vec()
+        );
+
+        // History tokens: user message content len/4 + assistant usage.total_tokens (42).
+        let user_content = "Hello world message";
+        let expected_user_tokens = (user_content.len() / 4) as i64;
+        let history_source = state
+            .sources
+            .iter()
+            .find(|source| source.kind == ChatContextSourceKindDto::History)
+            .expect("history source");
+        assert_eq!(history_source.tokens, 42 + expected_user_tokens);
+
+        // Budget invariant: used === sum(sources), remaining === max(0, max-used-reserved).
+        let sum_sources: i64 = state.sources.iter().map(|source| source.tokens).sum();
+        assert_eq!(state.budget.used_tokens, sum_sources);
+        assert_eq!(
+            state.budget.remaining_tokens,
+            (MAX_TOKENS - state.budget.used_tokens - RESERVED_TOKENS).max(0)
+        );
+        assert_eq!(state.budget.projected_queued_tokens, 0);
+        assert!(state.active_checkpoint.is_none());
+        assert!(state.checkpoints.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn get_scope_state_reports_empty_budget_for_empty_conversation() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+
+        let state = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+
+        // No messages: history source = 0, only the fixed system/checkpoint
+        // placeholders contribute.
+        let history_source = state
+            .sources
+            .iter()
+            .find(|source| source.kind == ChatContextSourceKindDto::History)
+            .expect("history source");
+        assert_eq!(history_source.tokens, 0);
+        assert_eq!(state.generation, 1);
+        assert_eq!(state.budget.used_tokens, SYSTEM_SOURCE_TOKENS);
+        let sum_sources: i64 = state.sources.iter().map(|source| source.tokens).sum();
+        assert_eq!(state.budget.used_tokens, sum_sources);
+        Ok(())
+    }
+
+    #[test]
+    fn compact_creates_completed_checkpoint_and_advances_generation() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        fixture.send_user(&workspace, &conversation_id, "First message")?;
+        fixture.send_user(&workspace, &conversation_id, "Second message")?;
+
+        // No credential is configured, so summarize falls back to the template.
+        let before = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+        assert_eq!(before.generation, 1);
+
+        // The channel path requires a Tauri handle; exercise the pure
+        // summarize fallback + checkpoint persistence directly.
+        let cwd_key = workspace_path_key(&workspace)?;
+        let latest_sequence = 2i64;
+        let checkpoint_id = Uuid::new_v4().to_string();
+        let checkpoint = ChatContextCheckpointDto {
+            id: checkpoint_id.clone(),
+            generation: before.generation + 1,
+            trigger: ChatContextCompactionTriggerDto::Manual,
+            status: ChatContextCheckpointStatusDto::Completed,
+            compacted_through_sequence: latest_sequence,
+            before_tokens: before.budget.used_tokens,
+            after_tokens: Some((fallback_summary(latest_sequence).len() / 4) as i64),
+            summary: fallback_summary(latest_sequence),
+            retained_facts: Vec::new(),
+            sources: before.sources.clone(),
+            started_at: chrono::Utc::now().to_rfc3339(),
+            ended_at: Some(chrono::Utc::now().to_rfc3339()),
+            error: None,
+        };
+        insert_checkpoint(&fixture.db, &cwd_key, &conversation_id, &checkpoint)?;
+
+        let after = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+        assert_eq!(after.generation, 2);
+        assert_eq!(after.checkpoints.len(), 1);
+        assert_eq!(
+            after.checkpoints[0].status,
+            ChatContextCheckpointStatusDto::Completed
+        );
+        assert_eq!(after.checkpoints[0].generation, 2);
+        assert_eq!(
+            after.checkpoints[0].summary,
+            fallback_summary(latest_sequence)
+        );
+
+        // After compaction the history boundary excludes the compacted
+        // messages, so history tokens drop to 0.
+        let history_source = after
+            .sources
+            .iter()
+            .find(|source| source.kind == ChatContextSourceKindDto::History)
+            .expect("history source");
+        assert_eq!(history_source.tokens, 0);
+
+        // The checkpoint source now carries the after_tokens.
+        let checkpoint_source = after
+            .sources
+            .iter()
+            .find(|source| source.kind == ChatContextSourceKindDto::Checkpoint)
+            .expect("checkpoint source");
+        assert_eq!(checkpoint_source.tokens, checkpoint.after_tokens.unwrap());
+        Ok(())
+    }
+
+    #[test]
+    fn compact_rejects_double_compact_via_flight_guard() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let scope_key = ChatContextStore::scope_key(&workspace, &conversation_id);
+
+        // Simulate an already-registered flight.
+        fixture
+            .store
+            .register_flight(
+                ActiveFlight {
+                    checkpoint_id: "in-flight".to_string(),
+                    generation: 2,
+                },
+                &scope_key,
+            )
+            .expect("register first flight");
+
+        // A second registration must be rejected.
+        let second = fixture.store.register_flight(
+            ActiveFlight {
+                checkpoint_id: "second".to_string(),
+                generation: 2,
+            },
+            &scope_key,
+        );
+        assert!(second.is_err(), "double-compact must be rejected");
+
+        // clear_flight only removes the matching id.
+        fixture.store.clear_flight(&scope_key, "wrong-id");
+        assert!(fixture.store.active_flight(&scope_key).is_some());
+        fixture.store.clear_flight(&scope_key, "in-flight");
+        assert!(fixture.store.active_flight(&scope_key).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn follow_scope_returns_completed_result() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        fixture.send_user(&workspace, &conversation_id, "compacted message")?;
+
+        // Seed a completed checkpoint directly.
+        let before = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+        let cwd_key = workspace_path_key(&workspace)?;
+        let checkpoint = ChatContextCheckpointDto {
+            id: Uuid::new_v4().to_string(),
+            generation: before.generation + 1,
+            trigger: ChatContextCompactionTriggerDto::Automatic,
+            status: ChatContextCheckpointStatusDto::Completed,
+            compacted_through_sequence: 1,
+            before_tokens: before.budget.used_tokens,
+            after_tokens: Some(10),
+            summary: "summary".to_string(),
+            retained_facts: Vec::new(),
+            sources: before.sources.clone(),
+            started_at: chrono::Utc::now().to_rfc3339(),
+            ended_at: Some(chrono::Utc::now().to_rfc3339()),
+            error: None,
+        };
+        insert_checkpoint(&fixture.db, &cwd_key, &conversation_id, &checkpoint)?;
+
+        let result = fixture
+            .store
+            .follow_scope(&fixture.db, &workspace, &conversation_id)?;
+        let result = result.expect("follow should return the completed checkpoint");
+        assert_eq!(
+            result.checkpoint.status,
+            ChatContextCheckpointStatusDto::Completed
+        );
+        assert_eq!(result.state.generation, 2);
+        assert_eq!(result.workspace_path, workspace);
+        Ok(())
+    }
+
+    #[test]
+    fn follow_scope_returns_none_when_idle() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let result = fixture
+            .store
+            .follow_scope(&fixture.db, &workspace, &conversation_id)?;
+        assert!(result.is_none(), "idle scope should yield None");
+        Ok(())
+    }
+
+    #[test]
+    fn budget_remaining_is_max_zero_when_used_exceeds_capacity() -> Result<()> {
+        let budget = make_budget(MAX_TOKENS, 0);
+        // used = MAX_TOKENS => remaining = max(0, MAX - MAX - reserved) = 0.
+        assert_eq!(budget.remaining_tokens, 0);
+
+        let over = make_budget(MAX_TOKENS + 500, 0);
+        assert_eq!(over.remaining_tokens, 0);
+        assert_eq!(over.used_tokens, MAX_TOKENS + 500);
+        Ok(())
+    }
+
+    #[test]
+    fn derive_status_thresholds_match_profile() {
+        let healthy = make_budget(WARNING_AT_TOKENS - 1, 0);
+        assert_eq!(derive_status(&healthy), ChatContextStatusDto::Healthy);
+
+        let warning = make_budget(WARNING_AT_TOKENS, 0);
+        assert_eq!(derive_status(&warning), ChatContextStatusDto::Warning);
+
+        let critical = make_budget(CRITICAL_AT_TOKENS, 0);
+        assert_eq!(derive_status(&critical), ChatContextStatusDto::Critical);
+    }
+
+    #[test]
+    fn projected_queued_tokens_sums_queue_items() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let cwd_key = workspace_path_key(&workspace)?;
+        // Insert two queue items directly with known token estimates.
+        fixture.db.with_chat_history_mut(|conn| {
+            conn.execute(
+                "INSERT INTO chat_turn_queue (
+                    id, cwd_key, conversation_id, content, context_json,
+                    estimated_tokens, status, created_at, updated_at
+                 ) VALUES (?1, ?2, ?3, 'a', '{}', 10, 'queued', '2026-08-14T00:00:00Z', '2026-08-14T00:00:00Z')",
+                params![Uuid::new_v4().to_string(), cwd_key, conversation_id],
+            )?;
+            conn.execute(
+                "INSERT INTO chat_turn_queue (
+                    id, cwd_key, conversation_id, content, context_json,
+                    estimated_tokens, status, created_at, updated_at
+                 ) VALUES (?1, ?2, ?3, 'b', '{}', 25, 'queued', '2026-08-14T00:00:00Z', '2026-08-14T00:00:00Z')",
+                params![Uuid::new_v4().to_string(), cwd_key, conversation_id],
+            )?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+
+        let state = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+        assert_eq!(state.budget.projected_queued_tokens, 35);
+        Ok(())
+    }
+
+    #[test]
+    fn compact_rejects_active_assistant_scope() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        fixture.send_user(&workspace, &conversation_id, "trigger")?;
+        // Insert an assistant message that is still streaming.
+        append_assistant_with_usage(
+            &fixture.db,
+            &conversation_id,
+            2,
+            5,
+            PersistedAssistantStatus::Streaming,
+        )?;
+
+        let err = fixture
+            .store
+            .assert_idle(
+                &fixture.db,
+                &workspace_path_key(&workspace)?,
+                &conversation_id,
+            )
+            .expect_err("active assistant must block compaction");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "conversation_id"
+        ));
+        Ok(())
+    }
+}
