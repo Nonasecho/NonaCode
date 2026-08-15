@@ -2,7 +2,7 @@
 
 > 文档版本：v1.3-corrected
 > 基线日期：2026-07-26
-> 状态：可执行
+> 状态：已完成（54 个任务全部完成，Task 10.5.1 发布门禁 2026-08-15 收官）
 > 事实来源：当前仓库中的 contracts、composition、Rust commands 与 SQLite migrations
 
 ## 1. 目的与边界
@@ -41,7 +41,7 @@
 - 不预占未来 migration 编号。任务开始时读取 `mod.rs`，分配目标数据库的下一空闲连续编号，防止并行路线图长期产生编号冲突。
 - 当前 migration 只有 up path。rollback 指发布前备份、旧数据升级 fixture、兼容读取/feature fallback 和恢复说明，不声称存在 down migration。
 - 不假设跨 SQLite 文件事务。跨库流程必须可重试，并提供补偿或 repair check。
-- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；后续 config migrations 保持该 v1 fixture 并升级到当前 v5，chat 另有 legacy v13 message FTS 缺列升级回归。它是 test harness，不改变应用启动时迁移行为。
+- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；后续 config migrations 保持该 v1 fixture 并升级到当前 v21，chat 另有 legacy v13 message FTS 缺列升级回归。Task 10.5.1 发布门禁已程序化核验全部旧版本 fixture 升级链（chat v11→18 及 v12/v13 legacy/v17→18、config v1→21 及 v2/v7/v8/v12-v18 每步、memory v2→4 并补齐 v3→v4 fixture），详见 `.trellis/tasks/08-15-release-migration-recovery-gate/research/upgrade-recovery-results.md`。它是 test harness，不改变应用启动时迁移行为。
 
 ### 2.3 共享状态边界
 
@@ -59,7 +59,7 @@
 ### 2.4 安全能力边界
 
 - `pnpm check:security` 对 Tauri capability files、permissions、direct plugins、CSP 风险、RuntimeConfig feature keys 和高风险 composition implementations 执行 exact allowlist/default-deny 检查，并已接入 `pnpm build`；当前 main-window permission set 为 `core:default`、`dialog:allow-message`、`dialog:allow-open`。
-- `csp: null` 与 `core:default` 是显式 accepted risks，不代表安全完成；Task 0.8.1 已于 2026-07-26 完成编译/自动化测试级验证并凭证据将两条风险重新指派给 Task 10.5.1（发布门禁），packaged runtime smoke 由该任务收紧或再处置。
+- `csp: null` 与 `core:default` 是显式 accepted risks，不代表安全完成；Task 0.8.1 已于 2026-07-26 完成编译/自动化测试级验证并凭证据将两条风险重新指派给 Task 10.5.1（发布门禁）。Task 10.5.1 已于 2026-08-15 记录可行等价证据（全量 build 产物检查 + 主要命令回归，无 packaged desktop runtime 环境）并决定保持 accepted，`removalCondition` 不变——packaged runtime 的显式 CSP smoke 与更窄 core permission 集仍待真实打包环境完成。
 - FileTree/WorkspaceDocument、SCM/GitReview、Terminal/BackgroundJobs、Tunnel、McpHub/McpServer、Hook/SystemToolSettings 在各自 owner task 通过 prerequisites 与拒绝测试前必须保持 Mock/disabled。
 - `WorkspacePathScope` 提供 canonical root/child prevalidation；真实文件操作仍必须在 syscall 边界处理 TOCTOU、no-follow/create-new、atomic mutation 和跨平台 junction 行为。
 
@@ -1057,6 +1057,24 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 10.4.1
 **验收**：质量命令、主要 workflow、无严重安全缺陷、失败升级恢复、feature rollback 和安装包 smoke 通过。
 **估时**：M (2-4 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**（证据落盘于 `.trellis/tasks/08-15-release-migration-recovery-gate/research/`）：
+
+- **R1 release checklist + 执行结果**（`research/release-checklist.md`）：质量命令全绿——`cargo fmt --check` / `clippy -D warnings` / `cargo test`（560 tests）、`pnpm tsc` ×2、`pnpm test --run`（237 files / 2035 tests）、`pnpm build`（check:hardcoding 1 baselined + check:security + vite build 4452 modules）、`verify_contracts.mjs` / `verify_backend_roadmap.mjs`；主要 workflow smoke 等价证据（8 个 Rust 集成 gate suites 覆盖 chat/pipeline/cron-handoff/memory/MCP/terminal-tunnel-system-tools/workspace-files-git 全链路 + `createAppServices.test.ts` 28 个 composition 测试 + `AppShell.test.tsx` 109 个 UI 工作流测试）；无严重安全缺陷审计（见 R4）。
+- **R2 旧 DB 升级结果**（`research/upgrade-recovery-results.md`）：全部旧版本 fixture 程序化验证——chat v11→18（另 v12→latest、legacy v13 FTS 缺列修复、v17→v18 pipeline_lifecycle）、config v1→21（另 v2/v7/v8/v12/v13/v14/v15/v16/v17/v18 每步 fixture）、memory v2→4（recovery harness）+ **本任务补齐 `memory_v3_fixture_upgrades_to_v4_adding_catalog_columns`**（v4 新增列与 `id` 从 slug 回填、既有行保留、catalog_revision seed）；`db::migrations::tests` 23 个测试全绿。
+- **R3 restore drill**（`research/upgrade-recovery-results.md`）：`db/recovery.rs` 4 个测试全绿——WAL-safe Online Backup（`Connection::backup`，非 `fs::copy`，WAL-resident sentinel 恢复后可查）、fresh-target restore、final/staging 冲突不修改 sentinel、backup/restore failpoint 清理 staging 不发布 final、跨库部分失败（memory 未来版本 → chat/config 先到 latest 后启动 fail closed，预失败备份 immutable，完整备份 → 新目录 → 前向升级 → 代表数据断言）；跨库 repair checklist 逐项核对。
+- **R4 capability audit + known limitations**（`research/capability-audit-known-limitations.md`）：`pnpm check:security` 全绿（25 个 denial/fixture 测试）；40 槽状态终核（36 键 IPC complete / `chatToolApproval` IPC partial 跟随 `chatStreaming` / `capability` Retained 固定 Mock / `platform` Retained adapter，155 commands，chat 18/config 21/memory 4）；known limitations 汇总（真实执行面未开放、appUpdates 确定性模拟、about fixture、tool gate partial、无 group 原子性、无 down migration 等）；两条 accepted risks（SEC-CSP-NULL / SEC-CORE-DEFAULT）终审：记录等价证据后保持 accepted，removalCondition 不变，policy 无需改动。
+- **R5 feature rollback 全绿 + 安装包 smoke 等价验证**（`research/release-checklist.md`）：`createAppServices.test.ts` 两段逐键回退断言覆盖 36 键（共享键 `chatToolApproval`/`gitReview` 随主键）+ browser fallback 全绿；无真实安装环境，记录等价证据（全量 build 产物检查 + 主要命令回归 + Rust 全 targets 编译），不声称完成真实安装包 smoke。
+- **R6 文档**：BACKEND_ROADMAP Task 10.5.1 标记完成 + 实际交付 + 已知限制；§8 更新为"全部任务完成"；§2 基线终核（Task 0.5.1 行版本引用修正为 config v21、accepted risks 处置决定落盘）；design.md / implement.md 补齐。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`（560）+ `pnpm tsc`/`vitest`（237 files / 2035 tests）/`pnpm build`（含 check:hardcoding + check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- 无 packaged desktop runtime 环境：未执行真实安装包的安装/启动/签名/更新 smoke；两条 accepted risks（SEC-CSP-NULL / SEC-CORE-DEFAULT）保持 accepted，移除需打包环境下的显式 CSP smoke 与更窄 core permission 集（removalCondition 不变）。
+- `appUpdates` check/download 是确定性模拟（无网络/签名/install contract），`currentVersion`/`latestVersion`/release 与 `appSettings` about 均为 fixture，未接 cargo 包版本或真实发布源。
+- `chatToolApproval` 完整 tool gate 仍未落地（IPC partial）；terminal/tunnel/mcp/hook 的真实执行面保持 disabled，开启需 security review + prerequisites + denial evidence + ExecutionPolicy 授权。
+- 本任务只做核对/补齐（新增 1 个 memory v3→v4 fixture 测试），不新增功能、契约或真实签名分发基础设施。
 
 ## 5. 服务矩阵
 
@@ -1150,4 +1168,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 10.4.1（Phase 0-10 的 App Settings / App Update Vertical Slices、Capability/Platform 归属决策与 Contract Parity / Default Data Source Switch）已完成。下一个实施任务是 **Task 10.5.1 Release, Migration And Recovery Gate**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+**全部任务完成。** Tasks 0.1.1 至 10.5.1（Phase 0-10 全部 54 个任务）已完成，最后一项 **Task 10.5.1 Release, Migration And Recovery Gate**（Phase 10 App Integration And Release）已于 2026-08-15 通过 release checklist / 旧 DB 升级结果 / restore drill / capability audit / known limitations 全部交付与门禁，路线图收官。后续任何 contract、composition、command registration 或 migration 变更仍需在同一任务中重跑 `verify_contracts.mjs` / `verify_backend_roadmap.mjs` 并更新本文；真实打包/签名/发布链路的 open items 见 Task 10.5.1 已知限制（accepted risks 移除条件、真实 updater 集成）。

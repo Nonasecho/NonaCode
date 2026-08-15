@@ -2150,6 +2150,87 @@ mod tests {
         assert_eq!(catalog_revision, 1);
     }
 
+    #[test]
+    fn memory_v3_fixture_upgrades_to_v4_adding_catalog_columns() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        memory_migrations()
+            .to_version(&mut conn, 3)
+            .expect("create memory v3 fixture");
+        conn.execute(
+            "INSERT INTO memory_meta (
+                slug, type, scope, description, confidence, body_path, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![
+                "memory-v3",
+                "fact",
+                "workspace",
+                "Memory v3",
+                "high",
+                "memory-v3.md",
+                "2026-08-15T00:00:00Z"
+            ],
+        )
+        .expect("insert memory v3 metadata");
+        conn.execute(
+            "INSERT INTO memory_fts (slug, description, body, aliases)
+             VALUES (?1, ?2, ?3, ?4)",
+            params!["memory-v3", "Memory v3", "v3 sentinel", "fixture"],
+        )
+        .expect("insert memory v3 FTS row");
+
+        memory_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade memory v3 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded memory user_version");
+        assert_eq!(version, 4);
+        for column in [
+            "id",
+            "revision",
+            "workspace_path",
+            "review_status",
+            "confidence_auto_downgraded",
+        ] {
+            assert!(
+                column_exists(&conn, "memory_meta", column),
+                "expected memory_meta.{column} to exist after v4 upgrade"
+            );
+        }
+        // The v4 migration backfills id from slug for pre-existing rows so every
+        // memory stays addressable through the domain identifier grammar.
+        let (id, revision, review_status, auto_downgraded): (String, i64, String, i64) = conn
+            .query_row(
+                "SELECT id, revision, review_status, confidence_auto_downgraded
+                 FROM memory_meta WHERE slug = 'memory-v3'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("read upgraded v3 metadata row");
+        assert_eq!(id, "memory-v3");
+        assert_eq!(revision, 1);
+        assert_eq!(review_status, "reviewed");
+        assert_eq!(auto_downgraded, 0);
+        let fts_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM memory_fts WHERE slug = 'memory-v3' AND body MATCH 'v3'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query preserved memory FTS row");
+        assert_eq!(fts_count, 1);
+        assert!(table_exists(&conn, "memory_catalog_state"));
+        let catalog_revision: i64 = conn
+            .query_row(
+                "SELECT catalog_revision FROM memory_catalog_state WHERE key = 'singleton'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read seeded memory catalog revision");
+        assert_eq!(catalog_revision, 1);
+    }
+
     fn table_exists(conn: &Connection, table: &str) -> bool {
         conn.query_row(
             "SELECT EXISTS(
