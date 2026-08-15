@@ -1,10 +1,42 @@
 import { AppError } from '../shared/types';
 
-export const APP_SETTINGS_CAPABILITIES = {
+export interface AppSettingsCapabilities {
+  adapter: 'mock-scenario' | 'tauri';
+  persistence: 'session-only' | 'config';
+  theme: 'simulated' | 'persisted';
+  language: 'simulated' | 'persisted';
+  general: 'simulated' | 'persisted';
+  about: 'simulated' | 'real';
+}
+
+/**
+ * Mock 路由的能力投影（会话内存）：adapter=mock-scenario、persistence=
+ * session-only；theme/language/general/about 均为 simulated（会话内设置，
+ * 不持久化、不调用宿主能力）。
+ */
+export const APP_SETTINGS_CAPABILITIES: AppSettingsCapabilities = {
+  adapter: 'mock-scenario',
+  persistence: 'session-only',
   theme: 'simulated',
   language: 'simulated',
   general: 'simulated',
   about: 'simulated',
+} as const;
+
+/**
+ * Tauri 真实路由的能力投影（Task 10.1.1）：config DB application-scoped
+ * 单例持久化（adapter=tauri、persistence=config）；theme/language/general
+ * 偏好与 about 信息为真实后端数据（persisted/real）。与 Rust
+ * `app_settings::store::app_settings_capabilities` 一致，由
+ * `TauriAppSettingsService.loadSettings/mutateSettings` 同步返回。
+ */
+export const appSettingsTauriCapabilities: AppSettingsCapabilities = {
+  adapter: 'tauri',
+  persistence: 'config',
+  theme: 'persisted',
+  language: 'persisted',
+  general: 'persisted',
+  about: 'real',
 } as const;
 
 export const APP_UPDATE_CAPABILITIES = {
@@ -35,7 +67,7 @@ export interface AppAboutInfo {
 
 export interface AppSettingsSnapshot {
   revision: number;
-  capabilities: typeof APP_SETTINGS_CAPABILITIES;
+  capabilities: AppSettingsCapabilities;
   theme: AppTheme;
   effectiveTheme: AppEffectiveTheme;
   language: AppLanguage;
@@ -218,7 +250,7 @@ export function appUpdateCommandInputValidationError(value: unknown): string | n
 
 export function appSettingsSnapshotValidationError(value: unknown): string | null {
   if (!isRecord(value) || !isPositiveRevision(value.revision)) return '应用设置快照版本无效';
-  if (!sameCapabilities(value.capabilities, APP_SETTINGS_CAPABILITIES)) {
+  if (!appSettingsCapabilitiesValid(value.capabilities)) {
     return '应用设置能力声明无效';
   }
   if (!isAppTheme(value.theme) || !isAppEffectiveTheme(value.effectiveTheme)) {
@@ -341,13 +373,25 @@ function isRelease(value: unknown): value is AppUpdateRelease {
     && boundedText(value.sizeLabel, 1, 32);
 }
 
-function sameCapabilities(
-  value: unknown,
-  expected: Record<string, string>,
-): boolean {
+function sameCapabilities(value: unknown, expected: Record<string, string>): boolean {
   if (!isRecord(value)) return false;
   return Object.keys(expected).every((key) => value[key] === expected[key])
     && Object.keys(value).length === Object.keys(expected).length;
+}
+
+function appSettingsCapabilitiesValid(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  // The adapter/persistence and the four area keys vary by implementation
+  // (Mock vs Tauri, Task 10.1.1); the exact key set is fixed, so unknown
+  // capability keys fail closed (matching the domain's exact-key rule) while
+  // both known variants are accepted.
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && (value.persistence === 'session-only' || value.persistence === 'config')
+    && (value.theme === 'simulated' || value.theme === 'persisted')
+    && (value.language === 'simulated' || value.language === 'persisted')
+    && (value.general === 'simulated' || value.general === 'persisted')
+    && (value.about === 'simulated' || value.about === 'real')
+    && Object.keys(value).length === 6;
 }
 
 function isPositiveRevision(value: unknown): value is number {

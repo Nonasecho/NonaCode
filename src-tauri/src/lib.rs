@@ -5,15 +5,16 @@ mod services;
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
-    agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, claw_hub,
-    conversation, cron_run, cron_task, execution_coordination, execution_policy, health_check,
-    history_search, keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer,
+    agent_settings, app_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue,
+    claw_hub, conversation, cron_run, cron_task, execution_coordination, execution_policy,
+    health_check, history_search, keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer,
     provider_model_settings, scm, skill_library, stage_workflow, system_tools, terminal_jobs,
     transcript, tunnel, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
     agent_settings::store::AgentSettingsStore,
+    app_settings::store::AppSettingsStore,
     chat_composer::ChatComposerStore,
     chat_context::ChatContextStore,
     chat_streaming::ChatStreamingStore,
@@ -61,6 +62,7 @@ pub struct AppState {
     pub workspace_file_store: WorkspaceFileStore,
     pub provider_model_settings_store: ProviderModelSettingsStore,
     pub agent_settings_store: AgentSettingsStore,
+    pub app_settings_store: AppSettingsStore,
     pub memory_organizer_store: MemoryOrganizerStore,
     pub skill_library_store: SkillLibraryStore,
     pub stage_workflow_store: StageWorkflowStore,
@@ -100,6 +102,7 @@ pub fn run() {
     let workspace_file_store = WorkspaceFileStore::new();
     let provider_model_settings_store = ProviderModelSettingsStore::new();
     let agent_settings_store = AgentSettingsStore::new();
+    let app_settings_store = AppSettingsStore::new();
     let memory_organizer_store = MemoryOrganizerStore::new();
     let skill_library_store = SkillLibraryStore::new(db.data_dir());
     let stage_workflow_store = StageWorkflowStore::new();
@@ -144,6 +147,7 @@ pub fn run() {
             workspace_file_store,
             provider_model_settings_store,
             agent_settings_store,
+            app_settings_store,
             memory_organizer_store,
             skill_library_store,
             stage_workflow_store,
@@ -200,6 +204,8 @@ pub fn run() {
             provider_model_settings::provider_model_settings_mutate,
             provider_model_settings::provider_model_settings_preview_import,
             provider_model_settings::provider_model_settings_apply_import,
+            app_settings::app_settings_load,
+            app_settings::mutate_settings,
             agent_settings::agent_catalog_load,
             agent_settings::agent_catalog_mutate,
             agent_settings::delegation_test,

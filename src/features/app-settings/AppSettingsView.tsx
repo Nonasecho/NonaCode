@@ -32,6 +32,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
   const update = state.updateSnapshot;
   const busy = state.settingsMutationPending || state.settingsLoading;
   const updateBusy = state.updateLoading || state.updatePendingAction !== null;
+  const persistedSettings = settings?.capabilities.persistence === 'config';
 
   return (
     <section
@@ -39,7 +40,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
       role="region"
       aria-label="应用设置"
       data-testid="app-settings-view"
-      data-app-settings-version="s01"
+      data-app-settings-version="s02"
     >
       <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2.5">
         <div className="min-w-0">
@@ -136,7 +137,9 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                 id="app-language-heading"
                 icon={Languages}
                 title="界面语言"
-                description="session-only 偏好；完整产品翻译不属于 S01。"
+                description={persistedSettings
+                  ? '偏好已保存到应用配置；完整产品翻译不属于 S01。'
+                  : 'session-only 偏好；完整产品翻译不属于 S01。'}
               />
               <label className="mt-3 block text-[11px] font-semibold text-slate-600">
                 语言
@@ -152,7 +155,9 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                 </select>
               </label>
               <p className="mt-2 text-[10px] leading-4 text-slate-500">
-                该选择由 typed Mock store 保存至当前会话，不读取或修改系统区域设置。
+                {persistedSettings
+                  ? '该选择已保存到应用配置数据库，不读取或修改系统区域设置。'
+                  : '该选择由 typed Mock store 保存至当前会话，不读取或修改系统区域设置。'}
               </p>
             </section>
 
@@ -161,7 +166,9 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                 id="app-general-heading"
                 icon={Bell}
                 title="通用"
-                description="这些开关只模拟设置状态，不调用宿主平台能力。"
+                description={persistedSettings
+                  ? '这些开关已保存为应用偏好，不调用宿主平台能力。'
+                  : '这些开关只模拟设置状态，不调用宿主平台能力。'}
               />
               <div className="mt-3 divide-y divide-slate-100">
                 {APP_GENERAL_PRESENTATIONS.map((option) => (
@@ -194,7 +201,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                 id="app-about-heading"
                 icon={Info}
                 title="关于 NonaCode"
-                description="只读的 Mock 构建与版本信息"
+                description={persistedSettings ? '应用与版本信息' : '只读的 Mock 构建与版本信息'}
               />
               <dl className="mt-3 grid min-w-0 grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[11px]">
                 <Metadata label="产品" value={settings.about.productName} />

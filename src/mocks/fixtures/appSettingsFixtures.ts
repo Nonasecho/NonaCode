@@ -12,7 +12,7 @@ export const appAboutFixture = {
   channel: 'stable' as const,
   build: 'mock-desktop-2026.07',
   license: 'Internal Mock product surface',
-  boundary: '本页面只展示 session-only Mock 信息，不连接网络或修改桌面应用。',
+  boundary: '本页面展示应用与版本信息；不连接网络或修改桌面应用。',
 };
 
 export const appUpdateReleaseFixture = {

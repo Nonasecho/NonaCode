@@ -6,6 +6,7 @@ use crate::{services::memory::store::MemoryLimits, AppState};
 use self::error::{CommandError, CommandResult};
 
 pub mod agent_settings;
+pub mod app_settings;
 pub mod chat_composer;
 pub mod chat_context;
 pub mod chat_streaming;

@@ -11,7 +11,7 @@ NonaCode owns three independent databases:
 | Logical id | Relative path | Task 0.5.1 fixture | Current version |
 |---|---|---:|---:|
 | `chat_history` | `chat-history.sqlite3` | 11 | 18 |
-| `config` | `config.sqlite3` | 1 | 14 |
+| `config` | `config.sqlite3` | 1 | 21 |
 | `memory_index` | `memory/memory-index.sqlite3` | 2 | 4 |
 
 Task 0.5.1 provides a test-only executable harness in `src-tauri/src/db/recovery.rs`. It does not enable automatic startup backup, a user-facing restore command, or a cross-database transaction.

@@ -107,6 +107,7 @@ import { TauriCronTaskService } from '../services/TauriCronTaskService';
 import { MockCronRunService } from '../services/MockCronRunService';
 import { TauriCronRunService } from '../services/TauriCronRunService';
 import { MockAppSettingsService } from '../services/MockAppSettingsService';
+import { TauriAppSettingsService } from '../services/TauriAppSettingsService';
 import { MockAppUpdateService } from '../services/MockAppUpdateService';
 import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
 import { TauriSystemToolSettingsService } from '../services/TauriSystemToolSettingsService';
@@ -365,10 +366,14 @@ export function createAppServices(
       chatComposerService,
     )
     : new TauriCronRunService();
-  const appSettingsService: AppSettingsService = new MockAppSettingsService(
-    runtime,
-    appSettingsStore,
-  );
+  // App Settings 独立路由（Task 10.1.1）：desktop 默认 Tauri（config DB
+  // application-scoped 单例持久化 + revision 乐观锁）、浏览器回退 Mock、单键
+  // 回退 Mock。App Updates（appUpdates 槽）仍固定 Mock，10.2.1 落地真实路由；
+  // Mock 侧两槽共享同一 MockAppSettingsStore，Tauri 侧 Rust store 已预留
+  // updates JSON 块（同一共享 store 结构）。
+  const appSettingsService: AppSettingsService = isMock(config.features.appSettings)
+    ? new MockAppSettingsService(runtime, appSettingsStore)
+    : new TauriAppSettingsService();
   const appUpdateService: AppUpdateService = new MockAppUpdateService(
     runtime,
     appSettingsStore,

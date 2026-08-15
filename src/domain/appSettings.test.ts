@@ -5,6 +5,7 @@ import {
   APP_UPDATE_CAPABILITIES,
   appSettingsMutationValidationError,
   appSettingsSnapshotValidationError,
+  appSettingsTauriCapabilities,
   appUpdateCommandInputValidationError,
   appUpdateSnapshotValidationError,
   appUpdateStatusDescription,
@@ -56,6 +57,38 @@ describe('app settings domain', () => {
       ...fixture,
       general: { ...fixture.general, confirmBeforeQuit: 'yes' },
     })).toContain('通用');
+  });
+
+  it('accepts both the Mock and Tauri capability variants and rejects unknown keys', () => {
+    const fixture = createAppSettingsFixture();
+    expect(APP_SETTINGS_CAPABILITIES).toMatchObject({
+      adapter: 'mock-scenario',
+      persistence: 'session-only',
+      theme: 'simulated',
+      language: 'simulated',
+      general: 'simulated',
+      about: 'simulated',
+    });
+    expect(appSettingsTauriCapabilities).toMatchObject({
+      adapter: 'tauri',
+      persistence: 'config',
+      theme: 'persisted',
+      language: 'persisted',
+      general: 'persisted',
+      about: 'real',
+    });
+    expect(appSettingsSnapshotValidationError({
+      ...fixture,
+      capabilities: { ...appSettingsTauriCapabilities },
+    })).toBeNull();
+    expect(appSettingsSnapshotValidationError({
+      ...fixture,
+      capabilities: { ...appSettingsTauriCapabilities, extra: 'unknown' },
+    })).toContain('能力');
+    expect(appSettingsSnapshotValidationError({
+      ...fixture,
+      capabilities: { ...APP_SETTINGS_CAPABILITIES, persistence: 'file' },
+    })).toContain('能力');
   });
 
   it('validates exhaustive revisioned mutation inputs', () => {

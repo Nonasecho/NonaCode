@@ -85,6 +85,22 @@ describe('AppSettingsView', () => {
     expect(screen.queryByRole('button', { name: /安装|重启/ })).not.toBeInTheDocument();
   });
 
+  it('switches the language, general, and about copy when the route is persisted', () => {
+    const settings = createAppSettingsFixture();
+    render(<AppSettingsView state={createState({
+      settingsSnapshot: {
+        ...settings,
+        capabilities: { ...settings.capabilities, adapter: 'tauri', persistence: 'config' },
+      },
+    })} />);
+
+    expect(screen.getByText('偏好已保存到应用配置；完整产品翻译不属于 S01。')).toBeInTheDocument();
+    expect(screen.getByText('该选择已保存到应用配置数据库，不读取或修改系统区域设置。')).toBeInTheDocument();
+    expect(screen.getByText('这些开关已保存为应用偏好，不调用宿主平台能力。')).toBeInTheDocument();
+    expect(screen.getByText('应用与版本信息')).toBeInTheDocument();
+    expect(screen.queryByText('session-only 偏好；完整产品翻译不属于 S01。')).not.toBeInTheDocument();
+  });
+
   it('keeps update status usable when the settings read fails', () => {
     const state = createState({
       settingsSnapshot: null,
