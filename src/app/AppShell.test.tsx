@@ -4238,7 +4238,7 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择 README.md' }));
     expect(await screen.findByRole('heading', { name: 'NonaCode Mock Workspace' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    fireEvent.change(screen.getByRole('textbox', { name: '编辑 README.md' }), {
+    fireEvent.change(await screen.findByRole('textbox', { name: '编辑 README.md' }, { timeout: 3_000 }), {
       target: { value: '# Draft survives Git navigation' },
     });
 

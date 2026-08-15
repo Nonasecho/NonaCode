@@ -24,8 +24,8 @@
 - `AppServices` 有且仅有 40 个槽；`src/contracts/` 有且仅有 40 个 contract 文件。
 - IPC complete：`health`、`workspace`、`pipeline`(ledger + lifecycle)、`conversationCatalog`、`chatTranscript`、`historySearch`、`chatComposer`、`chatStreaming`、`chatTurnQueue`、`chatContext`、`fileTree`、`workspaceDocument`、`scm`、`gitReview`、`providerModelSettings`、`agentCatalog`、`delegation`、`stageWorkflow`、`executionPolicy`、`messageBus`、`todo`、`skillLibrary`(read+enablement+preview+import+authoring+packaging+delete)、`memoryBrowser`/`memoryMutation`(browse+read+create+update+delete+accept)、`memoryOrganizer`、`cronTasks`(catalog 持久化 + enablement)、`cronRuns`(run history + Prompt handoff 跨服务协调)、`terminal`/`backgroundJobs`(共享确定性模拟 supervisor，config DB 持久化)、`tunnel`(受 policy 保护的确定性模拟 tunnel，config DB 持久化)、`appSettings`(config DB application-scoped 单例聚合，revision 乐观锁 + theme/effectiveTheme/language/general/about，保留独立 Mock fallback)。IPC partial：`chatToolApproval`(adapter 已接入 getScopeState/follow/decide,完整 tool gate 留待后续)。`pipeline` 的 create 通过单事务 `create_pipeline_with_intake` 完成 ledger/dispatch/intake;lifecycle 由 `query_pipeline_lifecycle`/`mutate_pipeline_lifecycle` 落地(018 migration);`pipeline.execution` capability 仍为 unavailable(不实现执行引擎)。
 - Platform adapter：`platform` 的目录选择与确认均使用 Tauri dialog plugin；main-window capability 精确授权 `dialog:allow-open` 与 confirm 所需的 `dialog:allow-message`，不是自定义 Rust command。
-- 其余 2 个槽在当前 composition 中仍固定使用 Mock(`capability`、`appUpdates`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
-- Rust invoke handler 当前注册 152 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、App Settings 2 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Cron Run 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个、MCP Hub 3 个、MCP Server 11 个、ClawHub 4 个、Terminal/Jobs 11 个、Tunnel 4 个、System Tools/Hooks 6 个。
+- 其余 1 个槽在当前 composition 中仍固定使用 Mock(`capability`)；`platform` 为 Retained platform adapter；不是因为 `dataSource=tauri` 就自动切换到真实后端。非测试 `Mock*.ts` 类文件数不是 Mock-backed 槽位数。
+- Rust invoke handler 当前注册 155 个 commands：Health 1 个、Workspace 5 个、Pipeline/Ledger 11 个、Conversation 7 个、Chat Transcript 1 个、History Search 2 个、Keystore 2 个、Provider Model Settings 4 个、Agent Catalog/Delegation 3 个、App Settings 2 个、App Update 3 个、Skill Library 8 个、Stage Workflow 3 个、Execution Policy 3 个、Execution Coordination 4 个、Cron Task 6 个、Cron Run 4 个、Memory 6 个、Memory Organizer 10 个、Workspace Files 7 个、SCM/Git Review 5 个、Chat Composer 2 个、Chat Streaming/Tool Approval 6 个、Chat Turn Queue 8 个、Chat Context 3 个、MCP Hub 3 个、MCP Server 11 个、ClawHub 4 个、Terminal/Jobs 11 个、Tunnel 4 个、System Tools/Hooks 6 个。
 
 ### 2.2 数据库边界
 
@@ -1006,6 +1006,22 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 6.5.1, Task 9.4.1
 **验收**：UI icon/catalog 与后端数据投影边界明确；Platform plugin 使用被测试；本任务默认不新增 Rust commands。
 **估时**：S (1-2 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **R1 决策记录（Capability → Retained frontend 层）**：逐方法审计五个方法（getQuickActions/getToolActions/getToolDockSurfaceCatalog/getRecentThreads/getPipelineQuickPrompt）。数据源全部为代码自有 fixture 投影（`src/mocks/fixtures/capabilityFixtures.ts` + `toolDockSurfaceCatalogFixture`）：QuickAction/ToolAction 携带 Lucide icon 组件（React 组件不可 IPC 序列化）、显示文案、dock 默认布局与修订号；无任何后端数据、用户数据、持久化或权限边界。消费方：AppShell 仅使用 getQuickActions（WorkspaceWelcome 快捷动作）、getToolDockSurfaceCatalog（ToolDock 布局 reconcile，按 revision 防回退）、getPipelineQuickPrompt（创建流水线 prompt）；getToolActions/getRecentThreads 无 UI 消费方（仅 contract + Mock + fixture 断言）。按"UI icon/catalog 投影 vs 后端数据"准则全部判定 Retained：不新增 Rust commands、不新增 feature key（composition 保持固定 Mock 投影 `new MockCapabilityService(runtime)`）。
+- **R2 无新增 Rust commands**：本任务 0 个新命令（`generate_handler!` 注册数保持 155）。理由：capability 无真实数据/权限边界；platform 的权限边界是 OS 原生对话框本身（Tauri dialog plugin），custom Rust command 不增加任何数据转换或授权逻辑，纯属"为后端化率制造无意义 IPC"。服务矩阵如实标注。
+- **R3 Platform plugin 使用测试覆盖（补齐）**：`TauriPlatformPort.test.ts` 原有 directory（字符串结果 + 取消 null）与 confirm=true 覆盖；补齐 directory 防御分支（数组结果取首个、空数组 → null 视同取消）与 confirm=false 两态，`open`/`confirm` 两条 dialog 调用路径与全部结果归一分支均有断言。
+- **R4 服务矩阵更新**：`capability` 行 → Retained（frontend 层，UI icon/catalog/fixture 投影，无后端数据/权限边界，无 feature key）；`platform` 行 → Retained platform adapter（Tauri dialog plugin directory/confirm，`dialog:allow-open`+`dialog:allow-message` 精确授权）；"下一步" → Task 10.4.1；当前事实基线同步（固定 Mock 槽仅剩 `capability`、invoke handler 命令数 155）。
+- **R5 文档**：BACKEND_ROADMAP Task 10.3.1 标记完成 + 实际交付 + 已知限制；design.md / implement.md 补齐。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- `capability` 槽无 feature key，composition 固定 Mock 投影；若未来 QuickAction/ToolAction 变为真实后端数据（如用户自定义快捷动作持久化），应先完成 domain/contract 设计再进入路线图（承接 10.4.1 parity 之外的后续决策）。
+- `getToolActions`/`getRecentThreads` 当前无 UI 消费方，保留在契约与 Mock 中维持 40 槽完整性；不为此制造 IPC。
+- `platform` 的 directory/confirm 委托 OS 原生对话框，Rust 侧无自定义授权逻辑；如需策略化目录/确认，应新增独立 contract 而非扩展现有 dialog 用法。
 
 ### Task 10.4.1: Contract Parity And Default Data Source Switch
 
@@ -1035,7 +1051,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `health` | `HealthService` | IPC complete | Rust health command | Maintain / Phase 0 gate |
 | `workspace` | `WorkspaceService` | IPC complete | config DB + workspace guard | Maintain / Phase 0 gate |
 | `pipeline` | `PipelineService` | IPC complete | chat-history ledger + lifecycle（单事务状态机 + 乐观锁 + 惰性 seed）；保留独立 Mock fallback | Task 6.4.1 |
-| `capability` | `CapabilityService` | Mock-only / retained candidate | UI catalog/fixture projection | Task 10.3.1 |
+| `capability` | `CapabilityService` | Retained | frontend 层 UI icon/catalog/fixture 投影（Lucide icon + 显示文案 + dock 默认布局/修订号）；无后端数据/权限边界，无 feature key（composition 固定 Mock） | Task 10.3.1 |
 | `conversationCatalog` | `ConversationCatalogService` | IPC complete | chat-history `chatHistory`/`chatHistoryActiveConversation` | Task 1.1.1 |
 | `historySearch` | `HistorySearchService` | IPC complete | chat-history FTS5 tables + chatHistory JOIN | Task 1.3.1 |
 | `chatTranscript` | `ChatTranscriptService` | IPC complete | chat-history `chatHistorySegment.messages_json` 只读投影 | Task 1.2.1 |
@@ -1071,7 +1087,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `appUpdates` | `AppUpdateService` | IPC complete | shared app settings store（config DB 单例行 updates 块，独立 revision 乐观锁 + 确定性模拟 check/download，无网络/签名/install）；保留独立 Mock fallback | Task 10.2.1 |
 | `systemToolSettings` | `SystemToolSettingsService` | IPC complete | config DB application-scoped singleton（独立 revision 乐观锁 + 6 条权限目录 + 惰性 seed fixture；只记录配置，不执行工具，execution/hostExecution disabled）；保留独立 Mock fallback | Task 9.3.1 |
 | `hooks` | `HookService` | IPC complete | config DB application-scoped singleton（独立 revision 乐观锁 + 4 条 enablement 目录 + 惰性 seed fixture；只记录开关，不注册/运行 Hook，registration disabled）；保留独立 Mock fallback | Task 9.3.1 |
-| `platform` | `PlatformPort` | Retained platform adapter | Tauri dialog plugin + confirm | Task 10.3.1 |
+| `platform` | `PlatformPort` | Retained platform adapter | Tauri dialog plugin（open directory + confirmDialog），OS 原生对话框即权限边界；`dialog:allow-open`/`dialog:allow-message` 精确授权；directory/confirm 结果归一有测试覆盖 | Task 10.3.1 |
 <!-- SERVICE-MATRIX:END -->
 
 ## 6. 估时汇总
@@ -1117,4 +1133,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 10.2.1（Phase 0-10 的 App Settings / App Update Vertical Slices）已完成。下一个实施任务是 **Task 10.3.1 Capability And Platform Ownership Decision**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 10.3.1（Phase 0-10 的 App Settings / App Update Vertical Slices 与 Capability/Platform 归属决策）已完成。下一个实施任务是 **Task 10.4.1 Contract Parity And Default Data Source Switch**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
