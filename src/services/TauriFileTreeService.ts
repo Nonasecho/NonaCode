@@ -33,6 +33,17 @@ const FILE_TREE_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   UNKNOWN_ERROR: 'File tree command failed',
 };
 
+/**
+ * Code-owned labels for the backend's known validation fields. The tree scan
+ * fails closed past its bounds; these give the failure an actionable label
+ * without surfacing backend cause text (the redaction policy stays in force —
+ * nothing else is read from the structured error).
+ */
+const FILE_TREE_FIELD_MESSAGES: Record<string, string> = {
+  depth: 'File tree is deeper than the supported limit',
+  nodeCount: 'File tree has more entries than the supported limit',
+};
+
 export class TauriFileTreeService implements FileTreeService {
   readonly capabilities = fileTreeTauriCapabilities;
 
@@ -118,10 +129,18 @@ function requireScope(workspacePath: string): void {
 
 function normalizeFileTreeError(error: unknown): AppError {
   let code: AppErrorCode = 'IPC_ERROR';
+  let field: string | undefined;
   try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
+    const appError = AppError.fromUnknown(error, 'IPC_ERROR');
+    code = appError.code;
+    // Only the code-owned validation field is read; no cause text, message,
+    // or other context ever reaches the caller (see the redaction policy).
+    field = typeof appError.context?.field === 'string' ? appError.context.field : undefined;
   } catch {
     // Treat hostile/opaque transport values as a generic IPC failure.
   }
-  return new AppError(code, FILE_TREE_ERROR_MESSAGES[code]);
+  const message = field !== undefined && FILE_TREE_FIELD_MESSAGES[field] !== undefined
+    ? FILE_TREE_FIELD_MESSAGES[field]
+    : FILE_TREE_ERROR_MESSAGES[code];
+  return new AppError(code, message);
 }

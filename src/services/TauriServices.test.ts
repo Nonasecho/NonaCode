@@ -1674,6 +1674,28 @@ describe('Tauri file tree and workspace document transport', () => {
     expect(error.context).toBeUndefined();
   });
 
+  it('labels known validation fields with code-owned messages and still redacts context', async () => {
+    for (const [field, expectedMessage] of [
+      ['depth', 'File tree is deeper than the supported limit'],
+      ['nodeCount', 'File tree has more entries than the supported limit'],
+    ]) {
+      invokeMock.mockRejectedValueOnce({
+        code: 'VALIDATION_ERROR',
+        message: 'Command input is invalid',
+        context: { operation: 'file_tree_load', field },
+      });
+
+      const error = await new TauriFileTreeService()
+        .load(fileTreeScopeInput('C:/mock/workspace'))
+        .catch((cause) => cause);
+
+      expect(error.code).toBe('VALIDATION_ERROR');
+      expect(error.message).toBe(expectedMessage);
+      // The field-driven label is code-owned; no backend context is carried.
+      expect(error.context).toBeUndefined();
+    }
+  });
+
   it('rejects an oversized save before issuing the command', async () => {
     const service = new TauriWorkspaceDocumentService();
     const oversize = 'a'.repeat(1_048_577);

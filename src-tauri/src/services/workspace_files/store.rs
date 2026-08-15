@@ -31,6 +31,51 @@ const INITIAL_REVISION: i64 = 1;
 const MAX_FILE_TREE_DEPTH: usize = 32;
 const MAX_FILE_TREE_NODES: usize = 10_000;
 
+/// Directory names the scan always skips. These hold generated, vendored, or
+/// tool-owned content — dependency trees, build outputs, caches, VCS and IDE
+/// metadata — that would exhaust the bounded snapshot's node budget on any
+/// real project without being navigable content. Entries under these names
+/// never appear in the tree (see `fill_children`); the bounds stay in force
+/// for everything else.
+const SKIPPED_DIRECTORY_NAMES: &[&str] = &[
+    // Dependency trees.
+    "node_modules",
+    // VCS metadata.
+    ".git",
+    ".hg",
+    ".svn",
+    // Build output and caches.
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    ".next",
+    ".vite",
+    ".turbo",
+    // Interpreted-language runtime state.
+    "__pycache__",
+    ".venv",
+    "venv",
+    // IDE metadata.
+    ".idea",
+    ".vs",
+];
+
+/// True when a directory with this name holds generated/vendored content the
+/// tree never scans (see [`SKIPPED_DIRECTORY_NAMES`]). Only directories are
+/// skipped: a regular file or link with such a name stays visible as a leaf.
+/// Windows names compare case-insensitively, matching [`sibling_key`].
+fn is_skipped_directory(name: &str) -> bool {
+    SKIPPED_DIRECTORY_NAMES.iter().any(|skipped| {
+        if cfg!(windows) {
+            skipped.eq_ignore_ascii_case(name)
+        } else {
+            *skipped == name
+        }
+    })
+}
+
 #[cfg(windows)]
 const PATH_SEPARATOR: char = '\\';
 #[cfg(not(windows))]
@@ -491,8 +536,9 @@ fn build_snapshot(scope: &WorkspaceScope, revision: i64) -> Result<FileTreeSnaps
 /// cannot represent are omitted instead of failing the whole load: names that
 /// are not UTF-8, names that are not canonical for the contract, staging files
 /// from an interrupted save, case-insensitive sibling duplicates on
-/// Windows-style paths, and entries that disappear mid-scan. Links are reported
-/// as leaves and never traversed.
+/// Windows-style paths, generated/vendored directories (see
+/// [`SKIPPED_DIRECTORY_NAMES`]), and entries that disappear mid-scan. Links are
+/// reported as leaves and never traversed.
 fn fill_children(
     scope: &WorkspaceScope,
     parent: &mut FileTreeNode,
@@ -502,7 +548,7 @@ fn fill_children(
 ) -> Result<()> {
     if depth > MAX_FILE_TREE_DEPTH {
         return Err(ServiceError::validation(
-            "path",
+            "depth",
             "workspace tree is deeper than the supported limit",
         )
         .into());
@@ -528,10 +574,16 @@ fn fill_children(
             continue;
         };
 
+        // Generated/vendored directories never enter the tree or consume the
+        // node budget; a regular file or link with such a name stays a leaf.
+        if classify_no_follow(&metadata) == NoFollowKind::Directory && is_skipped_directory(&name) {
+            continue;
+        }
+
         *nodes += 1;
         if *nodes > MAX_FILE_TREE_NODES {
             return Err(ServiceError::validation(
-                "path",
+                "nodeCount",
                 "workspace tree has more entries than the supported limit",
             )
             .into());
@@ -1505,6 +1557,91 @@ mod tests {
             snapshot.root.children[1].parent_path,
             Some(harness.workspace_path.clone())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn load_omits_generated_directories() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        write_file(&harness, "src/main.rs", "fn main() {}")?;
+        // Generated/vendored content must never enter the tree, even when it
+        // exists on disk alongside real project content.
+        for name in [
+            "node_modules",
+            ".git",
+            "target",
+            "dist",
+            "build",
+            ".next",
+            "__pycache__",
+        ] {
+            write_file(&harness, &format!("{name}/generated.txt"), "generated")?;
+        }
+
+        let snapshot = harness.load()?;
+
+        let names: Vec<&str> = snapshot
+            .root
+            .children
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["src"]);
+        Ok(())
+    }
+
+    #[test]
+    fn load_keeps_regular_files_named_like_generated_directories() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        // The skip rule applies to directories only; a regular file with a
+        // skipped name is still user content and stays visible as a leaf.
+        fs::write(
+            std::path::Path::new(&harness.workspace_path).join("dist"),
+            "a file, not a directory",
+        )?;
+
+        let snapshot = harness.load()?;
+
+        assert_eq!(snapshot.root.children.len(), 1);
+        assert_eq!(snapshot.root.children[0].name, "dist");
+        assert_eq!(snapshot.root.children[0].kind, FileTreeNodeKind::File);
+        Ok(())
+    }
+
+    #[test]
+    fn load_rejects_excessive_depth_for_visible_entries() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        // Build a visible directory chain one level past the depth bound.
+        let mut current = std::path::Path::new(&harness.workspace_path).to_path_buf();
+        for index in 0..=super::MAX_FILE_TREE_DEPTH {
+            current = current.join(format!("d{index}"));
+            fs::create_dir(&current)?;
+        }
+        fs::write(current.join("leaf.txt"), "x")?;
+
+        let error = harness
+            .load()
+            .expect_err("a tree deeper than the bound must be rejected");
+
+        assert_validation(error, "depth");
+        Ok(())
+    }
+
+    #[test]
+    fn load_rejects_excessive_entry_counts() -> anyhow::Result<()> {
+        let harness = empty_harness()?;
+        // One more visible file than the node budget: the walk must fail
+        // closed instead of shipping an unbounded snapshot.
+        let root = std::path::Path::new(&harness.workspace_path).to_path_buf();
+        for index in 0..=super::MAX_FILE_TREE_NODES {
+            fs::write(root.join(format!("f{index}.txt")), "x")?;
+        }
+
+        let error = harness
+            .load()
+            .expect_err("a tree over the entry bound must be rejected");
+
+        assert_validation(error, "nodeCount");
         Ok(())
     }
 
