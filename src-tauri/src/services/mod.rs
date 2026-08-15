@@ -37,6 +37,8 @@ pub mod skill_library;
 pub mod stage_workflow;
 pub mod system_tools;
 pub mod terminal_jobs;
+#[cfg(test)]
+mod terminal_system_tools_integration_tests;
 pub mod transcript;
 pub mod tunnel;
 #[cfg(test)]

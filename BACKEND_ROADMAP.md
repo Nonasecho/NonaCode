@@ -927,6 +927,22 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 9.1.1, Task 9.2.1, Task 9.3.1
 **验收**：危险命令/路径/端口拒绝、应用退出清理、资源上限、Mock rollback 和平台差异测试通过。
 **估时**：M (2-4 人日)
+**状态**：已完成（2026-08-18）
+
+**实际交付**：
+
+- **R1 决策（测试为主的收尾门禁，零生产代码改动）**：本任务不改任何生产代码——三个 Phase 9 store（9.1.1/9.2.1/9.3.1）已各自交付单测与 IPC，这里只新增一个跨聚合集成 gate（`services/terminal_system_tools_integration_tests.rs`，8 个测试，真实 migration fixture + 固定时钟，8.4.1 gate 范式）验证它们在统一 policy 下运行：同一 config DB 上 terminal/backgroundJobs（共享 store）+ tunnel + system tools/hooks 各自惰性 seed revision 1、mutation 只 bump 自己的乐观锁 slice、stale revision 失败不影响兄弟 slice、最终 load 全链一致。
+- **R1 场景覆盖**：权限默认值（6 条 system tool 权限 workspace.inspect=allow-always/filesystem.read=ask/filesystem.write=deny/terminal.exec=ask/network.request=deny/mcp.call=ask + 4 条 hook 开关默认值）；危险命令/路径拒绝（terminal submit-input 与 background job start 的多行/未 trim/空白命令拒绝，三个 workspace-scoped 聚合的相对路径 field=path 与空路径 field=workspacePath 拒绝）；端口拒绝（tunnel localPort 0/65536 拒绝、1/65535 接受、同 workspace active 冲突拒绝且不 bump revision、异 workspace 独立创建、stop 后可替换重建）；应用退出清理（drop stores 后 reopen 恢复到精确 revision/state，SQL 计数证明每聚合恰好一行且无瞬态，`reset` 幂等，store API 从不注册 OS child/listener 句柄——drop+reopen 无需任何清理即证明）；资源上限（sessions ≤12 第 13 个拒绝且 close 后恢复、jobs ≤50 第 51 个拒绝、session output 500 行 cap 溢出 append 拒绝且 revision 不前进、job log 超限状态 fail-closed——直接 SQL 注入 501 行日志后 load 拒绝，9.3.1 注入先例）。
+- **R2 policy 一致性**：四个 capability 投影全链如实（terminal/jobs adapter=tauri、execution=simulated、persistence=config、hostExecution=disabled、scope=workspace；tunnel exposure=simulated、hostExecution/networkExposure=disabled；system tools policy=session-only、execution/hostExecution=disabled、scope=application；hooks configuration=simulated、execution=disabled、registration=disabled）；enforcement `evaluate_process`/`evaluate_network` 对任意 stage preference（worktree/readonly × auto/explicit/none）恒 deny，核对不新增执行面。
+- **R3 Mock rollback 核对/补齐**：`createAppServices.test.ts` 五槽逐键路由（terminalOnly/backgroundJobsOnly/tunnelOnly/systemToolSettingsOnly/hooksOnly，各带兄弟槽仍 Mock 的断言）与 rollback 分组内五槽回退断言已存在；补齐 browser fallback 测试缺失的 `tunnel` 实例断言（terminal/backgroundJobs/tunnel/systemToolSettings/hooks 五槽齐备）。
+- **R4 平台差异**：`workspace_path_key` 平台归一确定性断言（Windows 大小写/分隔符/尾分隔符/`\\?\` 前缀共享同一 key、非 Windows 尾分隔符裁剪）；跨拼写访问同一持久化行（terminal/jobs/tunnel 三聚合各自验证，快照回显调用方拼写）；terminal 与 tunnel 两个 store 对同一 fixture workspace 惰性 seed 同一 rich fixture（2 个 session / active tunnel，拼写变体也命中同一行）；命令校验平台无关（多行命令在任何平台同样拒绝）。
+- **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.4.1 标记完成 + "下一步" → Task 10.1.1。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- 集成 gate 覆盖 store 层跨聚合语义；真实进程/网络执行不在范围（terminal/tunnel/hook gates 保持 `enabled: false`，真实执行承接 Phase 10 release gate，与 9.1.1/9.2.1/9.3.1 同一边界）。
+- 快照回显调用方提供的 workspace 路径、存储键经 `workspace_path_key` 归一——平台差异与 4.2.1/6.2.1/9.1.1/9.2.1 相同，本任务只以确定性断言锁定该语义。
 
 ## Phase 10: App Integration And Release
 
@@ -1067,4 +1083,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 9.3.1（Phase 0-9 的 System Tool Settings And Hooks Vertical Slice）已完成。下一个实施任务是 **Task 9.4.1 Terminal And System Tools Integration Gate**（Phase 9 Terminal And System Tools）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 9.4.1（Phase 0-9 的 Terminal And System Tools Integration Gate）已完成。下一个实施任务是 **Task 10.1.1 App Settings Vertical Slice**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

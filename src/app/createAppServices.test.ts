@@ -742,6 +742,7 @@ describe('createAppServices', () => {
     expect(services.cronTasks).toBeInstanceOf(MockCronTaskService);
     expect(services.terminal).toBeInstanceOf(MockTerminalJobsService);
     expect(services.backgroundJobs).toBeInstanceOf(MockTerminalJobsService);
+    expect(services.tunnel).toBeInstanceOf(MockTunnelService);
     expect(services.systemToolSettings).toBeInstanceOf(MockSystemToolSettingsService);
     expect(services.hooks).toBeInstanceOf(MockHookService);
     expect(services.platform).toBeInstanceOf(MockPlatformPort);
