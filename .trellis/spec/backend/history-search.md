@@ -158,7 +158,7 @@ struct HistoryMessageSegmentDto {
 
 ## Feature Routing
 
-**Key**: `historySearch` (one of the seven current runtime feature keys)
+**Key**: `historySearch` (one of the 36 current runtime feature keys; single source of truth is `RUNTIME_FEATURE_KEYS` in `src/app/runtimeConfig.ts`)
 
 **Default**: `'tauri'` in Tauri environment, `'mock'` in browser
 

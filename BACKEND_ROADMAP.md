@@ -1031,6 +1031,23 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 1.4.1, Task 2.4.1, Task 3.3.1, Task 4.4.1, Task 5.5.1, Task 6.5.1, Task 7.3.1, Task 8.4.1, Task 9.4.1, Task 10.1.1, Task 10.2.1, Task 10.3.1
 **验收**：每个槽有 owner/status/evidence；Tauri 默认仅启用已通过 gate 的服务；任一服务可独立回退；Mock 不被提前删除。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **R1 parity matrix（40 槽逐槽审计落盘）**：`.trellis/tasks/08-15-contract-parity-switch/design.md` 的 40 行矩阵（owner/status/evidence：真实实现、Mock 语义、契约方法覆盖、已知差异），审计方法基于 `verify_contracts.mjs` 生成的 `contract-methods.md` + 服务矩阵 + domain capability 常量 + spec 已知差异；40 槽结论：36 键 IPC complete、`capability` Retained（固定 Mock）、`platform` Retained platform adapter、`chatToolApproval` IPC partial（跟随 `chatStreaming` 键）。契约方法覆盖逐槽核对（health 1/1、workspace 5/5、chatTurnQueue 8/8、mcpServer 11/11、skillLibrary 9/9、memoryOrganizer 10/10、cronTasks 7/7、terminal 7/7、appUpdates 3/3 等全部全量或如实标注 partial）。
+- **R2 默认数据源切换核对**：36 个 feature 键 + `platform` 默认跟随 `effectiveSource`（desktop=Tauri、browser=Mock），`capability` 固定 Mock、`platform` Retained adapter、`chatToolApproval`/`gitReview` 分别跟随 `chatStreaming`/`scm`（按现状）；runtimeConfig 默认值、createAppServices 路由、security policy（36 键 `runtimeFeatureKeys` + `compositionImports` 已在册）与 composition tests 核对一致；**无需代码改动**（审计结论：无槽需要 parity 前保持 mock-by-default）。
+- **R3 逐键回退断言全覆盖**：`createAppServices.test.ts` 补齐 `chatComposer`/`chatTurnQueue`/`chatStreaming`（含 `chatToolApproval`）/`chatContext`/`fileTree`/`workspaceDocument`/`scm`（含 `gitReview`）/`memoryBrowser`/`memoryMutation`/`memoryOrganizer` 10 键的单键 Mock 回退（其余 Tauri）与单键 Tauri 路由（其余 Mock）断言，新增 `mockFeatures`/`tauriFeatures` 全量 features helper；至此 36 键 + `platform` 逐键路由/回退全覆盖（共享键跟随断言一并补齐）。
+- **R4 known differences 成文**：design.md §3 按语义/capabilities/seed/错误码四类记录（historySearch/memoryBrowser 匹配与排序差异、chatStreaming 真实网络 vs 脚本、chatComposer workingDirectories/attachmentCandidates、terminal/tunnel/mcp 确定性模拟边界、skillLibrary stageBinding、clawHub 真实库初始 not-installed、appUpdates 版本 fixture、统一 `AppError` 码等）；Mock 全部保留不删。
+- **R5 文档与矩阵**：BACKEND_ROADMAP Task 10.4.1 标记完成、"下一步" → Task 10.5.1；§8 下一步更新；服务矩阵无需微调（`chatToolApproval` 保持 IPC partial、`capability` 保持 Retained）；design.md / implement.md 补齐；`feature-routing.md` 默认策略句更新为 36 键。
+- **门禁**：`pnpm tsc`/`vitest`（composition 28 个测试）/`pnpm build`（含 check:hardcoding + check:security）+ `cargo fmt`/`clippy -D warnings`/`cargo test` + `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- parity matrix 是审计文档，源代码仍是唯一真源；后续任一契约/路由/命令变更需在同一任务重跑两个验证器并更新矩阵。
+- `chatToolApproval` 完整 tool gate（streaming 循环内 oneshot await + decide resolve）仍留待后续；当前 `getScopeState`/`followScope`/`decideToolCall` 返回合理空状态（matrix 保持 IPC partial）。
+- `gitReview` 随 `scm` 键、`chatToolApproval` 随 `chatStreaming` 键路由（共享 feature 键，无独立键）；回退/切换共享键会同时切换两个槽。
+- 真实进程/网络/签名/安装等执行面仍未开放（terminal/tunnel/mcp/appUpdates 的 simulated/disabled 边界），承接 Task 10.5.1 release gate。
 
 ### Task 10.5.1: Release, Migration And Recovery Gate
 
@@ -1133,4 +1150,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 10.3.1（Phase 0-10 的 App Settings / App Update Vertical Slices 与 Capability/Platform 归属决策）已完成。下一个实施任务是 **Task 10.4.1 Contract Parity And Default Data Source Switch**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 10.4.1（Phase 0-10 的 App Settings / App Update Vertical Slices、Capability/Platform 归属决策与 Contract Parity / Default Data Source Switch）已完成。下一个实施任务是 **Task 10.5.1 Release, Migration And Recovery Gate**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

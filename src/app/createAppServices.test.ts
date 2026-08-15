@@ -87,6 +87,95 @@ import { createClawHubMutationInput } from '../domain/clawHub';
 import { createMemoryBrowseInput, createMemoryCreateInput, createMemoryReadInput } from '../domain/memory';
 import { createCronTaskCreateInput, type CronTaskDraft } from '../domain/cronTask';
 import { createCronRunHandoffInput, createCronRunInput } from '../domain/cronRun';
+import type { RuntimeConfig } from './runtimeConfig';
+
+/**
+ * Composition-test helpers that build a full 36-key features map so per-key
+ * routing/rollback assertions stay independent of inline literal shape.
+ */
+function mockFeatures(overrides: Partial<RuntimeConfig['features']> = {}): RuntimeConfig['features'] {
+  return {
+    health: 'mock',
+    workspace: 'mock',
+    pipeline: 'mock',
+    conversationCatalog: 'mock',
+    chatTranscript: 'mock',
+    historySearch: 'mock',
+    providerModelSettings: 'mock',
+    agentCatalog: 'mock',
+    delegation: 'mock',
+    skillLibrary: 'mock',
+    memoryBrowser: 'mock',
+    memoryMutation: 'mock',
+    memoryOrganizer: 'mock',
+    cronTasks: 'mock',
+    cronRuns: 'mock',
+    fileTree: 'mock',
+    workspaceDocument: 'mock',
+    scm: 'mock',
+    chatComposer: 'mock',
+    chatTurnQueue: 'mock',
+    chatStreaming: 'mock',
+    chatContext: 'mock',
+    stageWorkflow: 'mock',
+    executionPolicy: 'mock',
+    messageBus: 'mock',
+    mcpHub: 'mock',
+    mcpServer: 'mock',
+    clawHub: 'mock',
+    terminal: 'mock',
+    backgroundJobs: 'mock',
+    tunnel: 'mock',
+    todo: 'mock',
+    appSettings: 'mock',
+    appUpdates: 'mock',
+    systemToolSettings: 'mock',
+    hooks: 'mock',
+    ...overrides,
+  };
+}
+
+function tauriFeatures(overrides: Partial<RuntimeConfig['features']> = {}): RuntimeConfig['features'] {
+  return {
+    health: 'tauri',
+    workspace: 'tauri',
+    pipeline: 'tauri',
+    conversationCatalog: 'tauri',
+    chatTranscript: 'tauri',
+    historySearch: 'tauri',
+    providerModelSettings: 'tauri',
+    agentCatalog: 'tauri',
+    delegation: 'tauri',
+    skillLibrary: 'tauri',
+    memoryBrowser: 'tauri',
+    memoryMutation: 'tauri',
+    memoryOrganizer: 'tauri',
+    cronTasks: 'tauri',
+    cronRuns: 'tauri',
+    fileTree: 'tauri',
+    workspaceDocument: 'tauri',
+    scm: 'tauri',
+    chatComposer: 'tauri',
+    chatTurnQueue: 'tauri',
+    chatStreaming: 'tauri',
+    chatContext: 'tauri',
+    stageWorkflow: 'tauri',
+    executionPolicy: 'tauri',
+    messageBus: 'tauri',
+    mcpHub: 'tauri',
+    mcpServer: 'tauri',
+    clawHub: 'tauri',
+    terminal: 'tauri',
+    backgroundJobs: 'tauri',
+    tunnel: 'tauri',
+    todo: 'tauri',
+    appSettings: 'tauri',
+    appUpdates: 'tauri',
+    systemToolSettings: 'tauri',
+    hooks: 'tauri',
+    ...overrides,
+  };
+}
 
 describe('createAppServices', () => {
   it('should create mock services when dataSource is mock', () => {
@@ -1784,5 +1873,201 @@ describe('createAppServices', () => {
         firstChange.id,
       ))).toEqual(beforeDiff);
     }
+  });
+
+  it('routes chat, workspace-file, memory, and platform sources independently to Tauri while the others stay Mock', () => {
+    vi.stubGlobal('isTauri', true);
+
+    const chatComposerOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ chatComposer: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(chatComposerOnly.chatComposer).toBeInstanceOf(TauriChatComposerService);
+    expect(chatComposerOnly.chatStreaming).toBeInstanceOf(MockChatStreamingService);
+    expect(chatComposerOnly.chatToolApproval).toBe(chatComposerOnly.chatStreaming);
+    expect(chatComposerOnly.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
+    expect(chatComposerOnly.chatContext).toBeInstanceOf(MockChatContextService);
+
+    const chatTurnQueueOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ chatTurnQueue: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(chatTurnQueueOnly.chatTurnQueue).toBeInstanceOf(TauriChatTurnQueueService);
+    expect(chatTurnQueueOnly.chatContext).toBeInstanceOf(MockChatContextService);
+    expect(chatTurnQueueOnly.chatComposer).toBeInstanceOf(MockChatComposerService);
+
+    const chatStreamingOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ chatStreaming: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(chatStreamingOnly.chatStreaming).toBeInstanceOf(TauriChatStreamingService);
+    expect(chatStreamingOnly.chatToolApproval).toBeInstanceOf(TauriChatToolApprovalService);
+    expect(chatStreamingOnly.chatComposer).toBeInstanceOf(MockChatComposerService);
+
+    const chatContextOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ chatContext: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(chatContextOnly.chatContext).toBeInstanceOf(TauriChatContextService);
+    expect(chatContextOnly.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
+    expect(chatContextOnly.chatComposer).toBeInstanceOf(MockChatComposerService);
+
+    const fileTreeOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ fileTree: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(fileTreeOnly.fileTree).toBeInstanceOf(TauriFileTreeService);
+    expect(fileTreeOnly.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
+
+    const workspaceDocumentOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ workspaceDocument: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(workspaceDocumentOnly.workspaceDocument).toBeInstanceOf(TauriWorkspaceDocumentService);
+    expect(workspaceDocumentOnly.fileTree).toBeInstanceOf(MockFileTreeService);
+
+    const scmOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ scm: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(scmOnly.scm).toBeInstanceOf(TauriScmService);
+    expect(scmOnly.gitReview).toBeInstanceOf(TauriGitReviewService);
+    expect(scmOnly.fileTree).toBeInstanceOf(MockFileTreeService);
+
+    const memoryBrowserOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ memoryBrowser: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(memoryBrowserOnly.memoryBrowser).toBeInstanceOf(TauriMemoryBrowserService);
+    expect(memoryBrowserOnly.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
+    expect(memoryBrowserOnly.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
+
+    const memoryMutationOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ memoryMutation: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(memoryMutationOnly.memoryMutation).toBeInstanceOf(TauriMemoryMutationService);
+    expect(memoryMutationOnly.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
+    expect(memoryMutationOnly.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
+
+    const memoryOrganizerOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures({ memoryOrganizer: 'tauri' }),
+      platform: 'mock',
+    });
+    expect(memoryOrganizerOnly.memoryOrganizer).toBeInstanceOf(TauriMemoryOrganizerService);
+    expect(memoryOrganizerOnly.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
+    expect(memoryOrganizerOnly.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
+
+    const platformOnly = createAppServices({
+      dataSource: 'mock',
+      features: mockFeatures(),
+      platform: 'tauri',
+    });
+    expect(platformOnly.platform).toBeInstanceOf(TauriPlatformPort);
+    expect(platformOnly.health).toBeInstanceOf(MockHealthService);
+  });
+
+  it('rolls back each remaining single feature key to Mock while the others stay Tauri', () => {
+    vi.stubGlobal('isTauri', true);
+
+    const chatComposerRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ chatComposer: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(chatComposerRolledBack.chatComposer).toBeInstanceOf(MockChatComposerService);
+    expect(chatComposerRolledBack.chatStreaming).toBeInstanceOf(TauriChatStreamingService);
+    expect(chatComposerRolledBack.chatToolApproval).toBeInstanceOf(TauriChatToolApprovalService);
+    expect(chatComposerRolledBack.chatTurnQueue).toBeInstanceOf(TauriChatTurnQueueService);
+    expect(chatComposerRolledBack.chatContext).toBeInstanceOf(TauriChatContextService);
+
+    const chatTurnQueueRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ chatTurnQueue: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(chatTurnQueueRolledBack.chatTurnQueue).toBeInstanceOf(MockChatTurnQueueService);
+    expect(chatTurnQueueRolledBack.chatContext).toBeInstanceOf(TauriChatContextService);
+    expect(chatTurnQueueRolledBack.chatComposer).toBeInstanceOf(TauriChatComposerService);
+
+    const chatStreamingRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ chatStreaming: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(chatStreamingRolledBack.chatStreaming).toBeInstanceOf(MockChatStreamingService);
+    expect(chatStreamingRolledBack.chatToolApproval).toBe(chatStreamingRolledBack.chatStreaming);
+    expect(chatStreamingRolledBack.chatComposer).toBeInstanceOf(TauriChatComposerService);
+
+    const chatContextRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ chatContext: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(chatContextRolledBack.chatContext).toBeInstanceOf(MockChatContextService);
+    expect(chatContextRolledBack.chatTurnQueue).toBeInstanceOf(TauriChatTurnQueueService);
+    expect(chatContextRolledBack.chatComposer).toBeInstanceOf(TauriChatComposerService);
+
+    const fileTreeRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ fileTree: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(fileTreeRolledBack.fileTree).toBeInstanceOf(MockFileTreeService);
+    expect(fileTreeRolledBack.workspaceDocument).toBeInstanceOf(TauriWorkspaceDocumentService);
+
+    const workspaceDocumentRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ workspaceDocument: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(workspaceDocumentRolledBack.workspaceDocument).toBeInstanceOf(MockWorkspaceDocumentService);
+    expect(workspaceDocumentRolledBack.fileTree).toBeInstanceOf(TauriFileTreeService);
+
+    const scmRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ scm: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(scmRolledBack.scm).toBeInstanceOf(MockScmService);
+    expect(scmRolledBack.gitReview).toBeInstanceOf(MockGitReviewService);
+    expect(scmRolledBack.fileTree).toBeInstanceOf(TauriFileTreeService);
+
+    const memoryBrowserRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ memoryBrowser: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(memoryBrowserRolledBack.memoryBrowser).toBeInstanceOf(MockMemoryBrowserService);
+    expect(memoryBrowserRolledBack.memoryMutation).toBeInstanceOf(TauriMemoryMutationService);
+    expect(memoryBrowserRolledBack.memoryOrganizer).toBeInstanceOf(TauriMemoryOrganizerService);
+
+    const memoryMutationRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ memoryMutation: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(memoryMutationRolledBack.memoryMutation).toBeInstanceOf(MockMemoryMutationService);
+    expect(memoryMutationRolledBack.memoryBrowser).toBeInstanceOf(TauriMemoryBrowserService);
+    expect(memoryMutationRolledBack.memoryOrganizer).toBeInstanceOf(TauriMemoryOrganizerService);
+
+    const memoryOrganizerRolledBack = createAppServices({
+      dataSource: 'tauri',
+      features: tauriFeatures({ memoryOrganizer: 'mock' }),
+      platform: 'tauri',
+    });
+    expect(memoryOrganizerRolledBack.memoryOrganizer).toBeInstanceOf(MockMemoryOrganizerService);
+    expect(memoryOrganizerRolledBack.memoryBrowser).toBeInstanceOf(TauriMemoryBrowserService);
+    expect(memoryOrganizerRolledBack.memoryMutation).toBeInstanceOf(TauriMemoryMutationService);
   });
 });
