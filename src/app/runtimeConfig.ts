@@ -60,6 +60,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'chatStreaming',
   'chatContext',
   'appSettings',
+  'appUpdates',
   'systemToolSettings',
   'hooks',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
@@ -111,6 +112,7 @@ export interface RuntimeConfig {
     chatStreaming: DataSource;
     chatContext: DataSource;
     appSettings: DataSource;
+    appUpdates: DataSource;
     systemToolSettings: DataSource;
     hooks: DataSource;
   };
@@ -215,6 +217,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       chatStreaming: featureSource('chatStreaming'),
       chatContext: featureSource('chatContext'),
       appSettings: featureSource('appSettings'),
+      appUpdates: featureSource('appUpdates'),
       systemToolSettings: featureSource('systemToolSettings'),
       hooks: featureSource('hooks'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,

@@ -109,6 +109,7 @@ import { TauriCronRunService } from '../services/TauriCronRunService';
 import { MockAppSettingsService } from '../services/MockAppSettingsService';
 import { TauriAppSettingsService } from '../services/TauriAppSettingsService';
 import { MockAppUpdateService } from '../services/MockAppUpdateService';
+import { TauriAppUpdateService } from '../services/TauriAppUpdateService';
 import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
 import { TauriSystemToolSettingsService } from '../services/TauriSystemToolSettingsService';
 import { MockHookService } from '../services/MockHookService';
@@ -366,18 +367,16 @@ export function createAppServices(
       chatComposerService,
     )
     : new TauriCronRunService();
-  // App Settings 独立路由（Task 10.1.1）：desktop 默认 Tauri（config DB
-  // application-scoped 单例持久化 + revision 乐观锁）、浏览器回退 Mock、单键
-  // 回退 Mock。App Updates（appUpdates 槽）仍固定 Mock，10.2.1 落地真实路由；
-  // Mock 侧两槽共享同一 MockAppSettingsStore，Tauri 侧 Rust store 已预留
-  // updates JSON 块（同一共享 store 结构）。
+  // App Settings 与 App Updates 独立路由（Task 10.1.1/10.2.1）：desktop 默认
+  // Tauri（config DB application-scoped 单例持久化 + 独立 revision 乐观锁）、
+  // 浏览器回退 Mock、单键回退 Mock。Mock 侧两槽共享同一 MockAppSettingsStore，
+  // Tauri 侧两个 adapter 共享同一 Rust store（updates JSON 块）。
   const appSettingsService: AppSettingsService = isMock(config.features.appSettings)
     ? new MockAppSettingsService(runtime, appSettingsStore)
     : new TauriAppSettingsService();
-  const appUpdateService: AppUpdateService = new MockAppUpdateService(
-    runtime,
-    appSettingsStore,
-  );
+  const appUpdateService: AppUpdateService = isMock(config.features.appUpdates)
+    ? new MockAppUpdateService(runtime, appSettingsStore)
+    : new TauriAppUpdateService();
   // System tool settings 与 Hooks 共享同一 application-scoped 聚合（roadmap：
   // 共享一个 Mock store 的契约共享一个真实 aggregate/store），Mock 侧两槽共享
   // 同一 MockSystemToolsStore，Tauri 侧两个 adapter 共享同一 Rust store。

@@ -1,0 +1,14 @@
+# 实施计划：Task 10.2.1 App Update Platform Integration
+
+## Steps
+
+- [x] 1. 冻结契约方法 + 验收示例（`src/contracts/AppUpdateService.ts`：`loadUpdate`/`checkForUpdates`/`downloadUpdate`；domain `src/domain/appSettings.ts` AppUpdate 类型完整阅读：状态 up-to-date/available/ready、check/download 语义、expectedRevision 乐观锁、release/checkedAt/downloadedAt/progress、UTF-16 bounds、`compareAppVersions`）。
+- [x] 2. R1 决策记录：custom Rust IPC + config DB 确定性模拟，不用 `tauri-plugin-updater`（无 install contract、无网络/签名/安装面、security gate 默认拒绝新增 Tauri 依赖）；写入 design.md 与 Roadmap。
+- [x] 3. Rust store（`services/app_settings/store.rs`）：`AppUpdateCapabilitiesDto` 扩宽（adapter/persistence/check/download）、`AppUpdateCommandInputDto`、`AppUpdateSnapshotDto`（camelCase）；`AppUpdatesState` 去掉 capabilities 字段（代码自有常量投影，10.1.1 旧行 serde 忽略多余字段）；`load_update`/`check_for_updates`/`download_update` 三个 store 方法 + `ensure_updates_state`/`assert_update_revision`/`apply_update_check`/`apply_update_download`/`validate_app_update_command`/`compare_app_versions`/`is_canonical_iso_timestamp`/`app_update_capabilities`/`project_updates_snapshot`；`validate_app_updates_state` 全量 domain 镜像（status/release 对应、版本顺序、progress、canonical ISO、UTF-16 bounds）+ `validate_app_update_release`；单测覆盖 load seed、check/download 状态机与独立 revision、up-to-date/ready 转移、stale/非法/不可下载原子拒绝、重启恢复 + reset 幂等、10.1.1 旧行向前兼容、wire camelCase、bounds/timestamp、版本比较 parity。
+- [x] 4. `commands/app_settings.rs`（`app_update_load`/`check_for_updates`/`download_update`）+ `lib.rs` `generate_handler!` 注册（152 → 155）。
+- [x] 5. TS wire DTO（`ipc/appSettings.ts` AppUpdate 部分）+ `appUpdateMapper.ts`（`unknown` 边界、精确 4 键 capabilities 双变体、nullable release）+ mapper tests（valid/detached、malformed scalar/enum/capability/nullable/nested、domain 违例）。
+- [x] 6. `TauriAppUpdateService`（closed DTO 投影 + `AppError.fromUnknown`）+ transport tests（命令名/参数、mapper 输出非 raw DTO、secret/sourceText 不跨 IPC、structured/legacy/mapper 失败归一）。
+- [x] 7. feature key `appUpdates`：`runtimeConfig.ts`（RUNTIME_FEATURE_KEYS + features 类型 + 默认构造）、`createAppServices.ts` 逐键路由（Mock fallback 保留）、`security-capability-policy.json`（feature key + `TauriAppUpdateService` import）、security gate fixture 同步；`runtimeConfig.test.ts`/`createAppServices.test.ts`（desktop 全 Tauri、浏览器回退、逐键路由 appUpdatesOnly、单键 rollback appUpdatesRolledBack、appSettings/appUpdates 独立回退）+ App.test/AppShell.test 补键。
+- [x] 8. `AppSettingsView.tsx` capability 驱动文案（adapter=tauri 时状态标签/描述/下载按钮/标题/回退段不带 "Mock"，照 9.1.1/9.3.1 模式）+ view tests（Mock 与 Tauri 两态）；`useAppSettingsState.ts` feedback/fallback 中性化（"更新检查已完成"/"无法下载更新"）+ 测试同步。
+- [x] 9. 文档：`BACKEND_ROADMAP.md`（10.2.1 完成 + 实际交付 + 已知限制、矩阵 appUpdates → IPC complete、下一步 → 10.3.1、命令数 155）、design.md/implement.md 补齐；config 版本保持 21（无 schema 变更）。
+- [x] 10. 全量门禁：`cargo fmt`/`clippy -D warnings`/`cargo test`、`pnpm tsc`/`vitest`/`pnpm build`（含 check:security）、`node .trellis/scripts/verify_contracts.mjs`、`node .trellis/scripts/verify_backend_roadmap.mjs`、`git diff --check`。

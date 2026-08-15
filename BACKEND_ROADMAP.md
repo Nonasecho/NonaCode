@@ -980,6 +980,23 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 0.4.1, Task 10.1.1
 **验收**：版本比较、channel/settings、下载状态、签名失败、无 install contract 的边界和发布恢复说明清晰。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-19）
+
+**实际交付**：
+
+- **R1 决策记录（custom Rust IPC，不用 Tauri updater plugin）**：`appUpdates` 槽选择 custom Rust IPC + config DB 持久化的确定性模拟，而非 `tauri-plugin-updater`。理由：契约只有 load/check/download、无 install contract；updater plugin 需要真实发布端点/签名公钥/网络下载与签名校验（新增 `tauri-plugin-updater` 依赖与网络/签名/安装面，超出本任务边界且违背 security gate 默认拒绝）；Tauri 桌面模拟不需要任何宿主能力。check/download 是确定性状态机（与 Mock 逐一致），签名/完整性校验面不存在（无真实下载，capabilities 如实投影 check/download=simulated）。
+- **R2 状态机与 domain 逐一致**：Rust store 直接复用 10.1.1 的 updates 块（migration 021 单例行，独立 revision 乐观锁），`load_update`/`check_for_updates`/`download_update` 三个 store 方法逐字段镜像 `MockAppSettingsStore.readUpdate/checkForUpdates/downloadUpdate`：check bump revision +1 并盖章 checkedAt（ready 保持 progress 100；current >= latest → up-to-date 无 release；否则 available）；download 要求 available+release → ready（progress 100 + downloadedAt）；stale revision → `ServiceError::Validation` field=expectedRevision；结果快照全量 domain 校验（status/release 对应、版本顺序、UTF-16 bounds 32/120/1000/32、canonical ISO 时间戳）后才单事务提交。capabilities 是代码自有常量投影（adapter=tauri、persistence=config、check/download=simulated），持久化块不再携带 capabilities 字段（settings 块同款设计，10.1.1 旧行 serde 忽略多余字段，向前兼容）。
+- **R3 版本比较/状态推进/失败语义**：`compare_app_versions` Rust 镜像 TS `compareAppVersions`（按 '.' 分段、取每段前导数字、缺段补 0）；download 非 available → typed Validation；stale/非法输入原子拒绝不 bump revision；reopen 恢复与 reset 幂等有测试。无签名/完整性校验路径（无真实下载、无网络）；失败语义即 typed Validation + `CommandError::from_anyhow` 归一。
+- **R4 无 install contract 边界**：契约只有 load/check/download，未新增 install/restart 命令；`ready` 状态表示确定性发布记录已准备，UI 文案明确"不会自动安装或重启应用"；发布恢复说明（文档）：从 `available` 重新 check 或从 `ready` 保持，或 reset 回 seed（10.1.1 `reset` 语义）。
+- **R5 命令/路由/capabilities**：`app_update_load`/`check_for_updates`/`download_update` 3 个命令注册进 `generate_handler!`（155 个）；camelCase 响应 DTO + `unknown` 边界 mapper（`mapAppUpdateSnapshotIpc`：精确 4 键 capabilities 双变体 + 全字段 runtime 校验）；`TauriAppUpdateService`（closed DTO 投影，`secret`/`sourceText` 不跨 IPC，`AppError.fromUnknown` 归一）；feature key `appUpdates` 独立路由（desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock，createAppServices.test.ts 的 desktop/browser/逐键路由/rollback 全断言，appSettings 与 appUpdates 可独立回退）；Mock fallback 保留；capabilities 域扩宽（adapter/persistence 双变体，check/download 固定 simulated，照 9.1.1 模式）；security policy 新增 `appUpdates` feature key 与 `TauriAppUpdateService` composition import（`pnpm check:security` 全绿）。
+- **R6 文档与矩阵**：BACKEND_ROADMAP 10.2.1 标记完成、矩阵 `appUpdates` → IPC complete、"下一步" → Task 10.3.1；design.md / implement.md 补齐；config DB 版本不变（21，复用 021 单例行，无 schema 变更）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- check/download 是确定性模拟：无网络发布端点、无真实下载、无签名/完整性校验（无真实包体），capabilities 如实投影 check/download=simulated；真实 updater 集成（含签名公钥、发布源、install contract）不在契约内，承接 10.5.1 release gate 决策。
+- `currentVersion`/`latestVersion`/release 数据仍为确定性 fixture（0.1.0/0.2.0），未接 cargo 包版本或真实发布源；10.5.1 发布门禁可接真实元数据。
+- 单例 updates 块无 workspace 参数（契约如此）；与 10.1.1 共享同一 config DB 行，settings mutation 保留 updates 块不变。
 
 ### Task 10.3.1: Capability And Platform Ownership Decision
 
@@ -1051,7 +1068,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `cronTasks` | `CronTaskService` | IPC complete | config DB catalog（双乐观锁 + croner UTC 排期）；保留独立 Mock fallback | Task 7.1.1 |
 | `cronRuns` | `CronRunService` | IPC complete | config DB run history（双乐观锁 + 模拟执行 + attempt/retryOf 链 + 重启恢复）+ Prompt handoff 跨服务协调（conversation/chat composer + 幂等重放 + 补偿语义）；保留独立 Mock fallback | Tasks 7.2.1, 7.2.2 |
 | `appSettings` | `AppSettingsService` | IPC complete | config DB application-scoped singleton（revision 乐观锁 + theme/effectiveTheme/language/general/about + 惰性 seed fixture + 预留 updates 块）；保留独立 Mock fallback | Task 10.1.1 |
-| `appUpdates` | `AppUpdateService` | Mock-only / platform candidate | shared app settings store（Rust store 已预留 updates 块，10.2.1 复用） | Task 10.2.1 |
+| `appUpdates` | `AppUpdateService` | IPC complete | shared app settings store（config DB 单例行 updates 块，独立 revision 乐观锁 + 确定性模拟 check/download，无网络/签名/install）；保留独立 Mock fallback | Task 10.2.1 |
 | `systemToolSettings` | `SystemToolSettingsService` | IPC complete | config DB application-scoped singleton（独立 revision 乐观锁 + 6 条权限目录 + 惰性 seed fixture；只记录配置，不执行工具，execution/hostExecution disabled）；保留独立 Mock fallback | Task 9.3.1 |
 | `hooks` | `HookService` | IPC complete | config DB application-scoped singleton（独立 revision 乐观锁 + 4 条 enablement 目录 + 惰性 seed fixture；只记录开关，不注册/运行 Hook，registration disabled）；保留独立 Mock fallback | Task 9.3.1 |
 | `platform` | `PlatformPort` | Retained platform adapter | Tauri dialog plugin + confirm | Task 10.3.1 |
@@ -1100,4 +1117,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 10.1.1（Phase 0-10 的 App Settings Vertical Slice）已完成。下一个实施任务是 **Task 10.2.1 App Update Platform Integration**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 10.2.1（Phase 0-10 的 App Settings / App Update Vertical Slices）已完成。下一个实施任务是 **Task 10.3.1 Capability And Platform Ownership Decision**（Phase 10 App Integration And Release）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。

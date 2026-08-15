@@ -258,7 +258,7 @@ export function useAppSettingsState(
         return false;
       }
       commitUpdateSnapshot(next);
-      setFeedback(action === 'check' ? 'Mock 更新检查已完成' : 'Mock 更新已下载');
+      setFeedback(action === 'check' ? '更新检查已完成' : '更新已下载');
       return true;
     } catch (cause) {
       if (updateActionTokenRef.current === token
@@ -270,7 +270,7 @@ export function useAppSettingsState(
         setUpdateRetryAvailable(retry !== null);
         setUpdateActionError(displayError(
           cause,
-          action === 'check' ? '无法检查 Mock 更新' : '无法下载 Mock 更新',
+          action === 'check' ? '无法检查更新' : '无法下载更新',
         ));
       }
       return false;

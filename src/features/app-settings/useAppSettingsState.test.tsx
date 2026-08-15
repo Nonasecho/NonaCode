@@ -170,7 +170,7 @@ describe('useAppSettingsState', () => {
     await act(async () => {
       expect(await result.current.downloadUpdate()).toBe(false);
     });
-    expect(result.current.updateActionError).toBe('无法下载 Mock 更新');
+    expect(result.current.updateActionError).toBe('无法下载更新');
     expect(result.current.updateRetryAvailable).toBe(true);
 
     services.runtime.clearError('appUpdate.download');

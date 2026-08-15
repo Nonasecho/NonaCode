@@ -10,6 +10,7 @@ import {
   appUpdateSnapshotValidationError,
   appUpdateStatusDescription,
   appUpdateStatusLabel,
+  appUpdateTauriCapabilities,
   cloneAppSettingsSnapshot,
   cloneAppUpdateSnapshot,
   compareAppVersions,
@@ -148,6 +149,43 @@ describe('app settings domain', () => {
     })).toContain('进度');
     expect(appUpdateCommandInputValidationError({ expectedRevision: 1 })).toBeNull();
     expect(appUpdateCommandInputValidationError({ expectedRevision: -1 })).toContain('输入');
+  });
+
+  it('accepts both Mock and Tauri update capability variants and rejects unknown keys', () => {
+    const fixture = createAppUpdateFixture();
+    expect(APP_UPDATE_CAPABILITIES).toMatchObject({
+      adapter: 'mock-scenario',
+      persistence: 'session-only',
+      check: 'simulated',
+      download: 'simulated',
+    });
+    expect(appUpdateTauriCapabilities).toMatchObject({
+      adapter: 'tauri',
+      persistence: 'config',
+      check: 'simulated',
+      download: 'simulated',
+    });
+    expect(appUpdateSnapshotValidationError({
+      ...fixture,
+      capabilities: { ...appUpdateTauriCapabilities },
+    })).toBeNull();
+    expect(appUpdateSnapshotValidationError({
+      ...fixture,
+      capabilities: { ...appUpdateTauriCapabilities, extra: 'unknown' },
+    })).toContain('能力');
+    expect(appUpdateSnapshotValidationError({
+      ...fixture,
+      capabilities: { ...APP_UPDATE_CAPABILITIES, check: 'native' },
+    })).toContain('能力');
+  });
+
+  it('switches update status copy by adapter', () => {
+    expect(appUpdateStatusLabel('available', 'mock-scenario')).toBe('发现 Mock 更新');
+    expect(appUpdateStatusLabel('available', 'tauri')).toBe('发现新版本');
+    expect(appUpdateStatusLabel('up-to-date', 'tauri')).toBe('已是最新版本');
+    expect(appUpdateStatusLabel('ready', 'tauri')).toBe('更新已准备好');
+    expect(appUpdateStatusDescription('ready', 'tauri')).not.toContain('Mock');
+    expect(appUpdateStatusDescription('available', 'tauri')).toBe('可下载一个确定性的发布包，不会连接网络。');
   });
 
   it('resolves themes and compares bounded dotted versions deterministically', () => {

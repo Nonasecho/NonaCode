@@ -18,10 +18,11 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "appSettings", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "hooks", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "systemToolSettings", "terminal", "todo", "tunnel", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "appSettings", "appUpdates", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "hooks", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "systemToolSettings", "terminal", "todo", "tunnel", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriAppSettingsService",
+      "TauriAppUpdateService",
       "TauriBackgroundJobService",
       "TauriChatTranscriptService",
       "TauriChatComposerService",

@@ -33,6 +33,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
   const busy = state.settingsMutationPending || state.settingsLoading;
   const updateBusy = state.updateLoading || state.updatePendingAction !== null;
   const persistedSettings = settings?.capabilities.persistence === 'config';
+  const persistedUpdate = update?.capabilities.adapter === 'tauri';
 
   return (
     <section
@@ -49,7 +50,9 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
             应用设置
           </div>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            主题、语言、通用偏好、版本信息与确定性 Mock 更新
+            {persistedUpdate
+              ? '主题、语言、通用偏好、版本信息与确定性更新状态'
+              : '主题、语言、通用偏好、版本信息与确定性 Mock 更新'}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -224,7 +227,9 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   id="app-update-heading"
                   icon={Download}
                   title="应用更新"
-                  description="检查与下载均为确定性 Mock；不会联网、安装或重启。"
+                  description={persistedUpdate
+                    ? '检查与下载为 config DB 中的确定性流程；不会联网、安装或重启。'
+                    : '检查与下载均为确定性 Mock；不会联网、安装或重启。'}
                 />
                 <button
                   type="button"
@@ -241,7 +246,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               {state.updateLoading && !update ? (
                 <div className="mt-3">
                   <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">
-                    正在读取 Mock 更新状态
+                    正在读取更新状态
                   </StatusRow>
                 </div>
               ) : null}
@@ -262,14 +267,14 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className={updateStatusClass(update.status)}>
                       {update.status === 'ready' ? <CheckCircle2 size={12} /> : <Download size={12} />}
-                      {appUpdateStatusLabel(update.status)}
+                      {appUpdateStatusLabel(update.status, update.capabilities.adapter)}
                     </span>
                     <span className="break-all text-[10px] text-slate-500">
                       当前 {update.currentVersion} · 最新 {update.latestVersion} · revision {update.revision}
                     </span>
                   </div>
                   <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">
-                    {appUpdateStatusDescription(update.status)}
+                    {appUpdateStatusDescription(update.status, update.capabilities.adapter)}
                   </p>
 
                   {update.release ? (
@@ -313,7 +318,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                         {state.updatePendingAction === 'download'
                           ? <LoaderCircle size={13} className="animate-spin" />
                           : <Download size={13} />}
-                        下载 Mock 更新
+                        {persistedUpdate ? '下载更新' : '下载 Mock 更新'}
                       </button>
                     ) : null}
                     {update.checkedAt ? (
@@ -354,12 +359,14 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               id="app-update-fallback-heading"
               icon={Download}
               title="应用更新"
-              description="更新状态独立于应用设置读取；所有操作仍为 session-only Mock。"
+              description={persistedUpdate
+                ? '更新状态独立于应用设置读取；状态已持久化到应用配置。'
+                : '更新状态独立于应用设置读取；所有操作仍为 session-only Mock。'}
             />
             {state.updateLoading && !update ? (
               <div className="mt-3">
                 <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">
-                  正在读取 Mock 更新状态
+                  正在读取更新状态
                 </StatusRow>
               </div>
             ) : null}
@@ -377,7 +384,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
                 <span className={updateStatusClass(update.status)}>
                   {update.status === 'ready' ? <CheckCircle2 size={12} /> : <Download size={12} />}
-                  {appUpdateStatusLabel(update.status)}
+                  {appUpdateStatusLabel(update.status, update.capabilities.adapter)}
                 </span>
                 <span className="break-all text-[10px] text-slate-500">
                   当前 {update.currentVersion} · 最新 {update.latestVersion} · revision {update.revision}
@@ -399,7 +406,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                     onClick={() => void state.downloadUpdate()}
                   >
                     <Download size={13} />
-                    下载 Mock 更新
+                    {persistedUpdate ? '下载更新' : '下载 Mock 更新'}
                   </button>
                 ) : null}
               </div>

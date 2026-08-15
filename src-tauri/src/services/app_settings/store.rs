@@ -1,17 +1,19 @@
-//! App settings store (Task 10.1.1).
+//! App settings + app updates store (Tasks 10.1.1, 10.2.1).
 //!
 //! Application-scoped singleton aggregate in the config database (migration
 //! 021) with two independent optimistic-lock revisions, mirroring the shared
 //! Mock store (src/mocks/MockAppSettingsStore.ts) and the TypeScript domain
 //! (src/domain/appSettings.ts): a persisted settings snapshot (revision +
-//! theme/effectiveTheme/language/general/about) and a reserved App Updates
-//! snapshot for Task 10.2.1. Each block has its own revision; the contract has
-//! no workspace parameter, so the aggregate is a singleton (application
-//! scope).
+//! theme/effectiveTheme/language/general/about) and an App Updates snapshot
+//! (revision + deterministic update state). Each block has its own revision;
+//! the contract has no workspace parameter, so the aggregate is a singleton
+//! (application scope).
 //!
-//! The contract methods are `loadSettings`/`mutateSettings` (commands
-//! `app_settings_load`/`mutate_settings`). The five mutation actions mirror the
-//! domain exactly — `set-theme`/`set-language`/
+//! The settings contract methods are `loadSettings`/`mutateSettings` (commands
+//! `app_settings_load`/`mutate_settings`). The update contract methods are
+//! `loadUpdate`/`checkForUpdates`/`downloadUpdate` (commands
+//! `app_update_load`/`check_for_updates`/`download_update`). The five mutation
+//! actions mirror the domain exactly — `set-theme`/`set-language`/
 //! `set-restore-last-session`/`set-desktop-notifications`/
 //! `set-confirm-before-quit` — and every valid mutation bumps the settings
 //! revision by exactly one (the controller asserts `expectedRevision + 1`), so
@@ -23,19 +25,32 @@
 //! theme, general booleans, about channel enum, trimmed UTF-16 bounded text
 //! 80/32/80/80/240, positive revision) before committing in one transaction.
 //!
+//! The update state machine (Task 10.2.1) mirrors the Mock store verbatim:
+//! `check` bumps the update revision by one and stamps `checked_at` (keeping a
+//! `ready` download at progress 100, moving to `up-to-date` when the current
+//! version is not lower than the latest, otherwise staying `available`);
+//! `download` requires `available` with a release and transitions to `ready`
+//! (progress 100 + `downloaded_at`). Stale revisions are Validation. There is
+//! deliberately no install contract: `ready` means the deterministic package
+//! record is prepared; the app never installs or restarts itself.
+//!
 //! Unknown/new fields follow the domain validator semantics (R3): unknown
 //! top-level fields in the persisted JSON blocks are ignored on read (serde
-//! default), matching `appSettingsSnapshotValidationError`, which only checks
-//! the known keys; capabilities are code-owned constants projected at read, so
-//! no unknown capability key can enter the snapshot (fail-closed, matching the
-//! domain's exact-key `sameCapabilities` rule). Mutation DTOs likewise ignore
-//! unknown extra fields while rejecting unknown actions.
+//! default), matching `appSettingsSnapshotValidationError`/`
+//! appUpdateSnapshotValidationError`, which only check the known keys;
+//! capabilities are code-owned constants projected at read, so no unknown
+//! capability key can enter a snapshot (fail-closed, matching the domain's
+//! exact-key rule). Mutation DTOs likewise ignore unknown extra fields while
+//! rejecting unknown actions. The persisted App Updates block does not carry a
+//! capabilities field: like the settings block, capabilities are projected
+//! from code and never persisted (old 10.1.1 rows with a capabilities field
+//! keep parsing because serde ignores unknown fields).
 //!
 //! The store persists configuration records only: it never applies themes,
-//! sends desktop notifications, or touches the host updater. The App Updates
-//! block is reserved (dormant) for Task 10.2.1 — no IPC command exposes it in
-//! this slice, matching the shared Mock store shape where one store owns both
-//! snapshots.
+//! sends desktop notifications, connects to a network updater, downloads a
+//! real package, verifies a package signature, or installs anything. The
+//! check/download operations are a deterministic simulation persisted in the
+//! config DB (same boundary as the Task 9.1.1 terminal/tunnel simulations).
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -51,6 +66,9 @@ const MAX_VERSION_LENGTH: usize = 32;
 const MAX_BUILD_LENGTH: usize = 80;
 const MAX_LICENSE_LENGTH: usize = 80;
 const MAX_BOUNDARY_LENGTH: usize = 240;
+const MAX_RELEASE_NAME_LENGTH: usize = 120;
+const MAX_RELEASE_NOTES_LENGTH: usize = 1000;
+const MAX_RELEASE_SIZE_LABEL_LENGTH: usize = 32;
 
 /// Theme enum (mirrors `AppTheme` in src/domain/appSettings.ts).
 const THEMES: [&str; 3] = ["system", "light", "dark"];
@@ -63,6 +81,9 @@ const LANGUAGES: [&str; 2] = ["zh-CN", "en-US"];
 
 /// Release channel enum (mirrors `AppReleaseChannel`).
 const RELEASE_CHANNELS: [&str; 3] = ["stable", "beta", "dev"];
+
+/// Update status enum (mirrors `AppUpdateStatus`).
+const UPDATE_STATUSES: [&str; 3] = ["available", "up-to-date", "ready"];
 
 /// The five domain mutation actions (mirrors `AppSettingsMutationInput`).
 const SET_THEME: &str = "set-theme";
@@ -129,15 +150,19 @@ pub struct AppSettingsMutationInputDto {
     pub enabled: Option<bool>,
 }
 
-/// Reserved App Updates capabilities (mirrors `APP_UPDATE_CAPABILITIES`).
+/// App Updates capabilities (mirrors `APP_UPDATE_CAPABILITIES`/`
+/// appUpdateTauriCapabilities` in src/domain/appSettings.ts). Projected from
+/// code on the wire; never persisted.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppUpdateCapabilitiesDto {
+    pub adapter: String,
+    pub persistence: String,
     pub check: String,
     pub download: String,
 }
 
-/// Reserved App Update release (mirrors `AppUpdateRelease`).
+/// App Update release (mirrors `AppUpdateRelease`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppUpdateReleaseDto {
@@ -146,6 +171,28 @@ pub struct AppUpdateReleaseDto {
     pub notes: String,
     pub published_at: String,
     pub size_label: String,
+}
+
+/// App Update command input (mirrors `AppUpdateCommandInput`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateCommandInputDto {
+    pub expected_revision: i64,
+}
+
+/// App Update snapshot wire DTO (mirrors `AppUpdateSnapshot`).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateSnapshotDto {
+    pub revision: i64,
+    pub capabilities: AppUpdateCapabilitiesDto,
+    pub current_version: String,
+    pub latest_version: String,
+    pub status: String,
+    pub release: Option<AppUpdateReleaseDto>,
+    pub checked_at: Option<String>,
+    pub downloaded_at: Option<String>,
+    pub progress: i64,
 }
 
 // ===========================================================================
@@ -171,13 +218,15 @@ struct AppSettingsState {
     about: AppAboutInfoDto,
 }
 
-/// Reserved App Updates aggregate for Task 10.2.1: one optimistic-lock
-/// revision plus the deterministic update snapshot. Dormant in this slice.
+/// App Updates aggregate (Task 10.2.1): one optimistic-lock revision plus the
+/// deterministic update state. Capabilities are code-owned constants projected
+/// at read and never persisted (same design as the settings block; an old
+/// 10.1.1 row that persisted a capabilities field keeps parsing because serde
+/// ignores unknown fields).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppUpdatesState {
     revision: i64,
-    capabilities: AppUpdateCapabilitiesDto,
     current_version: String,
     latest_version: String,
     status: String,
@@ -235,6 +284,91 @@ impl AppSettingsStore {
             transaction
                 .commit()
                 .context("commit app settings mutation transaction")?;
+            Ok(snapshot)
+        })
+    }
+
+    /// Loads the App Updates snapshot (Task 10.2.1). Reads the reserved
+    /// updates block; on a fresh database the deterministic seed is persisted
+    /// in the same transaction (mirroring `load_settings`).
+    pub fn load_update(&self, db: &AppDatabase) -> Result<AppUpdateSnapshotDto> {
+        let now = iso_millis_z(&(self.now)());
+        db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start app update load transaction")?;
+            let updates = ensure_updates_state(&transaction, &now)?;
+            let snapshot = project_updates_snapshot(&updates)?;
+            transaction
+                .commit()
+                .context("commit app update load transaction")?;
+            Ok(snapshot)
+        })
+    }
+
+    /// Runs the deterministic update check (Task 10.2.1), mirroring the Mock
+    /// store's `checkForUpdates` exactly: bump the update revision by one,
+    /// stamp `checked_at`, and transition the status (`ready` stays ready at
+    /// progress 100; current >= latest moves to `up-to-date` with no release;
+    /// otherwise `available`). Stale revisions fail atomically.
+    pub fn check_for_updates(
+        &self,
+        db: &AppDatabase,
+        input: AppUpdateCommandInputDto,
+    ) -> Result<AppUpdateSnapshotDto> {
+        validate_app_update_command(&input)?;
+        let now = iso_millis_z(&(self.now)());
+        db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start app update check transaction")?;
+            let updates = ensure_updates_state(&transaction, &now)?;
+            let settings = load_settings_state(&transaction)
+                .context("app settings state missing after app update seed")?
+                .unwrap_or_else(seed_settings_state);
+            assert_update_revision(&updates.revision, input.expected_revision)?;
+            let mut next = updates.clone();
+            next.revision += 1;
+            apply_update_check(&mut next, &now)?;
+            validate_app_updates_state(&next)?;
+            persist_state(&transaction, &settings, &next, &now)?;
+            let snapshot = project_updates_snapshot(&next)?;
+            transaction
+                .commit()
+                .context("commit app update check transaction")?;
+            Ok(snapshot)
+        })
+    }
+
+    /// Downloads the deterministic update (Task 10.2.1), mirroring the Mock
+    /// store's `downloadUpdate` exactly: requires `available` with a release,
+    /// then transitions to `ready` (progress 100 + `downloaded_at`). Stale
+    /// revisions and unavailable downloads fail atomically.
+    pub fn download_update(
+        &self,
+        db: &AppDatabase,
+        input: AppUpdateCommandInputDto,
+    ) -> Result<AppUpdateSnapshotDto> {
+        validate_app_update_command(&input)?;
+        let now = iso_millis_z(&(self.now)());
+        db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start app update download transaction")?;
+            let updates = ensure_updates_state(&transaction, &now)?;
+            let settings = load_settings_state(&transaction)
+                .context("app settings state missing after app update seed")?
+                .unwrap_or_else(seed_settings_state);
+            assert_update_revision(&updates.revision, input.expected_revision)?;
+            let mut next = updates.clone();
+            next.revision += 1;
+            apply_update_download(&mut next, &now)?;
+            validate_app_updates_state(&next)?;
+            persist_state(&transaction, &settings, &next, &now)?;
+            let snapshot = project_updates_snapshot(&next)?;
+            transaction
+                .commit()
+                .context("commit app update download transaction")?;
             Ok(snapshot)
         })
     }
@@ -356,6 +490,119 @@ fn assert_revision(current: &i64, expected: i64) -> Result<()> {
 }
 
 // ===========================================================================
+// App Updates validation and state machine (mirroring src/domain/appSettings.ts
+// and src/mocks/MockAppSettingsStore.ts)
+// ===========================================================================
+
+/// Mirrors `appUpdateCommandInputValidationError`: a positive revision is the
+/// only field.
+fn validate_app_update_command(input: &AppUpdateCommandInputDto) -> Result<()> {
+    if input.expected_revision < 1 {
+        return validation("expectedRevision", "Expected revision must be positive");
+    }
+    Ok(())
+}
+
+/// Mirrors the Mock store's stale-revision check: `expectedRevision` must
+/// equal the current update revision.
+fn assert_update_revision(current: &i64, expected: i64) -> Result<()> {
+    if *current != expected {
+        return validation("expectedRevision", "App update revision is stale");
+    }
+    Ok(())
+}
+
+/// Mirrors `MockAppSettingsStore.checkForUpdates` exactly (the revision bump
+/// happens in the store method): stamp `checked_at`; a `ready` download keeps
+/// progress 100; a current version not lower than the latest moves to
+/// `up-to-date` with no release; otherwise stay `available` at progress 0.
+fn apply_update_check(next: &mut AppUpdatesState, now: &str) -> Result<()> {
+    next.checked_at = Some(now.to_owned());
+    if next.status == "ready" {
+        next.progress = 100;
+    } else if compare_app_versions(&next.current_version, &next.latest_version) >= 0 {
+        next.status = "up-to-date".to_owned();
+        next.release = None;
+        next.progress = 0;
+    } else {
+        next.status = "available".to_owned();
+        if next.release.is_none() {
+            return validation("snapshot", "App update release is missing");
+        }
+        next.progress = 0;
+    }
+    Ok(())
+}
+
+/// Mirrors `MockAppSettingsStore.downloadUpdate` exactly (the revision bump
+/// happens in the store method): requires `available` with a release, then
+/// transitions to `ready` (progress 100 + `downloaded_at`).
+fn apply_update_download(next: &mut AppUpdatesState, now: &str) -> Result<()> {
+    if next.status != "available" || next.release.is_none() {
+        return validation("snapshot", "App update is not downloadable");
+    }
+    next.status = "ready".to_owned();
+    next.progress = 100;
+    next.downloaded_at = Some(now.to_owned());
+    Ok(())
+}
+
+/// Mirrors `compareAppVersions` in src/domain/appSettings.ts: split on '.',
+/// parse each segment's leading digits (missing/non-numeric -> 0), and compare
+/// position by position with absent segments treated as 0.
+fn compare_app_versions(left: &str, right: &str) -> i64 {
+    let left_parts = version_parts(left);
+    let right_parts = version_parts(right);
+    let length = left_parts.len().max(right_parts.len());
+    for index in 0..length {
+        let difference = left_parts.get(index).copied().unwrap_or(0)
+            - right_parts.get(index).copied().unwrap_or(0);
+        if difference != 0 {
+            return difference;
+        }
+    }
+    0
+}
+
+fn version_parts(version: &str) -> Vec<i64> {
+    version
+        .split('.')
+        .map(|part| {
+            let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<i64>().unwrap_or(0)
+        })
+        .collect()
+}
+
+/// Mirrors `isCanonicalIsoTimestamp`: the value must round-trip through
+/// RFC 3339 with millisecond precision and a Z designator, exactly like the
+/// `toISOString()` comparison in the domain validator.
+fn is_canonical_iso_timestamp(value: &str) -> bool {
+    if !value.ends_with('Z') {
+        return false;
+    }
+    match DateTime::parse_from_rfc3339(value) {
+        Ok(parsed) => parsed.to_rfc3339_opts(SecondsFormat::Millis, true) == value,
+        Err(_) => false,
+    }
+}
+
+/// Honest capability projection for the Tauri App Updates route (Task
+/// 10.2.1): the update state is persisted in the config DB (adapter=tauri,
+/// persistence=config), while check/download remain a deterministic
+/// simulation with no network, signature validation, or install (check/
+/// download=simulated). Mirrors `appUpdateTauriCapabilities` in
+/// src/domain/appSettings.ts.
+fn app_update_capabilities() -> AppUpdateCapabilitiesDto {
+    AppUpdateCapabilitiesDto {
+        adapter: "tauri".to_owned(),
+        persistence: "config".to_owned(),
+        check: "simulated".to_owned(),
+        download: "simulated".to_owned(),
+    }
+}
+
+// ===========================================================================
 // Persistence (config DB, migration 021)
 // ===========================================================================
 
@@ -393,9 +640,24 @@ fn load_settings_state(connection: &Connection) -> Result<Option<AppSettingsStat
     Ok(Some(state))
 }
 
-/// Loads the reserved App Updates block, or seeds it when the singleton row
-/// does not exist yet. Mirrors the Mock store, which constructs both snapshots
-/// in its constructor.
+/// Ensures the App Updates block exists: reads the persisted row, or seeds
+/// both blocks (settings + updates) and persists them in one transaction on a
+/// fresh database, mirroring `ensure_settings_state`.
+fn ensure_updates_state(connection: &Transaction<'_>, now: &str) -> Result<AppUpdatesState> {
+    if let Some(updates) = load_updates_state(connection)? {
+        return Ok(updates);
+    }
+    let settings = seed_settings_state();
+    let updates = seed_app_updates_state();
+    validate_app_settings_state(&settings)?;
+    validate_app_updates_state(&updates)?;
+    persist_state(connection, &settings, &updates, now)?;
+    Ok(updates)
+}
+
+/// Loads the App Updates block, or seeds it when the singleton row does not
+/// exist yet (settings mutations preserve the block). Mirrors the Mock store,
+/// which constructs both snapshots in its constructor.
 fn load_or_seed_updates_state(connection: &Transaction<'_>) -> Result<AppUpdatesState> {
     if let Some(updates) = load_updates_state(connection)? {
         return Ok(updates);
@@ -487,16 +749,12 @@ fn seed_settings_state() -> AppSettingsState {
     }
 }
 
-/// Reserved App Updates seed for Task 10.2.1, mirroring
-/// `createAppUpdateFixture` verbatim. Dormant: no command reads it back in
-/// this slice, but the shared row shape reserves the slot.
+/// App Updates seed, mirroring `createAppUpdateFixture` in
+/// src/mocks/fixtures/appSettingsFixtures.ts (deterministic state fields; the
+/// snapshot's capabilities are projected from code and never persisted).
 fn seed_app_updates_state() -> AppUpdatesState {
     AppUpdatesState {
         revision: 1,
-        capabilities: AppUpdateCapabilitiesDto {
-            check: "simulated".to_owned(),
-            download: "simulated".to_owned(),
-        },
         current_version: "0.1.0".to_owned(),
         latest_version: "0.2.0".to_owned(),
         status: "available".to_owned(),
@@ -552,9 +810,99 @@ fn validate_app_about(about: &AppAboutInfoDto) -> Result<()> {
     Ok(())
 }
 
+/// Mirrors `appUpdateSnapshotValidationError` for the persisted updates
+/// block: positive revision, bounded trimmed current/latest versions (UTF-16),
+/// status enum, canonical ISO timestamps, integer progress 0..100, status/
+/// release correspondence, and version ordering.
 fn validate_app_updates_state(state: &AppUpdatesState) -> Result<()> {
     if state.revision < 1 {
         return validation("snapshot", "App updates revision must be positive");
+    }
+    if !bounded_text(&state.current_version, MAX_VERSION_LENGTH)
+        || !bounded_text(&state.latest_version, MAX_VERSION_LENGTH)
+    {
+        return validation("snapshot", "App version info is invalid");
+    }
+    if !UPDATE_STATUSES.contains(&state.status.as_str()) {
+        return validation("snapshot", "App update status is invalid");
+    }
+    if let Some(checked_at) = &state.checked_at {
+        if !is_canonical_iso_timestamp(checked_at) {
+            return validation("snapshot", "App update checked time is invalid");
+        }
+    }
+    if let Some(downloaded_at) = &state.downloaded_at {
+        if !is_canonical_iso_timestamp(downloaded_at) {
+            return validation("snapshot", "App update downloaded time is invalid");
+        }
+    }
+    if state.progress < 0 || state.progress > 100 {
+        return validation("snapshot", "App update progress is invalid");
+    }
+    match state.status.as_str() {
+        "up-to-date" => {
+            if state.release.is_some() {
+                return validation("snapshot", "Up-to-date update must not carry a release");
+            }
+        }
+        "available" | "ready" => {
+            let release = state.release.as_ref().ok_or_else(|| {
+                ServiceError::validation("snapshot", "App update release is missing")
+            })?;
+            validate_app_update_release(release)?;
+            if release.version != state.latest_version {
+                return validation("snapshot", "App update release version mismatch");
+            }
+        }
+        _ => return validation("snapshot", "App update status is invalid"),
+    }
+    if state.status == "available"
+        && compare_app_versions(&state.current_version, &state.latest_version) >= 0
+    {
+        return validation("snapshot", "Available update version must be newer");
+    }
+    if state.status == "up-to-date"
+        && compare_app_versions(&state.current_version, &state.latest_version) < 0
+    {
+        return validation("snapshot", "Up-to-date update version mismatch");
+    }
+    if state.status == "ready" {
+        if state.progress != 100 {
+            return validation("snapshot", "Ready update progress is invalid");
+        }
+        if state.downloaded_at.is_none() {
+            return validation("snapshot", "Ready update missing download time");
+        }
+        if compare_app_versions(&state.current_version, &state.latest_version) >= 0 {
+            return validation("snapshot", "Ready update version must be newer");
+        }
+    } else {
+        if state.progress != 0 {
+            return validation("snapshot", "Update progress must be zero when not ready");
+        }
+        if state.downloaded_at.is_some() {
+            return validation(
+                "snapshot",
+                "Update must not carry a download time when not ready",
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Mirrors `isRelease` in src/domain/appSettings.ts: bounded trimmed text
+/// (version 1-32, name 1-120, notes 1-1000, sizeLabel 1-32, UTF-16) plus a
+/// canonical ISO `published_at`.
+fn validate_app_update_release(release: &AppUpdateReleaseDto) -> Result<()> {
+    if !bounded_text(&release.version, MAX_VERSION_LENGTH)
+        || !bounded_text(&release.name, MAX_RELEASE_NAME_LENGTH)
+        || !bounded_text(&release.notes, MAX_RELEASE_NOTES_LENGTH)
+        || !bounded_text(&release.size_label, MAX_RELEASE_SIZE_LABEL_LENGTH)
+    {
+        return validation("snapshot", "App update release is invalid");
+    }
+    if !is_canonical_iso_timestamp(&release.published_at) {
+        return validation("snapshot", "App update release time is invalid");
     }
     Ok(())
 }
@@ -594,6 +942,47 @@ fn project_settings_snapshot(state: &AppSettingsState) -> Result<AppSettingsSnap
         about: state.about.clone(),
     };
     validate_app_settings_snapshot(&snapshot)?;
+    Ok(snapshot)
+}
+
+/// Validates the projected App Updates wire snapshot: exact Tauri capability
+/// projection plus the full state invariants.
+fn validate_app_update_snapshot(snapshot: &AppUpdateSnapshotDto) -> Result<()> {
+    let expected = app_update_capabilities();
+    if snapshot.capabilities.adapter != expected.adapter
+        || snapshot.capabilities.persistence != expected.persistence
+        || snapshot.capabilities.check != expected.check
+        || snapshot.capabilities.download != expected.download
+    {
+        return validation("snapshot", "App update capabilities are invalid");
+    }
+    validate_app_updates_state(&AppUpdatesState {
+        revision: snapshot.revision,
+        current_version: snapshot.current_version.clone(),
+        latest_version: snapshot.latest_version.clone(),
+        status: snapshot.status.clone(),
+        release: snapshot.release.clone(),
+        checked_at: snapshot.checked_at.clone(),
+        downloaded_at: snapshot.downloaded_at.clone(),
+        progress: snapshot.progress,
+    })
+}
+
+/// Projects the persisted updates block onto the wire snapshot, injecting the
+/// code-owned Tauri capabilities.
+fn project_updates_snapshot(state: &AppUpdatesState) -> Result<AppUpdateSnapshotDto> {
+    let snapshot = AppUpdateSnapshotDto {
+        revision: state.revision,
+        capabilities: app_update_capabilities(),
+        current_version: state.current_version.clone(),
+        latest_version: state.latest_version.clone(),
+        status: state.status.clone(),
+        release: state.release.clone(),
+        checked_at: state.checked_at.clone(),
+        downloaded_at: state.downloaded_at.clone(),
+        progress: state.progress,
+    };
+    validate_app_update_snapshot(&snapshot)?;
     Ok(snapshot)
 }
 
@@ -1029,5 +1418,315 @@ mod tests {
             ServiceError::Validation { field, .. } if *field == "snapshot"
         ));
         Ok(())
+    }
+
+    #[test]
+    fn loads_and_seeds_the_deterministic_update_fixture() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let update = store.load_update(&db)?;
+        assert_eq!(update.revision, 1);
+        assert_eq!(update.current_version, "0.1.0");
+        assert_eq!(update.latest_version, "0.2.0");
+        assert_eq!(update.status, "available");
+        assert_eq!(update.checked_at, None);
+        assert_eq!(update.downloaded_at, None);
+        assert_eq!(update.progress, 0);
+        assert_eq!(update.capabilities.adapter, "tauri");
+        assert_eq!(update.capabilities.persistence, "config");
+        assert_eq!(update.capabilities.check, "simulated");
+        assert_eq!(update.capabilities.download, "simulated");
+        let release = update.release.expect("seeded release");
+        assert_eq!(release.version, "0.2.0");
+        assert_eq!(release.published_at, "2026-07-23T00:00:00.000Z");
+        // The settings block is untouched by the update read.
+        let settings = store.load_settings(&db)?;
+        assert_eq!(settings.revision, 1);
+        assert_eq!(settings.theme, "system");
+        Ok(())
+    }
+
+    #[test]
+    fn checks_and_downloads_with_independent_update_revisions() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let checked = store.check_for_updates(&db, update_command(1))?;
+        assert_eq!(checked.revision, 2);
+        assert_eq!(checked.status, "available");
+        assert_eq!(
+            checked.checked_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+        assert_eq!(checked.progress, 0);
+
+        let ready = store.download_update(&db, update_command(2))?;
+        assert_eq!(ready.revision, 3);
+        assert_eq!(ready.status, "ready");
+        assert_eq!(ready.progress, 100);
+        assert_eq!(
+            ready.downloaded_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+
+        // The settings revision is a separate optimistic-lock slice.
+        let settings = store.load_settings(&db)?;
+        assert_eq!(settings.revision, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn check_moves_to_up_to_date_and_keeps_ready_downloads() -> Result<()> {
+        let (_dir, db, store) = fixture();
+
+        // An up-to-date state (current version equals the latest) is
+        // preserved: check keeps up-to-date with no release and stamps
+        // checked_at, mirroring the Mock store's compareAppVersions branch.
+        let mut current = seed_app_updates_state();
+        current.current_version = "0.2.0".to_owned();
+        current.status = "up-to-date".to_owned();
+        current.release = None;
+        persist_updates_state(&db, &current)?;
+        let checked = store.check_for_updates(&db, update_command(1))?;
+        assert_eq!(checked.revision, 2);
+        assert_eq!(checked.status, "up-to-date");
+        assert!(checked.release.is_none());
+        assert_eq!(checked.progress, 0);
+        assert_eq!(
+            checked.checked_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+
+        // A ready download keeps progress 100 when checked again.
+        store.reset(&db)?;
+        let ready = store.download_update(&db, update_command(1))?;
+        assert_eq!(ready.status, "ready");
+        let rechecked = store.check_for_updates(&db, update_command(2))?;
+        assert_eq!(rechecked.revision, 3);
+        assert_eq!(rechecked.status, "ready");
+        assert_eq!(rechecked.progress, 100);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_stale_revision_and_unavailable_downloads_atomically() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let stale = store
+            .check_for_updates(&db, update_command(9))
+            .expect_err("stale update revision must fail");
+        assert!(matches!(
+            service_error(&stale),
+            ServiceError::Validation { field, .. } if *field == "expectedRevision"
+        ));
+
+        // A non-positive expected revision is invalid.
+        let invalid = store
+            .download_update(&db, update_command(0))
+            .expect_err("non-positive revision must fail");
+        assert!(matches!(
+            service_error(&invalid),
+            ServiceError::Validation { field, .. } if *field == "expectedRevision"
+        ));
+
+        // Downloading when already ready (no available release) fails without
+        // advancing the persisted state.
+        store.download_update(&db, update_command(1))?;
+        let unavailable = store
+            .download_update(&db, update_command(2))
+            .expect_err("download from ready must fail");
+        assert!(matches!(
+            service_error(&unavailable),
+            ServiceError::Validation { field, .. } if *field == "snapshot"
+        ));
+        let reloaded = store.load_update(&db)?;
+        assert_eq!(reloaded.revision, 2);
+        assert_eq!(reloaded.status, "ready");
+        Ok(())
+    }
+
+    #[test]
+    fn update_state_recovers_after_store_restart_and_reset() -> Result<()> {
+        let temp_dir = TempDir::new().expect("create temp dir");
+        let db = AppDatabase::open_at(temp_dir.path().to_path_buf()).expect("open app database");
+        let store = AppSettingsStore::with_now(|| fixed_now("2026-08-16T09:30:00.000Z"));
+        store.check_for_updates(&db, update_command(1))?;
+        store.download_update(&db, update_command(2))?;
+
+        let reopened = AppSettingsStore::with_now(|| fixed_now("2026-08-16T10:00:00.000Z"));
+        let update = reopened.load_update(&db)?;
+        assert_eq!(update.revision, 3);
+        assert_eq!(update.status, "ready");
+        assert_eq!(update.progress, 100);
+        assert_eq!(
+            update.downloaded_at.as_deref(),
+            Some("2026-08-16T09:30:00.000Z")
+        );
+
+        reopened.reset(&db)?;
+        let reset = reopened.load_update(&db)?;
+        assert_eq!(reset.revision, 1);
+        assert_eq!(reset.status, "available");
+        assert_eq!(reset.progress, 0);
+        assert_eq!(reset.checked_at, None);
+        Ok(())
+    }
+
+    #[test]
+    fn old_10_1_1_updates_rows_with_capabilities_field_still_load() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        store.reset(&db)?;
+        let updates_json = r#"{
+            "revision": 1,
+            "capabilities": { "check": "simulated", "download": "simulated" },
+            "currentVersion": "0.1.0",
+            "latestVersion": "0.2.0",
+            "status": "available",
+            "release": {
+                "version": "0.2.0", "name": "Mock Settings Refresh",
+                "notes": "新增设置与确定性更新流程，用于桌面交互验收。",
+                "publishedAt": "2026-07-23T00:00:00.000Z", "sizeLabel": "18 MB (Mock)"
+            },
+            "checkedAt": null,
+            "downloadedAt": null,
+            "progress": 0
+        }"#;
+        let settings_json =
+            serde_json::to_string(&seed_settings_state()).expect("serialize settings seed");
+        let _ = db.with_config_mut(|connection| {
+            let transaction = connection.transaction().expect("start transaction");
+            transaction
+                .execute(
+                    "INSERT INTO app_settings_state (
+                        singleton_id, settings_revision, updates_revision,
+                        settings_json, updates_json, updated_at
+                     ) VALUES (1, 1, 1, ?1, ?2, ?3)",
+                    params![settings_json, updates_json, "2026-08-16T09:30:00.000Z"],
+                )
+                .expect("insert legacy 10.1.1 updates row");
+            transaction.commit().expect("commit");
+            Ok(())
+        });
+        // The legacy capabilities field is ignored; the projected snapshot
+        // carries the code-owned Tauri capabilities and the state still
+        // advances through check/download.
+        let update = store.load_update(&db)?;
+        assert_eq!(update.capabilities.adapter, "tauri");
+        assert_eq!(update.revision, 1);
+        let checked = store.check_for_updates(&db, update_command(1))?;
+        assert_eq!(checked.revision, 2);
+        assert_eq!(checked.status, "available");
+        Ok(())
+    }
+
+    #[test]
+    fn serializes_update_wire_shapes_with_camel_case() -> Result<()> {
+        let (_dir, db, store) = fixture();
+        let checked = store.check_for_updates(&db, update_command(1))?;
+        let value = serde_json::to_value(&checked)?;
+        assert_eq!(value["revision"], 2);
+        assert_eq!(value["currentVersion"], "0.1.0");
+        assert_eq!(value["latestVersion"], "0.2.0");
+        assert_eq!(value["checkedAt"], "2026-08-16T09:30:00.000Z");
+        assert_eq!(value["progress"], 0);
+        assert_eq!(value["capabilities"]["adapter"], "tauri");
+        assert_eq!(value["capabilities"]["persistence"], "config");
+        assert_eq!(value["capabilities"]["check"], "simulated");
+        assert_eq!(value["capabilities"]["download"], "simulated");
+
+        // The command DTO round-trips the camelCase wire shape.
+        let input = update_command(3);
+        let encoded = serde_json::to_value(&input)?;
+        let decoded: AppUpdateCommandInputDto = serde_json::from_value(encoded)?;
+        assert_eq!(decoded.expected_revision, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn validates_update_bounds_timestamps_and_correspondence() {
+        let mut updates = seed_app_updates_state();
+        assert!(validate_app_updates_state(&updates).is_ok());
+        // Version bounds are UTF-16 code units.
+        updates.current_version = "v".repeat(32);
+        assert!(validate_app_updates_state(&updates).is_ok());
+        updates.current_version = "v".repeat(33);
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.current_version = "0.1.0".to_owned();
+        updates.latest_version = " 0.2.0 ".to_owned();
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.latest_version = "0.2.0".to_owned();
+        // Invalid status, progress, and timestamps fail.
+        updates.status = "installing".to_owned();
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.status = "available".to_owned();
+        updates.progress = -1;
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.progress = 0;
+        updates.checked_at = Some("2026-07-23".to_owned());
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.checked_at = Some("2026-07-23T08:00:00.000+08:00".to_owned());
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.checked_at = Some("2026-07-23T00:00:00.000Z".to_owned());
+        assert!(validate_app_updates_state(&updates).is_ok());
+        // up-to-date must not carry a release and needs current >= latest;
+        // ready must be complete.
+        updates.current_version = "0.2.0".to_owned();
+        updates.status = "up-to-date".to_owned();
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.release = None;
+        updates.progress = 1;
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.progress = 0;
+        assert!(validate_app_updates_state(&updates).is_ok());
+        updates.current_version = "0.1.0".to_owned();
+        updates.release = seed_app_updates_state().release;
+        updates.status = "ready".to_owned();
+        updates.progress = 50;
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.progress = 100;
+        assert!(validate_app_updates_state(&updates).is_err());
+        updates.downloaded_at = Some("2026-07-23T00:00:00.000Z".to_owned());
+        assert!(validate_app_updates_state(&updates).is_ok());
+        // Release bounds fail closed.
+        let mut release = updates.release.clone().expect("ready release");
+        release.name = "n".repeat(121);
+        updates.release = Some(release);
+        assert!(validate_app_updates_state(&updates).is_err());
+    }
+
+    #[test]
+    fn mirrors_dotted_version_comparison_parity() {
+        assert!(compare_app_versions("0.2.0", "0.1.9") > 0);
+        assert_eq!(compare_app_versions("1.0", "1.0.0"), 0);
+        assert!(compare_app_versions("1.0.0", "2.0.0") < 0);
+        assert!(compare_app_versions("0.9.9", "0.10.0") < 0);
+        assert_eq!(compare_app_versions("1.2a.0", "1.2.0"), 0);
+        assert_eq!(compare_app_versions("1a", "1b"), 0);
+    }
+
+    fn update_command(expected_revision: i64) -> AppUpdateCommandInputDto {
+        AppUpdateCommandInputDto { expected_revision }
+    }
+
+    fn persist_updates_state(db: &AppDatabase, updates: &AppUpdatesState) -> Result<()> {
+        let settings_json =
+            serde_json::to_string(&seed_settings_state()).expect("serialize settings seed");
+        let updates_json = serde_json::to_string(updates).expect("serialize updates state");
+        db.with_config_mut(|connection| {
+            let transaction = connection.transaction().expect("start transaction");
+            transaction
+                .execute(
+                    "INSERT INTO app_settings_state (
+                        singleton_id, settings_revision, updates_revision,
+                        settings_json, updates_json, updated_at
+                     ) VALUES (1, 1, ?1, ?2, ?3, '2026-08-16T09:30:00.000Z')
+                     ON CONFLICT(singleton_id) DO UPDATE SET
+                        settings_revision = excluded.settings_revision,
+                        updates_revision = excluded.updates_revision,
+                        settings_json = excluded.settings_json,
+                        updates_json = excluded.updates_json,
+                        updated_at = excluded.updated_at",
+                    params![updates.revision, settings_json, updates_json],
+                )
+                .expect("persist updates state");
+            transaction.commit().expect("commit");
+            Ok(())
+        })
     }
 }

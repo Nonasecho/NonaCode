@@ -60,3 +60,44 @@ export interface AppSettingsMutationIpcArgs extends Record<string, unknown> {
     enabled?: boolean;
   };
 }
+
+/**
+ * App Updates wire types (Task 10.2.1).
+ *
+ * These types document the transport shape only. The Tauri service projects
+ * caller inputs onto the declared request DTO and the mapper validates every
+ * response from `unknown` before it becomes domain data.
+ */
+
+export interface AppUpdateCapabilitiesIpcDto {
+  adapter: string;
+  persistence: string;
+  check: string;
+  download: string;
+}
+
+export interface AppUpdateReleaseIpcDto {
+  version: string;
+  name: string;
+  notes: string;
+  publishedAt: string;
+  sizeLabel: string;
+}
+
+export interface AppUpdateSnapshotIpcDto {
+  revision: number;
+  capabilities: AppUpdateCapabilitiesIpcDto;
+  currentVersion: string;
+  latestVersion: string;
+  status: string;
+  release: AppUpdateReleaseIpcDto | null;
+  checkedAt: string | null;
+  downloadedAt: string | null;
+  progress: number;
+}
+
+export interface AppUpdateCommandInputIpcArgs {
+  input: {
+    expectedRevision: number;
+  };
+}

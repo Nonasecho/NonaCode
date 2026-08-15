@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
+{"file": ".trellis/spec/backend/rust-structure.md", "reason": "update store 归属与 ServiceError 约定"}
+{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "签名/完整性校验与能力门禁"}
+{"file": ".trellis/spec/backend/feature-routing.md", "reason": "appUpdates feature key"}
+{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "command/DTO/错误边界约定"}
+{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "updates 块与恢复"}
+{"file": ".trellis/tasks/08-15-app-update-platform-integration/prd.md", "reason": "本任务需求 R1-R6"}

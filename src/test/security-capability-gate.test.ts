@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; tunnel: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource; appSettings: DataSource; systemToolSettings: DataSource; hooks: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; tunnel: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource; appSettings: DataSource; appUpdates: DataSource; systemToolSettings: DataSource; hooks: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -90,6 +90,7 @@ function createRepo() {
     import { TauriHookService } from '../services/TauriHookService';
     import { TauriSystemToolSettingsService } from '../services/TauriSystemToolSettingsService';
     import { TauriAppSettingsService } from '../services/TauriAppSettingsService';
+    import { TauriAppUpdateService } from '../services/TauriAppUpdateService';
     export function createAppServices() {
       const fileTreeService = isMock(config.features.fileTree)
         ? new MockFileTreeService()

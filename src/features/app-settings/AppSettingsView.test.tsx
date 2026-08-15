@@ -101,6 +101,25 @@ describe('AppSettingsView', () => {
     expect(screen.queryByText('session-only 偏好；完整产品翻译不属于 S01。')).not.toBeInTheDocument();
   });
 
+  it('uses honest update copy when the update route is persisted', () => {
+    const update = {
+      ...createAppUpdateFixture(),
+      capabilities: {
+        ...createAppUpdateFixture().capabilities,
+        adapter: 'tauri' as const,
+        persistence: 'config' as const,
+      },
+    };
+    render(<AppSettingsView state={createState({ updateSnapshot: update })} />);
+
+    expect(screen.getByText('发现新版本')).toBeInTheDocument();
+    expect(screen.queryByText('发现 Mock 更新')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '下载更新' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '下载 Mock 更新' })).not.toBeInTheDocument();
+    expect(screen.getByText('检查与下载为 config DB 中的确定性流程；不会联网、安装或重启。')).toBeInTheDocument();
+    expect(screen.getByText('可下载一个确定性的发布包，不会连接网络。')).toBeInTheDocument();
+  });
+
   it('keeps update status usable when the settings read fails', () => {
     const state = createState({
       settingsSnapshot: null,

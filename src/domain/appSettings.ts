@@ -39,7 +39,35 @@ export const appSettingsTauriCapabilities: AppSettingsCapabilities = {
   about: 'real',
 } as const;
 
-export const APP_UPDATE_CAPABILITIES = {
+export interface AppUpdateCapabilities {
+  adapter: 'mock-scenario' | 'tauri';
+  persistence: 'session-only' | 'config';
+  check: 'simulated';
+  download: 'simulated';
+}
+
+/**
+ * Mock 路由的能力投影（会话内存）：adapter=mock-scenario、
+ * persistence=session-only；check/download 为确定性模拟（不联网、不校验签名、
+ * 不安装）。
+ */
+export const APP_UPDATE_CAPABILITIES: AppUpdateCapabilities = {
+  adapter: 'mock-scenario',
+  persistence: 'session-only',
+  check: 'simulated',
+  download: 'simulated',
+} as const;
+
+/**
+ * Tauri 真实路由的能力投影（Task 10.2.1）：更新状态持久化在 config DB
+ * application-scoped 单例（adapter=tauri、persistence=config），check/download
+ * 仍是确定性模拟（simulated）——无网络、无签名校验、无安装/重启。与 Rust
+ * `app_settings::store::app_update_capabilities` 一致，由
+ * `TauriAppUpdateService` 返回。
+ */
+export const appUpdateTauriCapabilities: AppUpdateCapabilities = {
+  adapter: 'tauri',
+  persistence: 'config',
   check: 'simulated',
   download: 'simulated',
 } as const;
@@ -114,7 +142,7 @@ export interface AppUpdateRelease {
 
 export interface AppUpdateSnapshot {
   revision: number;
-  capabilities: typeof APP_UPDATE_CAPABILITIES;
+  capabilities: AppUpdateCapabilities;
   currentVersion: string;
   latestVersion: string;
   status: AppUpdateStatus;
@@ -276,7 +304,7 @@ export function appSettingsSnapshotValidationError(value: unknown): string | nul
 
 export function appUpdateSnapshotValidationError(value: unknown): string | null {
   if (!isRecord(value) || !isPositiveRevision(value.revision)) return '应用更新快照版本无效';
-  if (!sameCapabilities(value.capabilities, APP_UPDATE_CAPABILITIES)) return '应用更新能力声明无效';
+  if (!appUpdateCapabilitiesValid(value.capabilities)) return '应用更新能力声明无效';
   if (!boundedText(value.currentVersion, 1, 32) || !boundedText(value.latestVersion, 1, 32)) {
     return '应用版本信息无效';
   }
@@ -315,10 +343,14 @@ export function appUpdateSnapshotValidationError(value: unknown): string | null 
   return null;
 }
 
-export function appUpdateStatusLabel(status: AppUpdateStatus): string {
+export function appUpdateStatusLabel(
+  status: AppUpdateStatus,
+  adapter?: AppUpdateCapabilities['adapter'],
+): string {
+  const mock = adapter !== 'tauri';
   switch (status) {
     case 'available':
-      return '发现 Mock 更新';
+      return mock ? '发现 Mock 更新' : '发现新版本';
     case 'up-to-date':
       return '已是最新版本';
     case 'ready':
@@ -326,14 +358,22 @@ export function appUpdateStatusLabel(status: AppUpdateStatus): string {
   }
 }
 
-export function appUpdateStatusDescription(status: AppUpdateStatus): string {
+export function appUpdateStatusDescription(
+  status: AppUpdateStatus,
+  adapter?: AppUpdateCapabilities['adapter'],
+): string {
+  const mock = adapter !== 'tauri';
   switch (status) {
     case 'available':
-      return '可下载一个确定性的 Mock 发布包，不会连接网络。';
+      return mock
+        ? '可下载一个确定性的 Mock 发布包，不会连接网络。'
+        : '可下载一个确定性的发布包，不会连接网络。';
     case 'up-to-date':
-      return '当前版本没有可用的 Mock 更新。';
+      return mock ? '当前版本没有可用的 Mock 更新。' : '当前版本没有可用更新。';
     case 'ready':
-      return 'Mock 发布包已准备好；不会自动安装或重启应用。';
+      return mock
+        ? 'Mock 发布包已准备好；不会自动安装或重启应用。'
+        : '发布包已准备好；不会自动安装或重启应用。';
   }
 }
 
@@ -373,10 +413,20 @@ function isRelease(value: unknown): value is AppUpdateRelease {
     && boundedText(value.sizeLabel, 1, 32);
 }
 
-function sameCapabilities(value: unknown, expected: Record<string, string>): boolean {
+/**
+ * App Update capabilities validator（Task 10.2.1）：精确 4 键
+ * （adapter/persistence/check/download），adapter/persistence 双变体接受
+ * （Mock vs Tauri），check/download 固定 simulated；未知键 fail-closed。
+ * 与 Rust `validate_app_update_snapshot`（Tauri 投影）和 `appUpdateTauriCapabilities`
+ * 投影一致。
+ */
+function appUpdateCapabilitiesValid(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return Object.keys(expected).every((key) => value[key] === expected[key])
-    && Object.keys(value).length === Object.keys(expected).length;
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && (value.persistence === 'session-only' || value.persistence === 'config')
+    && value.check === 'simulated'
+    && value.download === 'simulated'
+    && Object.keys(value).length === 4;
 }
 
 function appSettingsCapabilitiesValid(value: unknown): boolean {
