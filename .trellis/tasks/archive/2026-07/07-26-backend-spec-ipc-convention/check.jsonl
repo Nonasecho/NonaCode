@@ -1,4 +1,0 @@
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Verify backend spec does not weaken existing Tauri and IPC boundaries."}
-{"file":".trellis/spec/frontend/type-safety.md","reason":"Verify DTO, mapper and error guidance matches current type-safety conventions."}
-{"file":".trellis/tasks/07-26-backend-spec-ipc-convention/research/current-ipc-baseline.md","reason":"Check compatibility claims against the persisted repository baseline."}
-{"file":".trellis/spec/backend/index.md","reason":"Apply the backend quality checklist to all new specification files."}

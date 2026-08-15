@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "policy default-deny 判定与审计"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "feature rollback 约定"}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "重启恢复与旧数据兼容"}
-{"file": ".trellis/tasks/08-15-workflow-execution-integration-gate/prd.md", "reason": "本任务需求 R1-R6"}

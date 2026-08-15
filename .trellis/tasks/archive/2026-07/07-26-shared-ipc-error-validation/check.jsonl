@@ -1,6 +1,0 @@
-{"file":".trellis/spec/backend/index.md","reason":"Full backend quality checklist"}
-{"file":".trellis/spec/backend/ipc-convention.md","reason":"Verify error, mapper and transport behavior"}
-{"file":".trellis/spec/backend/rust-structure.md","reason":"Verify Rust command boundaries and safe error conversion"}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Verify TypeScript test and adapter quality"}
-{"file":".trellis/spec/frontend/type-safety.md","reason":"Verify unknown narrowing and code allowlist type safety"}
-{"file":".trellis/tasks/07-26-shared-ipc-error-validation/research/current-ipc-error-baseline.md","reason":"Compare implementation against audited gaps and compatibility baseline"}

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "升级/恢复 drill 约定"}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "capability 终审"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "feature rollback 终核"}
-{"file": ".trellis/tasks/08-15-release-migration-recovery-gate/prd.md", "reason": "本任务需求 R1-R6"}

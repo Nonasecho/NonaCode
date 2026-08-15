@@ -1,5 +1,0 @@
-{"file":".trellis/spec/backend/index.md","reason":"Backend routing and required quality gates for migration work."}
-{"file":".trellis/spec/backend/rust-structure.md","reason":"SQLite ownership, previous-version fixture, transaction, and no-down-migration rules."}
-{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Upgrade, backup, restore, rollback, and repair evidence expectations."}
-{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Path, private-data, error, and tracing boundaries for backup/recovery helpers."}
-{"file":".trellis/tasks/07-26-migration-upgrade-recovery-harness/research/current-migration-recovery-baseline.md","reason":"Verified version matrix, startup ordering, WAL, and recovery design evidence."}

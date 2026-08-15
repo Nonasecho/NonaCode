@@ -1,5 +1,0 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `py -3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality check entry — full-scope final pass"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "Verify IPC error classification unchanged"}
-{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Cross-layer guide — Rust/domain/Mock alignment check"}
-{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "Code reuse guide — verify MATCH_FIELDS alignment removes duplication"}

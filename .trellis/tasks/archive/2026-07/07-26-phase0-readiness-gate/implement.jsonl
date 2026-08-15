@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Backend checklists governing the readiness audit."}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Accepted-risk removal conditions and policy-change rules this task executes."}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Rollback-evidence source for the Tauri-to-Mock smoke fixture."}
-{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Base for the Phase 1 child-task template deliverable."}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "Recovery evidence referenced by the readiness report."}
-{"file": ".trellis/tasks/07-26-phase0-readiness-gate/research/phase0-readiness-baseline.md", "reason": "Persisted Phase 0 delivery evidence and open items."}

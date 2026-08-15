@@ -1,5 +1,0 @@
-{"file":".trellis/tasks/07-26-backend-roadmap-v1-1/research/roadmap-audit.md","reason":"Authoritative repository-backed facts, dependency evidence, scope errors, and estimate guidance for the v1.1 rewrite."}
-{"file":".trellis/spec/frontend/directory-structure.md","reason":"Defines the contract, Tauri adapter, IPC mapper, composition, and feature-flag boundaries the roadmap must preserve."}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Defines existing test, mapper, capability, error, and delivery conventions that become roadmap gates."}
-{"file":".trellis/spec/frontend/type-safety.md","reason":"Defines contract typing, IPC validation, discriminated unions, and private-error handling requirements."}
-{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Provides the required cross-layer contract and data-flow review checklist for the roadmap."}

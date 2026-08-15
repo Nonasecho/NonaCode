@@ -2,9 +2,8 @@
 //!
 //! This is the first real writer of `chatHistorySegment.messages_json`. The
 //! persisted message JSON conforms to `PersistedChatMessage`
-//! (`services::transcript::store`) and the `.trellis/spec/backend/chat-history-data.md`
-//! contract so the Task 1.2.1 transcript reader can decode what this slice
-//! produces.
+//! (`services::transcript::store`) and its chat-history data contract so the
+//! Task 1.2.1 transcript reader can decode what this slice produces.
 //!
 //! Wire DTOs mirror `src/domain/chatComposer.ts` (camelCase) and the TS
 //! `ChatMessage`/`ChatComposer*` types one-to-one.

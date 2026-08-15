@@ -1,7 +1,0 @@
-{"file":".trellis/spec/backend/index.md","reason":"Run the full backend quality and security checklist"}
-{"file":".trellis/spec/backend/ipc-convention.md","reason":"Verify capability reporting, safe errors and Mock fallback remain compatible"}
-{"file":".trellis/spec/backend/rust-structure.md","reason":"Verify Rust helper ownership, typed errors and platform tests"}
-{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Verify future enablement evidence is complete and reusable"}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Verify build gate integration and test quality"}
-{"file":".trellis/spec/frontend/type-safety.md","reason":"Verify safe unknown error handling and no unsafe casts"}
-{"file":".trellis/tasks/07-26-security-capability-gate/research/security-baseline.md","reason":"Check implementation against the audited baseline and deferred-risk owners"}

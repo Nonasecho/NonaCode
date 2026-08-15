@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Apply the backend quality checklist to every layer."}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "Verify DTO casing, mapper coverage, transport-test completeness."}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Verify policy sync and that corrupt-segment errors leak no payload content."}
-{"file": ".trellis/tasks/07-26-chat-transcript-slice/research/chat-transcript-baseline.md", "reason": "Check Mock-parity and validatePage invariants against the baseline."}

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Verify the 4 named denial tests exist and pass, policy exactness, redaction (no raw path), and that the extended gate still enforces both pinned branches"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Verify routed + rolledBack composition test pairs for the new fileTree/workspaceDocument keys and Mock fallback behavior"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "Verify mapper malformed-field coverage and transport tests (command name, casing, poison, failure normalization)"}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Verify store/command layering (thin commands), migration numbering, and Rust test placement"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify testing matrix coverage and hardcoding guard compliance"}

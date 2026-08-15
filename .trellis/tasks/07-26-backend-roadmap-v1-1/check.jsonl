@@ -1,5 +1,0 @@
-{"file":".trellis/tasks/07-26-backend-roadmap-v1-1/research/roadmap-audit.md","reason":"Check all roadmap counts, maturity claims, dependencies, and corrected contract scopes against the audit evidence."}
-{"file":".trellis/spec/frontend/directory-structure.md","reason":"Verify the roadmap's per-service deliverables and composition rollout match the established architecture."}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Verify the roadmap includes the project's real quality and IPC boundary gates."}
-{"file":".trellis/spec/frontend/type-safety.md","reason":"Verify DTO validation, structured errors, casing, and private-payload rules are represented accurately."}
-{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Check dependency flow and cross-layer acceptance criteria for omissions."}

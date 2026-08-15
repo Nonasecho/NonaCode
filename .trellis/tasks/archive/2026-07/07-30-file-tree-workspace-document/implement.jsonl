@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Path-authorization/atomic-write/denial-test prerequisites this task must satisfy; composition-inventory rules being extended (Step 0 'Option A hardened')"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Steps for adding fileTree/workspaceDocument feature keys; contains the high-risk direct-construction rule (line 17) this task rewrites to the two-ended ternary pin"}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Module/AppState/store/command/migration conventions for the new workspace_files store and the additive config v8 migration"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "Command naming, camelCase DTO decoding, error transition, capabilities, transport-test conventions for the 7 new commands"}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "Supported-version fixture requirements for the config v8 workspace_file_state migration"}
-{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Required end-to-end file set, implementation order, validation, rollout/rollback shape for a vertical slice"}
-{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Hand-written validators and tagged unions for extended FileTree/WorkspaceDocument capability unions and mappers"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Hardcoding guard, testing matrix, commit conventions binding on all TS changes"}

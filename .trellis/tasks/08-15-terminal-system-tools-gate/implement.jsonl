@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "policy denial 与审计"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "feature rollback 约定"}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "重启恢复与资源清理"}
-{"file": ".trellis/tasks/08-15-terminal-system-tools-gate/prd.md", "reason": "本任务需求 R1-R4"}

@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check + Pre-Dev checklist"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "DTO casing/mapper/错误信封/Tauri Channel"}
-{"file": ".trellis/spec/backend/lifecycle-observability.md", "reason": "supervisor + secret redaction tracing 策略"}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "新增 reqwest 依赖 + HTTP provider 的安全审查"}
-{"file": ".trellis/spec/backend/chat-history-data.md", "reason": "assistant message JSON 格式 + toolCalls 结构"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "chatStreaming feature key"}
-{"file": ".trellis/tasks/08-13-chat-streaming-vertical-slice/prd.md", "reason": "本任务需求"}

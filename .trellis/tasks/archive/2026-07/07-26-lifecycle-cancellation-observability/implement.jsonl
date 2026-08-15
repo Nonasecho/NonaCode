@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Backend pre-dev checklist and quality gates."}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "AppState ownership, locking rules, and the lifecycle section this task rewrites."}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Tracing/redaction rules: only code-owned fields, no secrets/paths/payloads."}
-{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Lifecycle test-matrix expectations downstream slices will inherit."}
-{"file": ".trellis/tasks/07-26-lifecycle-cancellation-observability/research/current-lifecycle-baseline.md", "reason": "Persisted current runtime/tracing facts and roadmap contract."}

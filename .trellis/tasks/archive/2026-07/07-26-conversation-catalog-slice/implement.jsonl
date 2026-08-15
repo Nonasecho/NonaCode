@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Backend pre-dev checklist and quality gates."}
-{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Slice layer expectations, test matrix, and the Phase 1 template appendix this task instantiates."}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "New-DTO camelCase, mapper unknown-input, transport-test and error-transition rules."}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Store/command/migration structure, locking and ServiceError rules."}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Exact steps to add the conversationCatalog feature key with policy sync."}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "Migration fixture/version rules that must be updated for v13."}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Allowlist constraints for feature keys and composition imports."}
-{"file": ".trellis/tasks/07-26-conversation-catalog-slice/research/conversation-catalog-baseline.md", "reason": "Exhaustive contract/Mock/schema/pattern baseline with file:line references."}

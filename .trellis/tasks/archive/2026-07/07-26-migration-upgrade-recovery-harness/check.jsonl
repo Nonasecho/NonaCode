@@ -1,5 +1,0 @@
-{"file":".trellis/spec/backend/index.md","reason":"Full backend quality command and review checklist."}
-{"file":".trellis/spec/backend/rust-structure.md","reason":"Migration fixture, transaction, error propagation, and Rust test rules."}
-{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Migration/rollback/recovery assertion matrix."}
-{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Verify paths, errors, and evidence do not leak private values."}
-{"file":".trellis/tasks/07-26-migration-upgrade-recovery-harness/research/current-migration-recovery-baseline.md","reason":"Audit implementation against verified versions and cross-DB failure facts."}

@@ -9,7 +9,7 @@
 
 本文描述 NonaCode 从 Mock-backed service 逐步迁移到 Tauri/Rust 后端的执行顺序。它只覆盖当前 `AppServices` 的 40 个槽和 `src/contracts/*.ts` 中已经存在的契约，不把设想中的产品能力伪装成现有 contract。
 
-本文是阶段级索引，不替代每个实施任务的 Trellis PRD/design/implement。每个 Task 是可独立验收的纵向交付：需要时同时包含 Rust store/command、IPC DTO、TS mapper/Tauri service、composition wiring、测试和 rollout。Store、Command、Adapter、Test 是任务内步骤，不单独拆成没有用户可见交付的分支。
+本文是阶段级索引，不替代每个实施任务的 PRD/design/implement 文档。每个 Task 是可独立验收的纵向交付：需要时同时包含 Rust store/command、IPC DTO、TS mapper/Tauri service、composition wiring、测试和 rollout。Store、Command、Adapter、Test 是任务内步骤，不单独拆成没有用户可见交付的分支。
 
 ### 明确不在本路线图中凭空新增的服务
 
@@ -41,7 +41,7 @@
 - 不预占未来 migration 编号。任务开始时读取 `mod.rs`，分配目标数据库的下一空闲连续编号，防止并行路线图长期产生编号冲突。
 - 当前 migration 只有 up path。rollback 指发布前备份、旧数据升级 fixture、兼容读取/feature fallback 和恢复说明，不声称存在 down migration。
 - 不假设跨 SQLite 文件事务。跨库流程必须可重试，并提供补偿或 repair check。
-- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；后续 config migrations 保持该 v1 fixture 并升级到当前 v21，chat 另有 legacy v13 message FTS 缺列升级回归。Task 10.5.1 发布门禁已程序化核验全部旧版本 fixture 升级链（chat v11→18 及 v12/v13 legacy/v17→18、config v1→21 及 v2/v7/v8/v12-v18 每步、memory v2→4 并补齐 v3→v4 fixture），详见 `.trellis/tasks/08-15-release-migration-recovery-gate/research/upgrade-recovery-results.md`。它是 test harness，不改变应用启动时迁移行为。
+- Task 0.5.1 已建立 chat v11/config v1/memory v2 的程序化 upgrade fixtures、WAL-safe Online Backup/fresh-target restore drill 和跨库部分失败 repair checklist；后续 config migrations 保持该 v1 fixture 并升级到当前 v21，chat 另有 legacy v13 message FTS 缺列升级回归。Task 10.5.1 发布门禁已程序化核验全部旧版本 fixture 升级链（chat v11→18 及 v12/v13 legacy/v17→18、config v1→21 及 v2/v7/v8/v12-v18 每步、memory v2→4 并补齐 v3→v4 fixture）。它是 test harness，不改变应用启动时迁移行为。
 
 ### 2.3 共享状态边界
 
@@ -69,8 +69,8 @@
 
 - Task ID：`Phase.Group.Seq`，例如 `5.3.1`。
 - 推荐分支：`backend/p{phase}-task-{task-id}-{slug}`。
-- 每个 Task 应创建独立 Trellis child task；依赖写进 child 的 PRD/implement，不能只靠父子层级暗示。
-- 任务状态、提交与归档遵循 `.trellis/workflow.md`。不得自动 checkout/push `master`；提交前必须向用户展示一次性 commit plan 并获得确认。
+- 每个 Task 应拆分为独立子任务（child task）；依赖写进 child 的 PRD/implement，不能只靠父子层级暗示。
+- 不得自动 checkout/push `master`；提交前必须向用户展示一次性 commit plan 并获得确认。
 
 ### 3.2 通用完成定义
 
@@ -130,7 +130,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 
 **目标**：用 AST 建立 40 contract files / 40 `AppServices` slots 的可重复基线。
 **覆盖**：所有 contracts；不改变产品行为。
-**交付物**：`.trellis/scripts/verify_contracts.mjs`、生成的 `research/contract-methods.md`。
+**交付物**：生成的 `research/contract-methods.md`（contract 方法清单）。
 **依赖**：无
 **验收**：正确处理多行签名；缺失、重复、槽位数变化时非零退出；输出恰好 40 行槽位。
 **状态**：已完成（2026-07-26）
@@ -237,7 +237,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **验收**：role/workspace filters、ranking、pagination、missing segment 和 FTS fixture 可重复验证。
 **状态**：已完成（2026-07-26）
 **估时**：M (2-4 人日)
-**P0 fix (2026-08-04)**:`history_search/store.rs` 测试模块的 `setup_test_db()` 不再手工 `CREATE TABLE`,改用 `crate::db::migrations::chat_history_migrations().to_latest(&mut conn)`(与 `chat_history_integration_tests.rs` 模式对齐),并启用 `PRAGMA foreign_keys=ON`。新增 `seed_conversation` / `seed_segment` / `SegmentSeed` helper,重写 17 处 `INSERT INTO chatHistory` 与 9 处 `INSERT INTO chatHistorySegment` —— 测试 INSERT 现在与生产 schema(`001_chathistory.sql` + `002_chathistory_segment.sql`)完全兼容(去掉虚构的 `id`/`cwd` 列,补齐 NOT NULL 的 `provider_id`/`model`/`created_at`/`updated_at`)。新增哨兵测试 `setup_uses_real_migration_schema`,通过 `sqlite_master.sql` 文本断言 chatHistorySegment 的复合 PK / UNIQUE / FK 约束存在且无 legacy 列,防止未来回退。审计任务 ID: `.trellis/tasks/08-04-history-search-test-schema-divergence/`。
+**P0 fix (2026-08-04)**:`history_search/store.rs` 测试模块的 `setup_test_db()` 不再手工 `CREATE TABLE`,改用 `crate::db::migrations::chat_history_migrations().to_latest(&mut conn)`(与 `chat_history_integration_tests.rs` 模式对齐),并启用 `PRAGMA foreign_keys=ON`。新增 `seed_conversation` / `seed_segment` / `SegmentSeed` helper,重写 17 处 `INSERT INTO chatHistory` 与 9 处 `INSERT INTO chatHistorySegment` —— 测试 INSERT 现在与生产 schema(`001_chathistory.sql` + `002_chathistory_segment.sql`)完全兼容(去掉虚构的 `id`/`cwd` 列,补齐 NOT NULL 的 `provider_id`/`model`/`created_at`/`updated_at`)。新增哨兵测试 `setup_uses_real_migration_schema`,通过 `sqlite_master.sql` 文本断言 chatHistorySegment 的复合 PK / UNIQUE / FK 约束存在且无 legacy 列,防止未来回退。审计任务 ID: 08-04-history-search-test-schema-divergence。
 
 ### Task 1.4.1: Chat History Integration Gate
 
@@ -299,7 +299,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **验收**：package 可重新预览/导入；失败不留下半成品；删除检查 workflow references。
 **状态**：已完成（2026-07-29）
 **估时**：L (4-8 人日)
-**P0 fix (2026-08-03)**：在 `delete_skill` 中于 dependency 检查之后、`fs::rename` 之前新增活跃 pipeline Stage→Skill 引用检查。命中时返回 `Validation("skill")`,detail 形如 `Skill is bound to Stage records: <cwd> / <stage_id> (<stage_label>), ...`,与 Mock (`MockSkillLibraryService.deleteSkill` → `bindingInspector.captureSkillBindings`) 消息格式对齐。新增 `services/skill_library/bindings.rs`(`find_active_skill_bindings` + `format_skill_binding_error`),用宽容的 `serde_json::Value` 走树解析 `stages_snapshot_json`,corrupt 行 `tracing::warn!` 后跳过。终态 pipeline (`completed | failed | cancelled`) 不阻塞删除。审计任务 ID: `.trellis/tasks/08-03-skill-delete-stage-binding-check/`。
+**P0 fix (2026-08-03)**：在 `delete_skill` 中于 dependency 检查之后、`fs::rename` 之前新增活跃 pipeline Stage→Skill 引用检查。命中时返回 `Validation("skill")`,detail 形如 `Skill is bound to Stage records: <cwd> / <stage_id> (<stage_label>), ...`,与 Mock (`MockSkillLibraryService.deleteSkill` → `bindingInspector.captureSkillBindings`) 消息格式对齐。新增 `services/skill_library/bindings.rs`(`find_active_skill_bindings` + `format_skill_binding_error`),用宽容的 `serde_json::Value` 走树解析 `stages_snapshot_json`,corrupt 行 `tracing::warn!` 后跳过。终态 pipeline (`completed | failed | cancelled`) 不阻塞删除。审计任务 ID: 08-03-skill-delete-stage-binding-check。
 
 ### Task 2.4.1: Provider Agent Skill Integration Gate
 
@@ -377,9 +377,9 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 
 **已知边界**：图像渲染需要 asset protocol（推迟）、文件监视未实现、大文件流式传输未实现、SCM 集成留给 Task 4.2.1。
 
-**P0 atomicity fix（2026-08-03，Approach B）**：审计 Phase 3 P0 #2 指出 `save_document` 的 `atomic_write` 与 `bump_revision` 是两个独立副作用,中间任何失败都会绕过乐观锁(文件已变 + revision 未动)。重构为 `bump_revision_cas`(CAS-guarded `INSERT ... ON CONFLICT DO UPDATE ... WHERE revision = expected RETURNING revision` + Rust 守卫 `r == expected + 1`)在前,`atomic_write` 在后,失败时 `compensate_revision_lower`(best-effort CAS decrement)回滚 revision。残余窗口(atomic_write 失败 AND 补偿失败)下 revision 超前文件,乐观锁完整性保留(stale base 必然被 precheck 拒绝),自愈于下次成功 save。详见 `.trellis/tasks/08-03-workspace-document-save-atomicity/design.md`。
+**P0 atomicity fix（2026-08-03，Approach B）**：审计 Phase 3 P0 #2 指出 `save_document` 的 `atomic_write` 与 `bump_revision` 是两个独立副作用,中间任何失败都会绕过乐观锁(文件已变 + revision 未动)。重构为 `bump_revision_cas`(CAS-guarded `INSERT ... ON CONFLICT DO UPDATE ... WHERE revision = expected RETURNING revision` + Rust 守卫 `r == expected + 1`)在前,`atomic_write` 在后,失败时 `compensate_revision_lower`(best-effort CAS decrement)回滚 revision。残余窗口(atomic_write 失败 AND 补偿失败)下 revision 超前文件,乐观锁完整性保留(stale base 必然被 precheck 拒绝),自愈于下次成功 save。
 
-**P1 atomicity follow-up（2026-08-04，Approach B）**：审计备注的 `publish_mutation`(create/delete/rename/move)同类"fs 操作 + 无条件 bump_revision 独立副作用"模式作为本 follow-up 解决。新增私有 helper `bump_then_mutate<F: FnOnce() -> Result<()>>(db, workspace_key, fs_op) -> Result<i64>`:先无条件 `bump_revision` 拿到 `new_revision`,再在闭包内执行 fs-op,失败时 best-effort `compensate_revision_lower(db, key, new_revision, new_revision - 1)` 回滚。三个 caller(`create_node`/`rename_node`/`delete_node`)改为先 bump 后 mutate,删除已死代码 `publish_mutation`。与 `save_document` 不同,mutation 不接受客户端 `base_revision`,故不用 CAS。新增 3 个 unix-only 补偿测试(`create_compensates_revision_when_fs_op_fails` / `rename_compensates_revision_when_fs_op_fails` / `delete_compensates_revision_when_fs_op_fails`),Windows 主机用 `#[cfg(unix)]` 跳过(与 P0 #2 同样的平台限制)。详见 `.trellis/tasks/08-04-publish-mutation-atomicity/`。
+**P1 atomicity follow-up（2026-08-04，Approach B）**：审计备注的 `publish_mutation`(create/delete/rename/move)同类"fs 操作 + 无条件 bump_revision 独立副作用"模式作为本 follow-up 解决。新增私有 helper `bump_then_mutate<F: FnOnce() -> Result<()>>(db, workspace_key, fs_op) -> Result<i64>`:先无条件 `bump_revision` 拿到 `new_revision`,再在闭包内执行 fs-op,失败时 best-effort `compensate_revision_lower(db, key, new_revision, new_revision - 1)` 回滚。三个 caller(`create_node`/`rename_node`/`delete_node`)改为先 bump 后 mutate,删除已死代码 `publish_mutation`。与 `save_document` 不同,mutation 不接受客户端 `base_revision`,故不用 CAS。新增 3 个 unix-only 补偿测试(`create_compensates_revision_when_fs_op_fails` / `rename_compensates_revision_when_fs_op_fails` / `delete_compensates_revision_when_fs_op_fails`),Windows 主机用 `#[cfg(unix)]` 跳过(与 P0 #2 同样的平台限制)。
 
 ### Task 4.2.1: SCM Vertical Slice
 
@@ -446,7 +446,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
   - `edit_refresh_scm_diff_viewed_shares_one_workspace`：在真实临时 git repo + 迁移后的 `AppDatabase` 上串联四个 store —— `WorkspaceFileStore::save_document`（bump revision 1→2）→ `load_tree`（refresh）→ `read_workspace_generation`（generation 一致性）→ `ScmStore::load`（报告 unstaged 变更 + generation）→ `GitReviewStore::review`（totalChanges ≥ 1）→ `diff`（文本 hunks）→ `set_viewed`（viewedChanges 1、revision 2）→ staleness 拒绝（跨服务乐观锁粘合）。
   - `scm_rejects_mismatched_workspace_like_file_tree`：同一 workspace 路径上 FileTree 和 SCM 都成功；不匹配的 workspace 路径被 SCM 拒绝（与 FileTree scope 校验一致）。
 - **TS composition 覆盖**：现有 `createAppServices.test.ts` 已覆盖 fileTree/workspaceDocument/scm 逐键 Tauri/Mock rollback（gitReview 随 scm key 一起 rollback），接受现有覆盖，无新增 TS 测试。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(260) + `pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(260) + `pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -609,7 +609,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 
 - **Rust 侧**：config migration 012（`execution_coordination_message_state`/`execution_coordination_message`/`execution_coordination_todo_state`/`execution_coordination_todo_item` 四张表，per-workspace 以 workspace_path_key 分区）；`services/execution_coordination/`（store load_messages/send_message/load_todos/mutate_todo，惰性 seed fixture 消息/items，Message Bus 双乐观锁（bus revision + agent catalog revision，agent identity 校验 = source/target 必须是当前 enabled Agent），Todo 单乐观锁 + domain 状态转移，no-op 不 bump、全删全插 persist、per-workspace 隔离、消息身份在发送时冻结）；消息 id/timestamp 由 command 层注入（`message-<uuid>` / `todo-<uuid>` + UTC ISO）；4 个同步 command；19 个单元测试（fixture seed、send 追加、双 stale revision、缺失/禁用 participant、agent 改名后历史冻结、participant 排除禁用 Agent、per-workspace 隔离、reopen 持久化、CRUD + 全合法转移、非法转移拒绝、no-op、stale revision、NOT_FOUND、UTF-16/pattern 校验、camelCase wire、serde decode）。
 - **TS 侧**：`TauriMessageBusService` / `TauriTodoService`（closed DTO projection、scope guard、authored-content redaction——只保留 validated code、code-owned 消息、无 context）+ `ipc/messageBus.ts` / `ipc/todo.ts` + `messageBusMapper.ts` / `todoMapper.ts`（31+25 mapper 测试）+ 13 个 transport 测试（payload 锁定、scope mismatch、malformed、redaction、legacy string、pre-invoke scope 拒绝）；`messageBus` / `todo` feature key 路由（默认 tauri），Mock fallback 保留；domain capabilities persistence 扩宽为 `'session-only' | 'config'`（Mock 保持 session-only，Tauri 投影 config）。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(395) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(395) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 6.4.1: Pipeline Lifecycle Completion
 
@@ -625,7 +625,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 
 - **Rust 侧**：chat-history migration 018（`pipeline_lifecycle` 表：pipelineId 主键 + cwd_key 分区 + phase CHECK + revision ≥1 + FK 级联）；`PipelineLedgerStore` 新增 `query_lifecycle`/`mutate_lifecycle`（单事务状态机，四种 action 按 domain 可用动作表执行；乐观锁 expectedRevision；active workspace guard = workspacePath 必须等于 pipeline.cwd；rejectionReason 必填/trimmed/≤500 UTF-16；apply 只写 ledger 收据、不触碰工作空间/Git/worktree；monotonic timestamp 与 Mock 一致）；旧 ledger 惰性 seed（created 无条目 → idle、running 末条 → executing/reviewing、rejected 末条带 summary → rejected、completed → completed，不重写既有数据）；17 个 ledger/migration 测试（完整链、legacy seed、非法输入、workspace 隔离、reopen 恢复、trigger 回滚、v17→v18 升级保留数据）。
 - **TS 侧**：`TauriPipelineService` 两个 unsupported 桩替换为真实 IPC（`query_pipeline_lifecycle`/`mutate_pipeline_lifecycle`，camelCase DTO + `unknown` 运行时 mapper + domain 校验），`capabilities.lifecycleMutations` → `simulated`；`ipc/pipeline.ts` DTO、`pipelineMapper.ts` 两个新 mapper（snapshot/mutation result）+ 12 个 mapper 测试 + 4 个 transport 测试；`pipeline` feature key（默认 tauri）与 security policy inventory 保持同步。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(402) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(402) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 6.5.1: Workflow And Execution Integration Gate
 
@@ -643,7 +643,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
   - `message_bus_and_todo_project_snapshots_with_frozen_identity`：Message Bus seed → send（revision/ordering/身份快照）→ 改名后 participants 跟随 live catalog 而历史消息身份冻结；Todo seed → create → pending→in-progress→completed（revision 2→4）→ completed→cancelled 非法转移拒绝 → 同状态 no-op 不 bump。
   - `pipeline_lifecycle_recovers_after_reopen_and_seeds_legacy`：create → complete-stage×4 → apply-result 后重开数据库，lifecycle 恢复 applied/revision 6/applied_at；仅含 ledger 行的旧 pipeline 惰性 seed 为 executing/design，且不重写 ledger。
 - **TS composition 覆盖**：`createAppServices.test.ts` 补齐 `stageWorkflow`/`executionPolicy` 两个 feature key 的逐键 Tauri 路由断言（others stay Mock）与逐键 Mock rollback 断言（others stay Tauri），与既有 `pipeline`/`messageBus`/`todo` 覆盖一致；五个 Phase 6 服务均可独立回退且不破坏其它槽。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(406) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(406) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ## Phase 7: Automation
 
@@ -663,7 +663,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **Rust store**（`services/cron_task/store.rs`）：双乐观锁（catalogRevision 锁 create/delete，taskRevision 锁 update/enable/disable），create 只锁 catalog；校验与 `src/domain/cronTask.ts` 对齐（CRON_TASK_BOUNDS 上限按 UTF-16 码元、kind/method 枚举、headers ≤50 且名称大小写不敏感唯一、URL http(s)、五字段 cron 表达式、Etc/UTC 下一次运行用 `croner` 计算并输出毫秒 `Z` 时间戳）；enable/disable 语义与 Mock 一致（重复 enable/disable、耗尽启用拒绝）；`reset()` 为幂等的 seed 恢复（store 级测试锁定边界，不暴露 IPC 命令）；capabilities 报告 `adapter=tauri`/`persistence=config`（沿用 Agent Catalog 先例，domain 放宽为联合类型，Mock 保持 mock-scenario/session-only）。
 - **6 个命令**：`cron_task_load/create/update/delete/enable/disable`，全部注册进 `generate_handler!`（107 个）；TS 侧 `TauriCronTaskService` + IPC DTO + runtime mapper（拒绝畸形 payload/枚举），authored header/script 封闭投影且错误只保留 code（message/context 用 code-owned 常量替换）。
 - **Feature 路由**：`cronTasks` 独立 key（RuntimeConfig/security policy/composition 同步），desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock 覆盖；Mock fallback 保留。UI copy（CronTaskView 头部 + 删除确认）按 `persistence=config` 分支，不再把持久化描述为 session-only。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 7.2.1: Cron Run And Retry Vertical Slice
 
@@ -681,7 +681,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **Rust store**（`services/cron_run/store.rs`）：双乐观锁（expectedCatalogRevision 锁 catalog、expectedTaskRevision 锁目标 task，stale → typed ServiceError::Validation）；`load(taskId, status)` 历史过滤 + 快照聚合校验（唯一 id、filter 匹配、completedAt DESC 排序、run/result/failure 一致性、UTF-16 bounds 240/20/240/240）；run/retry 单事务原子提交（校验 → 模拟执行投影 → 插入 run → historyRevision+1 → 消费有限任务 remainingRuns/启停/nextRunAt 重算，语义与 Mock `completeRun` 一致）；attempt = 该 task 历史最大 attempt + 1；retry 仅允许 failed+retryable 且同 task（retryOf 链）；模拟执行与 domain `projectCronRunOutcome` 逐字对齐（bash exitCode 0 / http 503 SIMULATED_HTTP_FAILURE retryable / prompt handoffAvailable），duration 与 Mock 一致（run=18，retry 按 originalRunId UTF-16 奇偶 24/22）；capabilities 报告 `adapter=tauri`/`persistence=config`，execution/logs/results/retry/promptHandoff=simulated、host/network/model=disabled；`reset()` 幂等 seed 恢复（store 级测试锁定边界，不暴露 IPC 命令）；共享 `cron_task::store` 的 load_snapshot/load_task/project_next_run_at/valid_id/iso_millis_z（pub(crate)）。
 - **3 个命令**：`cron_run_load/run/retry`，全部注册进 `generate_handler!`（110 个）；TS 侧 `TauriCronRunService` + IPC DTO + runtime mapper（拒绝畸形 payload/枚举/聚合不变量），`handoff`/`reset` 保持 unsupported（7.2.2 / fixture 边界），错误只保留 code（message/context 用 code-owned 常量替换）。
 - **Feature 路由**：`cronRuns` 独立 key（RuntimeConfig/security policy/composition 同步），desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock 覆盖；Mock fallback 保留（`MockCronRunService` 继续消费共享 `MockCronTaskStore`）。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(424) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。附带修复：7.1.1 cron_task reset 测试改为行尾无关比较（CRLF checkout 下 migration seed 与 store seed 的脚本字节差异）。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(424) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。附带修复：7.1.1 cron_task reset 测试改为行尾无关比较（CRLF checkout 下 migration seed 与 store seed 的脚本字节差异）。
 
 ### Task 7.2.2: Cron Chat Handoff
 
@@ -698,7 +698,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **Cross-service coordinator**（`services/cron_run/store.rs::handoff`）：三段式协调「config 读校验 → chat-history 会话/消息 → config 写 handoff 记录」。Phase 1 校验输入形状（action/runId/expectedHistoryRevision/workspacePath/conversationId，与 `cronRunHandoffInputValidationError` 逐条对齐）、乐观锁（history revision）、幂等重放（run.handoff 已存在 → 返回记录中的 conversationId/messageId，不重发消息，scope 不匹配 → typed Validation）与资格判定（仅 succeeded+prompt+handoffAvailable，task 必须存在且为 Prompt 以派生消息内容）；Phase 2 复用 `ConversationCatalogStore`（conversationId=null → create 固定标题 'Cron Prompt handoff'，非 null → select）与 `ChatComposerStore`（loadConfiguration → sendMessage，content 为 task 的 prompt 逐字一致），组合校验（workspace/conversation/message scope 与 Mock `handoffCompositionError` 对齐）；Phase 3 在 config 事务内二次校验 history revision（乐观锁拒绝并发/stale）后写入 `run.handoff`（workspacePath/conversationId/messageId/acceptedAt 毫秒 Z）+ historyRevision+1，结果含 run/history/taskSnapshot/workspacePath/conversationId/messageId。create/select/send 任一失败不改变 run 终态（R3），typed ServiceError 透传；跨库补偿语义与残余窗口按 migration-recovery 规则显式记录（消息先于记录提交，进程崩溃会孤儿一条消息且无 handoff 记录，修复 owner = 调用方重试）。审计日志仅 code-owned 值（target `cron_run`、operation=handoff、status=completed/replayed）。
 - **1 个命令**：`cron_run_handoff`，注册进 `generate_handler!`（111 个）；TS 侧 IPC DTO + `mapCronRunHandoffResultIpc`（runtime 校验）+ `TauriCronRunService.handoff` 接真实 IPC（closed DTO 投影，`reset` 保持 unsupported）；错误只保留 code（message/context 用 code-owned 常量替换）。
 - **幂等**：重复 handoff 同一 runId（history revision 已更新）返回同一 conversationId/messageId 且不新增消息（R2，以 run.handoff 为幂等键）；stale/并发由 expectedHistoryRevision 乐观锁拒绝。Mock 侧保留原「already handed off」拒绝语义（R4 枚举项之外，Mock 测试不变）。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(431) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(431) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 7.3.1: Automation Integration Gate
 
@@ -718,7 +718,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
   - `policy_default_deny_keeps_cron_host_execution_disabled`：cron task/run capabilities 的 host_execution/network_access/model_execution 恒为 disabled（execution/logs/results/retry/handoff=simulated）；enforcement evaluator 对任意 stage preference 仍拒绝 process/network。
 - **测试支撑**：`cron_task::store`/`cron_run::store` 的 `with_now` 从私有 `#[cfg(test)]` 放宽为 `pub(crate)`（仅测试可见性，无行为变化）。
 - **TS composition 核对**：`createAppServices.test.ts` 已有 cronTasks/cronRuns 两个 key 的逐键 Tauri 路由断言（others stay Mock）与逐键 Mock rollback 断言（others stay Tauri）——核对通过，无需改动。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ## Phase 8: MCP And Hubs
 
@@ -740,7 +740,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **TS adapter**：`ipc/mcpHub.ts` DTO + `mappers/mcpHubMapper.ts`（runtime 校验 + domain 校验）+ `TauriMcpHubService`（capabilities 静态投影，browse/install 走 IPC，错误码保留/文本代码自有）；feature key `mcpHub` 独立路由，Mock fallback 保留。
 - **R6 capabilities 域扩宽**：`src/domain/mcpHub.ts` adapter/catalog/persistence 支持真实变体（`mcpHubTauriCapabilities`），domain 校验按 7.1.1/7.2.1 交叉组合模式同步；UI `McpHubView` 徽标/描述改为 capability 驱动（Tauri 后端 / 持久化目录 / 跨会话持久化）。
 - **安全 gate**：`security-capability-policy.json` 的 `mcp` gate 的 `mcpHub` 槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin；runtime feature keys 与 composition imports 同步更新，`pnpm check:security` 全绿。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(445) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(445) + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 8.2.1: MCP Server Catalog And Configuration
 
@@ -760,7 +760,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **TS adapter**：`ipc/mcpServer.ts` DTO + `mappers/mcpServerMapper.ts`（runtime 校验 + domain 校验）+ `TauriMcpServerService`（capabilities 静态投影，load/create/update/delete 走 IPC；enable/disable/restart/testConnection/diagnose/listTools 属 8.2.2，先 `AppError.unsupported` 且不触碰 transport；错误码保留/文本代码自有，draft 闭式投影不泄露 env/header 值）；feature key `mcpServer` 独立路由，Mock fallback 保留。
 - **R6 capabilities 域扩宽**：`src/domain/mcpServer.ts` adapter/persistence/mutations 支持真实变体（`mcpServerTauriCapabilities`），domain 校验按 8.1.1 交叉组合模式同步。
 - **安全 gate**：`security-capability-policy.json` 的 `mcp` gate 的 `mcpServer` 槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin；runtime feature keys 与 composition imports 同步更新，`pnpm check:security` 全绿。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 ### Task 8.2.2: MCP Server Lifecycle, Tools And Diagnostics
 
@@ -778,7 +778,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **Rust store**（`services/mcp_server/store.rs`）：6 方法 `enable`/`disable`/`restart`/`test_connection`/`run_diagnostics`/`list_tools`，共用闭式 `McpServerTargetInputDto`；转换规则与 domain `canEnable/canDisable/canRestart/canTest/canDiagnose/canListTools` 逐一致（enable: disabled|error→running、disable: running|error→disabled、restart: running→running、test/diagnose: 任意稳定态、listTools: 仅 running）；双乐观锁沿用 8.2.1（target 只锁 server revision）；lifecycle 清空 health/lastTest/lastDiagnostics、test/diagnose revision+1、listTools 纯读不 bump；connection/diagnostic/tool 模板以 Rust 常量镜像 `mcpServerFixtures.ts`（按 seeded serverId 查找，未知 server 落 default）；结果校验镜像 `serverResultValidationError`/`mcpServerToolsResultValidationError`；新增 16 个单元测试（enable/disable/restart 全转换、error 状态恢复、revision 链、fixture 模板逐 server、listTools 不突变、持久化瞬态行拒绝、wire camelCase）。
 - **6 个命令**：`mcp_server_enable`/`mcp_server_disable`/`mcp_server_restart`/`mcp_server_test_connection`/`mcp_server_diagnose`/`mcp_server_list_tools`，已在 `tauri::generate_handler!` 注册（122 个）；无新 migration（016 预留列，`tools_revision`/`tools_json` 保持 NULL 与 Mock 一致）。
 - **TS adapter**：`ipc/mcpServer.ts` 新增 target-operation args + 6 结果 DTO + tool DTO；`mappers/mcpServerMapper.ts` 6 个结果 mapper + tool/property/schema/hints mapper（hasMore/nextCursor/additionalProperties 用 expectBoolean+显式判定）；`TauriMcpServerService` 6 方法接真实 IPC（闭式 `projectTargetOperation` 投影 + 错误仅保留 code/code-owned 消息）；新增 mapper 测试（有效/畸形/枚举/domain 违反）+ transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败脱敏、IPC_ERROR 归一化）。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -804,7 +804,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **4 个命令**：`claw_hub_get_capabilities` / `claw_hub_browse` / `claw_hub_load_detail` / `claw_hub_mutate`，已在 `tauri::generate_handler!` 注册（126 个）；store 测试 12 个 + skill_library registry 测试 5 个 + migration 升级测试全绿。
 - **TS adapter**：`ipc/clawHub.ts` DTO + `mappers/clawHubMapper.ts`（runtime 校验 + domain 校验：`clawHubBrowseResultValidationError`/`clawHubDetailValidationError`/`clawHubMutationResultValidationError`，完整能力组合 `clawHubCapabilitiesMatch`）+ `TauriClawHubService`（capabilities 静态投影，browse/loadDetail/mutate 走 IPC，闭式 DTO 投影，错误仅保留 code/code-owned 消息）；feature key `clawHub` 独立路由（runtimeConfig/security policy/composition 同步），desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock 覆盖；Mock fallback 保留（`MockClawHubService` 继续消费共享 `MockSkillLibraryStore`）。
 - **R6 capabilities 域扩宽**：`src/domain/clawHub.ts` 拆分为 `MockClawHubCapabilities`/`TauriClawHubCapabilities` 联合类型 + `clawHubTauriCapabilities` + `CLAW_HUB_SUPPORTED_CAPABILITIES` 完整组合校验；ClawHubView 徽标改为 capability 驱动（本地后端/已持久化 vs Mock/会话内）。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -830,7 +830,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
   - `capabilities_stay_disabled_and_enforcement_denies_process_and_network`：hub/server/clawhub/skill capabilities 的 toolExecution/hostExecution/networkAccess/filesystemAccess/packageExecution 恒 disabled（lifecycle/connectionTest=simulated、diagnostics/toolDiscovery=fixture、librarySync=canonical-skill-library）；enforcement evaluate_process/evaluate_network 对 worktree preference 恒 Deny（code-owned reason）。
 - **TS composition 核对**：`createAppServices.test.ts` 已有 mcpHub/mcpServer/clawHub 逐键 Tauri 路由（其余 Mock，含 clawHub Tauri + skillLibrary Mock、mcpHub Tauri + mcpServer Mock 混源边界）与逐键 Mock 回退（其余 Tauri）断言——核对通过，无需改动。
 - **文档**：design.md / implement.md 更新；BACKEND_ROADMAP Task 8.4.1 标记完成 + "下一步" → Task 9.1.1。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -859,7 +859,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **TS adapter**：`ipc/terminalJobs.ts` DTO + `mappers/terminalJobsMapper.ts`（runtime 校验 + domain 校验）+ `TauriTerminalService`/`TauriBackgroundJobService`（capabilities 静态投影；load/mutation 走 IPC，closed DTO 投影 + 固定 code-owned 错误文案）；feature key `terminal`/`backgroundJobs` 独立路由，desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock（Mock 两槽共享同一 `MockTerminalJobsStore`，Tauri 两 adapter 共享同一 Rust store）；新增 mapper 测试（有效/畸形/枚举/domain 违反）+ transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败脱敏、IPC_ERROR 归一化）。
 - **R5 capabilities 域扩宽**：`src/domain/terminalJobs.ts` capabilities 联合（adapter mock-scenario|tauri、persistence session-only|config）+ `terminalTauriCapabilities`/`backgroundJobTauriCapabilities` + `capabilitiesEqual` 双变体；`security-capability-policy.json` 的 `terminal` gate 槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin，runtime feature keys 与 composition imports 同步更新。
 - **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.1.1 标记完成 + "下一步" → Task 9.2.1。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -886,7 +886,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **TS adapter**：`ipc/tunnel.ts` DTO + `mappers/tunnelMapper.ts`（runtime 校验 + domain 校验，nullable tunnel 显式处理）+ `TauriTunnelService`（capabilities 静态投影；load/create/stop 走 IPC，closed DTO 投影 + 固定 code-owned 错误文案）；feature key `tunnel` 独立路由，desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock；新增 mapper 测试 + transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败脱敏、IPC_ERROR 归一化）。
 - **capabilities 域扩宽**：`src/domain/tunnel.ts` capabilities 联合（adapter mock-scenario|tauri、persistence session-only|config）+ `tunnelTauriCapabilities` + `capabilitiesEqual` 双变体；`TunnelDockSurface` 文案 capability 驱动（adapter=tauri 时不再带 "Mock"/"模拟" 前缀）；`security-capability-policy.json` 的 `tunnel` gate 槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin，runtime feature keys 与 composition imports 同步更新。
 - **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.2.1 标记完成 + "下一步" → Task 9.3.1。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(522) + `pnpm tsc`/`vitest`(1987)/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`(522) + `pnpm tsc`/`vitest`(1987)/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -913,7 +913,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **TS adapter**：`ipc/systemTools.ts` DTO + `mappers/systemToolsMapper.ts`（runtime 校验 + domain 校验）+ `TauriSystemToolSettingsService`/`TauriHookService`（load/mutation 走 IPC，closed DTO 投影 + `AppError.fromUnknown` 归一化）；feature key `systemToolSettings`/`hooks` 独立路由，desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock（Mock 两槽共享同一 `MockSystemToolsStore`，Tauri 两 adapter 共享同一 Rust store）；新增 mapper 测试 + 两个 transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败保留 code、IPC_ERROR 归一化）。
 - **R4 capabilities 域扩宽**：`src/domain/systemTools.ts` capabilities 联合（adapter mock-scenario|tauri、persistence session-only|config）+ `systemToolSettingsTauriCapabilities`/`hookTauriCapabilities` + 双变体 capability 校验；fixture capabilityExplanation 改为中性 code-owned 文案（不再声称 "Mock 只…"，与真实路由共享同一目录）；`SystemToolsView` 头部/边界提示/Hook 状态文案 capability 驱动（adapter=tauri 时不再带 "session-only Mock"/"Mock 投影" 前缀），reset 确认文案同样 capability 驱动；`security-capability-policy.json` 的 `hook` gate 两槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin，runtime feature keys 与 composition imports 同步更新。
 - **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.3.1 标记完成 + "下一步" → Task 9.4.1。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -937,7 +937,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **R3 Mock rollback 核对/补齐**：`createAppServices.test.ts` 五槽逐键路由（terminalOnly/backgroundJobsOnly/tunnelOnly/systemToolSettingsOnly/hooksOnly，各带兄弟槽仍 Mock 的断言）与 rollback 分组内五槽回退断言已存在；补齐 browser fallback 测试缺失的 `tunnel` 实例断言（terminal/backgroundJobs/tunnel/systemToolSettings/hooks 五槽齐备）。
 - **R4 平台差异**：`workspace_path_key` 平台归一确定性断言（Windows 大小写/分隔符/尾分隔符/`\\?\` 前缀共享同一 key、非 Windows 尾分隔符裁剪）；跨拼写访问同一持久化行（terminal/jobs/tunnel 三聚合各自验证，快照回显调用方拼写）；terminal 与 tunnel 两个 store 对同一 fixture workspace 惰性 seed 同一 rich fixture（2 个 session / active tunnel，拼写变体也命中同一行）；命令校验平台无关（多行命令在任何平台同样拒绝）。
 - **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.4.1 标记完成 + "下一步" → Task 10.1.1。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -964,7 +964,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **R4 shared AppUpdate settings**：Rust store 与 Mock 同构——单例行同时持有 settings 与 updates 两个 JSON 块（updates 块按 `createAppUpdateFixture` 惰性 seed，revision 独立，settings mutation 保留 updates 块不变），为 10.2.1 的 appUpdates 槽预留共享 store 结构，无需 schema 变更。
 - **R5 命令与路由**：`app_settings_load`/`mutate_settings` 2 个命令注册进 `generate_handler!`（152 个）；camelCase 响应 DTO + `unknown` 边界 mapper（capability 精确键集 + 双变体校验）；`TauriAppSettingsService`（closed DTO 投影，`secret`/`sourceText` 不跨 IPC）；feature key `appSettings` 独立路由（desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock，createAppServices.test.ts 的 desktop/browser/逐键路由/rollback 全断言）；Mock fallback 保留；capabilities 域扩宽（adapter/persistence + theme/language/general=persisted、about=real 真实变体，照 9.1.1 模式），security policy 新增 `appSettings` feature key 与 `TauriAppSettingsService` composition import（`pnpm check:security` 全绿）。
 - **R6 文档与矩阵**：BACKEND_ROADMAP 10.1.1 标记完成、矩阵 `appSettings` → IPC complete、"下一步" → Task 10.2.1、config DB 版本 21、Mock-only 槽数如实更新（capability/appUpdates）；design.md / implement.md 补齐。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -990,7 +990,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **R4 无 install contract 边界**：契约只有 load/check/download，未新增 install/restart 命令；`ready` 状态表示确定性发布记录已准备，UI 文案明确"不会自动安装或重启应用"；发布恢复说明（文档）：从 `available` 重新 check 或从 `ready` 保持，或 reset 回 seed（10.1.1 `reset` 语义）。
 - **R5 命令/路由/capabilities**：`app_update_load`/`check_for_updates`/`download_update` 3 个命令注册进 `generate_handler!`（155 个）；camelCase 响应 DTO + `unknown` 边界 mapper（`mapAppUpdateSnapshotIpc`：精确 4 键 capabilities 双变体 + 全字段 runtime 校验）；`TauriAppUpdateService`（closed DTO 投影，`secret`/`sourceText` 不跨 IPC，`AppError.fromUnknown` 归一）；feature key `appUpdates` 独立路由（desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock，createAppServices.test.ts 的 desktop/browser/逐键路由/rollback 全断言，appSettings 与 appUpdates 可独立回退）；Mock fallback 保留；capabilities 域扩宽（adapter/persistence 双变体，check/download 固定 simulated，照 9.1.1 模式）；security policy 新增 `appUpdates` feature key 与 `TauriAppUpdateService` composition import（`pnpm check:security` 全绿）。
 - **R6 文档与矩阵**：BACKEND_ROADMAP 10.2.1 标记完成、矩阵 `appUpdates` → IPC complete、"下一步" → Task 10.3.1；design.md / implement.md 补齐；config DB 版本不变（21，复用 021 单例行，无 schema 变更）。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -1015,7 +1015,7 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - **R3 Platform plugin 使用测试覆盖（补齐）**：`TauriPlatformPort.test.ts` 原有 directory（字符串结果 + 取消 null）与 confirm=true 覆盖；补齐 directory 防御分支（数组结果取首个、空数组 → null 视同取消）与 confirm=false 两态，`open`/`confirm` 两条 dialog 调用路径与全部结果归一分支均有断言。
 - **R4 服务矩阵更新**：`capability` 行 → Retained（frontend 层，UI icon/catalog/fixture 投影，无后端数据/权限边界，无 feature key）；`platform` 行 → Retained platform adapter（Tauri dialog plugin directory/confirm，`dialog:allow-open`+`dialog:allow-message` 精确授权）；"下一步" → Task 10.4.1；当前事实基线同步（固定 Mock 槽仅剩 `capability`、invoke handler 命令数 155）。
 - **R5 文档**：BACKEND_ROADMAP Task 10.3.1 标记完成 + 实际交付 + 已知限制；design.md / implement.md 补齐。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）全绿。
 
 **已知限制**：
 
@@ -1035,12 +1035,12 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 
 **实际交付**：
 
-- **R1 parity matrix（40 槽逐槽审计落盘）**：`.trellis/tasks/08-15-contract-parity-switch/design.md` 的 40 行矩阵（owner/status/evidence：真实实现、Mock 语义、契约方法覆盖、已知差异），审计方法基于 `verify_contracts.mjs` 生成的 `contract-methods.md` + 服务矩阵 + domain capability 常量 + spec 已知差异；40 槽结论：36 键 IPC complete、`capability` Retained（固定 Mock）、`platform` Retained platform adapter、`chatToolApproval` IPC partial（跟随 `chatStreaming` 键）。契约方法覆盖逐槽核对（health 1/1、workspace 5/5、chatTurnQueue 8/8、mcpServer 11/11、skillLibrary 9/9、memoryOrganizer 10/10、cronTasks 7/7、terminal 7/7、appUpdates 3/3 等全部全量或如实标注 partial）。
+- **R1 parity matrix（40 槽逐槽审计落盘）**：40 行矩阵（owner/status/evidence：真实实现、Mock 语义、契约方法覆盖、已知差异），审计方法基于 contract 方法清单（`contract-methods.md`）+ 服务矩阵 + domain capability 常量 + spec 已知差异；40 槽结论：36 键 IPC complete、`capability` Retained（固定 Mock）、`platform` Retained platform adapter、`chatToolApproval` IPC partial（跟随 `chatStreaming` 键）。契约方法覆盖逐槽核对（health 1/1、workspace 5/5、chatTurnQueue 8/8、mcpServer 11/11、skillLibrary 9/9、memoryOrganizer 10/10、cronTasks 7/7、terminal 7/7、appUpdates 3/3 等全部全量或如实标注 partial）。
 - **R2 默认数据源切换核对**：36 个 feature 键 + `platform` 默认跟随 `effectiveSource`（desktop=Tauri、browser=Mock），`capability` 固定 Mock、`platform` Retained adapter、`chatToolApproval`/`gitReview` 分别跟随 `chatStreaming`/`scm`（按现状）；runtimeConfig 默认值、createAppServices 路由、security policy（36 键 `runtimeFeatureKeys` + `compositionImports` 已在册）与 composition tests 核对一致；**无需代码改动**（审计结论：无槽需要 parity 前保持 mock-by-default）。
 - **R3 逐键回退断言全覆盖**：`createAppServices.test.ts` 补齐 `chatComposer`/`chatTurnQueue`/`chatStreaming`（含 `chatToolApproval`）/`chatContext`/`fileTree`/`workspaceDocument`/`scm`（含 `gitReview`）/`memoryBrowser`/`memoryMutation`/`memoryOrganizer` 10 键的单键 Mock 回退（其余 Tauri）与单键 Tauri 路由（其余 Mock）断言，新增 `mockFeatures`/`tauriFeatures` 全量 features helper；至此 36 键 + `platform` 逐键路由/回退全覆盖（共享键跟随断言一并补齐）。
 - **R4 known differences 成文**：design.md §3 按语义/capabilities/seed/错误码四类记录（historySearch/memoryBrowser 匹配与排序差异、chatStreaming 真实网络 vs 脚本、chatComposer workingDirectories/attachmentCandidates、terminal/tunnel/mcp 确定性模拟边界、skillLibrary stageBinding、clawHub 真实库初始 not-installed、appUpdates 版本 fixture、统一 `AppError` 码等）；Mock 全部保留不删。
 - **R5 文档与矩阵**：BACKEND_ROADMAP Task 10.4.1 标记完成、"下一步" → Task 10.5.1；§8 下一步更新；服务矩阵无需微调（`chatToolApproval` 保持 IPC partial、`capability` 保持 Retained）；design.md / implement.md 补齐；`feature-routing.md` 默认策略句更新为 36 键。
-- **门禁**：`pnpm tsc`/`vitest`（composition 28 个测试）/`pnpm build`（含 check:hardcoding + check:security）+ `cargo fmt`/`clippy -D warnings`/`cargo test` + `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`pnpm tsc`/`vitest`（composition 28 个测试）/`pnpm build`（含 check:hardcoding + check:security）+ `cargo fmt`/`clippy -D warnings`/`cargo test` 全绿。
 
 **已知限制**：
 
@@ -1059,15 +1059,15 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **估时**：M (2-4 人日)
 **状态**：已完成（2026-08-15）
 
-**实际交付**（证据落盘于 `.trellis/tasks/08-15-release-migration-recovery-gate/research/`）：
+**实际交付**：
 
-- **R1 release checklist + 执行结果**（`research/release-checklist.md`）：质量命令全绿——`cargo fmt --check` / `clippy -D warnings` / `cargo test`（560 tests）、`pnpm tsc` ×2、`pnpm test --run`（237 files / 2035 tests）、`pnpm build`（check:hardcoding 1 baselined + check:security + vite build 4452 modules）、`verify_contracts.mjs` / `verify_backend_roadmap.mjs`；主要 workflow smoke 等价证据（8 个 Rust 集成 gate suites 覆盖 chat/pipeline/cron-handoff/memory/MCP/terminal-tunnel-system-tools/workspace-files-git 全链路 + `createAppServices.test.ts` 28 个 composition 测试 + `AppShell.test.tsx` 109 个 UI 工作流测试）；无严重安全缺陷审计（见 R4）。
+- **R1 release checklist + 执行结果**（`research/release-checklist.md`）：质量命令全绿——`cargo fmt --check` / `clippy -D warnings` / `cargo test`（560 tests）、`pnpm tsc` ×2、`pnpm test --run`（237 files / 2035 tests）、`pnpm build`（check:hardcoding 1 baselined + check:security + vite build 4452 modules）；主要 workflow smoke 等价证据（8 个 Rust 集成 gate suites 覆盖 chat/pipeline/cron-handoff/memory/MCP/terminal-tunnel-system-tools/workspace-files-git 全链路 + `createAppServices.test.ts` 28 个 composition 测试 + `AppShell.test.tsx` 109 个 UI 工作流测试）；无严重安全缺陷审计（见 R4）。
 - **R2 旧 DB 升级结果**（`research/upgrade-recovery-results.md`）：全部旧版本 fixture 程序化验证——chat v11→18（另 v12→latest、legacy v13 FTS 缺列修复、v17→v18 pipeline_lifecycle）、config v1→21（另 v2/v7/v8/v12/v13/v14/v15/v16/v17/v18 每步 fixture）、memory v2→4（recovery harness）+ **本任务补齐 `memory_v3_fixture_upgrades_to_v4_adding_catalog_columns`**（v4 新增列与 `id` 从 slug 回填、既有行保留、catalog_revision seed）；`db::migrations::tests` 23 个测试全绿。
 - **R3 restore drill**（`research/upgrade-recovery-results.md`）：`db/recovery.rs` 4 个测试全绿——WAL-safe Online Backup（`Connection::backup`，非 `fs::copy`，WAL-resident sentinel 恢复后可查）、fresh-target restore、final/staging 冲突不修改 sentinel、backup/restore failpoint 清理 staging 不发布 final、跨库部分失败（memory 未来版本 → chat/config 先到 latest 后启动 fail closed，预失败备份 immutable，完整备份 → 新目录 → 前向升级 → 代表数据断言）；跨库 repair checklist 逐项核对。
 - **R4 capability audit + known limitations**（`research/capability-audit-known-limitations.md`）：`pnpm check:security` 全绿（25 个 denial/fixture 测试）；40 槽状态终核（36 键 IPC complete / `chatToolApproval` IPC partial 跟随 `chatStreaming` / `capability` Retained 固定 Mock / `platform` Retained adapter，155 commands，chat 18/config 21/memory 4）；known limitations 汇总（真实执行面未开放、appUpdates 确定性模拟、about fixture、tool gate partial、无 group 原子性、无 down migration 等）；两条 accepted risks（SEC-CSP-NULL / SEC-CORE-DEFAULT）终审：记录等价证据后保持 accepted，removalCondition 不变，policy 无需改动。
 - **R5 feature rollback 全绿 + 安装包 smoke 等价验证**（`research/release-checklist.md`）：`createAppServices.test.ts` 两段逐键回退断言覆盖 36 键（共享键 `chatToolApproval`/`gitReview` 随主键）+ browser fallback 全绿；无真实安装环境，记录等价证据（全量 build 产物检查 + 主要命令回归 + Rust 全 targets 编译），不声称完成真实安装包 smoke。
 - **R6 文档**：BACKEND_ROADMAP Task 10.5.1 标记完成 + 实际交付 + 已知限制；§8 更新为"全部任务完成"；§2 基线终核（Task 0.5.1 行版本引用修正为 config v21、accepted risks 处置决定落盘）；design.md / implement.md 补齐。
-- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`（560）+ `pnpm tsc`/`vitest`（237 files / 2035 tests）/`pnpm build`（含 check:hardcoding + check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test`（560）+ `pnpm tsc`/`vitest`（237 files / 2035 tests）/`pnpm build`（含 check:hardcoding + check:security）全绿。
 
 **已知限制**：
 
@@ -1149,14 +1149,9 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 - 含缓冲规划区间：217.8-428.4 人日。
 - 这些区间不承诺日历工期；共享 migration/store 的任务不应在未协调 schema ownership 时并行。
 
-## 7. 机械验证与变更规则
+## 7. 文档一致性规则
 
-```powershell
-node .trellis/scripts/verify_contracts.mjs
-node .trellis/scripts/verify_backend_roadmap.mjs
-```
-
-验证器必须检查：
+维护本文时，变更必须满足：
 
 - Phase 恰好为 0-10，顺序唯一。
 - Task ID 唯一，phase prefix 正确。
@@ -1164,8 +1159,8 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 - 每个 Task 恰好有一个估时字段；阶段/总汇总与明细完全一致。
 - 服务矩阵恰好覆盖当前 40 个 `AppServices` slots，不多不少、不重复。
 
-当 contract、composition、command registration 或 migration 变化时，应在同一任务中重新运行两个验证器并更新本文。生成的 contract baseline 是审计产物，源代码仍是唯一真源。
+当 contract、composition、command registration 或 migration 变化时，应在同一任务中同步更新本文。生成的 contract baseline 是审计产物，源代码仍是唯一真源。
 
 ## 8. 下一步
 
-**全部任务完成。** Tasks 0.1.1 至 10.5.1（Phase 0-10 全部 54 个任务）已完成，最后一项 **Task 10.5.1 Release, Migration And Recovery Gate**（Phase 10 App Integration And Release）已于 2026-08-15 通过 release checklist / 旧 DB 升级结果 / restore drill / capability audit / known limitations 全部交付与门禁，路线图收官。后续任何 contract、composition、command registration 或 migration 变更仍需在同一任务中重跑 `verify_contracts.mjs` / `verify_backend_roadmap.mjs` 并更新本文；真实打包/签名/发布链路的 open items 见 Task 10.5.1 已知限制（accepted risks 移除条件、真实 updater 集成）。
+**全部任务完成。** Tasks 0.1.1 至 10.5.1（Phase 0-10 全部 54 个任务）已完成，最后一项 **Task 10.5.1 Release, Migration And Recovery Gate**（Phase 10 App Integration And Release）已于 2026-08-15 通过 release checklist / 旧 DB 升级结果 / restore drill / capability audit / known limitations 全部交付与门禁，路线图收官。后续任何 contract、composition、command registration 或 migration 变更仍需在同一任务中同步校验并更新本文；真实打包/签名/发布链路的 open items 见 Task 10.5.1 已知限制（accepted risks 移除条件、真实 updater 集成）。

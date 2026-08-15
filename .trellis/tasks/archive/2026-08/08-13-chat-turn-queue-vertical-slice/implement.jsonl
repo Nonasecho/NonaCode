@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check + Pre-Dev checklist"}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "store/command/AppState 约定"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "DTO casing/mapper/错误信封"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "新增 chatTurnQueue feature key"}
-{"file": ".trellis/tasks/08-13-chat-turn-queue-vertical-slice/prd.md", "reason": "本任务需求"}

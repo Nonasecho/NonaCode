@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Apply the backend quality checklist to the routing change."}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Verify no policy drift and that gated slots keep AST-visible Mock constructors."}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify Tauri import boundary and composition rules still hold."}
-{"file": ".trellis/tasks/07-26-per-service-runtime-feature-routing/research/current-feature-routing-baseline.md", "reason": "Check the implementation against the persisted baseline facts and constraints."}

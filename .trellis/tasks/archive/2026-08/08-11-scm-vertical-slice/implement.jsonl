@@ -1,9 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Pre-Development Checklist + Quality Check（每个 vertical slice 完成前必查）"}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Rust 模块布局/store/事务/序列化约定，command→AppState→AppDatabase 依赖方向"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "IPC 命名/DTO casing/mapper 永需/错误信封约定"}
-{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "Vertical slice 标准文件清单与实现顺序（SCM 直接套用）"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "新增 feature key 六步必须在同一改动完成"}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "SCM 是 6 个 serviceGate 之一，新增 gix 依赖需安全审查登记"}
-{"file": ".trellis/spec/backend/lifecycle-observability.md", "reason": "gix 同步调用必须 spawn_blocking offload，不阻塞 runtime"}
-{"file": ".trellis/spec/backend/compatibility-decisions.md", "reason": "7 条冻结决策（camelCase / mapper 永需 / 注册≠parity）"}
-{"file": ".trellis/tasks/08-11-scm-vertical-slice/design.md", "reason": "本任务技术设计：gix status 四区映射、validator 兼容、路径安全"}

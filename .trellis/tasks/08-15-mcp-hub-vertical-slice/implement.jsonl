@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check"}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "config aggregate 与 ServiceError 约定"}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "错误归一/审计与能力门禁"}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "mcpHub feature key 与 IPC complete 证据"}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "command/DTO/错误边界约定"}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "migration 015 升级 fixture"}
-{"file": ".trellis/tasks/08-15-mcp-hub-vertical-slice/prd.md", "reason": "本任务需求 R1-R6"}

@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "Backend pre-development and quality checklist."}
-{"file": ".trellis/spec/backend/rust-structure.md", "reason": "Store, transaction, serialization, and Rust test rules."}
-{"file": ".trellis/spec/backend/ipc-convention.md", "reason": "Tauri command, DTO, mapper, and redaction requirements."}
-{"file": ".trellis/spec/backend/security-capability-gate.md", "reason": "Filesystem path, capability, and error-boundary constraints."}
-{"file": ".trellis/spec/backend/migration-recovery.md", "reason": "Additive config migration and recovery fixture requirements."}
-{"file": ".trellis/spec/backend/feature-routing.md", "reason": "Existing independent skillLibrary route and fallback evidence."}
-{"file": ".trellis/spec/backend/vertical-slice-template.md", "reason": "End-to-end slice test and rollback checklist."}
-{"file": ".trellis/tasks/07-28-skill-authoring-and-packaging/research/current-skill-authoring-baseline.md", "reason": "Current contract and implementation evidence for this task."}

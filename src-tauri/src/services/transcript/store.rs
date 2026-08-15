@@ -12,7 +12,7 @@ const MAX_PAGE_SIZE: i64 = 50;
 
 /// Persisted message schema for `chatHistorySegment.messages_json`.
 ///
-/// The contract lives in `.trellis/spec/backend/chat-history-data.md`. Task
+/// The contract lives in the chat-history data spec. Task
 /// 5.1.1 owns the first real writer and must conform to these structures.
 /// Unknown JSON fields are tolerated (serde default); missing required fields
 /// or invalid enums make the whole segment corrupt.

@@ -1,7 +1,0 @@
-{"file":".trellis/spec/backend/index.md","reason":"Full-scope backend quality checklist and required commands."}
-{"file":".trellis/spec/backend/ipc-convention.md","reason":"Verify command registration, mapper rejection, and transport error behavior."}
-{"file":".trellis/spec/backend/security-capability-gate.md","reason":"Audit feature policy and secret/error/log redaction evidence."}
-{"file":".trellis/spec/backend/migration-recovery.md","reason":"Verify upgrade, backup/restore, recovery, and compatibility evidence."}
-{"file":".trellis/spec/backend/feature-routing.md","reason":"Verify one-key Tauri routing, Mock rollback, and browser fallback."}
-{"file":".trellis/spec/backend/vertical-slice-template.md","reason":"Cross-layer parity and complete validation matrix."}
-{"file":".trellis/tasks/07-27-provider-model-settings-slice/research/current-provider-model-settings-baseline.md","reason":"Compare implementation against frozen Mock semantics and identified risks."}

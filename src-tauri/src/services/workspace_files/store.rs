@@ -433,8 +433,7 @@ impl WorkspaceFileStore {
         // compensation on write failure. This replaces the prior two-step
         // sequence (`atomic_write` → unconditional `bump_revision` + post-hoc
         // conflict check) which left the optimistic lock bypassable whenever
-        // the bump failed after the write had already landed. See
-        // `.trellis/tasks/08-03-workspace-document-save-atomicity/design.md`.
+        // the bump failed after the write had already landed.
         let new_revision = match bump_revision_cas(db, &scope.workspace_key, input.base_revision)? {
             Some(r) => r,
             None => {
