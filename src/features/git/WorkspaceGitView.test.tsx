@@ -3,10 +3,12 @@ import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '../../domain/workspace';
 import {
+  buildGitTextDiffHunks,
   gitDiffInput,
   gitHistoryInput,
   gitReviewScopeInput,
   scmScopeInput,
+  type GitFileDiff,
 } from '../../domain/workspaceGit';
 import { MockGitRepositoryStore } from '../../mocks/MockGitRepositoryStore';
 import { MockWorkspaceFileStore } from '../../mocks/MockWorkspaceFileStore';
@@ -91,6 +93,9 @@ function createWorkspaceGitProps(
     onSelectCommit: vi.fn(),
     onSelectChange: vi.fn(),
     onToggleViewed: vi.fn(),
+    onDiscardChange: vi.fn(),
+    discardPending: false,
+    onShowInFiles: vi.fn(),
   };
 }
 
@@ -339,6 +344,112 @@ describe('WorkspaceGitView', () => {
       name: `取消标记 ${base.repository!.changes[0].path} 为已查看`,
     }));
     expect(onToggleViewed).toHaveBeenCalledOnce();
+  });
+
+  it('navigates between hunks within a file and switches files on the boundary hint', () => {
+    const base = createWorkspaceGitProps();
+    const onSelectChange = vi.fn();
+    const changes = base.repository!.changes;
+
+    // Two separated edits in one file produce two hunks.
+    const oldLines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`);
+    const newLines = [...oldLines];
+    newLines[1] = 'L2 changed';
+    newLines[12] = 'L13 changed';
+    const twoHunkDiff: GitFileDiff = {
+      ...base.diff!,
+      changeId: changes[0].id,
+      path: changes[0].path,
+      additions: 2,
+      deletions: 2,
+      hunks: buildGitTextDiffHunks(oldLines.join('\n'), newLines.join('\n')),
+    };
+
+    render(<WorkspaceGitView {...base} diff={twoHunkDiff} onSelectChange={onSelectChange} />);
+
+    const nextButton = screen.getByRole('button', { name: '下一个变更' });
+    const prevButton = screen.getByRole('button', { name: '上一个变更' });
+
+    // Within the file: next hops to the second hunk without switching files.
+    fireEvent.click(nextButton);
+    expect(onSelectChange).not.toHaveBeenCalled();
+    expect(document.getElementById('git-hunk-1')).toBeInTheDocument();
+
+    // Back to the first hunk.
+    fireEvent.click(prevButton);
+    expect(onSelectChange).not.toHaveBeenCalled();
+
+    // At the first hunk, previous first hints, then switches to the previous
+    // file (wrapping to the last change).
+    fireEvent.click(prevButton);
+    expect(screen.getByText('已是当前文件第一处变更')).toBeInTheDocument();
+    expect(onSelectChange).not.toHaveBeenCalled();
+    fireEvent.click(prevButton);
+    expect(onSelectChange).toHaveBeenLastCalledWith(changes[changes.length - 1].id);
+  });
+
+  it('switches to the next file after the last-hunk hint', () => {
+    const base = createWorkspaceGitProps();
+    const onSelectChange = vi.fn();
+    const changes = base.repository!.changes;
+
+    // A single-hunk diff: at the file's only change, next first hints then
+    // switches to the following file.
+    const singleHunkDiff: GitFileDiff = {
+      ...base.diff!,
+      changeId: changes[0].id,
+      path: changes[0].path,
+      additions: 1,
+      deletions: 1,
+      hunks: buildGitTextDiffHunks('a\nb\nc\n', 'a\nB\nc\n'),
+    };
+    render(<WorkspaceGitView {...base} diff={singleHunkDiff} onSelectChange={onSelectChange} />);
+
+    const nextButton = screen.getByRole('button', { name: '下一个变更' });
+    fireEvent.click(nextButton);
+    expect(screen.getByText('已是当前文件最后一处变更')).toBeInTheDocument();
+    expect(onSelectChange).not.toHaveBeenCalled();
+    fireEvent.click(nextButton);
+    expect(onSelectChange).toHaveBeenLastCalledWith(changes[1].id);
+  });
+
+  it('discards a working-tree change and opens the file in the files view', () => {
+    const base = createWorkspaceGitProps();
+    const onDiscardChange = vi.fn();
+    const onShowInFiles = vi.fn();
+    render(<WorkspaceGitView
+      {...base}
+      capabilities={{
+        scm: { source: 'tauri-git', access: 'read-write', persistence: 'filesystem' },
+        review: { source: 'tauri-git', reviewState: 'memory', comments: 'deferred' },
+      }}
+      onDiscardChange={onDiscardChange}
+      onShowInFiles={onShowInFiles}
+    />);
+
+    const change = base.repository!.changes[0];
+    fireEvent.click(screen.getByRole('button', { name: `放弃 ${change.path} 的更改` }));
+    expect(onDiscardChange).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: `在文件树中展示 ${change.path}` }));
+    expect(onShowInFiles).toHaveBeenCalledWith(change.path);
+  });
+
+  it('hides the discard button for read-only backends', () => {
+    const base = createWorkspaceGitProps();
+    render(<WorkspaceGitView {...base} />);
+    expect(screen.queryByRole('button', { name: /^放弃 .+ 的更改$/ })).toBeNull();
+  });
+
+  it('disables the navigation arrows when the target has at most one change', () => {
+    const base = createWorkspaceGitProps();
+    render(<WorkspaceGitView
+      {...base}
+      repository={{ ...base.repository!, changes: base.repository!.changes.slice(0, 1) }}
+    />);
+
+    expect(screen.getByRole('button', { name: '下一个变更' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '上一个变更' })).toBeDisabled();
   });
 
   it('bounds a long Windows path inside local navigation and diff panes', () => {

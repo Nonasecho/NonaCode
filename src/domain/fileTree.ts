@@ -127,6 +127,24 @@ export function joinFileTreePath(
     : `${parentPath}${separator}${canonicalName}`;
 }
 
+/**
+ * Resolve a workspace-relative path (e.g. a Git change path, normally
+ * `/`-separated) onto the absolute file-tree path. Unlike `joinFileTreePath`
+ * this accepts multi-segment relative paths and normalizes separators to the
+ * file tree's platform separator, so a change like `src/main.rs` resolves to
+ * `C:\project\src\main.rs`.
+ */
+export function resolveWorkspaceFilePath(
+  workspacePath: string,
+  relativePath: string,
+  separator: FileTreePathSeparator,
+): string {
+  const root = workspacePath.trim().replace(/[/\\]+$/, '');
+  const normalized = relativePath.trim().replace(/[/\\]/g, separator);
+  if (!normalized) return root;
+  return `${root}${separator}${normalized}`;
+}
+
 export function fileTreeBaseName(path: string, separator: FileTreePathSeparator): string {
   const withoutTrailing = trimTrailingSeparators(path, separator);
   const index = withoutTrailing.lastIndexOf(separator);

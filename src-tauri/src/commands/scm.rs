@@ -3,9 +3,9 @@ use tauri::State;
 use super::error::{CommandError, CommandResult};
 use crate::{
     services::scm::{
-        GitDiffRequest, GitFileDiffDto, GitHistoryRequest, GitHistorySnapshotDto,
-        GitReviewScopeRequest, GitReviewStateDto, ScmScopeRequest, ScmWorkspaceSnapshotDto,
-        SetGitChangeViewedRequest,
+        DiscardGitChangeRequest, GitDiffRequest, GitFileDiffDto, GitHistoryRequest,
+        GitHistorySnapshotDto, GitReviewScopeRequest, GitReviewStateDto, ScmScopeRequest,
+        ScmWorkspaceSnapshotDto, SetGitChangeViewedRequest,
     },
     AppState,
 };
@@ -108,4 +108,19 @@ pub async fn git_review_set_viewed(
         .await
         .map_err(|error| CommandError::from_anyhow("git_review_set_viewed", error.into()))?
         .map_err(|error| CommandError::from_anyhow("git_review_set_viewed", error))
+}
+
+/// Discard one working-tree change (restore modified/deleted, remove
+/// untracked). See `services::scm::ScmStore::discard_change`.
+#[tauri::command]
+pub async fn git_review_discard_change(
+    input: DiscardGitChangeRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    let authorized = active_workspace_path(&state)?;
+    let store = state.scm_store;
+    tauri::async_runtime::spawn_blocking(move || store.discard_change(&authorized, &input))
+        .await
+        .map_err(|error| CommandError::from_anyhow("git_review_discard_change", error.into()))?
+        .map_err(|error| CommandError::from_anyhow("git_review_discard_change", error))
 }

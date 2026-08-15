@@ -65,6 +65,7 @@ import {
   createFileTreeNodeInput,
   deleteFileTreeNodeInput,
   findFileTreeNode,
+  resolveWorkspaceFilePath,
   renameFileTreeNodeInput,
   type FileTreeNode,
   type FileTreeNodeKind,
@@ -82,6 +83,7 @@ import {
   gitReviewScopeInput,
   scmScopeInput,
   setGitChangeViewedInput,
+  discardGitChangeInput,
   type GitFileDiff,
   type GitHistorySnapshot,
   type GitReviewState,
@@ -261,6 +263,7 @@ export function AppShell({
   const [gitDiffLoading, setGitDiffLoading] = useState(false);
   const [gitReviewLoading, setGitReviewLoading] = useState(false);
   const [gitViewedMutationPending, setGitViewedMutationPending] = useState(false);
+  const [gitDiscardPending, setGitDiscardPending] = useState(false);
   const [gitRepositoryError, setGitRepositoryError] = useState<string | null>(null);
   const [gitHistoryError, setGitHistoryError] = useState<string | null>(null);
   const [gitDiffError, setGitDiffError] = useState<string | null>(null);
@@ -1435,6 +1438,48 @@ export function AppShell({
     }
   }, [workspaceGitController]);
 
+  const applyGitCommitChanges = useCallback((
+    workspacePath: string,
+    branchName: string,
+    target: WorkspaceGitTarget,
+    review: GitReviewState,
+  ) => {
+    // History stays light (no per-commit tree diffs); the review for a commit
+    // target carries its full file list. Enrich the matching history commit so
+    // the row and file list reflect real counts, keep the selection guard set
+    // in sync, and auto-select the first change when the first selection had
+    // to pass an empty list.
+    if (target.kind !== 'commit') return;
+    const changeIds = review.changes.map((change) => change.id);
+    if (gitTargetRef.current?.kind === 'commit' && gitTargetRef.current.id === target.id) {
+      gitTargetChangeIdsRef.current = new Set(changeIds);
+      const selected = gitSelectedChangeIdRef.current;
+      if (selected === null && changeIds.length > 0) {
+        const changeId = changeIds[0];
+        workspaceGitController.setSelectedChangeId(changeId);
+        gitSelectedChangeIdRef.current = changeId;
+        setGitSelectedChangeId(changeId);
+        void loadGitDiff(workspacePath, branchName, target, changeId);
+      } else if (selected !== null && !gitTargetChangeIdsRef.current.has(selected)) {
+        workspaceGitController.setSelectedChangeId(null);
+        gitSelectedChangeIdRef.current = null;
+        setGitSelectedChangeId(null);
+      }
+    }
+    setGitHistory((current) => {
+      if (!current) return current;
+      let updated = false;
+      const commits = current.commits.map((commit) => {
+        if (commit.hash !== target.id) return commit;
+        updated = true;
+        const additions = review.changes.reduce((total, change) => total + change.additions, 0);
+        const deletions = review.changes.reduce((total, change) => total + change.deletions, 0);
+        return { ...commit, additions, deletions, changes: review.changes };
+      });
+      return updated ? { ...current, commits } : current;
+    });
+  }, [loadGitDiff, workspaceGitController]);
+
   const loadGitReview = useCallback(async (
     workspacePath: string,
     branchName: string,
@@ -1454,6 +1499,7 @@ export function AppShell({
       if (result === null || request !== gitReviewRequestRef.current) return;
       setGitReview(result);
       setGitReviewError(null);
+      applyGitCommitChanges(workspacePath, branchName, target, result);
     } catch (cause) {
       if (request === gitReviewRequestRef.current) {
         setGitReview(null);
@@ -1462,7 +1508,7 @@ export function AppShell({
     } finally {
       if (request === gitReviewRequestRef.current) setGitReviewLoading(false);
     }
-  }, [workspaceGitController]);
+  }, [applyGitCommitChanges, workspaceGitController]);
 
   const activateGitTarget = useCallback(async (
     workspacePath: string,
@@ -1676,6 +1722,12 @@ export function AppShell({
     const viewed = gitReview.viewedChangeIds.includes(changeId);
     const request = ++gitReviewRequestRef.current;
     setGitViewedMutationPending(true);
+    // A pending review load (e.g. the one `selectGitChange` fired) is now
+    // superseded; its guarded finally can no longer clear `gitReviewLoading`,
+    // so the toggle — the newest review operation — clears it here. Otherwise
+    // the flag stays stuck and the viewed button stays disabled after the
+    // mutation settles.
+    setGitReviewLoading(false);
     setGitReviewError(null);
     void workspaceGitController.setViewed(setGitChangeViewedInput(
       workspacePath,
@@ -1692,6 +1744,36 @@ export function AppShell({
       if (request === gitReviewRequestRef.current) setGitViewedMutationPending(false);
     });
   }, [gitReview, gitViewedMutationPending, workspaceGitController]);
+
+  const discardGitChange = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const target = gitTargetRef.current;
+    const changeId = gitSelectedChangeIdRef.current;
+    if (!workspacePath || !branchName || !target || !changeId || target.kind !== 'working-tree') return;
+    setGitDiscardPending(true);
+    setGitReviewError(null);
+    void workspaceGitController.discardChange(
+      discardGitChangeInput(workspacePath, branchName, changeId),
+    ).then(() => {
+      if (target === gitTargetRef.current) refreshGitRepository();
+    }).catch((cause) => {
+      if (target === gitTargetRef.current) setGitReviewError(String(cause));
+    }).finally(() => {
+      if (target === gitTargetRef.current) setGitDiscardPending(false);
+    });
+  }, [refreshGitRepository, workspaceGitController]);
+
+  const openGitChangeInFiles = useCallback((relativePath: string) => {
+    if (!activeWorkspace || activeWorkspace.status !== 'available') return;
+    const separator = fileTreeSnapshot?.separator ?? '\\';
+    const fullPath = resolveWorkspaceFilePath(activeWorkspace.path, relativePath, separator);
+    // Set the selection before the Files view loads so `loadFileTree` preserves
+    // it once the tree arrives; if the tree is already loaded, select directly.
+    selectedFilePathRef.current = fullPath;
+    setSelectedFilePath(fullPath);
+    setActiveView('files');
+  }, [activeWorkspace, fileTreeSnapshot?.separator]);
 
   const updateComposerDraft = useCallback((value: string) => {
     if (!activeComposerScopeKey) {
@@ -3793,6 +3875,9 @@ export function AppShell({
               onSelectCommit={selectGitCommit}
               onSelectChange={selectGitChange}
               onToggleViewed={toggleGitViewed}
+              onDiscardChange={discardGitChange}
+              discardPending={gitDiscardPending}
+              onShowInFiles={openGitChangeInFiles}
             />
           ) : (
             null

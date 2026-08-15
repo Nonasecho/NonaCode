@@ -186,6 +186,7 @@ describe('workspaceGit domain', () => {
     const reviewInput = gitReviewScopeInput(workspacePath, branchName, 'working-tree', '2');
     const review: GitReviewState = {
       ...reviewInput,
+      changes: [staged, untracked],
       viewedChangeIds: [staged.id],
       viewedChanges: 1,
       totalChanges: 2,
@@ -226,10 +227,33 @@ describe('workspaceGit domain', () => {
     const reviewInput = gitReviewScopeInput(workspacePath, branchName, 'working-tree', '2');
     expect(gitReviewStateValidationError({
       ...reviewInput,
+      changes: [staged, untracked],
       viewedChangeIds: ['outside'],
       viewedChanges: 1,
       totalChanges: 2,
       revision: 1,
     }, reviewInput, [staged.id, untracked.id])).toMatch(/outside/i);
+  });
+
+  it('splits separated edits into multiple hunks with correct line counts', () => {
+    const oldLines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`);
+    const newLines = [...oldLines];
+    newLines[1] = 'L2 changed';
+    newLines[12] = 'L13 changed';
+
+    const hunks = buildGitTextDiffHunks(oldLines.join('\n'), newLines.join('\n'));
+
+    expect(hunks.length).toBe(2);
+    const { additions, deletions } = gitDiffLineCounts(hunks);
+    expect(additions).toBe(2);
+    expect(deletions).toBe(2);
+    // Each hunk references exactly one changed line.
+    expect(hunks[0].lines.filter((line) => line.kind === 'deletion')).toHaveLength(1);
+    expect(hunks[1].lines.filter((line) => line.kind === 'addition')).toHaveLength(1);
+  });
+
+  it('produces a single hunk for one contiguous edit and none for identical text', () => {
+    expect(buildGitTextDiffHunks('a\nb\nc\nd\ne\n', 'a\nB\nc\nd\ne\n')).toHaveLength(1);
+    expect(buildGitTextDiffHunks('same', 'same')).toEqual([]);
   });
 });

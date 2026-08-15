@@ -1,4 +1,5 @@
 import type {
+  DiscardGitChangeInput,
   GitChangeArea,
   GitChangeStatus,
   GitHistoryInput,
@@ -77,4 +78,8 @@ export interface ScmLoadIpcArgs extends Record<string, unknown> {
 
 export interface GitHistoryIpcArgs extends Record<string, unknown> {
   input: GitHistoryInput;
+}
+
+export interface DiscardGitChangeIpcArgs extends Record<string, unknown> {
+  input: DiscardGitChangeInput;
 }

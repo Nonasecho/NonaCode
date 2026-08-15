@@ -9,6 +9,7 @@ import {
   fileTreeSnapshotValidationError,
   findFileTreeNode,
   joinFileTreePath,
+  resolveWorkspaceFilePath,
   type FileTreeNode,
   type FileTreeSnapshot,
 } from './fileTree';
@@ -45,6 +46,14 @@ describe('file tree domain', () => {
     expect(fileTreeParentPath('D:\\code\\App\\src', '\\')).toBe('D:\\code\\App');
     expect(fileTreeParentPath('D:\\', '\\')).toBeNull();
   });
+
+  it('resolves multi-segment workspace-relative paths onto the file-tree root', () => {
+    expect(resolveWorkspaceFilePath('C:\\project', 'src/main.ts', '\\')).toBe('C:\\project\\src\\main.ts');
+    expect(resolveWorkspaceFilePath('E:/repo/', 'a/b/c.txt', '/')).toBe('E:/repo/a/b/c.txt');
+    // Empty relative path collapses onto the trimmed root.
+    expect(resolveWorkspaceFilePath('C:\\project\\', '', '\\')).toBe('C:\\project');
+  });
+
 
   it.each(['', '  ', '.', '..', 'src/app', 'src\\app', 'D:temp'])('rejects invalid single-segment names: %s', (name) => {
     expect(fileTreeNameValidationError(name, '\\')).not.toBeNull();

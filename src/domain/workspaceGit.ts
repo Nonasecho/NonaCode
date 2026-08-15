@@ -6,13 +6,13 @@ export type GitDiffLineKind = 'context' | 'addition' | 'deletion';
 
 export interface ScmCapabilities {
   source: 'mock-scenario' | 'tauri-git';
-  access: 'read-only';
+  access: 'read-only' | 'read-write';
   persistence: 'memory' | 'filesystem';
 }
 
 export const tauriScmCapabilities: ScmCapabilities = {
   source: 'tauri-git',
-  access: 'read-only',
+  access: 'read-write',
   persistence: 'filesystem',
 };
 
@@ -124,6 +124,7 @@ export interface GitReviewState {
   branchName: string;
   targetKind: GitReviewTargetKind;
   targetId: string;
+  changes: GitChange[];
   viewedChangeIds: string[];
   viewedChanges: number;
   totalChanges: number;
@@ -154,6 +155,12 @@ export interface GitDiffInput extends GitReviewScopeInput {
 export interface SetGitChangeViewedInput extends GitReviewScopeInput {
   changeId: string;
   viewed: boolean;
+}
+
+export interface DiscardGitChangeInput {
+  workspacePath: string;
+  branchName: string;
+  changeId: string;
 }
 
 export interface GitChangePresentation {
@@ -272,6 +279,15 @@ export function setGitChangeViewedInput(
   return { workspacePath, branchName, targetKind, targetId, changeId, viewed };
 }
 
+/** Discard a working-tree change (restore modified/deleted, remove untracked). */
+export function discardGitChangeInput(
+  workspacePath: string,
+  branchName: string,
+  changeId: string,
+): DiscardGitChangeInput {
+  return { workspacePath, branchName, changeId };
+}
+
 export function gitChangePresentation(status: GitChangeStatus): GitChangePresentation {
   return { ...GIT_STATUS_PRESENTATIONS[status] };
 }
@@ -365,6 +381,7 @@ export function cloneGitFileDiff(diff: GitFileDiff): GitFileDiff {
 export function cloneGitReviewState(state: GitReviewState): GitReviewState {
   return {
     ...state,
+    changes: state.changes.map(cloneGitChange),
     viewedChangeIds: [...state.viewedChangeIds],
   };
 }
@@ -571,11 +588,22 @@ export function gitReviewStateValidationError(
   if (!Number.isInteger(state.revision) || state.revision < 1) return 'Git review revision must be positive';
   if (!Number.isInteger(state.totalChanges) || state.totalChanges < 0) return 'Git review total must be non-negative';
   if (!Number.isInteger(state.viewedChanges) || state.viewedChanges < 0) return 'Git review viewed count must be non-negative';
+  if (state.totalChanges !== state.changes.length) return 'Git review total does not match its change list';
+  const changeIds = new Set<string>();
+  for (const change of state.changes) {
+    const error = gitChangeValidationError(change);
+    if (error) return error;
+    if (changeIds.has(change.id)) return 'Git review change IDs must be unique';
+    changeIds.add(change.id);
+  }
   const viewed = new Set(state.viewedChangeIds);
   if (viewed.size !== state.viewedChangeIds.length || viewed.size !== state.viewedChanges) {
     return 'Git review viewed IDs must be unique and match the count';
   }
   if (state.viewedChanges > state.totalChanges) return 'Git review viewed count exceeds the target total';
+  if (state.viewedChangeIds.some((changeId) => !changeIds.has(changeId))) {
+    return 'Git review contains a viewed change outside the target';
+  }
   if (expectedChangeIds) {
     const expected = new Set(expectedChangeIds);
     if (state.totalChanges !== expected.size) return 'Git review total does not match the target';
@@ -594,60 +622,134 @@ export function buildGitTextDiffHunks(
   if (oldContent === newContent) return [];
   const oldLines = splitGitLines(oldContent);
   const newLines = splitGitLines(newContent);
-  let prefix = 0;
-  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) {
-    prefix += 1;
-  }
-  let suffix = 0;
-  while (
-    suffix < oldLines.length - prefix
-    && suffix < newLines.length - prefix
-    && oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
-  ) {
-    suffix += 1;
-  }
-
   const context = Math.max(0, Math.floor(contextLines));
-  const contextStart = Math.max(0, prefix - context);
-  const suffixContext = Math.min(context, suffix);
-  const oldChangeEnd = oldLines.length - suffix;
-  const newChangeEnd = newLines.length - suffix;
-  const lines: GitDiffLine[] = [];
-  let oldLine = contextStart + 1;
-  let newLine = contextStart + 1;
+  const steps = diffSteps(oldLines, newLines);
+  return stepsToHunks(steps, context);
+}
 
-  for (let index = contextStart; index < prefix; index += 1) {
-    lines.push({ kind: 'context', oldLine, newLine, text: oldLines[index] });
-    oldLine += 1;
-    newLine += 1;
-  }
-  for (let index = prefix; index < oldChangeEnd; index += 1) {
-    lines.push({ kind: 'deletion', oldLine, newLine: null, text: oldLines[index] });
-    oldLine += 1;
-  }
-  for (let index = prefix; index < newChangeEnd; index += 1) {
-    lines.push({ kind: 'addition', oldLine: null, newLine, text: newLines[index] });
-    newLine += 1;
-  }
-  for (let index = 0; index < suffixContext; index += 1) {
-    lines.push({
-      kind: 'context',
-      oldLine,
-      newLine,
-      text: oldLines[oldChangeEnd + index],
-    });
-    oldLine += 1;
-    newLine += 1;
-  }
+interface DiffStep {
+  kind: 'eq' | 'del' | 'ins';
+  oldNum: number;
+  newNum: number;
+  text: string;
+}
 
-  const oldStart = oldLines.length === 0 ? 0 : contextStart + 1;
-  const newStart = newLines.length === 0 ? 0 : contextStart + 1;
-  const oldCount = (prefix - contextStart) + (oldChangeEnd - prefix) + suffixContext;
-  const newCount = (prefix - contextStart) + (newChangeEnd - prefix) + suffixContext;
-  return [{
-    header: `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`,
-    lines,
-  }];
+/**
+ * Forward windowed line diff. Returns one step per emitted line: `eq` (line
+ * present in both), `del` (present only before), or `ins` (present only
+ * after). Not globally minimal: it anchors to the nearest upcoming matching
+ * line within a bounded window, so well-separated edits stay separate.
+ */
+function diffSteps(oldLines: readonly string[], newLines: readonly string[]): DiffStep[] {
+  const WINDOW = 64;
+  const steps: DiffStep[] = [];
+  let i = 0;
+  let j = 0;
+  let oldNum = 1;
+  let newNum = 1;
+  while (i < oldLines.length && j < newLines.length) {
+    if (oldLines[i] === newLines[j]) {
+      steps.push({ kind: 'eq', oldNum, newNum, text: oldLines[i] });
+      i += 1;
+      j += 1;
+      oldNum += 1;
+      newNum += 1;
+      continue;
+    }
+    let match: { di: number; dj: number } | null = null;
+    outer: for (let dj = 0; dj < WINDOW && j + dj < newLines.length; dj += 1) {
+      for (let di = 0; di < WINDOW && i + di < oldLines.length; di += 1) {
+        if (oldLines[i + di] === newLines[j + dj]) {
+          match = { di, dj };
+          break outer;
+        }
+      }
+    }
+    if (match) {
+      for (let k = 0; k < match.di; k += 1) {
+        steps.push({ kind: 'del', oldNum, newNum: 0, text: oldLines[i] });
+        i += 1;
+        oldNum += 1;
+      }
+      for (let k = 0; k < match.dj; k += 1) {
+        steps.push({ kind: 'ins', oldNum: 0, newNum, text: newLines[j] });
+        j += 1;
+        newNum += 1;
+      }
+      continue;
+    }
+    steps.push({ kind: 'del', oldNum, newNum: 0, text: oldLines[i] });
+    i += 1;
+    oldNum += 1;
+  }
+  while (i < oldLines.length) {
+    steps.push({ kind: 'del', oldNum, newNum: 0, text: oldLines[i] });
+    i += 1;
+    oldNum += 1;
+  }
+  while (j < newLines.length) {
+    steps.push({ kind: 'ins', oldNum: 0, newNum, text: newLines[j] });
+    j += 1;
+    newNum += 1;
+  }
+  return steps;
+}
+
+/**
+ * Group diff steps into hunks: adjacent changed steps separated by at most
+ * `2 * context` unchanged lines merge into one hunk; a larger gap splits into
+ * a new hunk. Each hunk carries `context` unchanged lines on both ends.
+ */
+function stepsToHunks(steps: readonly DiffStep[], context: number): GitDiffHunk[] {
+  const changed: number[] = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    if (steps[index].kind !== 'eq') changed.push(index);
+  }
+  if (changed.length === 0) return [];
+
+  const clusters: number[][] = [];
+  let current: number[] = [changed[0]];
+  for (let index = 1; index < changed.length; index += 1) {
+    const gap = changed[index] - changed[index - 1] - 1;
+    if (gap <= 2 * context) {
+      current.push(changed[index]);
+    } else {
+      clusters.push(current);
+      current = [changed[index]];
+    }
+  }
+  clusters.push(current);
+
+  const hunks: GitDiffHunk[] = [];
+  for (const cluster of clusters) {
+    const start = Math.max(0, cluster[0] - context);
+    const end = Math.min(steps.length - 1, cluster[cluster.length - 1] + context);
+    const lines: GitDiffLine[] = [];
+    let oldStart = 0;
+    let newStart = 0;
+    let oldCount = 0;
+    let newCount = 0;
+    for (let index = start; index <= end; index += 1) {
+      const step = steps[index];
+      if (step.kind === 'eq') {
+        lines.push({ kind: 'context', oldLine: step.oldNum, newLine: step.newNum, text: step.text });
+        if (oldStart === 0) oldStart = step.oldNum;
+        if (newStart === 0) newStart = step.newNum;
+        oldCount += 1;
+        newCount += 1;
+      } else if (step.kind === 'del') {
+        lines.push({ kind: 'deletion', oldLine: step.oldNum, newLine: null, text: step.text });
+        if (oldStart === 0) oldStart = step.oldNum;
+        oldCount += 1;
+      } else {
+        lines.push({ kind: 'addition', oldLine: null, newLine: step.newNum, text: step.text });
+        if (newStart === 0) newStart = step.newNum;
+        newCount += 1;
+      }
+    }
+    hunks.push({ header: `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`, lines });
+  }
+  return hunks;
 }
 
 export function gitDiffLineCounts(hunks: readonly GitDiffHunk[]): { additions: number; deletions: number } {

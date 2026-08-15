@@ -13,7 +13,7 @@ use crate::services::error::ServiceError;
 use super::git_ops;
 use super::store::{canonicalize_workspace, validate_scope};
 use super::{
-    GitDiffRequest, GitFileDiffDto, GitReviewScopeRequest, GitReviewStateDto,
+    GitChangeDto, GitDiffRequest, GitFileDiffDto, GitReviewScopeRequest, GitReviewStateDto,
     GitReviewTargetKindDto, SetGitChangeViewedRequest,
 };
 
@@ -35,15 +35,16 @@ impl super::GitReviewStore {
         git_ops::read_file_diff(&repo, &workspace, workspace_generation, input)
     }
 
-    /// Project the review state (viewed/total/revision) for a target.
+    /// Project the review state (changes + viewed/total/revision) for a target.
     pub fn review(
         &self,
         workspace_generation: i64,
         authorized_workspace_path: &str,
         input: &GitReviewScopeRequest,
     ) -> Result<GitReviewStateDto> {
-        let change_ids =
+        let changes =
             self.resolve_target_changes(workspace_generation, authorized_workspace_path, input)?;
+        let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
         let key = review_target_key(input);
         let viewed = self.viewed_snapshot(&key, &change_ids);
         let revision = self.revision_snapshot(&key);
@@ -53,6 +54,7 @@ impl super::GitReviewStore {
             branch_name: input.branch_name.clone(),
             target_kind: input.target_kind,
             target_id: input.target_id.clone(),
+            changes,
             viewed_change_ids: viewed.clone(),
             viewed_changes: viewed.len() as i64,
             total_changes: change_ids.len() as i64,
@@ -73,8 +75,9 @@ impl super::GitReviewStore {
             target_kind: input.target_kind,
             target_id: input.target_id.clone(),
         };
-        let change_ids =
+        let changes =
             self.resolve_target_changes(workspace_generation, authorized_workspace_path, &scope)?;
+        let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
         let allowed: HashSet<&str> = change_ids.iter().map(|s| s.as_str()).collect();
         if !allowed.contains(input.change_id.as_str()) {
             return Err(ServiceError::not_found("change", "git change not found in target").into());
@@ -106,6 +109,7 @@ impl super::GitReviewStore {
             branch_name: input.branch_name.clone(),
             target_kind: input.target_kind,
             target_id: input.target_id.clone(),
+            changes,
             viewed_change_ids: viewed,
             viewed_changes,
             total_changes: change_ids.len() as i64,
@@ -113,14 +117,14 @@ impl super::GitReviewStore {
         })
     }
 
-    /// Resolve the change-id list for a review target (working-tree or commit).
+    /// Resolve the change list for a review target (working-tree or commit).
     /// For working-tree, validates staleness via `workspace_generation`.
     fn resolve_target_changes(
         &self,
         workspace_generation: i64,
         authorized_workspace_path: &str,
         input: &GitReviewScopeRequest,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<GitChangeDto>> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
 
@@ -141,12 +145,9 @@ impl super::GitReviewStore {
                     .into());
                 }
                 let projection = git_ops::project_working_tree(&repo, Some(&input.branch_name))?;
-                Ok(projection.changes.into_iter().map(|c| c.id).collect())
+                Ok(projection.changes)
             }
-            GitReviewTargetKindDto::Commit => {
-                let changes = git_ops::read_commit_changes(&repo, &input.target_id)?;
-                Ok(changes.into_iter().map(|c| c.id).collect())
-            }
+            GitReviewTargetKindDto::Commit => git_ops::read_commit_changes(&repo, &input.target_id),
         }
     }
 
@@ -462,6 +463,182 @@ mod tests {
         );
         assert_eq!(diff.additions, 0);
         assert_eq!(diff.deletions, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn diff_normalizes_crlf_line_endings() -> Result<()> {
+        let dir = fresh_repo();
+        // Baseline committed with LF line endings.
+        std::fs::write(dir.path().join("notes.txt"), "one\ntwo\nthree\n")?;
+        run_git(dir.path(), &["add", "notes.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        // Worktree rewritten with CRLF (autocrlf checkout) and one changed line.
+        std::fs::write(dir.path().join("notes.txt"), "one\r\ntwo\r\nTHREE\r\n")?;
+
+        let workspace = workspace_path(&dir);
+        let store = GitReviewStore::new();
+        let diff = store.diff(
+            1,
+            &workspace,
+            &GitDiffRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::WorkingTree,
+                target_id: "1".into(),
+                change_id: "unstaged:notes.txt".into(),
+            },
+        )?;
+
+        assert_eq!(
+            diff.additions, 1,
+            "only the changed line is an addition, not the whole CRLF file"
+        );
+        assert_eq!(
+            diff.deletions, 1,
+            "only the changed line is a deletion, not the whole LF file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn working_tree_changes_report_line_counts() -> Result<()> {
+        let dir = fresh_repo();
+        std::fs::write(dir.path().join("committed.txt"), "one\ntwo\n")?;
+        run_git(dir.path(), &["add", "committed.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        // Unstaged modification (+1 line) and an untracked new file.
+        std::fs::write(dir.path().join("committed.txt"), "one\ntwo\nthree\n")?;
+        std::fs::write(dir.path().join("new.txt"), "hello\n")?;
+
+        let workspace = workspace_path(&dir);
+        let repo = super::git_ops::open_repo(std::path::Path::new(&workspace))?
+            .expect("workspace must be a git repository");
+        let projection = super::git_ops::project_working_tree(&repo, Some("main"))?;
+
+        let committed = projection
+            .changes
+            .iter()
+            .find(|change| change.path == "committed.txt")
+            .expect("committed.txt change present");
+        assert_eq!((committed.additions, committed.deletions), (1, 0));
+
+        let untracked = projection
+            .changes
+            .iter()
+            .find(|change| change.path == "new.txt")
+            .expect("untracked change present");
+        // "hello\n" splits into two lines (the trailing newline yields a
+        // trailing empty line), matching the TS splitGitLines semantics.
+        assert_eq!((untracked.additions, untracked.deletions), (2, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn commit_review_carries_the_commit_file_list_with_counts() -> Result<()> {
+        let dir = fresh_repo();
+        std::fs::write(dir.path().join("a.txt"), "x\ny\n")?;
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "first"]);
+        std::fs::write(dir.path().join("a.txt"), "x\ny\nz\n")?;
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "second"]);
+
+        let workspace = workspace_path(&dir);
+        let repo = super::git_ops::open_repo(std::path::Path::new(&workspace))?.expect("repo");
+        let head_hash = repo.head_commit()?.id.to_hex().to_string();
+        let store = GitReviewStore::new();
+        let state = store.review(
+            1,
+            &workspace,
+            &GitReviewScopeRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::Commit,
+                target_id: head_hash,
+            },
+        )?;
+
+        assert_eq!(state.total_changes, 1);
+        assert_eq!(state.changes.len(), state.total_changes as usize);
+        let change = state
+            .changes
+            .iter()
+            .find(|c| c.path == "a.txt")
+            .expect("a.txt listed");
+        assert_eq!((change.additions, change.deletions), (1, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn diff_splits_separated_edits_into_multiple_hunks() -> Result<()> {
+        let dir = fresh_repo();
+        // 20 lines; edit line 2 and line 13 so the unchanged run between them
+        // exceeds 2 * context (6) and splits into two hunks.
+        let baseline: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
+        std::fs::write(dir.path().join("f.txt"), baseline.join("\n") + "\n")?;
+        run_git(dir.path(), &["add", "f.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+
+        let mut edited = baseline.clone();
+        edited[1] = "L2 changed".to_string();
+        edited[12] = "L13 changed".to_string();
+        std::fs::write(dir.path().join("f.txt"), edited.join("\n") + "\n")?;
+
+        let workspace = workspace_path(&dir);
+        let store = GitReviewStore::new();
+        let diff = store.diff(
+            1,
+            &workspace,
+            &GitDiffRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::WorkingTree,
+                target_id: "1".into(),
+                change_id: "unstaged:f.txt".into(),
+            },
+        )?;
+
+        assert_eq!(
+            diff.hunks.len(),
+            2,
+            "two separated edits must produce two hunks"
+        );
+        assert_eq!(diff.additions, 2);
+        assert_eq!(diff.deletions, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn untracked_directory_diff_is_empty_not_an_error() -> Result<()> {
+        let dir = fresh_repo();
+        std::fs::write(dir.path().join("keep.txt"), "keep\n")?;
+        run_git(dir.path(), &["add", "keep.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        // An untracked directory (reported as a single entry when it is a link
+        // or the dirwalk collapses it) has no text content.
+        std::fs::create_dir(dir.path().join("subdir"))?;
+        std::fs::write(dir.path().join("subdir/inner.txt"), "inner\n")?;
+
+        let workspace = workspace_path(&dir);
+        let store = GitReviewStore::new();
+        let diff = store.diff(
+            1,
+            &workspace,
+            &GitDiffRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::WorkingTree,
+                target_id: "1".into(),
+                change_id: "untracked:subdir".into(),
+            },
+        )?;
+
+        assert!(!diff.binary && !diff.truncated);
+        assert!(diff.message.is_none(), "empty dir diff carries no message");
+        assert_eq!(diff.additions, 0);
+        assert_eq!(diff.deletions, 0);
+        assert!(diff.hunks.is_empty());
         Ok(())
     }
 }

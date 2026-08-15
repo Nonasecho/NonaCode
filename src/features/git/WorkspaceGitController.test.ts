@@ -36,9 +36,10 @@ const viewed: GitReviewState = {
 
 function createScmService(overrides: Partial<ScmService> = {}): ScmService {
   return {
-    capabilities: { source: 'mock-scenario', access: 'read-only', persistence: 'memory' },
+    capabilities: { source: 'mock-scenario', access: 'read-write', persistence: 'memory' },
     load: vi.fn().mockResolvedValue(repository),
     history: vi.fn().mockResolvedValue(history),
+    discardChange: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }

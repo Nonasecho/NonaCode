@@ -69,6 +69,17 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByText('文档尚未加载。')).toBeInTheDocument();
   });
 
+  it('auto-expands ancestor directories when selecting a nested file', () => {
+    renderView({ selectedPath: '/mock/workspace/src/app/AppShell.tsx' });
+
+    // Selecting a deeply-nested file reveals the whole ancestor chain without
+    // manual expansion, so the target becomes visible and selectable.
+    expect(screen.getByRole('button', { name: '收起 src' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收起 app' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择 AppShell.tsx' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'AppShell.tsx' })).toBeInTheDocument();
+  });
+
   it('shows loading, error/retry, unavailable, and empty-directory states', () => {
     const onRetry = vi.fn();
     const { rerender } = renderView({ snapshot: null, loading: true, onRetry });

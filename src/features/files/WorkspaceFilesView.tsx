@@ -18,6 +18,7 @@ import type { Workspace } from '../../domain/workspace';
 import type { WorkspaceDocument } from '../../domain/workspaceDocument';
 import {
   findFileTreeNode,
+  findFileTreeParent,
   type FileTreeCapabilities,
   type FileTreeNode,
   type FileTreeNodeKind,
@@ -101,7 +102,18 @@ export function WorkspaceFilesView({
         [...current].filter((path) => findFileTreeNode(snapshot.root, path)?.kind === 'directory'),
       );
       next.add(snapshot.root.path);
-      if (selectedNode?.kind === 'directory') next.add(selectedNode.path);
+      if (selectedNode) {
+        // Reveal the selected node: expand it (if a directory) and every
+        // ancestor directory so the target file is visible & selectable.
+        const ancestors = new Set<string>();
+        let current = findFileTreeParent(snapshot.root, selectedNode.path);
+        while (current) {
+          ancestors.add(current.path);
+          current = findFileTreeParent(snapshot.root, current.path);
+        }
+        for (const path of ancestors) next.add(path);
+        if (selectedNode.kind === 'directory') next.add(selectedNode.path);
+      }
       return next;
     });
   }, [selectedNode?.kind, selectedNode?.path, snapshot]);

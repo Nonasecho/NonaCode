@@ -1,4 +1,5 @@
 import type {
+  DiscardGitChangeInput,
   GitHistoryInput,
   GitHistorySnapshot,
   ScmCapabilities,
@@ -10,4 +11,5 @@ export interface ScmService {
   readonly capabilities: ScmCapabilities;
   load(input: ScmScopeInput): Promise<ScmWorkspaceSnapshot>;
   history(input: GitHistoryInput): Promise<GitHistorySnapshot>;
+  discardChange(input: DiscardGitChangeInput): Promise<void>;
 }

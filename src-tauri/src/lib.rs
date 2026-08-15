@@ -282,6 +282,7 @@ pub fn run() {
             scm::git_review_diff,
             scm::git_review_review,
             scm::git_review_set_viewed,
+            scm::git_review_discard_change,
             chat_composer::chat_composer_load_configuration,
             chat_composer::chat_composer_send_message,
             chat_streaming::chat_streaming_start,

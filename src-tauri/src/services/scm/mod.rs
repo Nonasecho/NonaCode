@@ -239,6 +239,10 @@ pub struct GitReviewStateDto {
     pub branch_name: String,
     pub target_kind: GitReviewTargetKindDto,
     pub target_id: String,
+    /// The full target change list (paths, counts). For commit targets this is
+    /// how the client obtains the commit's file list without walking history;
+    /// the viewed fields reference these ids.
+    pub changes: Vec<GitChangeDto>,
     pub viewed_change_ids: Vec<String>,
     pub viewed_changes: i64,
     pub total_changes: i64,
@@ -275,6 +279,14 @@ pub struct SetGitChangeViewedRequest {
     pub target_id: String,
     pub change_id: String,
     pub viewed: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscardGitChangeRequest {
+    pub workspace_path: String,
+    pub branch_name: String,
+    pub change_id: String,
 }
 
 /// In-memory viewed-state store for GitReview. State is lost on restart by

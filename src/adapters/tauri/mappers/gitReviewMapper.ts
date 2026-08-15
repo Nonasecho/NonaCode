@@ -1,4 +1,5 @@
 import type {
+  GitChange,
   GitChangeArea,
   GitChangeStatus,
   GitDiffHunk,
@@ -89,6 +90,9 @@ function mapGitReviewStateRaw(value: unknown, input: GitReviewScopeInput): GitRe
     branchName: expectString(dto, 'branchName', context),
     targetKind: expectEnum(dto, 'targetKind', GIT_REVIEW_TARGET_KINDS, context),
     targetId: expectString(dto, 'targetId', context),
+    changes: expectArray(dto, 'changes', context).map((change, index) => (
+      mapGitReviewChange(change, `${context} change ${index}`)
+    )),
     viewedChangeIds: expectArray(dto, 'viewedChangeIds', context).map((id, index) => (
       expectStringElement(id, `${context} viewedChangeIds ${index}`)
     )),
@@ -102,6 +106,21 @@ function mapGitReviewStateRaw(value: unknown, input: GitReviewScopeInput): GitRe
   const error = gitReviewStateValidationError(state, input);
   if (error) throw invalidDomain(context, error);
   return state;
+}
+
+function mapGitReviewChange(value: unknown, context: string): GitChange {
+  const dto = expectRecord(value, context);
+  return {
+    id: expectString(dto, 'id', context),
+    nodeId: expectNullableString(dto, 'nodeId', context),
+    area: expectEnum(dto, 'area', GIT_REVIEW_AREAS, context),
+    status: expectEnum(dto, 'status', GIT_REVIEW_STATUSES, context),
+    oldPath: expectNullableString(dto, 'oldPath', context),
+    path: expectString(dto, 'path', context),
+    binary: expectBoolean(dto, 'binary', context),
+    additions: expectNumber(dto, 'additions', context),
+    deletions: expectNumber(dto, 'deletions', context),
+  };
 }
 
 function mapGitDiffHunk(value: unknown, context: string): GitDiffHunk {

@@ -9,6 +9,7 @@ import {
   gitHistorySnapshotValidationError,
   gitReviewStateValidationError,
   scmWorkspaceSnapshotValidationError,
+  type DiscardGitChangeInput,
   type GitDiffInput,
   type GitFileDiff,
   type GitHistoryInput,
@@ -168,6 +169,14 @@ export class WorkspaceGitController {
       if (!this.isCurrentReview(epoch, input)) return null;
       throw error;
     }
+  }
+
+  async discardChange(input: DiscardGitChangeInput): Promise<void> {
+    this.assertBranchScope(input.workspacePath, input.branchName);
+    if (this.target === null) {
+      throw new AppError('VALIDATION_ERROR', 'Git discard request is outside the active target');
+    }
+    await this.scmService.discardChange(input);
   }
 
   private assertRepositoryScope(input: ScmScopeInput): void {

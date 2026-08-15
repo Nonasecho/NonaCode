@@ -2,6 +2,7 @@ import {
   MAX_GIT_DIFF_RENDER_BYTES,
   MAX_GIT_DIFF_RENDER_LINES,
   buildGitTextDiffHunks,
+  cloneGitChange,
   cloneGitFileDiff,
   cloneGitHistorySnapshot,
   cloneGitReviewState,
@@ -52,6 +53,7 @@ interface WorkingTreeProjection {
 
 interface ReviewTargetProjection {
   changeIds: string[];
+  changes: GitChange[];
   pairs: Map<string, GitChangePair>;
 }
 
@@ -130,7 +132,7 @@ export class MockGitRepositoryStore {
 
   review(input: GitReviewScopeInput): GitReviewState {
     const target = this.resolveReviewTarget(input);
-    return cloneGitReviewState(this.projectReviewState(input, target.changeIds));
+    return cloneGitReviewState(this.projectReviewState(input, target));
   }
 
   setViewed(input: SetGitChangeViewedInput): GitReviewState {
@@ -144,7 +146,7 @@ export class MockGitRepositoryStore {
     else viewed.delete(input.changeId);
     this.viewedByTarget.set(key, viewed);
     this.reviewRevisionByTarget.set(key, (this.reviewRevisionByTarget.get(key) ?? 1) + 1);
-    return cloneGitReviewState(this.projectReviewState(input, target.changeIds));
+    return cloneGitReviewState(this.projectReviewState(input, target));
   }
 
   private projectWorkingTree(fixture: GitRepositoryFixture, branchName: string): WorkingTreeProjection {
@@ -237,6 +239,7 @@ export class MockGitRepositoryStore {
       }
       return {
         changeIds: projection.snapshot.changes.map((change) => change.id),
+        changes: projection.snapshot.changes.map(cloneGitChange),
         pairs: projection.pairs,
       };
     }
@@ -245,16 +248,19 @@ export class MockGitRepositoryStore {
     ));
     if (!commit) throw new AppError('NOT_FOUND', 'Git commit not found: ' + input.targetId);
     const pairs = new Map<string, GitChangePair>();
-    commit.changes.map(commitChangePair).forEach((pair) => pairs.set(pair.change.id, pair));
-    return { changeIds: [...pairs.keys()].sort(), pairs };
+    const changes = commit.changes.map(commitChangePair).map((pair) => {
+      pairs.set(pair.change.id, pair);
+      return cloneGitChange(pair.change);
+    });
+    return { changeIds: [...pairs.keys()].sort(), changes, pairs };
   }
 
   private projectReviewState(
     input: GitReviewScopeInput,
-    changeIds: readonly string[],
+    target: ReviewTargetProjection,
   ): GitReviewState {
     const key = reviewTargetKey(input);
-    const allowed = new Set(changeIds);
+    const allowed = new Set(target.changeIds);
     const viewedChangeIds = [...(this.viewedByTarget.get(key) ?? [])]
       .filter((changeId) => allowed.has(changeId))
       .sort();
@@ -263,12 +269,13 @@ export class MockGitRepositoryStore {
       branchName: input.branchName,
       targetKind: input.targetKind,
       targetId: input.targetId,
+      changes: target.changes.map(cloneGitChange),
       viewedChangeIds,
       viewedChanges: viewedChangeIds.length,
       totalChanges: allowed.size,
       revision: this.reviewRevisionByTarget.get(key) ?? 1,
     };
-    const error = gitReviewStateValidationError(state, input, changeIds);
+    const error = gitReviewStateValidationError(state, input, target.changeIds);
     if (error) throw new AppError('VALIDATION_ERROR', error);
     return state;
   }

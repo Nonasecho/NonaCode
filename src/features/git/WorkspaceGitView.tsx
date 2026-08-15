@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Binary,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   CircleDot,
   FileDiff,
   GitBranch,
@@ -13,6 +15,8 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  FolderOpen,
+  Trash2,
 } from 'lucide-react';
 import type { Workspace } from '../../domain/workspace';
 import {
@@ -72,6 +76,9 @@ export function WorkspaceGitView({
   onSelectCommit,
   onSelectChange,
   onToggleViewed,
+  onDiscardChange,
+  discardPending,
+  onShowInFiles,
 }: {
   workspace: Workspace | null;
   capabilities: WorkspaceGitCapabilities;
@@ -99,8 +106,14 @@ export function WorkspaceGitView({
   onSelectCommit: (commitHash: string) => void;
   onSelectChange: (changeId: string) => void;
   onToggleViewed: () => void;
+  onDiscardChange: () => void;
+  discardPending: boolean;
+  onShowInFiles: (path: string) => void;
 }) {
   const [tab, setTab] = useState<GitNavigationTab>('changes');
+  const [navigationHint, setNavigationHint] = useState<'prev' | 'next' | null>(null);
+  const [hunkIndex, setHunkIndex] = useState(0);
+  const jumpToLastHunk = useRef(false);
   const selectedCommit = useMemo(
     () => target?.kind === 'commit'
       ? history?.commits.find((commit) => commit.hash === target.id) ?? null
@@ -111,6 +124,17 @@ export function WorkspaceGitView({
     ? selectedCommit?.changes ?? []
     : repository?.changes ?? [];
   const selectedChange = targetChanges.find((change) => change.id === selectedChangeId) ?? null;
+  const hunkCount = diff?.hunks.length ?? 0;
+  // Arrows are available while there is more than one hunk to hop within the
+  // current file, or another file to switch to.
+  const navigationAvailable = selectedChange !== null
+    && (hunkCount > 1 || targetChanges.length > 1);
+  // Discarding a working-tree change restores it to HEAD; only offered for
+  // writable backends and non-conflicted working-tree entries.
+  const canDiscard = target?.kind === 'working-tree'
+    && selectedChange !== null
+    && selectedChange.status !== 'conflicted'
+    && capabilities.scm.access === 'read-write';
 
   useEffect(() => {
     setTab('changes');
@@ -120,6 +144,97 @@ export function WorkspaceGitView({
     if (tab !== 'history' || target?.kind === 'commit' || !history?.commits[0]) return;
     onSelectCommit(history.commits[0].hash);
   }, [history, onSelectCommit, tab, target?.kind]);
+
+  // Selecting a new change (or target) resets the hint and the in-file hunk
+  // cursor. A "previous" navigation requests the previous file's LAST hunk, so
+  // the cursor resolves against the freshly loaded diff instead of zero.
+  useEffect(() => {
+    setNavigationHint(null);
+    if (jumpToLastHunk.current) {
+      jumpToLastHunk.current = false;
+      setHunkIndex(Math.max(0, hunkCount - 1));
+    } else {
+      setHunkIndex(0);
+    }
+    // hunkCount is intentionally omitted: the cursor resets on selection
+    // change, and the resolver above reads the hunkCount current at that time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedChangeId, target?.kind, target?.id]);
+
+  // The hint is transient: it clears on its own if the user stops clicking.
+  useEffect(() => {
+    if (navigationHint === null) return;
+    const timer = window.setTimeout(() => { setNavigationHint(null); }, 3000);
+    return () => { window.clearTimeout(timer); };
+  }, [navigationHint]);
+
+  // Follow the selection like IDEA's diff navigation: the change list scrolls
+  // the active entry into view instead of letting it sit off-screen.
+  useEffect(() => {
+    if (selectedChangeId === null) return;
+    const element = document.getElementById(`git-change-${selectedChangeId}`);
+    if (element && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedChangeId]);
+
+  // Once the in-file cursor moves, scroll the active hunk into view.
+  useEffect(() => {
+    if (hunkCount === 0) return;
+    const element = document.getElementById(`git-hunk-${hunkIndex}`);
+    if (element && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'nearest' });
+    }
+  }, [hunkIndex, hunkCount]);
+
+  // IDEA-style diff navigation: the arrows hop between hunks WITHIN the
+  // current file. At the file's first/last hunk the first click on the
+  // corresponding arrow only hints ("already the first/last change of this
+  // file"); a second click moves to the neighbouring file (its first hunk for
+  // "next", its last hunk for "prev", wrapping around the change list).
+  const selectAdjacentChange = (direction: 'prev' | 'next') => {
+    if (targetChanges.length === 0) return;
+    const lastFileIndex = targetChanges.length - 1;
+    const currentFileIndex = selectedChangeId === null
+      ? -1
+      : targetChanges.findIndex((change) => change.id === selectedChangeId);
+
+    let nextHunk: number | null = null;
+    let nextFile: number | null = null;
+    let toLastHunk = false;
+
+    if (direction === 'next') {
+      if (hunkIndex < hunkCount - 1) {
+        nextHunk = hunkIndex + 1;
+      } else if (navigationHint === 'next') {
+        nextFile = currentFileIndex < lastFileIndex ? currentFileIndex + 1 : 0;
+        toLastHunk = false;
+      } else {
+        setNavigationHint('next');
+      }
+    } else if (hunkIndex > 0) {
+      nextHunk = hunkIndex - 1;
+    } else if (navigationHint === 'prev') {
+      nextFile = currentFileIndex > 0 ? currentFileIndex - 1 : lastFileIndex;
+      toLastHunk = true;
+    } else {
+      setNavigationHint('prev');
+    }
+
+    if (nextHunk !== null) {
+      setNavigationHint(null);
+      setHunkIndex(nextHunk);
+      return;
+    }
+    if (nextFile !== null) {
+      setNavigationHint(null);
+      const nextChange = targetChanges[nextFile];
+      if (!nextChange) return;
+      jumpToLastHunk.current = toLastHunk;
+      setHunkIndex(0);
+      onSelectChange(nextChange.id);
+    }
+  };
 
   if (!workspace) {
     return <GitUnavailable title="未选择工作空间" description="选择一个可用工作空间后即可查看 Mock Git 状态。" />;
@@ -239,8 +354,17 @@ export function WorkspaceGitView({
             viewedMutationPending={viewedMutationPending}
             diffError={diffError}
             reviewError={reviewError}
+            navigationAvailable={navigationAvailable}
+            navigationHint={navigationHint}
+            activeHunkIndex={hunkIndex}
+            canDiscard={canDiscard}
+            discardPending={discardPending}
             onRetryDiff={onRetryDiff}
             onToggleViewed={onToggleViewed}
+            onDiscardChange={onDiscardChange}
+            onShowInFiles={(path) => onShowInFiles(path)}
+            onPreviousChange={() => { selectAdjacentChange('prev'); }}
+            onNextChange={() => { selectAdjacentChange('next'); }}
           />
         </div>
       )}
@@ -394,12 +518,14 @@ function GitHistoryNavigation({
                       <span>{commit.authorName}</span>
                       <time dateTime={commit.authoredAt}>{formatGitTimestamp(commit.authoredAt)}</time>
                     </span>
-                    <span className="mt-1 block text-[10px]">
-                      <span className="text-emerald-600">+{commit.additions}</span>
-                      {' · '}
-                      <span className="text-rose-600">-{commit.deletions}</span>
-                      {' · '}{commit.changes.length} files
-                    </span>
+                    {commit.changes.length > 0 ? (
+                      <span className="mt-1 block text-[10px]">
+                        <span className="text-emerald-600">+{commit.additions}</span>
+                        {' · '}
+                        <span className="text-rose-600">-{commit.deletions}</span>
+                        {' · '}{commit.changes.length} files
+                      </span>
+                    ) : null}
                   </span>
                   <ChevronRight size={14} className="mt-0.5 shrink-0 text-slate-400" />
                 </span>
@@ -490,6 +616,7 @@ function GitChangeButton({
   const area = gitChangeAreaPresentation(change.area);
   return (
     <button
+      id={`git-change-${change.id}`}
       className={[
         'flex w-full min-w-0 items-start gap-2 rounded-[6px] px-2 py-2 text-left transition',
         selected ? 'bg-sky-100 text-sky-950' : 'text-slate-700 hover:bg-white',
@@ -532,8 +659,17 @@ function GitDiffPane({
   viewedMutationPending,
   diffError,
   reviewError,
+  navigationAvailable,
+  navigationHint,
+  activeHunkIndex,
+  canDiscard,
+  discardPending,
   onRetryDiff,
   onToggleViewed,
+  onDiscardChange,
+  onShowInFiles,
+  onPreviousChange,
+  onNextChange,
 }: {
   target: WorkspaceGitTarget | null;
   commit: GitCommit | null;
@@ -545,14 +681,28 @@ function GitDiffPane({
   viewedMutationPending: boolean;
   diffError: string | null;
   reviewError: string | null;
+  navigationAvailable: boolean;
+  navigationHint: 'prev' | 'next' | null;
+  activeHunkIndex: number;
+  canDiscard: boolean;
+  discardPending: boolean;
   onRetryDiff: () => void;
   onToggleViewed: () => void;
+  onDiscardChange: () => void;
+  onShowInFiles: (path: string) => void;
+  onPreviousChange: () => void;
+  onNextChange: () => void;
 }) {
   const targetPresentation = target ? gitReviewTargetPresentation(target.kind) : null;
   const viewed = Boolean(selectedChange && review?.viewedChangeIds.includes(selectedChange.id));
   const progress = review && review.totalChanges > 0
     ? Math.round((review.viewedChanges / review.totalChanges) * 100)
     : 0;
+  const hintText = navigationHint === 'next'
+    ? '已是当前文件最后一处变更'
+    : navigationHint === 'prev'
+      ? '已是当前文件第一处变更'
+      : null;
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-white" aria-label="Git 差异详情">
@@ -575,20 +725,68 @@ function GitDiffPane({
             </p>
           </div>
           {selectedChange ? (
-            <button
-              className={[
-                'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50',
-                viewed
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-              ].join(' ')}
-              onClick={onToggleViewed}
-              disabled={!review || reviewLoading || viewedMutationPending}
-              aria-label={`${viewed ? '取消标记' : '标记'} ${selectedChange.path} 为已查看`}
-            >
-              {viewedMutationPending ? <Loader2 size={13} className="animate-spin" /> : viewed ? <RotateCcw size={13} /> : <Check size={13} />}
-              {viewed ? '取消已查看' : '标记已查看'}
-            </button>
+            <div className="flex shrink-0 flex-col items-end gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={onPreviousChange}
+                  disabled={!navigationAvailable}
+                  aria-label="上一个变更"
+                  title="上一个变更"
+                >
+                  <ChevronUp size={15} />
+                </button>
+                <button
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={onNextChange}
+                  disabled={!navigationAvailable}
+                  aria-label="下一个变更"
+                  title="下一个变更"
+                >
+                  <ChevronDown size={15} />
+                </button>
+                <button
+                  className={[
+                    'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50',
+                    viewed
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                  ].join(' ')}
+                  onClick={onToggleViewed}
+                  disabled={!review || reviewLoading || viewedMutationPending}
+                  aria-label={`${viewed ? '取消标记' : '标记'} ${selectedChange.path} 为已查看`}
+                >
+                  {viewedMutationPending ? <Loader2 size={13} className="animate-spin" /> : viewed ? <RotateCcw size={13} /> : <Check size={13} />}
+                  {viewed ? '取消已查看' : '标记已查看'}
+                </button>
+              </div>
+              {hintText ? (
+                <span role="status" aria-live="polite" className="text-[10px] font-medium text-amber-600">
+                  {hintText}
+                </span>
+              ) : null}
+              <div className="flex items-center gap-1.5">
+                {canDiscard ? (
+                  <button
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-white px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={onDiscardChange}
+                    disabled={discardPending}
+                    aria-label={`放弃 ${selectedChange.path} 的更改`}
+                  >
+                    {discardPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                    放弃更改
+                  </button>
+                ) : null}
+                <button
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => onShowInFiles(selectedChange.path)}
+                  aria-label={`在文件树中展示 ${selectedChange.path}`}
+                >
+                  <FolderOpen size={13} />
+                  在文件树中展示
+                </button>
+              </div>
+            </div>
           ) : null}
         </div>
 
@@ -620,7 +818,7 @@ function GitDiffPane({
             <GitInlineError message={diffError} retryLabel="重试文件差异" onRetry={onRetryDiff} />
           </div>
         ) : diff ? (
-          <GitUnifiedDiff diff={diff} />
+          <GitUnifiedDiff diff={diff} activeHunkIndex={activeHunkIndex} />
         ) : (
           <GitListEmpty icon={FileDiff} title="差异尚未加载" description="重新选择此文件或重试加载。" />
         )}
@@ -629,7 +827,7 @@ function GitDiffPane({
   );
 }
 
-function GitUnifiedDiff({ diff }: { diff: GitFileDiff }) {
+function GitUnifiedDiff({ diff, activeHunkIndex }: { diff: GitFileDiff; activeHunkIndex: number }) {
   const status = gitChangePresentation(diff.status);
   const area = gitChangeAreaPresentation(diff.area);
   return (
@@ -674,7 +872,16 @@ function GitUnifiedDiff({ diff }: { diff: GitFileDiff }) {
           <table className="w-max min-w-full border-collapse font-mono text-[11px] leading-5" aria-label={`统一差异 ${diff.path}`}>
             <tbody>
               {diff.hunks.flatMap((hunk, hunkIndex) => [
-                <tr key={`hunk:${hunkIndex}`} className="border-y border-sky-100 bg-sky-50 text-sky-700">
+                <tr
+                  key={`hunk:${hunkIndex}`}
+                  id={`git-hunk-${hunkIndex}`}
+                  className={[
+                    'border-y',
+                    hunkIndex === activeHunkIndex
+                      ? 'border-sky-300 bg-sky-100 text-sky-900'
+                      : 'border-sky-100 bg-sky-50 text-sky-700',
+                  ].join(' ')}
+                >
                   <td colSpan={4} className="whitespace-pre px-3 py-1">{hunk.header}</td>
                 </tr>,
                 ...hunk.lines.map((line, lineIndex) => (

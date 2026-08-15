@@ -1,12 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ScmService } from '../contracts/ScmService';
 import type {
+  DiscardGitChangeInput,
   GitHistoryInput,
   GitHistorySnapshot,
   ScmScopeInput,
   ScmWorkspaceSnapshot,
 } from '../domain/workspaceGit';
-import type { GitHistoryIpcArgs, ScmLoadIpcArgs } from '../adapters/tauri/ipc/scm';
+import type {
+  DiscardGitChangeIpcArgs,
+  GitHistoryIpcArgs,
+  ScmLoadIpcArgs,
+} from '../adapters/tauri/ipc/scm';
 import {
   mapGitHistorySnapshotIpc,
   mapScmWorkspaceSnapshotIpc,
@@ -60,6 +65,16 @@ export class TauriScmService implements ScmService {
         throw new AppError('IPC_ERROR', SCM_ERROR_MESSAGES.IPC_ERROR);
       }
       return snapshot;
+    } catch (cause) {
+      throw normalizeScmError(cause);
+    }
+  }
+
+  async discardChange(input: DiscardGitChangeInput): Promise<void> {
+    requireScope(input.workspacePath);
+    const args: DiscardGitChangeIpcArgs = { input };
+    try {
+      await invoke('git_review_discard_change', args);
     } catch (cause) {
       throw normalizeScmError(cause);
     }

@@ -12,8 +12,8 @@ use crate::services::workspace::path::normalize_observed_path;
 
 use super::git_ops;
 use super::{
-    GitChangeCountsDto, GitHistoryRequest, GitHistorySnapshotDto, GitRepositoryStateDto,
-    ScmScopeRequest, ScmWorkspaceSnapshotDto,
+    DiscardGitChangeRequest, GitChangeCountsDto, GitHistoryRequest, GitHistorySnapshotDto,
+    GitRepositoryStateDto, ScmScopeRequest, ScmWorkspaceSnapshotDto,
 };
 
 impl super::ScmStore {
@@ -31,10 +31,11 @@ impl super::ScmStore {
     ) -> Result<ScmWorkspaceSnapshotDto> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
+        let display_path = display_workspace_path(&workspace)?;
 
         let repo = match git_ops::open_repo(&workspace) {
             Ok(Some(repo)) => repo,
-            Ok(None) => return Ok(no_repository_snapshot(&workspace)),
+            Ok(None) => return Ok(no_repository_snapshot(&display_path)),
             Err(err) => return Err(err),
         };
 
@@ -63,7 +64,7 @@ impl super::ScmStore {
         let generation = workspace_generation;
 
         Ok(ScmWorkspaceSnapshotDto {
-            workspace_path: workspace.to_string_lossy().into_owned(),
+            workspace_path: display_path,
             repository_state,
             current_branch: Some(projection.current_branch),
             inspected_branch: Some(inspected_branch),
@@ -83,6 +84,7 @@ impl super::ScmStore {
     ) -> Result<GitHistorySnapshotDto> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
+        let display_path = display_workspace_path(&workspace)?;
 
         let repo = git_ops::open_repo(&workspace)?.ok_or_else(|| {
             ServiceError::not_found("repository", "workspace is not a git repository")
@@ -92,18 +94,145 @@ impl super::ScmStore {
         let generation = commits.len() as i64;
 
         Ok(GitHistorySnapshotDto {
-            workspace_path: workspace.to_string_lossy().into_owned(),
+            workspace_path: display_path,
             branch_name: input.branch_name.clone(),
             commits,
             generation,
         })
     }
+
+    /// Discard one working-tree change: restore a modified/deleted entry to its
+    /// HEAD content, or remove an untracked entry. Only `unstaged`/`untracked`
+    /// changes are supported (commit targets have no working copy to reset
+    /// from here). Mutates the working tree; the SCM/review reload reflects it
+    /// on the next scan.
+    pub fn discard_change(
+        &self,
+        authorized_workspace_path: &str,
+        input: &DiscardGitChangeRequest,
+    ) -> Result<()> {
+        let workspace = canonicalize_workspace(authorized_workspace_path)?;
+        validate_scope(&workspace, &input.workspace_path)?;
+        let repo = git_ops::open_repo(&workspace)?.ok_or_else(|| {
+            ServiceError::not_found("repository", "workspace is not a git repository")
+        })?;
+        let (area, path) = split_change_id(&input.change_id)?;
+        let workdir = repo
+            .work_dir()
+            .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
+        let abs = workdir.join(path);
+        // Defense in depth: resolve `..` segments and require the target to
+        // stay inside the authorized workspace. Keys are normalized (Windows
+        // strips the `\\?\` verbatim prefix, lowercases, unifies separators)
+        // so a deleted entry whose `canonicalize` falls back to the raw path
+        // still compares against the canonical workspace.
+        let canonical_abs = abs.canonicalize().unwrap_or_else(|_| abs.clone());
+        let abs_key = normalize_observed_path(&canonical_abs.to_string_lossy())
+            .map(|identity| identity.path_key)
+            .unwrap_or_else(|_| {
+                abs.to_string_lossy()
+                    .replace('\\', "/")
+                    .to_ascii_lowercase()
+            });
+        let workspace_key = normalize_observed_path(&workspace.to_string_lossy())
+            .map(|identity| identity.path_key)
+            .unwrap_or_default();
+        if !key_within(&abs_key, &workspace_key) {
+            return Err(ServiceError::validation(
+                "changeId",
+                "git change path escapes the workspace",
+            )
+            .into());
+        }
+
+        match area {
+            "unstaged" => {
+                if canonical_abs.is_dir() {
+                    return Err(ServiceError::validation(
+                        "changeId",
+                        "directories cannot be discarded",
+                    )
+                    .into());
+                }
+                let head_tree = repo.head_commit()?.tree()?;
+                let before_id = git_ops::blob_id_in_tree(&head_tree, path)?;
+                match before_id {
+                    Some(id) => {
+                        let blob = repo.find_blob(id)?;
+                        std::fs::write(&canonical_abs, &blob.data)
+                            .context("restore working-tree file from HEAD")?;
+                    }
+                    None => remove_worktree_entry(&canonical_abs)?,
+                }
+            }
+            "untracked" => {
+                if canonical_abs.is_dir() {
+                    return Err(ServiceError::validation(
+                        "changeId",
+                        "untracked directories cannot be discarded",
+                    )
+                    .into());
+                }
+                remove_worktree_entry(&canonical_abs)?;
+            }
+            _ => {
+                return Err(ServiceError::validation(
+                    "changeId",
+                    "only unstaged or untracked changes can be discarded",
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Split a change id of the form `<area>:<path>` (for example
+/// `unstaged:src/main.rs`) into its parts. Mirrors `pathFromChangeId` in the
+/// TypeScript domain.
+fn split_change_id(change_id: &str) -> Result<(&str, &str)> {
+    change_id
+        .split_once(':')
+        .map(|(area, path)| (area, path))
+        .filter(|(_, path)| !path.is_empty())
+        .ok_or_else(|| ServiceError::validation("changeId", "git change id is malformed").into())
+}
+
+/// Whether the normalized path `key` equals `parent` or lies inside it. Paths
+/// are compared on normalized keys, so the boundary check uses the next path
+/// separator to avoid `parent` matching a same-prefixed sibling like `proj2`.
+fn key_within(key: &str, parent: &str) -> bool {
+    if key == parent {
+        return true;
+    }
+    key.strip_prefix(parent)
+        .is_some_and(|rest| rest.starts_with('\\') || rest.starts_with('/'))
+}
+
+fn remove_worktree_entry(abs: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(abs) {
+        Ok(metadata) if metadata.is_dir() => {
+            std::fs::remove_dir_all(abs).context("remove workspace directory")
+        }
+        Ok(_) => std::fs::remove_file(abs).context("remove workspace file"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).context("inspect workspace entry"),
+    }
+}
+
+/// Display form of the canonical workspace path for DTOs. Rust's
+/// `canonicalize` returns the Windows verbatim (`\\?\`-prefixed) form; the
+/// frontend compares the DTO path against the stored workspace path, which is
+/// the normalized display form (see `workspace::path::normalize_observed_path`),
+/// so the wire value must match that form.
+fn display_workspace_path(canonical_workspace: &Path) -> Result<String> {
+    Ok(normalize_observed_path(&canonical_workspace.to_string_lossy())?.path)
 }
 
 /// Build the `no-repository` sentinel for a workspace that has no Git data.
-fn no_repository_snapshot(workspace: &Path) -> ScmWorkspaceSnapshotDto {
+fn no_repository_snapshot(display_workspace_path: &str) -> ScmWorkspaceSnapshotDto {
     ScmWorkspaceSnapshotDto {
-        workspace_path: workspace.to_string_lossy().into_owned(),
+        workspace_path: display_workspace_path.to_owned(),
         repository_state: GitRepositoryStateDto::NoRepository,
         current_branch: None,
         inspected_branch: None,
@@ -393,6 +522,208 @@ mod tests {
             },
         );
         assert!(result.is_err(), "unknown branch must be rejected");
+        Ok(())
+    }
+
+    #[test]
+    fn history_with_merges_is_newest_first() -> Result<()> {
+        // A merge history whose second parent is NEWER than the first parent
+        // would produce a time inversion under breadth-first graph order:
+        // merge(T4), B(T2), F(T3), A(T1). The committed walk must sort by
+        // commit time so the frontend's newest-first invariant holds:
+        // merge(T4), F(T3), B(T2), A(T1).
+        let dir = fresh_repo();
+        commit_at(
+            dir.path(),
+            "2026-01-01T00:00:00Z",
+            &["commit", "-q", "-m", "A", "--allow-empty"],
+        );
+        run_git(dir.path(), &["checkout", "-q", "-b", "feature"]);
+        commit_at(
+            dir.path(),
+            "2026-01-03T00:00:00Z",
+            &["commit", "-q", "-m", "F", "--allow-empty"],
+        );
+        run_git(dir.path(), &["checkout", "-q", "main"]);
+        commit_at(
+            dir.path(),
+            "2026-01-02T00:00:00Z",
+            &["commit", "-q", "-m", "B", "--allow-empty"],
+        );
+        commit_at(
+            dir.path(),
+            "2026-01-04T00:00:00Z",
+            &["merge", "--no-ff", "-q", "-m", "merge feature", "feature"],
+        );
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        let snapshot = store().history(
+            &display,
+            &GitHistoryRequest {
+                workspace_path: display.clone(),
+                branch_name: "main".into(),
+            },
+        )?;
+
+        let subjects: Vec<&str> = snapshot
+            .commits
+            .iter()
+            .map(|c| c.subject.as_str())
+            .collect();
+        assert_eq!(
+            subjects,
+            vec!["merge feature", "F", "B", "A"],
+            "history must be newest-first across merge parents"
+        );
+        for window in snapshot.commits.windows(2) {
+            assert!(
+                window[0].authored_at >= window[1].authored_at,
+                "authored times must be monotonic, got {} then {}",
+                window[0].authored_at,
+                window[1].authored_at,
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn discard_change_restores_a_modified_file() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "one\ntwo\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\nthree\n")?;
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        store().discard_change(
+            &display,
+            &DiscardGitChangeRequest {
+                workspace_path: display.clone(),
+                branch_name: "main".into(),
+                change_id: "unstaged:a.txt".into(),
+            },
+        )?;
+
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt"))?,
+            "one\ntwo\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn discard_change_removes_an_untracked_file() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        std::fs::write(dir.path().join("new.txt"), "hello\n")?;
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        store().discard_change(
+            &display,
+            &DiscardGitChangeRequest {
+                workspace_path: display.clone(),
+                branch_name: "main".into(),
+                change_id: "untracked:new.txt".into(),
+            },
+        )?;
+
+        assert!(
+            !dir.path().join("new.txt").exists(),
+            "untracked file must be removed"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn discard_change_removes_a_deleted_file() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\ny\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        std::fs::remove_file(dir.path().join("a.txt"))?;
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        store().discard_change(
+            &display,
+            &DiscardGitChangeRequest {
+                workspace_path: display.clone(),
+                branch_name: "main".into(),
+                change_id: "unstaged:a.txt".into(),
+            },
+        )?;
+
+        assert_eq!(std::fs::read_to_string(dir.path().join("a.txt"))?, "x\ny\n");
+        Ok(())
+    }
+
+    fn commit_at(dir: &std::path::Path, date: &str, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .expect("git command should run");
+        if !output.status.success() {
+            panic!(
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
+    #[test]
+    fn load_returns_the_display_workspace_path() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "README.md", "hello\n");
+        run_git(dir.path(), &["add", "README.md"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "initial"]);
+
+        // The authorized/requested path is the stored display form (what the
+        // frontend sends); the DTO must echo that same form, never the
+        // canonicalized verbatim form (Windows `canonicalize` adds a `\\?\`
+        // prefix, which the frontend compares against the stored path).
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+
+        let snapshot = store().load(
+            1,
+            &display,
+            &ScmScopeRequest {
+                workspace_path: display.clone(),
+                branch_name: None,
+            },
+        )?;
+
+        assert_eq!(snapshot.workspace_path, display);
+        Ok(())
+    }
+
+    #[test]
+    fn history_returns_the_display_workspace_path() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "a\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "initial"]);
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+
+        let snapshot = store().history(
+            &display,
+            &GitHistoryRequest {
+                workspace_path: display.clone(),
+                branch_name: "main".into(),
+            },
+        )?;
+
+        assert_eq!(snapshot.workspace_path, display);
         Ok(())
     }
 }

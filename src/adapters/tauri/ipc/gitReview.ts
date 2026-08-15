@@ -48,10 +48,23 @@ export interface GitReviewStateIpcDto {
   branchName: string;
   targetKind: GitReviewTargetKindIpcDto;
   targetId: string;
+  changes: GitChangeIpcDto[];
   viewedChangeIds: string[];
   viewedChanges: number;
   totalChanges: number;
   revision: number;
+}
+
+export interface GitChangeIpcDto {
+  id: string;
+  nodeId: string | null;
+  area: GitReviewChangeAreaIpcDto;
+  status: GitReviewChangeStatusIpcDto;
+  oldPath: string | null;
+  path: string;
+  binary: boolean;
+  additions: number;
+  deletions: number;
 }
 
 export interface GitReviewScopeIpcArgs extends Record<string, unknown> {
