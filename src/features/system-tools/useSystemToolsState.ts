@@ -173,8 +173,11 @@ export function useSystemToolsState(
     setFeedback(null);
     try {
       if (requireConfirmation) {
+        const persisted = systemToolsSnapshotRef.current?.capabilities.adapter === 'tauri';
         const confirmed = await confirmPortRef.current.confirm(
-          '恢复系统工具默认权限？此操作只更新当前会话中的 Mock 策略，不会执行工具或写入配置。',
+          persisted
+            ? '恢复系统工具默认权限？此操作只更新已保存的权限配置，不会执行工具。'
+            : '恢复系统工具默认权限？此操作只更新当前会话中的 Mock 策略，不会执行工具或写入配置。',
         );
         if (!confirmed || systemToolsMutationTokenRef.current !== token
           || projectionEpochRef.current !== epoch || !activeRef.current
@@ -230,8 +233,11 @@ export function useSystemToolsState(
     setFeedback(null);
     try {
       if (requireConfirmation) {
+        const persisted = hooksSnapshotRef.current?.capabilities.adapter === 'tauri';
         const confirmed = await confirmPortRef.current.confirm(
-          '恢复 Hooks 默认配置？此操作只更新当前会话中的 Mock 开关，不会注册或运行 Hook。',
+          persisted
+            ? '恢复 Hooks 默认配置？此操作只更新已保存的 Hook 开关，不会注册或运行 Hook。'
+            : '恢复 Hooks 默认配置？此操作只更新当前会话中的 Mock 开关，不会注册或运行 Hook。',
         );
         if (!confirmed || hooksMutationTokenRef.current !== token
           || projectionEpochRef.current !== epoch || !activeRef.current

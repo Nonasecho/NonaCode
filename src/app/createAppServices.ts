@@ -109,7 +109,9 @@ import { TauriCronRunService } from '../services/TauriCronRunService';
 import { MockAppSettingsService } from '../services/MockAppSettingsService';
 import { MockAppUpdateService } from '../services/MockAppUpdateService';
 import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
+import { TauriSystemToolSettingsService } from '../services/TauriSystemToolSettingsService';
 import { MockHookService } from '../services/MockHookService';
+import { TauriHookService } from '../services/TauriHookService';
 import { ScenarioRuntime, type ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockWorkspaceFileStore } from '../mocks/MockWorkspaceFileStore';
@@ -371,11 +373,18 @@ export function createAppServices(
     runtime,
     appSettingsStore,
   );
-  const systemToolSettingsService: SystemToolSettingsService = new MockSystemToolSettingsService(
-    runtime,
-    systemToolsStore,
-  );
-  const hookService: HookService = new MockHookService(runtime, systemToolsStore);
+  // System tool settings 与 Hooks 共享同一 application-scoped 聚合（roadmap：
+  // 共享一个 Mock store 的契约共享一个真实 aggregate/store），Mock 侧两槽共享
+  // 同一 MockSystemToolsStore，Tauri 侧两个 adapter 共享同一 Rust store。
+  // 各自按 feature key 独立路由（desktop 默认 Tauri、浏览器回退 Mock、单键
+  // 回退 Mock，与 mcpHub/mcpServer 同款边界）；hook enablement 只做配置记录，
+  // 不注册真实 hook 执行（registration 保持 disabled）。
+  const systemToolSettingsService: SystemToolSettingsService = isMock(config.features.systemToolSettings)
+    ? new MockSystemToolSettingsService(runtime, systemToolsStore)
+    : new TauriSystemToolSettingsService();
+  const hookService: HookService = isMock(config.features.hooks)
+    ? new MockHookService(runtime, systemToolsStore)
+    : new TauriHookService();
 
   const platformPort: PlatformPort = isMock(config.platform)
     ? new MockPlatformPort()

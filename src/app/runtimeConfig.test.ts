@@ -212,6 +212,19 @@ describe('runtimeConfig', () => {
       expect(config.features.skillLibrary).toBe('tauri');
     });
 
+    it('should allow overriding systemToolSettings and hooks independently', () => {
+      vi.stubGlobal('isTauri', true);
+
+      const toolsRollback = createDefaultRuntimeConfig({ features: { systemToolSettings: 'mock' } });
+      const hooksRollback = createDefaultRuntimeConfig({ features: { hooks: 'mock' } });
+
+      expect(toolsRollback.features.systemToolSettings).toBe('mock');
+      expect(toolsRollback.features.hooks).toBe('tauri');
+      expect(hooksRollback.features.systemToolSettings).toBe('tauri');
+      expect(hooksRollback.features.hooks).toBe('mock');
+      expect(hooksRollback.features.workspace).toBe('tauri');
+    });
+
     it('keeps RUNTIME_FEATURE_KEYS consistent with the generated features keys', () => {
       const config = createDefaultRuntimeConfig();
 
@@ -230,13 +243,13 @@ describe('runtimeConfig', () => {
     it('should return a config with all fields for a full override', () => {
       const config = createDefaultRuntimeConfig({
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const},
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
         platform: 'mock',
       });
 
       const expected: RuntimeConfig = {
         dataSource: 'mock',
-        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const},
+        features: { workspace: 'mock', pipeline: 'mock', health: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock', historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
         platform: 'mock',
       };
 

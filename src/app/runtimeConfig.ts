@@ -59,6 +59,8 @@ export const RUNTIME_FEATURE_KEYS = [
   'chatTurnQueue',
   'chatStreaming',
   'chatContext',
+  'systemToolSettings',
+  'hooks',
 ] as const satisfies readonly (keyof RuntimeConfig['features'])[];
 
 export type RuntimeFeatureKey = (typeof RUNTIME_FEATURE_KEYS)[number];
@@ -107,6 +109,8 @@ export interface RuntimeConfig {
     chatTurnQueue: DataSource;
     chatStreaming: DataSource;
     chatContext: DataSource;
+    systemToolSettings: DataSource;
+    hooks: DataSource;
   };
 
   /**
@@ -208,6 +212,8 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       chatTurnQueue: featureSource('chatTurnQueue'),
       chatStreaming: featureSource('chatStreaming'),
       chatContext: featureSource('chatContext'),
+      systemToolSettings: featureSource('systemToolSettings'),
+      hooks: featureSource('hooks'),
     } satisfies Record<RuntimeFeatureKey, DataSource>,
     platform: platformSource,
   };

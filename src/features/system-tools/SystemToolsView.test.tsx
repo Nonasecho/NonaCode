@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHookSnapshotFixture, createSystemToolSettingsFixture } from '../../mocks/fixtures/systemToolsFixtures';
+import {
+  createHookSnapshotFixture,
+  createSystemToolSettingsFixture,
+} from '../../mocks/fixtures/systemToolsFixtures';
 import type { SystemToolsState } from '../../shared/systemToolsState';
 import { SystemToolsView } from './SystemToolsView';
 
@@ -17,6 +20,21 @@ describe('SystemToolsView', () => {
     expect(within(view).getByText('after-assistant-response')).toBeInTheDocument();
     expect(within(view).getAllByText('助手响应后')).toHaveLength(2);
     expect(within(view).getByText(/session-only Mock 配置/)).toBeInTheDocument();
+  });
+
+  it('switches the header, boundary notice, and Hook status copy when the route is persisted', () => {
+    const tools = createSystemToolSettingsFixture();
+    const hooks = createHookSnapshotFixture();
+    render(<SystemToolsView state={createState({
+      systemToolsSnapshot: { ...tools, capabilities: { ...tools.capabilities, adapter: 'tauri', persistence: 'config' } },
+      hooksSnapshot: { ...hooks, capabilities: { ...hooks.capabilities, adapter: 'tauri', persistence: 'config' } },
+    })} />);
+    expect(screen.getByText('权限策略与生命周期开关的持久化配置记录')).toBeInTheDocument();
+    expect(screen.getByText(/这是已保存的配置记录/)).toBeInTheDocument();
+    expect(screen.queryByText(/session-only Mock 配置/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Hooks' }));
+    expect(screen.getAllByText('已启用配置').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/已启用 Mock 投影/)).not.toBeInTheDocument();
   });
 
   it('forwards permission, Hook, refresh, reset, and feedback actions', () => {

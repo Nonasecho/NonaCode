@@ -32,7 +32,29 @@ export const HOOK_IDS = [
 export type HookId = (typeof HOOK_IDS)[number];
 export type HookEvent = HookId;
 
-export const SYSTEM_TOOL_SETTINGS_CAPABILITIES = {
+export interface SystemToolSettingsCapabilities {
+  adapter: 'mock-scenario' | 'tauri';
+  policy: 'session-only';
+  execution: 'disabled';
+  persistence: 'session-only' | 'config';
+  hostExecution: 'disabled';
+  scope: 'application';
+}
+
+export interface HookCapabilities {
+  adapter: 'mock-scenario' | 'tauri';
+  configuration: 'simulated';
+  execution: 'disabled';
+  persistence: 'session-only' | 'config';
+  registration: 'disabled';
+  scope: 'application';
+}
+
+/**
+ * Mock 路由的能力投影（会话内存）：adapter=mock-scenario、persistence=
+ * session-only；execution/hostExecution 保持 disabled（不执行任何工具）。
+ */
+export const SYSTEM_TOOL_SETTINGS_CAPABILITIES: SystemToolSettingsCapabilities = {
   adapter: 'mock-scenario',
   policy: 'session-only',
   execution: 'disabled',
@@ -41,11 +63,45 @@ export const SYSTEM_TOOL_SETTINGS_CAPABILITIES = {
   scope: 'application',
 } as const;
 
-export const HOOK_CAPABILITIES = {
+/**
+ * Tauri 真实路由的能力投影（Task 9.3.1）：config DB 持久化的配置记录
+ * （adapter=tauri、persistence=config）；execution/hostExecution 保持
+ * disabled（只记录策略，不执行工具）。与 Rust
+ * `system_tools::store::system_tool_settings_capabilities` 一致。
+ */
+export const systemToolSettingsTauriCapabilities: SystemToolSettingsCapabilities = {
+  adapter: 'tauri',
+  policy: 'session-only',
+  execution: 'disabled',
+  persistence: 'config',
+  hostExecution: 'disabled',
+  scope: 'application',
+} as const;
+
+/**
+ * Mock 路由的能力投影（会话内存）：adapter=mock-scenario、persistence=
+ * session-only；execution/registration 保持 disabled（不注册/运行 Hook）。
+ */
+export const HOOK_CAPABILITIES: HookCapabilities = {
   adapter: 'mock-scenario',
   configuration: 'simulated',
   execution: 'disabled',
   persistence: 'session-only',
+  registration: 'disabled',
+  scope: 'application',
+} as const;
+
+/**
+ * Tauri 真实路由的能力投影（Task 9.3.1）：config DB 持久化的配置记录
+ * （adapter=tauri、persistence=config）；execution/registration 保持 disabled
+ * （只记录开关，不注册回调或运行 Hook）。与 Rust
+ * `system_tools::store::hook_capabilities` 一致。
+ */
+export const hookTauriCapabilities: HookCapabilities = {
+  adapter: 'tauri',
+  configuration: 'simulated',
+  execution: 'disabled',
+  persistence: 'config',
   registration: 'disabled',
   scope: 'application',
 } as const;
@@ -65,7 +121,7 @@ export interface SystemToolEntry {
 
 export interface SystemToolSettingsSnapshot {
   revision: number;
-  capabilities: typeof SYSTEM_TOOL_SETTINGS_CAPABILITIES;
+  capabilities: SystemToolSettingsCapabilities;
   tools: SystemToolEntry[];
 }
 
@@ -98,7 +154,7 @@ export interface HookEntry {
 
 export interface HookSnapshot {
   revision: number;
-  capabilities: typeof HOOK_CAPABILITIES;
+  capabilities: HookCapabilities;
   hooks: HookEntry[];
 }
 
@@ -137,7 +193,7 @@ export const SYSTEM_TOOL_PERMISSION_PRESENTATIONS: ReadonlyArray<{
   description: string;
 }> = [
   { value: 'ask', label: '每次询问', description: '未来请求需要逐次确认。' },
-  { value: 'allow-always', label: '始终允许', description: '仅记录为当前会话的 Mock 策略。' },
+  { value: 'allow-always', label: '始终允许', description: '未来请求会被策略标记为始终允许。' },
   { value: 'deny', label: '拒绝', description: '未来请求会被策略标记为拒绝。' },
 ];
 
@@ -247,7 +303,7 @@ export function systemToolPermissionLabel(permission: SystemToolPermission): str
 export function systemToolPermissionDescription(permission: SystemToolPermission): string {
   switch (permission) {
     case 'ask': return '未来请求需要逐次确认。';
-    case 'allow-always': return '仅记录为当前会话的 Mock 策略。';
+    case 'allow-always': return '未来请求会被策略标记为始终允许。';
     case 'deny': return '未来请求会被策略标记为拒绝。';
   }
 }
@@ -317,7 +373,7 @@ export const hookMutationValidationError = hookSettingsMutationValidationError;
 
 export function systemToolSettingsSnapshotValidationError(value: unknown): string | null {
   if (!isRecord(value) || !isPositiveRevision(value.revision)) return '系统工具快照版本无效';
-  if (!sameCapabilities(value.capabilities, SYSTEM_TOOL_SETTINGS_CAPABILITIES)) {
+  if (!systemToolSettingsCapabilitiesEqual(value.capabilities)) {
     return '系统工具能力声明无效';
   }
   if (!Array.isArray(value.tools) || value.tools.length !== SYSTEM_TOOL_IDS.length) {
@@ -340,7 +396,7 @@ export const systemToolsSnapshotValidationError = systemToolSettingsSnapshotVali
 
 export function hookSnapshotValidationError(value: unknown): string | null {
   if (!isRecord(value) || !isPositiveRevision(value.revision)) return 'Hook 快照版本无效';
-  if (!sameCapabilities(value.capabilities, HOOK_CAPABILITIES)) return 'Hook 能力声明无效';
+  if (!hookCapabilitiesEqual(value.capabilities)) return 'Hook 能力声明无效';
   if (!Array.isArray(value.hooks) || value.hooks.length !== HOOK_IDS.length) {
     return 'Hook 目录不完整';
   }
@@ -436,10 +492,28 @@ function isHookId(value: unknown): value is HookId {
   return typeof value === 'string' && (HOOK_IDS as readonly string[]).includes(value);
 }
 
-function sameCapabilities(value: unknown, expected: Record<string, string>): boolean {
+/**
+ * 接受 Mock 与 Tauri 两个能力变体（Task 9.3.1）：adapter/persistence 随实现
+ * 变化，其余字段固定精确匹配。与 tunnel/terminal 的 `capabilitiesEqual` 同款。
+ */
+function systemToolSettingsCapabilitiesEqual(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return Object.keys(expected).every((key) => value[key] === expected[key])
-    && Object.keys(value).length === Object.keys(expected).length;
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && value.policy === 'session-only'
+    && value.execution === 'disabled'
+    && (value.persistence === 'session-only' || value.persistence === 'config')
+    && value.hostExecution === 'disabled'
+    && value.scope === 'application';
+}
+
+function hookCapabilitiesEqual(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && value.configuration === 'simulated'
+    && value.execution === 'disabled'
+    && (value.persistence === 'session-only' || value.persistence === 'config')
+    && value.registration === 'disabled'
+    && value.scope === 'application';
 }
 
 function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {

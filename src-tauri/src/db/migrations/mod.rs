@@ -206,6 +206,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/017_clawhub_catalog.sql")),
         M::up(include_str!("config/018_terminal_jobs.sql")),
         M::up(include_str!("config/019_tunnel_workspace_state.sql")),
+        M::up(include_str!("config/020_system_tool_settings_hooks.sql")),
     ])
 }
 
@@ -736,7 +737,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -899,6 +900,55 @@ mod tests {
                 "INSERT INTO tunnel_workspace_state (
                     workspace_path_key, revision, tunnel_json, updated_at
                  ) VALUES ('e:/zero-revision', 0, 'null', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
+        // The System tool settings + Hooks singleton table (Task 9.3.1)
+        // accepts valid rows and rejects invalid JSON or non-positive
+        // revisions.
+        assert!(table_exists(&conn, "system_tool_hooks_state"));
+        assert!(column_exists(
+            &conn,
+            "system_tool_hooks_state",
+            "system_tools_revision"
+        ));
+        assert!(column_exists(
+            &conn,
+            "system_tool_hooks_state",
+            "hooks_revision"
+        ));
+        conn.execute(
+            "INSERT INTO system_tool_hooks_state (
+                singleton_id, system_tools_revision, hooks_revision,
+                system_tools_json, hooks_json, updated_at
+             ) VALUES (1, 1, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
+            [],
+        )
+        .expect("seed system tools state row");
+        assert!(conn
+            .execute(
+                "INSERT INTO system_tool_hooks_state (
+                    singleton_id, system_tools_revision, hooks_revision,
+                    system_tools_json, hooks_json, updated_at
+                 ) VALUES (2, 1, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "INSERT INTO system_tool_hooks_state (
+                    singleton_id, system_tools_revision, hooks_revision,
+                    system_tools_json, hooks_json, updated_at
+                 ) VALUES (1, 0, 1, '[]', '[]', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "INSERT INTO system_tool_hooks_state (
+                    singleton_id, system_tools_revision, hooks_revision,
+                    system_tools_json, hooks_json, updated_at
+                 ) VALUES (1, 1, 1, 'not-json', '[]', '2026-08-16T00:00:00.000Z')",
                 [],
             )
             .is_err());
@@ -1087,7 +1137,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1199,7 +1249,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1254,7 +1304,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1312,7 +1362,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1394,7 +1444,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1478,7 +1528,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1573,7 +1623,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1670,7 +1720,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1786,7 +1836,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -1892,7 +1942,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
@@ -1957,7 +2007,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v18'",

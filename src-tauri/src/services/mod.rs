@@ -35,6 +35,7 @@ pub mod scm;
 pub mod security;
 pub mod skill_library;
 pub mod stage_workflow;
+pub mod system_tools;
 pub mod terminal_jobs;
 pub mod transcript;
 pub mod tunnel;

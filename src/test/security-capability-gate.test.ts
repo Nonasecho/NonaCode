@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; tunnel: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; tunnel: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource; systemToolSettings: DataSource; hooks: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -87,6 +87,8 @@ function createRepo() {
     import { TauriClawHubService } from '../services/TauriClawHubService';
     import { MockHookService } from '../services/MockHookService';
     import { MockSystemToolSettingsService } from '../services/MockSystemToolSettingsService';
+    import { TauriHookService } from '../services/TauriHookService';
+    import { TauriSystemToolSettingsService } from '../services/TauriSystemToolSettingsService';
     export function createAppServices() {
       const fileTreeService = isMock(config.features.fileTree)
         ? new MockFileTreeService()
@@ -115,8 +117,12 @@ function createRepo() {
       const mcpServerService = isMock(config.features.mcpServer)
         ? new MockMcpServerService()
         : new TauriMcpServerService();
-      const hookService = new MockHookService();
-      const systemToolSettingsService = new MockSystemToolSettingsService();
+      const hookService = isMock(config.features.hooks)
+        ? new MockHookService()
+        : new TauriHookService();
+      const systemToolSettingsService = isMock(config.features.systemToolSettings)
+        ? new MockSystemToolSettingsService()
+        : new TauriSystemToolSettingsService();
       return {
         fileTree: fileTreeService,
         workspaceDocument: workspaceDocumentService,

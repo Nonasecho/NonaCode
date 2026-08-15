@@ -10,8 +10,10 @@ import {
   hookSettingsMutationValidationError,
   createSystemToolPermissionInput,
   hookSnapshotValidationError,
-  systemToolSettingsMutationValidationError,
+  hookTauriCapabilities,
   systemToolSettingsSnapshotValidationError,
+  systemToolSettingsTauriCapabilities,
+  systemToolSettingsMutationValidationError,
 } from './systemTools';
 import { createHookSnapshotFixture, createSystemToolSettingsFixture } from '../mocks/fixtures/systemToolsFixtures';
 
@@ -27,6 +29,49 @@ describe('system tools domain', () => {
     expect(tools.capabilities.persistence).toBe('session-only');
     expect(tools.capabilities.hostExecution).toBe('disabled');
     expect(hooks.capabilities.registration).toBe('disabled');
+  });
+
+  it('accepts the Tauri capability variant and rejects drifted fields', () => {
+    const tools = createSystemToolSettingsFixture();
+    const hooks = createHookSnapshotFixture();
+    const tauriTools = {
+      ...tools,
+      capabilities: { ...systemToolSettingsTauriCapabilities },
+    };
+    const tauriHooks = {
+      ...hooks,
+      capabilities: { ...hookTauriCapabilities },
+    };
+    expect(systemToolSettingsTauriCapabilities).toMatchObject({
+      adapter: 'tauri',
+      persistence: 'config',
+      execution: 'disabled',
+      hostExecution: 'disabled',
+      scope: 'application',
+    });
+    expect(hookTauriCapabilities).toMatchObject({
+      adapter: 'tauri',
+      persistence: 'config',
+      execution: 'disabled',
+      registration: 'disabled',
+      scope: 'application',
+    });
+    expect(systemToolSettingsSnapshotValidationError(tauriTools)).toBeNull();
+    expect(hookSnapshotValidationError(tauriHooks)).toBeNull();
+    // Adapter/persistence are the only implementation-varying fields; every
+    // other drift is rejected for both variants.
+    expect(systemToolSettingsSnapshotValidationError({
+      ...tauriTools,
+      capabilities: { ...tauriTools.capabilities, adapter: 'wasm' },
+    })).not.toBeNull();
+    expect(systemToolSettingsSnapshotValidationError({
+      ...tauriTools,
+      capabilities: { ...tauriTools.capabilities, hostExecution: 'enabled' },
+    })).not.toBeNull();
+    expect(hookSnapshotValidationError({
+      ...tauriHooks,
+      capabilities: { ...tauriHooks.capabilities, registration: 'enabled' },
+    })).not.toBeNull();
   });
 
   it('returns detached nested snapshots and validates exhaustive inputs', () => {

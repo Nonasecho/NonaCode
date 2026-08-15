@@ -8,8 +8,8 @@ use commands::{
     agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, claw_hub,
     conversation, cron_run, cron_task, execution_coordination, execution_policy, health_check,
     history_search, keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer,
-    provider_model_settings, scm, skill_library, stage_workflow, terminal_jobs, transcript, tunnel,
-    workspace, workspace_files,
+    provider_model_settings, scm, skill_library, stage_workflow, system_tools, terminal_jobs,
+    transcript, tunnel, workspace, workspace_files,
 };
 use db::AppDatabase;
 use services::{
@@ -36,6 +36,7 @@ use services::{
     scm::ScmStore,
     skill_library::store::SkillLibraryStore,
     stage_workflow::store::StageWorkflowStore,
+    system_tools::store::SystemToolsStore,
     terminal_jobs::store::TerminalJobsStore,
     transcript::store::ChatTranscriptStore,
     tunnel::store::TunnelStore,
@@ -78,6 +79,7 @@ pub struct AppState {
     pub claw_hub_store: ClawHubStore,
     pub terminal_jobs_store: TerminalJobsStore,
     pub tunnel_store: TunnelStore,
+    pub system_tools_store: SystemToolsStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -127,6 +129,7 @@ pub fn run() {
     let claw_hub_store = ClawHubStore::new();
     let terminal_jobs_store = TerminalJobsStore::new();
     let tunnel_store = TunnelStore::new();
+    let system_tools_store = SystemToolsStore::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -159,6 +162,7 @@ pub fn run() {
             claw_hub_store,
             terminal_jobs_store,
             tunnel_store,
+            system_tools_store,
             workspace_guard: Mutex::new(()),
             supervisor,
         })
@@ -304,6 +308,12 @@ pub fn run() {
             tunnel::tunnel_load,
             tunnel::tunnel_create,
             tunnel::tunnel_stop,
+            system_tools::system_tool_settings_load,
+            system_tools::system_tool_settings_set_permission,
+            system_tools::system_tool_settings_reset,
+            system_tools::hook_settings_load,
+            system_tools::hook_settings_set_enabled,
+            system_tools::hook_settings_reset,
             chat_context::chat_context_get_scope_state,
             chat_context::chat_context_compact,
             chat_context::chat_context_follow_scope

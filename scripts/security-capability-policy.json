@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "terminal", "todo", "tunnel", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "hooks", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "systemToolSettings", "terminal", "todo", "tunnel", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriBackgroundJobService",
@@ -37,6 +37,7 @@
       "TauriFileTreeService",
       "TauriHealthService",
       "TauriHistorySearchService",
+      "TauriHookService",
       "TauriMcpHubService",
       "TauriMcpServerService",
       "TauriMemoryBrowserService",
@@ -50,6 +51,7 @@
       "TauriScmService",
       "TauriSkillLibraryService",
       "TauriStageWorkflowService",
+      "TauriSystemToolSettingsService",
       "TauriTerminalService",
       "TauriTodoService",
       "TauriTunnelService",
@@ -144,8 +146,8 @@
       "enabled": false,
       "serviceSlots": ["hooks", "systemToolSettings"],
       "implementations": {
-        "hooks": { "constructor": "MockHookService", "module": "../services/MockHookService" },
-        "systemToolSettings": { "constructor": "MockSystemToolSettingsService", "module": "../services/MockSystemToolSettingsService" }
+        "hooks": { "constructor": "TauriHookService", "module": "../services/TauriHookService", "mockFallback": { "constructor": "MockHookService", "module": "../services/MockHookService" } },
+        "systemToolSettings": { "constructor": "TauriSystemToolSettingsService", "module": "../services/TauriSystemToolSettingsService", "mockFallback": { "constructor": "MockSystemToolSettingsService", "module": "../services/MockSystemToolSettingsService" } }
       },
       "ownerTasks": ["Task 9.3.1"],
       "prerequisites": ["shared configuration aggregate", "ExecutionPolicy authorization", "contract-only enablement"],

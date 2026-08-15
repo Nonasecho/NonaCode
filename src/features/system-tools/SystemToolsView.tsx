@@ -31,6 +31,10 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
   const viewResetVersionRef = useRef(state.viewResetVersion);
   const systemBusy = state.systemToolsLoading || state.systemToolsMutationPending;
   const hooksBusy = state.hooksLoading || state.hooksMutationPending;
+  // 文案随能力投影（feature-routing 完成边界）：adapter=tauri 表示真实后端
+  // 的持久化配置记录，不再描述为 session-only Mock。
+  const persisted = state.systemToolsSnapshot?.capabilities.adapter === 'tauri'
+    || state.hooksSnapshot?.capabilities.adapter === 'tauri';
 
   useEffect(() => {
     if (viewResetVersionRef.current === state.viewResetVersion) return;
@@ -63,7 +67,9 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
             系统工具与 Hooks
           </div>
           <p className="mt-0.5 break-words text-[11px] text-slate-500">
-            权限策略与生命周期开关的 session-only Mock 投影
+            {persisted
+              ? '权限策略与生命周期开关的持久化配置记录'
+              : '权限策略与生命周期开关的 session-only Mock 投影'}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -107,7 +113,9 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
         <div className="flex min-w-0 flex-wrap items-start gap-2 border border-sky-200 bg-sky-50 px-3 py-2.5 text-[10px] leading-4 text-sky-800">
           <ShieldCheck size={14} className="mt-0.5 shrink-0 text-sky-600" />
           <span className="min-w-0 flex-1 break-words">
-            这是 session-only Mock 配置：不会执行 shell、文件系统、网络或 MCP 操作，不注册或运行 Hook，也不会持久化或改变 C06 一次性审批、Chat、Composer 与队列。
+            {persisted
+              ? '这是已保存的配置记录：不会执行 shell、文件系统、网络或 MCP 操作，不注册或运行 Hook，也不会改变 C06 一次性审批、Chat、Composer 与队列。'
+              : '这是 session-only Mock 配置：不会执行 shell、文件系统、网络或 MCP 操作，不注册或运行 Hook，也不会持久化或改变 C06 一次性审批、Chat、Composer 与队列。'}
           </span>
         </div>
 
@@ -225,6 +233,7 @@ function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: 
 
 function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolean }) {
   const snapshot = state.hooksSnapshot;
+  const persisted = snapshot?.capabilities.adapter === 'tauri';
   return (
     <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="hooks-heading">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
@@ -232,7 +241,7 @@ function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolea
           id="hooks-heading"
           icon={ToggleRight}
           title="生命周期 Hooks"
-          description="开关只投影未来生命周期配置；不会注册回调、运行脚本或改变 Chat 状态。"
+          description="开关只投影生命周期配置；不会注册回调、运行脚本或改变 Chat 状态。"
         />
         <div className="flex shrink-0 flex-wrap gap-2">
           <button
@@ -277,7 +286,7 @@ function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolea
       {snapshot ? (
         <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
           {snapshot.hooks.map((hook) => (
-            <HookCard key={hook.id} hook={hook} busy={busy} onEnabled={state.setHookEnabled} />
+            <HookCard key={hook.id} hook={hook} busy={busy} persisted={persisted} onEnabled={state.setHookEnabled} />
           ))}
         </div>
       ) : null}
@@ -350,10 +359,12 @@ function SystemToolCard({
 function HookCard({
   hook,
   busy,
+  persisted,
   onEnabled,
 }: {
   hook: HookEntry;
   busy: boolean;
+  persisted: boolean;
   onEnabled: (hookId: HookEntry['id'], enabled: boolean) => Promise<boolean>;
 }) {
   return (
@@ -386,7 +397,7 @@ function HookCard({
             <span className="min-w-0">{hook.capabilityExplanation}</span>
           </p>
           <p className="mt-2 text-[10px] font-medium text-slate-400">
-            {hook.enabled ? '已启用 Mock 投影' : '已停用 Mock 投影'}
+            {hook.enabled ? (persisted ? '已启用配置' : '已启用 Mock 投影') : (persisted ? '已停用配置' : '已停用 Mock 投影')}
           </p>
         </div>
       </div>

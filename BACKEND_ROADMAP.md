@@ -902,6 +902,24 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 **依赖**：Task 6.2.1
 **验收**：permission defaults、scope isolation、hook enablement 与 policy 一致；不新增 contract 外的脚本执行方法。
 **估时**：L (4-8 人日)
+**状态**：已完成（2026-08-15）
+
+**实际交付**：
+
+- **R1 决策（application-scoped 配置聚合，不开 hook gate）**：`hooks`/`systemToolSettings` 两槽从 Mock-only 升级为真实 Tauri 后端，但只持久化配置记录——`hook` gate 保持 `enabled: false`（security gate 机制硬性要求），rustDependencies 是 exact allowlist（本任务零新增依赖），契约没有脚本/命令执行方法，且 UI/contract 均不注册真实 hook 回调。capabilities 如实投影：system tools `adapter=tauri`、`policy=session-only`、`execution=disabled`、`persistence=config`、`hostExecution=disabled`、`scope=application`；hooks `adapter=tauri`、`configuration=simulated`、`execution=disabled`、`persistence=config`、`registration=disabled`、`scope=application`（仅 adapter/persistence 扩宽真实变体，execution/hostExecution/registration 保持 disabled，与 8.2.2/9.1.1/9.2.1 同一边界）。
+- **config DB migration 020**（`system_tool_hooks_state`，application 单例单表：`singleton_id=1` + system tools/hooks 两个独立 revision 乐观锁 + 两个 JSON 状态块）：store 惰性 seed 与 `src/mocks/fixtures/systemToolsFixtures.ts` 完全一致（6 个 SYSTEM_TOOL_IDS × ask/allow-always/deny + 4 个 HOOK_IDS × enabled，均 revision 1；permission defaults workspace.inspect=allow-always、filesystem.read=ask、filesystem.write=deny、terminal.exec=ask、network.request=deny、mcp.call=ask；hook defaults before-user-message/before-tool-call/after-tool-call 启用、after-assistant-response 停用）。
+- **Rust store**（`services/system_tools/store.rs`，一个 aggregate 服务两个契约）：`load_system_tools`/`set_permission`/`reset_system_tools`/`load_hooks`/`set_hook_enabled`/`reset_hooks`/`reset`；状态语义与 domain/Mock 逐一致（set-permission/set-enabled 更新单条并 bump revision，reset 恢复默认并 bump；expectedRevision 乐观锁，stale → Validation；目录顺序/ID 唯一/category-id 对应/enum/boolean/trimmed UTF-16 bounds 80/400/400 全量镜像 domain validator）单事务原子提交；10 个单测（fixture 逐字一致 + capabilities、独立双 revision、set/reset 转移、stale/非法输入、reopen 恢复、reset 幂等、camelCase wire、UTF-16 bounds、损坏目录 fail-closed）。
+- **6 个命令**：`system_tool_settings_load`/`system_tool_settings_set_permission`/`system_tool_settings_reset` + `hook_settings_load`/`hook_settings_set_enabled`/`hook_settings_reset`，已在 `tauri::generate_handler!` 注册（150 个）。
+- **TS adapter**：`ipc/systemTools.ts` DTO + `mappers/systemToolsMapper.ts`（runtime 校验 + domain 校验）+ `TauriSystemToolSettingsService`/`TauriHookService`（load/mutation 走 IPC，closed DTO 投影 + `AppError.fromUnknown` 归一化）；feature key `systemToolSettings`/`hooks` 独立路由，desktop 默认 Tauri、浏览器回退 Mock、单键回退 Mock（Mock 两槽共享同一 `MockSystemToolsStore`，Tauri 两 adapter 共享同一 Rust store）；新增 mapper 测试 + 两个 transport 测试（命令名与 camelCase 参数锁定、mapper 输出、hostile 字段不跨 IPC、结构化失败保留 code、IPC_ERROR 归一化）。
+- **R4 capabilities 域扩宽**：`src/domain/systemTools.ts` capabilities 联合（adapter mock-scenario|tauri、persistence session-only|config）+ `systemToolSettingsTauriCapabilities`/`hookTauriCapabilities` + 双变体 capability 校验；fixture capabilityExplanation 改为中性 code-owned 文案（不再声称 "Mock 只…"，与真实路由共享同一目录）；`SystemToolsView` 头部/边界提示/Hook 状态文案 capability 驱动（adapter=tauri 时不再带 "session-only Mock"/"Mock 投影" 前缀），reset 确认文案同样 capability 驱动；`security-capability-policy.json` 的 `hook` gate 两槽从单端 Mock pin 升级为 Tauri + Mock fallback 双端 pin，runtime feature keys 与 composition imports 同步更新。
+- **文档**：design.md / implement.md 补齐；BACKEND_ROADMAP Task 9.3.1 标记完成 + "下一步" → Task 9.4.1。
+- **门禁**：`cargo fmt`/`clippy -D warnings`/`cargo test` + `pnpm tsc`/`vitest`/`pnpm build`（含 check:security）+ `verify_contracts.mjs`/`verify_backend_roadmap.mjs` 全绿。
+
+**已知限制**：
+
+- 配置边界：只持久化权限/开关配置记录，无真实工具执行、无真实 hook 注册/运行；execution/hostExecution/registration 保持 disabled。真实执行承接 Phase 10 release gate（hook gate 开启需 security review：policy、prerequisites、denial evidence 与 6.2.1 enforcement 授权同步落地）。
+- `policy`/`configuration` 字段保持 Mock 语义（session-only/simulated）：PRD 只授权 adapter/persistence 扩宽，且 execution/registration 保持 disabled 意味着记录的策略/开关仍是非权威投影；UI 文案由 adapter 驱动，不把持久化行为描述为 session-only。
+- application scope 无 workspace 参数（契约如此），聚合是 config DB 单例行，重启确定性恢复；与 4.2.1/6.2.1 的 workspace 隔离无交集。
 
 ### Task 9.4.1: Terminal And System Tools Integration Gate
 
@@ -1001,8 +1019,8 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 | `cronRuns` | `CronRunService` | IPC complete | config DB run history（双乐观锁 + 模拟执行 + attempt/retryOf 链 + 重启恢复）+ Prompt handoff 跨服务协调（conversation/chat composer + 幂等重放 + 补偿语义）；保留独立 Mock fallback | Tasks 7.2.1, 7.2.2 |
 | `appSettings` | `AppSettingsService` | Mock-only | shared app settings store | Task 10.1.1 |
 | `appUpdates` | `AppUpdateService` | Mock-only / platform candidate | shared app settings store | Task 10.2.1 |
-| `systemToolSettings` | `SystemToolSettingsService` | Mock-only | shared system tools store | Task 9.3.1 |
-| `hooks` | `HookService` | Mock-only | shared system tools store | Task 9.3.1 |
+| `systemToolSettings` | `SystemToolSettingsService` | IPC complete | config DB application-scoped singleton（独立 revision 乐观锁 + 6 条权限目录 + 惰性 seed fixture；只记录配置，不执行工具，execution/hostExecution disabled）；保留独立 Mock fallback | Task 9.3.1 |
+| `hooks` | `HookService` | IPC complete | config DB application-scoped singleton（独立 revision 乐观锁 + 4 条 enablement 目录 + 惰性 seed fixture；只记录开关，不注册/运行 Hook，registration disabled）；保留独立 Mock fallback | Task 9.3.1 |
 | `platform` | `PlatformPort` | Retained platform adapter | Tauri dialog plugin + confirm | Task 10.3.1 |
 <!-- SERVICE-MATRIX:END -->
 
@@ -1049,4 +1067,4 @@ node .trellis/scripts/verify_backend_roadmap.mjs
 
 ## 8. 下一步
 
-Tasks 0.1.1 至 9.2.1（Phase 0-9 的 Tunnel Vertical Slice）已完成。下一个实施任务是 **Task 9.3.1 System Tool Settings And Hooks**（Phase 9 Terminal And System Tools）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
+Tasks 0.1.1 至 9.3.1（Phase 0-9 的 System Tool Settings And Hooks Vertical Slice）已完成。下一个实施任务是 **Task 9.4.1 Terminal And System Tools Integration Gate**（Phase 9 Terminal And System Tools）；开始前创建对应 Trellis child task，写完 PRD/design/implement 并完成 review gate，再进入代码修改。
