@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '../../domain/workspace';
 import {
   buildGitTextDiffHunks,
+  gitChangeAreaPresentation,
+  gitChangePresentation,
   gitDiffInput,
   gitHistoryInput,
   gitReviewScopeInput,
@@ -177,9 +179,86 @@ describe('WorkspaceGitView', () => {
     expect(screen.getByRole('button', {
       name: `查看提交 ${commit.shortHash} ${commit.subject}`,
     })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(`提交文件 · ${commit.changes.length}`)).toBeInTheDocument();
+    // The selected commit's file list expands inline, right beneath its row.
     expect(screen.getByRole('region', { name: '提交变更' })).toBeInTheDocument();
+    const areaLabel = gitChangeAreaPresentation('commit').label;
+    for (const change of commit.changes) {
+      const status = gitChangePresentation(change.status);
+      const changeButton = screen.getByRole('button', {
+        name: `查看 ${areaLabel} ${status.label} ${change.path}`,
+      });
+      expect(changeButton).toBeInTheDocument();
+    }
     expect(screen.getAllByText(commit.shortHash).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('expands the selected commit file list inline beneath its row', () => {
+    const onSelectChange = vi.fn();
+    const base = createWorkspaceGitProps();
+    const store = new MockGitRepositoryStore(new MockWorkspaceFileStore());
+    const commit = base.history!.commits[0];
+    const target = { kind: 'commit' as const, id: commit.hash };
+    const selectedChange = commit.changes[0];
+    const diff = store.diff(gitDiffInput(
+      defaultWorkspace.path,
+      base.repository!.inspectedBranch!,
+      target.kind,
+      target.id,
+      selectedChange.id,
+    ));
+    render(<WorkspaceGitView
+      {...base}
+      target={target}
+      selectedChangeId={selectedChange.id}
+      diff={diff}
+      onSelectChange={onSelectChange}
+    />);
+    fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
+
+    const areaLabel = gitChangeAreaPresentation('commit').label;
+    const status = gitChangePresentation(selectedChange.status);
+    const fileButton = screen.getByRole('button', {
+      name: `查看 ${areaLabel} ${status.label} ${selectedChange.path}`,
+    });
+    expect(fileButton).toBeInTheDocument();
+    // The expanded commit file list is grouped under "提交", never "已暂存",
+    // even though review enrichment can carry 'staged' on the wire.
+    expect(screen.getByRole('region', { name: '提交变更' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '已暂存变更' })).not.toBeInTheDocument();
+    fireEvent.click(fileButton);
+    expect(onSelectChange).toHaveBeenCalledWith(selectedChange.id);
+  });
+
+  it('collapses the expanded file list when the selected commit is clicked again', () => {
+    const onSelectCommit = vi.fn();
+    const base = createWorkspaceGitProps();
+    const commit = base.history!.commits[0];
+    const target = { kind: 'commit' as const, id: commit.hash };
+    const selectedChange = commit.changes[0];
+    render(<WorkspaceGitView
+      {...base}
+      target={target}
+      selectedChangeId={selectedChange.id}
+      onSelectCommit={onSelectCommit}
+    />);
+    fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
+
+    const commitButton = screen.getByRole('button', {
+      name: `查看提交 ${commit.shortHash} ${commit.subject}`,
+    });
+    expect(commitButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: '提交变更' })).toBeInTheDocument();
+
+    // Re-clicking the already-selected commit folds the file list away without
+    // changing the diff target (no onSelectCommit call, no collapse flicker).
+    fireEvent.click(commitButton);
+    expect(screen.queryByRole('region', { name: '提交变更' })).not.toBeInTheDocument();
+    expect(onSelectCommit).not.toHaveBeenCalled();
+
+    // A second click re-expands the same commit.
+    fireEvent.click(commitButton);
+    expect(screen.getByRole('region', { name: '提交变更' })).toBeInTheDocument();
+    expect(onSelectCommit).toHaveBeenCalledWith(commit.hash);
   });
 
   it('renders rename, delete, binary, and conflict details explicitly', () => {

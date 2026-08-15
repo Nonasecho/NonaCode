@@ -1,0 +1,7 @@
+# Normalize text files to LF on commit and in the working tree. This prevents
+# phantom "modified" reports where git sees an unchanged file differ only in
+# CRLF vs LF line endings.
+* text=auto eol=lf
+
+# Explicitly pin known problem files.
+src-tauri/Cargo.toml text eol=lf

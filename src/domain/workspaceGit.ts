@@ -316,6 +316,27 @@ export function compareGitChanges(left: GitChange, right: GitChange): number {
   return compareText(left.id, right.id);
 }
 
+export interface GitChangeDisplayPath {
+  /** File name without its directory (last path segment). */
+  basename: string;
+  /** Path relative to the repository root (empty when the file sits at the root). */
+  relativeDir: string;
+}
+
+/**
+ * Split a repository-relative Git change path into a basename and its parent
+ * directory, normalizing `/` (and platform `\`) separators. Git change paths
+ * are already repository-relative by contract (backend `rela_path`, mock
+ * `relPath`), so this is a pure segment split with no workspace-prefix logic.
+ */
+export function gitChangeDisplayPath(path: string): GitChangeDisplayPath {
+  const normalized = path.trim().replace(/\\/g, '/');
+  const segments = normalized.split('/').filter((segment) => segment.length > 0);
+  const basename = segments[segments.length - 1] ?? normalized;
+  const relativeDir = segments.slice(0, -1).join('/');
+  return { basename, relativeDir };
+}
+
 export function gitChangeCounts(changes: readonly GitChange[]): GitChangeCounts {
   const counts: GitChangeCounts = {
     staged: 0,

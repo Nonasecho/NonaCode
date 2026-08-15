@@ -107,7 +107,7 @@ export class MockGitRepositoryStore {
     }
     const commits = fixture.commits
       .filter((commit) => commit.branchName === input.branchName)
-      .map((commit) => this.projectCommit(commit))
+      .map((commit) => this.projectCommit(commit, fixture.workspacePath))
       .sort((left, right) => right.authoredAt.localeCompare(left.authoredAt));
     const snapshot: GitHistorySnapshot = {
       workspacePath: input.workspacePath,
@@ -176,8 +176,8 @@ export class MockGitRepositoryStore {
     const head = this.baselineRecords(fixture.workspacePath, fixture.headOverrides);
     const index = this.baselineRecords(fixture.workspacePath, fixture.indexOverrides);
     const working = recordsFromDocuments(this.workspaceStore.loadDocuments(fixture.workspacePath));
-    const staged = compareRecordMaps(head, index, 'staged');
-    const unstaged = compareRecordMaps(index, working, 'unstaged', new Set(fixture.conflictNodeIds));
+    const staged = compareRecordMaps(fixture.workspacePath, head, index, 'staged');
+    const unstaged = compareRecordMaps(fixture.workspacePath, index, working, 'unstaged', new Set(fixture.conflictNodeIds));
     const changes = [...staged.values(), ...unstaged.values()]
       .map((pair) => pair.change)
       .sort(compareGitChanges);
@@ -208,8 +208,8 @@ export class MockGitRepositoryStore {
     return records;
   }
 
-  private projectCommit(fixture: GitCommitFixture): GitCommit {
-    const pairs = fixture.changes.map(commitChangePair);
+  private projectCommit(fixture: GitCommitFixture, workspacePath: string): GitCommit {
+    const pairs = fixture.changes.map((change) => commitChangePair(change, workspacePath));
     const changes = pairs.map((pair) => pair.change).sort(compareGitChanges);
     const additions = changes.reduce((total, change) => total + change.additions, 0);
     const deletions = changes.reduce((total, change) => total + change.deletions, 0);
@@ -248,7 +248,7 @@ export class MockGitRepositoryStore {
     ));
     if (!commit) throw new AppError('NOT_FOUND', 'Git commit not found: ' + input.targetId);
     const pairs = new Map<string, GitChangePair>();
-    const changes = commit.changes.map(commitChangePair).map((pair) => {
+    const changes = commit.changes.map((change) => commitChangePair(change, fixture.workspacePath)).map((pair) => {
       pairs.set(pair.change.id, pair);
       return cloneGitChange(pair.change);
     });
@@ -393,6 +393,7 @@ function applyBaselineOverride(
 }
 
 function compareRecordMaps(
+  workspacePath: string,
   beforeRecords: Map<string, GitFileRecordFixture>,
   afterRecords: Map<string, GitFileRecordFixture>,
   defaultArea: Extract<GitChangeArea, 'staged' | 'unstaged'>,
@@ -423,13 +424,14 @@ function compareRecordMaps(
             : 'modified';
     const binary = before?.binary ?? after?.binary ?? false;
     const counts = binary ? { additions: 0, deletions: 0 } : textRecordCounts(before, after);
+    const changePath = relPath(workspacePath, after?.path ?? before?.path ?? nodeId);
     const change: GitChange = {
       id: `working:${area}:${nodeId}`,
       nodeId: after?.nodeId ?? before?.nodeId ?? null,
       area,
       status,
-      oldPath: status === 'renamed' ? before?.path ?? null : null,
-      path: after?.path ?? before?.path ?? nodeId,
+      oldPath: status === 'renamed' ? (before ? relPath(workspacePath, before.path) : null) : null,
+      path: changePath,
       binary,
       ...counts,
     };
@@ -438,7 +440,19 @@ function compareRecordMaps(
   return pairs;
 }
 
-function commitChangePair(fixture: GitCommitChangeFixture): GitChangePair {
+/**
+ * Strip the workspace prefix (and normalize separators) from a mock record's
+ * absolute path so Git change paths are repository-relative — matching the real
+ * backend, where `change.path` is the path relative to the repository root.
+ */
+function relPath(workspacePath: string, path: string): string {
+  const root = workspacePath.trim().replace(/[/\\]+$/, '');
+  const normalized = path.trim().replace(/\\/g, '/');
+  const prefix = `${root.replace(/\\/g, '/')}/`;
+  return normalized.startsWith(prefix) ? normalized.slice(prefix.length) : normalized;
+}
+
+function commitChangePair(fixture: GitCommitChangeFixture, workspacePath: string): GitChangePair {
   const before = fixture.beforeContent === null && fixture.beforeSizeBytes === 0 && fixture.status === 'added'
     ? null
     : {
@@ -463,8 +477,10 @@ function commitChangePair(fixture: GitCommitChangeFixture): GitChangePair {
     nodeId: fixture.nodeId,
     area: 'commit',
     status: fixture.status,
-    oldPath: fixture.status === 'renamed' ? fixture.oldPath : null,
-    path: fixture.path,
+    oldPath: fixture.status === 'renamed' && fixture.oldPath
+      ? relPath(workspacePath, fixture.oldPath)
+      : null,
+    path: relPath(workspacePath, fixture.path),
     binary: fixture.binary,
     ...counts,
   };

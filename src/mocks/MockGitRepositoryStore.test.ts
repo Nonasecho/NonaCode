@@ -117,8 +117,8 @@ describe('MockGitRepositoryStore', () => {
     ));
     expect(renamed).toMatchObject({
       status: 'renamed',
-      oldPath: '/mock/workspace/assets/workspace-overview.png',
-      path: '/mock/workspace/assets/history-search.png',
+      oldPath: 'assets/workspace-overview.png',
+      path: 'assets/history-search.png',
       binary: true,
     });
 
@@ -201,7 +201,7 @@ describe('MockGitRepositoryStore', () => {
 
     const changed = gitStore.load(scmScopeInput(DEFAULT_WORKSPACE));
     expect(changed.changes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ nodeId: 'file-root-package', area: 'unstaged', status: 'renamed', path: '/mock/workspace/package.mock.json' }),
+      expect.objectContaining({ nodeId: 'file-root-package', area: 'unstaged', status: 'renamed', path: 'package.mock.json' }),
       expect.objectContaining({ nodeId: 'file-root-notes', area: 'unstaged', status: 'deleted' }),
       expect.objectContaining({ nodeId: 'runtime-git-file', area: 'untracked', status: 'untracked' }),
     ]));

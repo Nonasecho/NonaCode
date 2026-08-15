@@ -8,6 +8,7 @@ import {
   compareGitChanges,
   gitChangeAreaPresentation,
   gitChangeCounts,
+  gitChangeDisplayPath,
   gitChangePresentation,
   gitDiffInput,
   gitDiffLineCounts,
@@ -255,5 +256,27 @@ describe('workspaceGit domain', () => {
   it('produces a single hunk for one contiguous edit and none for identical text', () => {
     expect(buildGitTextDiffHunks('a\nb\nc\nd\ne\n', 'a\nB\nc\nd\ne\n')).toHaveLength(1);
     expect(buildGitTextDiffHunks('same', 'same')).toEqual([]);
+  });
+
+  it('splits a repository-relative change path into basename and directory', () => {
+    expect(gitChangeDisplayPath('src/app/AppShell.tsx')).toEqual({
+      basename: 'AppShell.tsx',
+      relativeDir: 'src/app',
+    });
+    // Windows separators are normalized.
+    expect(gitChangeDisplayPath('src\\main.rs')).toEqual({
+      basename: 'main.rs',
+      relativeDir: 'src',
+    });
+    // A file at the repository root has no directory.
+    expect(gitChangeDisplayPath('README.md')).toEqual({
+      basename: 'README.md',
+      relativeDir: '',
+    });
+    // Nested directories collapse to the parent path.
+    expect(gitChangeDisplayPath('a/b/c/file.ts')).toEqual({
+      basename: 'file.ts',
+      relativeDir: 'a/b/c',
+    });
   });
 });

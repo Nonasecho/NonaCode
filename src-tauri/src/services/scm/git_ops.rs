@@ -262,6 +262,7 @@ fn map_status_item(item: &index_worktree::iter::Item) -> Option<GitChangeDto> {
         GitChangeAreaDto::Unstaged => "unstaged",
         GitChangeAreaDto::Untracked => "untracked",
         GitChangeAreaDto::Conflicted => "conflicted",
+        GitChangeAreaDto::Commit => "commit",
     };
     Some(GitChangeDto {
         id: format!("{id_prefix}:{path}"),
@@ -395,6 +396,7 @@ fn area_order(area: GitChangeAreaDto) -> u8 {
         GitChangeAreaDto::Unstaged => 1,
         GitChangeAreaDto::Untracked => 2,
         GitChangeAreaDto::Conflicted => 3,
+        GitChangeAreaDto::Commit => 3,
     }
 }
 
@@ -408,6 +410,8 @@ pub(super) fn count_changes(changes: &[GitChangeDto]) -> super::GitChangeCountsD
             GitChangeAreaDto::Unstaged => counts.unstaged += 1,
             GitChangeAreaDto::Untracked => counts.untracked += 1,
             GitChangeAreaDto::Conflicted => counts.conflicted += 1,
+            // Commit-owned changes never contribute to a working-tree count.
+            GitChangeAreaDto::Commit => {}
         }
         counts.total += 1;
     }
@@ -755,7 +759,7 @@ fn area_from_change_id(change_id: &str) -> GitChangeAreaDto {
         "unstaged" => GitChangeAreaDto::Unstaged,
         "untracked" => GitChangeAreaDto::Untracked,
         "conflicted" => GitChangeAreaDto::Conflicted,
-        // `commit:<path>` (review commit-mode) is reported in the staged area.
+        "commit" => GitChangeAreaDto::Commit,
         _ => GitChangeAreaDto::Staged,
     }
 }
@@ -837,7 +841,6 @@ pub(crate) fn blob_id_in_tree(tree: &gix::Tree<'_>, path: &str) -> Result<Option
 /// Generate a single-file diff for a review request (working-tree or commit
 /// target). See the module-level spec: working-tree diffs HEAD↔worktree,
 /// commit-mode diffs `<parent>↔<commit>`.
-#[allow(dead_code)]
 pub(super) fn read_file_diff(
     repo: &gix::Repository,
     _workspace_path: &Path,
@@ -848,7 +851,7 @@ pub(super) fn read_file_diff(
         .ok_or_else(|| anyhow::anyhow!("Git change id is missing a path: {}", input.change_id))?
         .to_owned();
 
-    let (bytes_before, bytes_after) = match input.target_kind {
+    let (bytes_before, bytes_after, before_present, after_present) = match input.target_kind {
         GitReviewTargetKindDto::WorkingTree => {
             // Working-tree mode: target_id is the workspace generation string.
             let gen: i64 = input.target_id.parse().map_err(|_| {
@@ -867,6 +870,7 @@ pub(super) fn read_file_diff(
                 .context("failed to resolve HEAD commit for diff")?;
             let head_tree = head_commit.tree().context("failed to read HEAD tree")?;
             let before_id = blob_id_in_tree(&head_tree, &path)?;
+            let before_present = before_id.is_some();
             let bytes_before = bounded_blob_bytes(repo, before_id)?;
             // after: worktree file contents (empty when deleted). Untracked
             // directories and links reported as single entries have no text
@@ -880,7 +884,10 @@ pub(super) fn read_file_diff(
             } else {
                 bounded_worktree_bytes(&abs)?
             };
-            (bytes_before, bytes_after)
+            // A working-tree entry is present unless the worktree bytes read
+            // failed (which yields None only for oversized files).
+            let after_present = !abs.is_dir() && bytes_after.is_some();
+            (bytes_before, bytes_after, before_present, after_present)
         }
         GitReviewTargetKindDto::Commit => {
             // Commit mode: target_id is the commit hash.
@@ -901,11 +908,13 @@ pub(super) fn read_file_diff(
                 }
                 None => None,
             };
+            let before_present = before_id.is_some();
             let bytes_before = bounded_blob_bytes(repo, before_id)?;
             // after: the commit's own tree.
             let after_id = blob_id_in_tree(&commit_tree, &path)?;
+            let after_present = after_id.is_some();
             let bytes_after = bounded_blob_bytes(repo, after_id)?;
-            (bytes_before, bytes_after)
+            (bytes_before, bytes_after, before_present, after_present)
         }
     };
 
@@ -914,7 +923,16 @@ pub(super) fn read_file_diff(
 
     let status = match area_from_change_id(&input.change_id) {
         GitChangeAreaDto::Untracked => GitChangeStatusDto::Untracked,
-        _ => GitChangeStatusDto::Modified,
+        GitChangeAreaDto::Commit => match (before_present, after_present) {
+            (false, true) => GitChangeStatusDto::Added,
+            (true, false) => GitChangeStatusDto::Deleted,
+            _ => GitChangeStatusDto::Modified,
+        },
+        _ => match (before_present, after_present) {
+            (false, _) => GitChangeStatusDto::Added,
+            (_, false) => GitChangeStatusDto::Deleted,
+            _ => GitChangeStatusDto::Modified,
+        },
     };
 
     Ok(GitFileDiffDto {
@@ -936,10 +954,10 @@ pub(super) fn read_file_diff(
     })
 }
 
-/// List the file paths changed between a commit and its first parent (root
-/// commits diff against the empty tree). Used to populate a review's
-/// `totalChanges` in commit-mode.
-#[allow(dead_code)]
+/// List the files changed between a commit and its first parent (root commits
+/// diff against the empty tree). Used to populate a review's `totalChanges` in
+/// commit-mode. Each entry reports its real add/modify/delete status, binary
+/// flag, and per-file line counts (bounded; oversized files report zero).
 pub(super) fn read_commit_changes(
     repo: &gix::Repository,
     commit_hash: &str,
@@ -990,30 +1008,71 @@ pub(super) fn read_commit_changes(
 
     let mut changes = Vec::with_capacity(paths.len());
     for path in paths {
+        let before_id = blob_id_in_tree(&parent_tree, &path)?;
+        let after_id = blob_id_in_tree(&commit_tree, &path)?;
+
+        // Git tracks files (and submodules), never directories themselves. A
+        // tree-diff can still surface a directory entry when a whole subtree is
+        // added/removed; skip those — the individual files are listed separately
+        // when the diff recurses, and a bare directory has no text diff.
+        if before_id.is_some_and(|id| id_is_tree(repo, id))
+            || after_id.is_some_and(|id| id_is_tree(repo, id))
+        {
+            continue;
+        }
+
+        let (bytes_before, bytes_after) =
+            (bounded_blob_bytes(repo, before_id)?, bounded_blob_bytes(repo, after_id)?);
+
+        // Presence is judged by blob id, not the byte buffer (absent entries
+        // surface as an empty buffer).
+        let status = match (before_id.is_some(), after_id.is_some()) {
+            (false, true) => GitChangeStatusDto::Added,
+            (true, false) => GitChangeStatusDto::Deleted,
+            _ => GitChangeStatusDto::Modified,
+        };
+        // Git's text/binary heuristic: a NUL byte in the first 8000 bytes marks
+        // the blob as binary (matches the frontend's non-editable convention).
+        let binary = bytes_after
+            .as_deref()
+            .or(bytes_before.as_deref())
+            .map(is_binary_bytes)
+            .unwrap_or(false);
+
+        let mut additions = 0;
+        let mut deletions = 0;
+        if let (Some(before), Some(after)) = (bytes_before, bytes_after) {
+            let (_, _, _, adds, dels, _) = build_diff_body(&before, &after);
+            additions = adds;
+            deletions = dels;
+        }
+
         changes.push(GitChangeDto {
             id: format!("commit:{path}"),
             node_id: Some(path.clone()),
-            area: GitChangeAreaDto::Staged,
-            status: GitChangeStatusDto::Modified,
+            area: GitChangeAreaDto::Commit,
+            status,
             old_path: None,
             path,
-            binary: false,
-            additions: 0,
-            deletions: 0,
+            binary,
+            additions,
+            deletions,
         });
     }
 
-    // Per-file line counts, bounded per file; oversized files report zero.
-    for change in &mut changes {
-        let before_id = blob_id_in_tree(&parent_tree, &change.path)?;
-        let after_id = blob_id_in_tree(&commit_tree, &change.path)?;
-        let bytes_before = bounded_blob_bytes(repo, before_id)?;
-        let bytes_after = bounded_blob_bytes(repo, after_id)?;
-        if let (Some(before), Some(after)) = (bytes_before, bytes_after) {
-            let (_, _, _, additions, deletions, _) = build_diff_body(&before, &after);
-            change.additions = additions;
-            change.deletions = deletions;
-        }
-    }
     Ok(changes)
+}
+
+/// Whether the object at `id` is a tree (directory) rather than a blob.
+fn id_is_tree(repo: &gix::Repository, id: ObjectId) -> bool {
+    repo.find_header(id)
+        .map(|header| header.kind() == gix::object::Kind::Tree)
+        .unwrap_or(false)
+}
+
+/// Git's binary heuristic: a NUL byte anywhere in the inspected prefix marks
+/// the content as binary rather than text.
+fn is_binary_bytes(bytes: &[u8]) -> bool {
+    const SAMPLE: usize = 8000;
+    bytes[..bytes.len().min(SAMPLE)].contains(&0)
 }

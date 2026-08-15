@@ -21,6 +21,7 @@ import {
 import type { Workspace } from '../../domain/workspace';
 import {
   gitChangeAreaPresentation,
+  gitChangeDisplayPath,
   gitChangePresentation,
   gitRepositoryStatePresentation,
   gitReviewTargetPresentation,
@@ -113,6 +114,10 @@ export function WorkspaceGitView({
   const [tab, setTab] = useState<GitNavigationTab>('changes');
   const [navigationHint, setNavigationHint] = useState<'prev' | 'next' | null>(null);
   const [hunkIndex, setHunkIndex] = useState(0);
+  // Commit whose inline file list the user has manually collapsed. Collapsing
+  // is purely presentational (it hides the long file list without changing the
+  // diff target), so there is no collapse→expand flicker from a target switch.
+  const [collapsedCommitHash, setCollapsedCommitHash] = useState<string | null>(null);
   const jumpToLastHunk = useRef(false);
   const selectedCommit = useMemo(
     () => target?.kind === 'commit'
@@ -334,9 +339,11 @@ export function WorkspaceGitView({
                   error={historyError}
                   selectedCommit={selectedCommit}
                   selectedChangeId={selectedChangeId}
+                  collapsedCommitHash={collapsedCommitHash}
                   viewedChangeIds={review?.targetKind === 'commit' ? review.viewedChangeIds : []}
                   onRetry={onRetryHistory}
                   onSelectCommit={onSelectCommit}
+                  onSetCollapsedCommit={setCollapsedCommitHash}
                   onSelectChange={onSelectChange}
                 />
               )}
@@ -457,9 +464,11 @@ function GitHistoryNavigation({
   error,
   selectedCommit,
   selectedChangeId,
+  collapsedCommitHash,
   viewedChangeIds,
   onRetry,
   onSelectCommit,
+  onSetCollapsedCommit,
   onSelectChange,
 }: {
   history: GitHistorySnapshot | null;
@@ -467,9 +476,11 @@ function GitHistoryNavigation({
   error: string | null;
   selectedCommit: GitCommit | null;
   selectedChangeId: string | null;
+  collapsedCommitHash: string | null;
   viewedChangeIds: readonly string[];
   onRetry: () => void;
   onSelectCommit: (commitHash: string) => void;
+  onSetCollapsedCommit: (commitHash: string | null) => void;
   onSelectChange: (changeId: string) => void;
 }) {
   if (loading && !history) {
@@ -493,20 +504,41 @@ function GitHistoryNavigation({
           <GitInlineError message={error} retryLabel="重试提交历史" onRetry={onRetry} />
         </div>
       ) : null}
-      <ul aria-label="提交历史" className="space-y-1 px-2">
+      <ul aria-label="提交历史" className="space-y-1.5 px-2">
         {history.commits.map((commit) => {
           const selected = commit.hash === selectedCommit?.hash;
+          const expanded = selected && collapsedCommitHash !== commit.hash;
           return (
-            <li key={commit.hash}>
+            <li
+              key={commit.hash}
+              className={`rounded-[8px] border ${
+                selected ? 'border-violet-200 bg-violet-50 shadow-sm' : 'border-transparent'
+              }`}
+            >
               <button
                 className={[
-                  'w-full min-w-0 rounded-[7px] border px-3 py-2.5 text-left transition',
+                  'w-full min-w-0 px-3 py-2.5 text-left transition',
+                  // When the file list is expanded, keep the commit header
+                  // pinned to the top of the scroll pane so it stays reachable
+                  // while the (long) list scrolls beneath it.
+                  expanded ? 'sticky top-0 z-10' : '',
                   selected
-                    ? 'border-violet-200 bg-violet-50 text-violet-950'
-                    : 'border-transparent text-slate-700 hover:border-slate-200 hover:bg-white',
+                    ? 'border-b border-violet-100 bg-violet-50 text-violet-950'
+                    : 'text-slate-700 hover:bg-white',
                 ].join(' ')}
-                onClick={() => onSelectCommit(commit.hash)}
+                onClick={() => {
+                  if (expanded) {
+                    // Collapse locally; do not switch the diff target, so the
+                    // list simply folds away without a collapse→expand flicker.
+                    onSetCollapsedCommit(commit.hash);
+                  } else {
+                    onSetCollapsedCommit(null);
+                    onSelectCommit(commit.hash);
+                  }
+                }}
                 aria-pressed={selected}
+                aria-expanded={selected ? (commit.changes.length > 0) : undefined}
+                aria-controls={selected ? `git-commit-files-${commit.hash}` : undefined}
                 aria-label={`查看提交 ${commit.shortHash} ${commit.subject}`}
               >
                 <span className="flex min-w-0 items-start gap-2">
@@ -527,28 +559,31 @@ function GitHistoryNavigation({
                       </span>
                     ) : null}
                   </span>
-                  <ChevronRight size={14} className="mt-0.5 shrink-0 text-slate-400" />
+                  <ChevronRight
+                    size={14}
+                    className={`mt-0.5 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-90' : ''}`}
+                  />
                 </span>
               </button>
+              {expanded ? (
+                <div id={`git-commit-files-${commit.hash}`}>
+                  {commit.changes.length > 0 ? (
+                    <GitChangeGroups
+                      changes={commit.changes}
+                      targetKind="commit"
+                      selectedChangeId={selectedChangeId}
+                      viewedChangeIds={viewedChangeIds}
+                      onSelect={onSelectChange}
+                    />
+                  ) : (
+                    <div className="px-3 py-2 text-[11px] text-slate-500">此提交没有修改文件</div>
+                  )}
+                </div>
+              ) : null}
             </li>
           );
         })}
       </ul>
-
-      {selectedCommit ? (
-        <div className="mt-3 border-t border-slate-200 pt-2">
-          <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
-            提交文件 · {selectedCommit.changes.length}
-          </div>
-          <GitChangeGroups
-            changes={selectedCommit.changes}
-            targetKind="commit"
-            selectedChangeId={selectedChangeId}
-            viewedChangeIds={viewedChangeIds}
-            onSelect={onSelectChange}
-          />
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -567,14 +602,20 @@ function GitChangeGroups({
   onSelect: (changeId: string) => void;
 }) {
   const viewed = new Set(viewedChangeIds);
-  const areas = targetKind === 'working-tree'
+  // Commit targets always group under the "提交" area, regardless of each
+  // change's stored area (review enrichment can carry 'staged'). Normalize so
+  // the header never mislabels committed files as working-tree stage entries.
+  const areas: readonly GitChangeArea[] = targetKind === 'working-tree'
     ? gitWorkingTreeAreas()
-    : changes.length > 0 ? [changes[0].area] : [];
+    : changes.length > 0 ? ['commit'] : [];
+  const changeArea = (change: GitChange): GitChangeArea => (
+    targetKind === 'commit' ? 'commit' : change.area
+  );
 
   return (
     <div className="min-w-0 py-2">
       {areas.map((area) => {
-        const areaChanges = changes.filter((change) => change.area === area);
+        const areaChanges = changes.filter((change) => changeArea(change) === area);
         if (areaChanges.length === 0) return null;
         const presentation = gitChangeAreaPresentation(area);
         return (
@@ -614,11 +655,12 @@ function GitChangeButton({
 }) {
   const status = gitChangePresentation(change.status);
   const area = gitChangeAreaPresentation(change.area);
+  const display = gitChangeDisplayPath(change.path);
   return (
     <button
       id={`git-change-${change.id}`}
       className={[
-        'flex w-full min-w-0 items-start gap-2 rounded-[6px] px-2 py-2 text-left transition',
+        'flex w-full min-w-0 items-center gap-2 rounded-[6px] px-2 py-1.5 text-left transition',
         selected ? 'bg-sky-100 text-sky-950' : 'text-slate-700 hover:bg-white',
       ].join(' ')}
       onClick={() => onSelect(change.id)}
@@ -627,23 +669,25 @@ function GitChangeButton({
       title={change.path}
     >
       <span className={[
-        'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] border text-[10px] font-bold',
+        'w-4 shrink-0 text-center text-[11px] font-semibold leading-none',
         changeToneClass(status.tone),
       ].join(' ')}>
         {status.code}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block break-all text-[11px] font-medium leading-4">{change.path}</span>
-        {change.oldPath ? (
-          <span className="mt-0.5 block break-all text-[10px] text-slate-400">from {change.oldPath}</span>
-        ) : null}
-        <span className="mt-1 flex items-center gap-2 text-[10px] text-slate-500">
-          {change.binary ? <Binary size={12} aria-label="二进制" /> : null}
-          <span className="text-emerald-600">+{change.additions}</span>
-          <span className="text-rose-600">-{change.deletions}</span>
+      <span className="min-w-0 flex-1 leading-4">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="break-all text-[11px] font-medium leading-4">
+            {change.oldPath ? `${gitChangeDisplayPath(change.oldPath).basename} → ` : ''}
+            {display.basename}
+          </span>
+          {display.relativeDir ? (
+            <span className="min-w-0 flex-1 truncate text-[10px] leading-4 text-slate-400">
+              {display.relativeDir}
+            </span>
+          ) : null}
         </span>
       </span>
-      {viewed ? <Check size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-label="已查看" /> : null}
+      {viewed ? <Check size={14} className="shrink-0 text-emerald-600" aria-label="已查看" /> : null}
     </button>
   );
 }

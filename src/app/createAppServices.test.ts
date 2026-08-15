@@ -1748,7 +1748,7 @@ describe('createAppServices', () => {
     ));
     expect(change).toMatchObject({
       status: 'untracked',
-      path: created.selectedPath,
+      path: 'runtime-review.md',
     });
 
     const diff = await services.gitReview.diff(gitDiffInput(
@@ -1761,7 +1761,7 @@ describe('createAppServices', () => {
     expect(diff).toMatchObject({
       changeId: change!.id,
       status: 'untracked',
-      path: created.selectedPath,
+      path: 'runtime-review.md',
     });
     expect(diff.additions).toBeGreaterThan(0);
   });

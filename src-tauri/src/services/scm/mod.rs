@@ -59,6 +59,10 @@ pub enum GitChangeAreaDto {
     Unstaged,
     Untracked,
     Conflicted,
+    /// Commit-owned changes (history/review mode) are not a working-tree area;
+    /// carrying this variant lets the mapper emit the domain `area='commit'`
+    /// directly instead of marking them `staged` and re-normalizing on the UI.
+    Commit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

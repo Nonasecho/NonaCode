@@ -136,7 +136,7 @@ describe('scmMapper', () => {
     // Tauri capability constant exercised by the mapper suite.
     expect(tauriScmCapabilities).toEqual({
       source: 'tauri-git',
-      access: 'read-only',
+      access: 'read-write',
       persistence: 'filesystem',
     });
   });

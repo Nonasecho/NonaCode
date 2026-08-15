@@ -4303,8 +4303,9 @@ describe('AppShell', () => {
     await screen.findByRole('table', { name: /统一差异 .*README\.md/ });
 
     fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
-    const commits = await screen.findAllByRole('button', { name: /查看提交/ });
-    fireEvent.click(commits[0]);
+    // The newest commit is auto-selected and its file list auto-expanded, so
+    // its change buttons are rendered without an extra click.
+    await screen.findAllByRole('button', { name: /查看提交/ });
     const commitChange = (await screen.findAllByRole('button', { name: /查看 提交/ }))[0];
     fireEvent.click(commitChange);
     const markViewed = await screen.findByRole('button', { name: /标记 .* 为已查看/ });
@@ -4360,6 +4361,8 @@ describe('AppShell', () => {
       await Promise.resolve();
     });
     expect(screen.getByRole('heading', { name: '二进制差异不可按文本渲染' })).toBeInTheDocument();
+    // Repository-relative paths appear in both the file-list button (basename)
+    // and the diff pane header.
     expect(screen.getAllByText(binaryChange.path).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('table', { name: /统一差异 .*README\.md/ })).not.toBeInTheDocument();
   });

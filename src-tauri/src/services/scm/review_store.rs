@@ -571,6 +571,41 @@ mod tests {
     }
 
     #[test]
+    fn commit_review_lists_files_but_never_directory_entries() -> Result<()> {
+        let dir = fresh_repo();
+        // A commit that adds a whole subtree must list its blobs, not the
+        // directory itself (Git does not track directories as changes).
+        write_file(dir.path(), "src/app/main.rs", "fn main() {}\n");
+        write_file(dir.path(), "src/app/lib.rs", "pub fn lib() {}\n");
+        run_git(dir.path(), &["add", "."]);
+        run_git(dir.path(), &["commit", "-q", "-m", "add subtree"]);
+
+        let workspace = workspace_path(&dir);
+        let repo = super::git_ops::open_repo(std::path::Path::new(&workspace))?.expect("repo");
+        let head_hash = repo.head_commit()?.id.to_hex().to_string();
+        let store = GitReviewStore::new();
+        let state = store.review(
+            1,
+            &workspace,
+            &GitReviewScopeRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::Commit,
+                target_id: head_hash,
+            },
+        )?;
+
+        let paths: Vec<&str> = state.changes.iter().map(|c| c.path.as_str()).collect();
+        assert!(paths.contains(&"src/app/main.rs"), "main.rs listed: {paths:?}");
+        assert!(paths.contains(&"src/app/lib.rs"), "lib.rs listed: {paths:?}");
+        assert!(
+            !paths.iter().any(|p| p.ends_with('/') || *p == "src" || *p == "src/app"),
+            "no directory entries: {paths:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn diff_splits_separated_edits_into_multiple_hunks() -> Result<()> {
         let dir = fresh_repo();
         // 20 lines; edit line 2 and line 13 so the unchanged run between them
