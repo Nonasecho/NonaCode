@@ -8,7 +8,7 @@ use commands::{
     agent_settings, chat_composer, chat_context, chat_streaming, chat_turn_queue, claw_hub,
     conversation, cron_run, cron_task, execution_coordination, execution_policy, health_check,
     history_search, keystore, ledger, mcp_hub, mcp_server, memory, memory_organizer,
-    provider_model_settings, scm, skill_library, stage_workflow, terminal_jobs, transcript,
+    provider_model_settings, scm, skill_library, stage_workflow, terminal_jobs, transcript, tunnel,
     workspace, workspace_files,
 };
 use db::AppDatabase;
@@ -38,6 +38,7 @@ use services::{
     stage_workflow::store::StageWorkflowStore,
     terminal_jobs::store::TerminalJobsStore,
     transcript::store::ChatTranscriptStore,
+    tunnel::store::TunnelStore,
     workspace::store::WorkspaceStore,
     workspace_files::store::WorkspaceFileStore,
 };
@@ -76,6 +77,7 @@ pub struct AppState {
     pub chat_context_store: ChatContextStore,
     pub claw_hub_store: ClawHubStore,
     pub terminal_jobs_store: TerminalJobsStore,
+    pub tunnel_store: TunnelStore,
     pub workspace_guard: Mutex<()>,
     pub supervisor: LifecycleSupervisor,
 }
@@ -124,6 +126,7 @@ pub fn run() {
     let chat_context_store = ChatContextStore::new(supervisor.clone());
     let claw_hub_store = ClawHubStore::new();
     let terminal_jobs_store = TerminalJobsStore::new();
+    let tunnel_store = TunnelStore::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -155,6 +158,7 @@ pub fn run() {
             chat_context_store,
             claw_hub_store,
             terminal_jobs_store,
+            tunnel_store,
             workspace_guard: Mutex::new(()),
             supervisor,
         })
@@ -296,6 +300,10 @@ pub fn run() {
             terminal_jobs::background_job_load_jobs,
             terminal_jobs::background_job_start_job,
             terminal_jobs::background_job_stop_job,
+            tunnel::tunnel_get_capabilities,
+            tunnel::tunnel_load,
+            tunnel::tunnel_create,
+            tunnel::tunnel_stop,
             chat_context::chat_context_get_scope_state,
             chat_context::chat_context_compact,
             chat_context::chat_context_follow_scope

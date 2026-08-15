@@ -23,6 +23,10 @@ export function TunnelDockSurface({
   const available = Boolean(state.workspacePath && workspace?.status === 'available');
   const tunnel = state.snapshot?.tunnel ?? null;
   const active = tunnelIsActive(tunnel);
+  // Capability-driven copy (Task 9.2.1): the real route persists the simulated
+  // tunnel in the config database (adapter=tauri, persistence=config), while
+  // the Mock route is session-only; both keep network exposure disabled.
+  const realBackend = state.snapshot?.capabilities.adapter === 'tauri';
   const canMutate = Boolean(
     available
     && state.snapshot
@@ -59,7 +63,9 @@ export function TunnelDockSurface({
           <RadioTower size={17} className="shrink-0 text-slate-600" />
           <div className="min-w-0">
             <h2 className="truncate text-[14px] font-semibold text-slate-900">Local Tunnel</h2>
-            <p className="truncate text-[10px] text-slate-500">Mock · session-only · no host or network exposure</p>
+            <p className="truncate text-[10px] text-slate-500">
+              {realBackend ? '本地后端 · 持久化 · 无主机或网络暴露' : 'Mock · session-only · no host or network exposure'}
+            </p>
           </div>
         </div>
         <button
@@ -118,8 +124,8 @@ export function TunnelDockSurface({
         {available && state.mutationPending ? (
           <p className="mb-4 text-[11px] text-slate-500" role="status" aria-live="polite" data-testid="tunnel-mutation-pending">
             {state.mutationPending === 'create'
-              ? '正在创建模拟 Local Tunnel…'
-              : '正在停止模拟 Local Tunnel…'}
+              ? (realBackend ? '正在创建 Local Tunnel…' : '正在创建模拟 Local Tunnel…')
+              : (realBackend ? '正在停止 Local Tunnel…' : '正在停止模拟 Local Tunnel…')}
           </p>
         ) : null}
 
@@ -166,7 +172,7 @@ export function TunnelDockSurface({
 
             {tunnel.publicUrl ? (
               <div className="mt-4 min-w-0 border-t border-slate-100 pt-4">
-                <p className="text-[10px] font-semibold text-slate-500">模拟公开 URL</p>
+                <p className="text-[10px] font-semibold text-slate-500">{realBackend ? '公开 URL' : '模拟公开 URL'}</p>
                 <code className="mt-2 block min-w-0 break-all rounded-[7px] bg-slate-100 px-2.5 py-2 text-[11px] text-slate-700" aria-label="Local Tunnel 公开 URL">
                   {tunnel.publicUrl}
                 </code>
@@ -212,7 +218,7 @@ export function TunnelDockSurface({
             {!tunnel ? (
               <div className="mb-5 flex min-h-28 flex-col items-center justify-center gap-2 text-center text-slate-500">
                 <RadioTower size={24} className="text-slate-300" />
-                <p className="text-[12px]">还没有模拟 Tunnel</p>
+                <p className="text-[12px]">{realBackend ? '还没有 Tunnel' : '还没有模拟 Tunnel'}</p>
               </div>
             ) : null}
             <div className="flex min-w-0 items-end gap-2">

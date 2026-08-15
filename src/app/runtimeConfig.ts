@@ -51,6 +51,7 @@ export const RUNTIME_FEATURE_KEYS = [
   'clawHub',
   'terminal',
   'backgroundJobs',
+  'tunnel',
   'fileTree',
   'workspaceDocument',
   'scm',
@@ -98,6 +99,7 @@ export interface RuntimeConfig {
     clawHub: DataSource;
     terminal: DataSource;
     backgroundJobs: DataSource;
+    tunnel: DataSource;
     fileTree: DataSource;
     workspaceDocument: DataSource;
     scm: DataSource;
@@ -198,6 +200,7 @@ export function createDefaultRuntimeConfig(overrides?: RuntimeConfigOverrides): 
       clawHub: featureSource('clawHub'),
       terminal: featureSource('terminal'),
       backgroundJobs: featureSource('backgroundJobs'),
+      tunnel: featureSource('tunnel'),
       fileTree: featureSource('fileTree'),
       workspaceDocument: featureSource('workspaceDocument'),
       scm: featureSource('scm'),

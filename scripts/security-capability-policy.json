@@ -18,7 +18,7 @@
       "tauri-build",
       "tauri-plugin-dialog"
     ],
-    "runtimeFeatureKeys": ["agentCatalog", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "terminal", "todo", "workspace", "workspaceDocument"],
+    "runtimeFeatureKeys": ["agentCatalog", "backgroundJobs", "chatComposer", "chatContext", "chatStreaming", "chatTranscript", "chatTurnQueue", "clawHub", "conversationCatalog", "cronRuns", "cronTasks", "delegation", "executionPolicy", "fileTree", "health", "historySearch", "mcpHub", "mcpServer", "memoryBrowser", "memoryMutation", "memoryOrganizer", "messageBus", "pipeline", "providerModelSettings", "scm", "skillLibrary", "stageWorkflow", "terminal", "todo", "tunnel", "workspace", "workspaceDocument"],
     "compositionImports": [
       "TauriAgentCatalogService",
       "TauriBackgroundJobService",
@@ -52,6 +52,7 @@
       "TauriStageWorkflowService",
       "TauriTerminalService",
       "TauriTodoService",
+      "TauriTunnelService",
       "TauriWorkspaceDocumentService",
       "TauriWorkspaceService"
     ],
@@ -122,7 +123,7 @@
       "enabled": false,
       "serviceSlots": ["tunnel"],
       "implementations": {
-        "tunnel": { "constructor": "MockTunnelService", "module": "../services/MockTunnelService" }
+        "tunnel": { "constructor": "TauriTunnelService", "module": "../services/TauriTunnelService", "mockFallback": { "constructor": "MockTunnelService", "module": "../services/MockTunnelService" } }
       },
       "ownerTasks": ["Task 9.2.1"],
       "prerequisites": ["lifecycle cleanup", "ExecutionPolicy authorization", "bind scope and port ownership policy"],

@@ -30,6 +30,7 @@ pub mod skill_library;
 pub mod stage_workflow;
 pub mod terminal_jobs;
 pub mod transcript;
+pub mod tunnel;
 pub mod workspace;
 pub mod workspace_files;
 

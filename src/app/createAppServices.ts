@@ -87,6 +87,7 @@ import { MockTerminalJobsService } from '../services/MockTerminalJobsService';
 import { TauriTerminalService } from '../services/TauriTerminalService';
 import { TauriBackgroundJobService } from '../services/TauriBackgroundJobService';
 import { MockTunnelService } from '../services/MockTunnelService';
+import { TauriTunnelService } from '../services/TauriTunnelService';
 import { MockMcpHubService } from '../services/MockMcpHubService';
 import { TauriMcpHubService } from '../services/TauriMcpHubService';
 import { MockMcpServerService } from '../services/MockMcpServerService';
@@ -315,10 +316,12 @@ export function createAppServices(
   const backgroundJobsService: BackgroundJobService = isMock(config.features.backgroundJobs)
     ? new MockTerminalJobsService(runtime, terminalJobsStore)
     : new TauriBackgroundJobService();
-  const tunnelService: TunnelService = new MockTunnelService(
-    runtime,
-    new MockTunnelStore(),
-  );
+  // Tunnel 独立路由：desktop 默认 Tauri（config DB per-workspace 持久化的
+  // 确定性模拟 tunnel）、浏览器回退 Mock、单键回退 Mock（与 mcpHub/mcpServer
+  // 同款边界）；Mock fallback 保留。
+  const tunnelService: TunnelService = isMock(config.features.tunnel)
+    ? new MockTunnelService(runtime, new MockTunnelStore())
+    : new TauriTunnelService();
   const mcpHubStore = new MockMcpHubStore();
   const mcpHubService: McpHubService = isMock(config.features.mcpHub)
     ? new MockMcpHubService(runtime, mcpHubStore)

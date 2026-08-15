@@ -12,6 +12,7 @@ import {
   tunnelMutationValidationError,
   tunnelPortValidationError,
   tunnelStatusLabel,
+  tunnelTauriCapabilities,
   tunnelWorkspaceSnapshotValidationError,
   type TunnelWorkspaceSnapshot,
 } from './tunnel';
@@ -75,6 +76,42 @@ describe('Tunnel domain', () => {
       .toContain('Workspace path');
     expect(tunnelWorkspaceSnapshotValidationError({ ...activeSnapshot, revision: 0 }))
       .toContain('revision');
+  });
+
+  it('accepts the Tauri capability variant and rejects unknown variants', () => {
+    const tauriSnapshot: TunnelWorkspaceSnapshot = {
+      ...activeSnapshot,
+      capabilities: { ...tunnelTauriCapabilities },
+    };
+    expect(tauriSnapshot.capabilities).toMatchObject({
+      adapter: 'tauri',
+      persistence: 'config',
+      exposure: 'simulated',
+      hostExecution: 'disabled',
+      networkExposure: 'disabled',
+      scope: 'workspace',
+    });
+    expect(tunnelWorkspaceSnapshotValidationError(tauriSnapshot)).toBeNull();
+    // The Mock variant stays valid after the widening.
+    expect(tunnelWorkspaceSnapshotValidationError(activeSnapshot)).toBeNull();
+    // Unknown variants are rejected: adapter and persistence are the only
+    // fields that vary across implementations.
+    expect(tunnelWorkspaceSnapshotValidationError({
+      ...activeSnapshot,
+      capabilities: { ...tunnelTauriCapabilities, adapter: 'host' },
+    })).toBe('Tunnel capabilities are invalid');
+    expect(tunnelWorkspaceSnapshotValidationError({
+      ...activeSnapshot,
+      capabilities: { ...tunnelTauriCapabilities, persistence: 'disk' },
+    })).toBe('Tunnel capabilities are invalid');
+    expect(tunnelWorkspaceSnapshotValidationError({
+      ...activeSnapshot,
+      capabilities: { ...tunnelTauriCapabilities, exposure: 'real' },
+    })).toBe('Tunnel capabilities are invalid');
+    expect(tunnelWorkspaceSnapshotValidationError({
+      ...activeSnapshot,
+      capabilities: { ...tunnelTauriCapabilities, scope: 'global' },
+    })).toBe('Tunnel capabilities are invalid');
   });
 
   it('enforces active, stopped, and failed metadata invariants', () => {

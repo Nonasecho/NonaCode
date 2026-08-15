@@ -11,9 +11,9 @@ export const TUNNEL_PUBLIC_URL_MAX_LENGTH = 2_048;
 export const TUNNEL_FAILURE_MESSAGE_MAX_LENGTH = 500;
 
 export interface TunnelCapabilities {
-  adapter: 'mock-scenario';
+  adapter: 'mock-scenario' | 'tauri';
   exposure: 'simulated';
-  persistence: 'session-only';
+  persistence: 'session-only' | 'config';
   hostExecution: 'disabled';
   networkExposure: 'disabled';
   scope: 'workspace';
@@ -64,6 +64,22 @@ export const tunnelCapabilities: TunnelCapabilities = {
   adapter: 'mock-scenario',
   exposure: 'simulated',
   persistence: 'session-only',
+  hostExecution: 'disabled',
+  networkExposure: 'disabled',
+  scope: 'workspace',
+};
+
+/**
+ * Tauri 真实路由的能力投影（Task 9.2.1）：config DB per-workspace 持久化的
+ * 确定性模拟 tunnel（adapter=tauri、persistence=config），exposure 仍为
+ * simulated、hostExecution/networkExposure 保持 disabled。与 Rust
+ * `tunnel::store::tunnel_capabilities` 一致，由 `TauriTunnelService.getCapabilities()`
+ * 同步返回。
+ */
+export const tunnelTauriCapabilities: TunnelCapabilities = {
+  adapter: 'tauri',
+  exposure: 'simulated',
+  persistence: 'config',
   hostExecution: 'disabled',
   networkExposure: 'disabled',
   scope: 'workspace',
@@ -293,12 +309,14 @@ function nullableTimestampValidationError(value: unknown, label: string): string
 
 function capabilitiesEqual(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return value.adapter === tunnelCapabilities.adapter
-    && value.exposure === tunnelCapabilities.exposure
-    && value.persistence === tunnelCapabilities.persistence
-    && value.hostExecution === tunnelCapabilities.hostExecution
-    && value.networkExposure === tunnelCapabilities.networkExposure
-    && value.scope === tunnelCapabilities.scope;
+  // The adapter/persistence fields vary by implementation (Mock vs Tauri,
+  // Task 9.2.1); every other field is fixed across variants.
+  return (value.adapter === 'mock-scenario' || value.adapter === 'tauri')
+    && (value.persistence === 'session-only' || value.persistence === 'config')
+    && value.exposure === 'simulated'
+    && value.hostExecution === 'disabled'
+    && value.networkExposure === 'disabled'
+    && value.scope === 'workspace';
 }
 
 function canonicalText(value: unknown, maximumLength: number): value is string {

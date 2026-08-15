@@ -38,7 +38,7 @@ function createRepo() {
   writeFixture(root, 'src/app/runtimeConfig.ts', `
     type DataSource = 'mock' | 'tauri';
     interface RuntimeConfig {
-      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
+      features: { workspace: DataSource; pipeline: DataSource; health: DataSource; conversationCatalog: DataSource; chatTranscript: DataSource; historySearch: DataSource; providerModelSettings: DataSource; agentCatalog: DataSource; delegation: DataSource; stageWorkflow: DataSource; executionPolicy: DataSource; messageBus: DataSource; todo: DataSource; skillLibrary: DataSource; memoryBrowser: DataSource; memoryMutation: DataSource; memoryOrganizer: DataSource; cronTasks: DataSource; cronRuns: DataSource; mcpHub: DataSource; mcpServer: DataSource; clawHub: DataSource; terminal: DataSource; backgroundJobs: DataSource; tunnel: DataSource; fileTree: DataSource; workspaceDocument: DataSource; scm: DataSource; chatComposer: DataSource; chatTurnQueue: DataSource; chatStreaming: DataSource; chatContext: DataSource };
     }
   `);
   writeFixture(root, 'src/app/createAppServices.ts', `
@@ -79,6 +79,7 @@ function createRepo() {
     import { TauriTerminalService } from '../services/TauriTerminalService';
     import { TauriBackgroundJobService } from '../services/TauriBackgroundJobService';
     import { MockTunnelService } from '../services/MockTunnelService';
+    import { TauriTunnelService } from '../services/TauriTunnelService';
     import { MockMcpHubService } from '../services/MockMcpHubService';
     import { TauriMcpHubService } from '../services/TauriMcpHubService';
     import { MockMcpServerService } from '../services/MockMcpServerService';
@@ -105,7 +106,9 @@ function createRepo() {
       const backgroundJobsService = isMock(config.features.backgroundJobs)
         ? new MockTerminalJobsService()
         : new TauriBackgroundJobService();
-      const tunnelService = new MockTunnelService();
+      const tunnelService = isMock(config.features.tunnel)
+        ? new MockTunnelService()
+        : new TauriTunnelService();
       const mcpHubService = isMock(config.features.mcpHub)
         ? new MockMcpHubService()
         : new TauriMcpHubService();
