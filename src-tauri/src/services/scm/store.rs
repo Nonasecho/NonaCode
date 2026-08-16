@@ -118,7 +118,7 @@ impl super::ScmStore {
         })?;
         let (area, path) = split_change_id(&input.change_id)?;
         let workdir = repo
-            .work_dir()
+            .workdir()
             .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
         let abs = workdir.join(path);
         // Defense in depth: resolve `..` segments and require the target to
@@ -303,7 +303,7 @@ pub(crate) fn read_workspace_generation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::scm::{GitRepositoryStateDto, ScmStore};
+    use crate::services::scm::{GitChangeAreaDto, GitRepositoryStateDto, ScmStore};
 
     fn store() -> ScmStore {
         ScmStore::new()
@@ -429,6 +429,25 @@ mod tests {
             snapshot.counts.untracked >= 1,
             "untracked change expected, got {:?}",
             snapshot.counts
+        );
+
+        // The staged file (HEAD → index) is reported in the staged area, and the
+        // modified committed file is unstaged — the two are distinguished.
+        assert!(
+            snapshot
+                .changes
+                .iter()
+                .any(|c| c.area == GitChangeAreaDto::Staged && c.path == "staged.txt"),
+            "staged.txt expected in the staged area, got {:?}",
+            snapshot.changes
+        );
+        assert!(
+            snapshot
+                .changes
+                .iter()
+                .any(|c| c.area == GitChangeAreaDto::Unstaged && c.path == "committed.txt"),
+            "committed.txt expected in the unstaged area, got {:?}",
+            snapshot.changes
         );
 
         // Verify deterministic ordering: area, then path, then id.

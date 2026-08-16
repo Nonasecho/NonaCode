@@ -426,7 +426,9 @@ function compareRecordMaps(
     const counts = binary ? { additions: 0, deletions: 0 } : textRecordCounts(before, after);
     const changePath = relPath(workspacePath, after?.path ?? before?.path ?? nodeId);
     const change: GitChange = {
-      id: `working:${area}:${nodeId}`,
+      // Match the backend id scheme `<area>:<path>`, where `<path>` is
+      // repository-relative (stable node id stays in `nodeId`).
+      id: `${area}:${changePath}`,
       nodeId: after?.nodeId ?? before?.nodeId ?? null,
       area,
       status,
@@ -472,15 +474,17 @@ function commitChangePair(fixture: GitCommitChangeFixture, workspacePath: string
         sizeBytes: fixture.afterSizeBytes,
       };
   const counts = fixture.binary ? { additions: 0, deletions: 0 } : textRecordCounts(before, after);
+  const changePath = relPath(workspacePath, fixture.path);
   const change: GitChange = {
-    id: fixture.id,
+    // Match the backend id scheme `commit:<path>` (repository-relative).
+    id: `commit:${changePath}`,
     nodeId: fixture.nodeId,
     area: 'commit',
     status: fixture.status,
     oldPath: fixture.status === 'renamed' && fixture.oldPath
       ? relPath(workspacePath, fixture.oldPath)
       : null,
-    path: relPath(workspacePath, fixture.path),
+    path: changePath,
     binary: fixture.binary,
     ...counts,
   };

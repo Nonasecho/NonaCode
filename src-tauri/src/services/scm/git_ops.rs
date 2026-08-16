@@ -10,7 +10,6 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use gix::bstr::ByteSlice;
 use gix::hash::ObjectId;
-use gix::object::tree::diff::Action;
 use gix::status::{index_worktree, UntrackedFiles};
 
 use super::{
@@ -94,7 +93,7 @@ pub(super) fn project_working_tree(
     // HEAD→index (staged) changes; those require a separate tree-diff which is
     // omitted here for now (see TODO below).
     let workdir = repo
-        .work_dir()
+        .workdir()
         .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
     let _ = workdir; // kept for future staged-diff work; required to detect bare repos.
 
@@ -128,6 +127,14 @@ pub(super) fn project_working_tree(
         }
     }
 
+    // Staged changes (HEAD → index). gix's index→worktree status iterator only
+    // reports unstaged/untracked/conflicted entries; the staged set needs a
+    // separate tree↔index diff. Failures here are non-fatal: staged detection
+    // degrades to an empty staged list rather than failing the whole snapshot.
+    if let Ok(staged) = read_staged_changes(repo, &head_commit) {
+        changes.extend(staged);
+    }
+
     // Per-change line counts (bounded). A count failure never fails the
     // snapshot: oversized or unreadable entries simply report zero.
     if let Ok(head_tree) = head_commit.tree() {
@@ -157,7 +164,7 @@ fn change_line_counts(
     if change.area == GitChangeAreaDto::Conflicted {
         return (0, 0);
     }
-    let workdir = match repo.work_dir() {
+    let workdir = match repo.workdir() {
         Some(dir) => dir,
         None => return (0, 0),
     };
@@ -222,11 +229,61 @@ fn read_branches(repo: &gix::Repository) -> Result<Vec<GitBranchDto>> {
     Ok(branches)
 }
 
-/// Map a single gix status [`Item`](index_worktree::iter::Item) into a
+/// Read the staged (HEAD → index) change set, mirroring `git diff --cached`.
+///
+/// gix's `Repository::tree_index_status` diffs the HEAD tree against the
+/// persistent `.git/index`, which is exactly the staged set. Rename tracking
+/// is disabled for parity with the tree diff used for commit history (plain
+/// add/modify/delete only); a rename is reported as delete + add.
+fn read_staged_changes(
+    repo: &gix::Repository,
+    head_commit: &gix::Commit<'_>,
+) -> Result<Vec<GitChangeDto>> {
+    let head_tree_id = head_commit.tree_id()?;
+    let index = repo.index().context("failed to open worktree index")?;
+
+    let mut changes = Vec::new();
+    repo.tree_index_status(
+        &head_tree_id,
+        &index,
+        None,
+        gix::status::tree_index::TrackRenames::Disabled,
+        |change, _tree_index, _worktree_index| {
+            let location = change.location();
+            let path = location
+                .to_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|_| location.to_str_lossy().into_owned());
+            let status = match change {
+                gix::diff::index::ChangeRef::Addition { .. } => GitChangeStatusDto::Added,
+                gix::diff::index::ChangeRef::Deletion { .. } => GitChangeStatusDto::Deleted,
+                gix::diff::index::ChangeRef::Modification { .. } => GitChangeStatusDto::Modified,
+                gix::diff::index::ChangeRef::Rewrite { .. } => GitChangeStatusDto::Renamed,
+            };
+            changes.push(GitChangeDto {
+                id: format!("staged:{path}"),
+                node_id: Some(path.clone()),
+                area: GitChangeAreaDto::Staged,
+                status,
+                old_path: None,
+                path,
+                binary: false,
+                additions: 0,
+                deletions: 0,
+            });
+            Ok::<_, std::convert::Infallible>(gix::diff::index::Action::Continue(()))
+        },
+    )
+    .context("failed to diff HEAD against the index")?;
+
+    Ok(changes)
+}
+
+/// Map a single gix status [`Item`](index_worktree::Item) into a
 /// `GitChangeDto`, classifying it into the unstaged / untracked / conflicted
 /// areas. Returns `None` for entries that are not representable (e.g. a plain
 /// directory entry that is not untracked, or `NeedsUpdate` bookkeeping).
-fn map_status_item(item: &index_worktree::iter::Item) -> Option<GitChangeDto> {
+fn map_status_item(item: &index_worktree::Item) -> Option<GitChangeDto> {
     // Git paths are byte strings; non-UTF-8 paths fall back to lossy rendering so
     // the change is still surfaced (matches the Mock's lossy behaviour).
     let path = item
@@ -294,7 +351,9 @@ pub(super) fn read_history(repo: &gix::Repository, branch: &str) -> Result<Vec<G
         // time-monotonic once merges are involved. The frontend validates
         // newest-first ordering, so sort by commit time descending — the same
         // order `git log` presents.
-        .sorting(gix::traverse::commit::simple::Sorting::ByCommitTimeNewestFirst)
+        .sorting(gix::revision::walk::Sorting::ByCommitTime(
+            gix::traverse::commit::simple::CommitTimeOrder::NewestFirst,
+        ))
         .all()
         .context("failed to start commit walk")?;
 
@@ -331,7 +390,9 @@ pub(super) fn read_history(repo: &gix::Repository, branch: &str) -> Result<Vec<G
             .to_str()
             .map(str::to_owned)
             .unwrap_or_default();
-        let authored_at = format_iso_time(signature.time)?;
+        // `SignatureRef::time` is the raw `<unix-seconds> <offset>` string;
+        // parse it into a structured `Time` for ISO formatting.
+        let authored_at = format_iso_time(signature.time().unwrap_or_default())?;
         let parent_ids: Vec<String> = commit
             .parent_ids()
             .map(|id| id.to_hex().to_string())
@@ -831,9 +892,8 @@ fn diff_body_from_bounded(
 /// Resolve a single file path inside a commit's tree, returning the blob id
 /// (or `None` when the path does not exist in that tree).
 pub(crate) fn blob_id_in_tree(tree: &gix::Tree<'_>, path: &str) -> Result<Option<ObjectId>> {
-    let mut buf = Vec::new();
     let entry = tree
-        .lookup_entry_by_path(path, &mut buf)
+        .lookup_entry_by_path(path)
         .context("failed to look up path in Git tree")?;
     Ok(entry.map(|e| e.object_id()))
 }
@@ -876,7 +936,7 @@ pub(super) fn read_file_diff(
             // directories and links reported as single entries have no text
             // content: report an empty diff instead of a read error.
             let workdir = repo
-                .work_dir()
+                .workdir()
                 .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
             let abs = workdir.join(&path);
             let bytes_after = if abs.is_dir() {
@@ -984,25 +1044,27 @@ pub(super) fn read_commit_changes(
     let mut platform = parent_tree
         .changes()
         .context("failed to start tree diff platform")?;
-    platform.track_path();
-    // Disable rewrite/copy tracking so we only get plain add/delete/modify
+    // Track full paths so each change carries its repo-relative location, and
+    // disable rewrite/copy tracking so we only get plain add/delete/modify
     // events — rename tracking would otherwise need blob access for similarity.
-    platform.track_rewrites(None);
+    platform.options(|options| {
+        options.track_path();
+        options.track_rewrites(None);
+    });
     platform
         .for_each_to_obtain_tree(&commit_tree, |change| {
-            let path_str = change
-                .location
+            let location = match change {
+                gix::object::tree::diff::Change::Addition { location, .. }
+                | gix::object::tree::diff::Change::Deletion { location, .. }
+                | gix::object::tree::diff::Change::Modification { location, .. } => location,
+                gix::object::tree::diff::Change::Rewrite { source_location, .. } => source_location,
+            };
+            let path_str = location
                 .to_str()
                 .map(str::to_owned)
-                .unwrap_or_else(|_| {
-                    change
-                        .location
-                        .to_path_lossy()
-                        .to_string_lossy()
-                        .into_owned()
-                });
+                .unwrap_or_else(|_| location.to_str_lossy().into_owned());
             paths.push(path_str);
-            Ok::<_, ServiceError>(Action::Continue)
+            Ok::<_, ServiceError>(std::ops::ControlFlow::Continue(()))
         })
         .context("failed to walk tree diff")?;
 

@@ -98,7 +98,7 @@ describe('MockGitRepositoryStore', () => {
       snapshot.inspectedBranch!,
       'working-tree',
       targetId,
-      'working:staged:file-root-readme',
+      'staged:README.md',
     ));
     expect(stagedReadme).toMatchObject({
       status: 'modified',
@@ -113,7 +113,7 @@ describe('MockGitRepositoryStore', () => {
       snapshot.inspectedBranch!,
       'working-tree',
       targetId,
-      'working:staged:file-asset-overview',
+      'staged:assets/history-search.png',
     ));
     expect(renamed).toMatchObject({
       status: 'renamed',
@@ -127,7 +127,7 @@ describe('MockGitRepositoryStore', () => {
       snapshot.inspectedBranch!,
       'working-tree',
       targetId,
-      'working:conflicted:file-config-agents',
+      'conflicted:config/agents.json',
     ));
     expect(conflicted).toMatchObject({ status: 'conflicted', binary: false });
     expect(conflicted.hunks).not.toHaveLength(0);
@@ -137,7 +137,7 @@ describe('MockGitRepositoryStore', () => {
       snapshot.inspectedBranch!,
       'working-tree',
       targetId,
-      'working:untracked:file-root-archive',
+      'untracked:snapshot.bin',
     ));
     expect(binary).toMatchObject({ binary: true, additions: 0, deletions: 0, hunks: [] });
     expect(binary.message).toMatch(/二进制/);
@@ -159,7 +159,7 @@ describe('MockGitRepositoryStore', () => {
       snapshot.inspectedBranch!,
       'working-tree',
       targetId,
-      'working:staged:file-root-readme',
+      'staged:README.md',
     )).hunks[0].lines[0].text).not.toBe('outside mutation');
   });
 
@@ -210,7 +210,7 @@ describe('MockGitRepositoryStore', () => {
       changed.inspectedBranch!,
       'working-tree',
       String(before.generation),
-      'working:unstaged:file-root-package',
+      'unstaged:package.mock.json',
     )), 'VALIDATION_ERROR');
   });
 
