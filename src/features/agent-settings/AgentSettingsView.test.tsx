@@ -9,6 +9,7 @@ import type {
 import { projectAgentSettingsSnapshot } from '../../domain/agentSettings';
 import { createAgentSettingsFixture } from '../../mocks/fixtures/agentSettingsFixtures';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
+import { I18nProvider } from '../../i18n';
 import { AgentSettingsView, type AgentSettingsViewProps } from './AgentSettingsView';
 
 describe('AgentSettingsView', () => {
@@ -168,6 +169,21 @@ describe('AgentSettingsView', () => {
     expect(screen.getByRole('button', { name: '重试变更' })).toBeDisabled();
     expect(screen.getByText('delegation failed')).toBeInTheDocument();
     expect(screen.getByRole('status', { name: '模拟委派回执' })).toHaveTextContent('未发生');
+  });
+
+  it('renders the settings surface in en-US while preserving authored data', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <AgentSettingsView {...props()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'Agent and delegation settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Agents and delegation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh agent settings' })).toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Agent template settings form' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Test simulated delegation' })).toBeInTheDocument();
+    expect(screen.getByText('Research handoff', { selector: 'span' })).toBeInTheDocument();
   });
 });
 

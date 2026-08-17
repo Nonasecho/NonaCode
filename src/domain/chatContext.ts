@@ -256,18 +256,16 @@ export function chatContextStateFollows(
   return true;
 }
 
-export function chatContextStatusLabel(status: ChatContextStatus): string {
-  if (status === 'healthy') return '充足';
-  if (status === 'warning') return '接近上限';
-  if (status === 'critical') return '需要压缩';
-  if (status === 'compacting') return '正在压缩';
-  return '压缩失败';
+export function chatContextStatusKey(status: ChatContextStatus): string {
+  if (status === 'warning') return 'chat.context.status.nearLimit';
+  if (status === 'critical') return 'chat.context.status.compactionRequired';
+  return `chat.context.status.${status === 'healthy' ? 'healthy' : status}`;
 }
 
-export function chatContextInjectionStatusLabel(status: ChatContextInjectionStatus): string {
-  if (status === 'included') return '已注入';
-  if (status === 'deferred') return '已延后';
-  return '已排除';
+export function chatContextInjectionStatusKey(status: ChatContextInjectionStatus): string {
+  if (status === 'included') return 'chat.context.injection.included';
+  if (status === 'deferred') return 'chat.context.injection.deferred';
+  return 'chat.context.injection.excluded';
 }
 
 export function chatContextStateIsCompacting(state: ChatContextScopeState): boolean {

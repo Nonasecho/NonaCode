@@ -72,10 +72,7 @@ pub(super) struct WorkingTreeProjection {
     pub changes: Vec<GitChangeDto>,
 }
 
-pub(super) fn project_working_tree(
-    repo: &gix::Repository,
-    _inspected_branch: Option<&str>,
-) -> Result<WorkingTreeProjection> {
+pub(super) fn project_working_tree(repo: &gix::Repository) -> Result<WorkingTreeProjection> {
     let head_commit = repo
         .head_commit()
         .context("failed to resolve HEAD commit")?;
@@ -89,14 +86,8 @@ pub(super) fn project_working_tree(
         .ok_or_else(|| anyhow::anyhow!("repository has no current branch"))?;
 
     // Working-tree status. The platform reports index→worktree (unstaged),
-    // untracked and conflicted entries as one stream. It does NOT report
-    // HEAD→index (staged) changes; those require a separate tree-diff which is
-    // omitted here for now (see TODO below).
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
-    let _ = workdir; // kept for future staged-diff work; required to detect bare repos.
-
+    // untracked and conflicted entries as one stream; staged (HEAD→index)
+    // entries come from the separate tree↔index diff below.
     let status_iter = repo
         .status(gix::progress::Discard)
         .context("failed to prepare repository status")?
@@ -136,10 +127,13 @@ pub(super) fn project_working_tree(
     }
 
     // Per-change line counts (bounded). A count failure never fails the
-    // snapshot: oversized or unreadable entries simply report zero.
+    // snapshot: oversized or unreadable entries simply report zero. The index
+    // is opened once and shared across all per-change diffs.
     if let Ok(head_tree) = head_commit.tree() {
+        let index = repo.index().ok();
         for change in &mut changes {
-            let (additions, deletions) = change_line_counts(repo, &head_tree, change);
+            let (additions, deletions) =
+                change_line_counts(repo, &head_tree, index.as_ref(), change);
             change.additions = additions;
             change.deletions = deletions;
         }
@@ -153,40 +147,79 @@ pub(super) fn project_working_tree(
     })
 }
 
-/// Line counts for one working-tree change, computed only when both sides stay
-/// within the diff byte bound. Unreadable, oversized, conflicted, or
-/// directory-like entries report zero instead of failing the snapshot.
+/// Line counts for one working-tree change, using the same per-area diff
+/// bases as [`read_file_diff`]: staged compares HEAD→index, unstaged compares
+/// index→worktree, untracked compares empty→worktree. Unreadable, oversized,
+/// conflicted, or directory-like entries report zero instead of failing the
+/// snapshot.
 fn change_line_counts(
     repo: &gix::Repository,
     head_tree: &gix::Tree<'_>,
+    index: Option<&gix::worktree::Index>,
     change: &GitChangeDto,
 ) -> (i64, i64) {
-    if change.area == GitChangeAreaDto::Conflicted {
-        return (0, 0);
+    let sides = match change.area {
+        GitChangeAreaDto::Staged => {
+            let before = blob_id_in_tree(head_tree, &change.path)
+                .ok()
+                .and_then(|id| bounded_blob_bytes(repo, id).ok())
+                .flatten();
+            let after = index.and_then(|index| index_blob_bytes(repo, index, &change.path).1);
+            before.zip(after)
+        }
+        GitChangeAreaDto::Unstaged | GitChangeAreaDto::Untracked => {
+            let workdir = match repo.workdir() {
+                Some(dir) => dir,
+                None => return (0, 0),
+            };
+            let abs = workdir.join(&change.path);
+            // Untracked directories (and untracked links reported as single
+            // entries) have no text content; never treat them as a read error.
+            if abs.is_dir() {
+                return (0, 0);
+            }
+            let before = if change.area == GitChangeAreaDto::Untracked {
+                Some(Vec::new())
+            } else {
+                match index {
+                    Some(index) => index_blob_bytes(repo, index, &change.path).1,
+                    // Without an index the tracked baseline degrades to HEAD.
+                    None => blob_id_in_tree(head_tree, &change.path)
+                        .ok()
+                        .and_then(|id| bounded_blob_bytes(repo, id).ok())
+                        .flatten(),
+                }
+            };
+            let after = bounded_worktree_bytes(&abs).ok().flatten();
+            before.zip(after)
+        }
+        // Conflicted entries have no single meaningful pairwise count, and
+        // commit-area changes never appear in a working-tree snapshot.
+        GitChangeAreaDto::Conflicted | GitChangeAreaDto::Commit => None,
+    };
+    match sides {
+        Some((before, after)) => {
+            let (_, _, _, additions, deletions, _) = build_diff_body(&before, &after);
+            (additions, deletions)
+        }
+        None => (0, 0),
     }
-    let workdir = match repo.workdir() {
-        Some(dir) => dir,
-        None => return (0, 0),
-    };
-    let abs = workdir.join(&change.path);
-    // Untracked directories (and untracked links reported as single entries)
-    // have no text content; never treat them as a read error.
-    if abs.is_dir() {
-        return (0, 0);
+}
+
+/// Presence and bounded bytes of `path` in the worktree index. Absent entries
+/// report `(false, Some(empty))`; oversized blobs report `(true, None)`.
+fn index_blob_bytes(
+    repo: &gix::Repository,
+    index: &gix::worktree::Index,
+    path: &str,
+) -> (bool, Option<Vec<u8>>) {
+    match index.entry_by_path(path.into()) {
+        Some(entry) => (
+            true,
+            bounded_blob_bytes(repo, Some(entry.id)).ok().flatten(),
+        ),
+        None => (false, Some(Vec::new())),
     }
-    let before = match blob_id_in_tree(head_tree, &change.path) {
-        Ok(id) => match bounded_blob_bytes(repo, id) {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) | Err(_) => return (0, 0),
-        },
-        Err(_) => return (0, 0),
-    };
-    let after = match bounded_worktree_bytes(&abs) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) | Err(_) => return (0, 0),
-    };
-    let (_, _, _, additions, deletions, _) = build_diff_body(&before, &after);
-    (additions, deletions)
 }
 
 fn read_branches(repo: &gix::Repository) -> Result<Vec<GitBranchDto>> {
@@ -195,38 +228,71 @@ fn read_branches(repo: &gix::Repository) -> Result<Vec<GitBranchDto>> {
     let platform = repo
         .references()
         .context("failed to enumerate references")?;
-    let local_branches = platform
+    let local = platform
         .local_branches()
         .context("failed to start local-branch iteration")?;
-    for reference in local_branches {
+    for reference in local {
         let reference = match reference {
             Ok(r) => r,
             Err(err) => {
-                tracing::warn!(target: "scm", error = %err, "skipping unreadable reference");
+                tracing::warn!(target: "scm", error = %err, "skipping unreadable local branch");
                 continue;
             }
         };
         let name = reference.name();
-        let head_commit = reference.id().detach().to_hex().to_string();
-        let short = name
-            .shorten()
-            .to_str()
-            .map(str::to_owned)
-            .unwrap_or_default();
+        let short = branch_short_name(name);
         let is_current = head_name
             .as_ref()
             .map(|hn| hn.as_bstr() == name.as_bstr())
             .unwrap_or(false);
-        branches.push(GitBranchDto {
-            name: short,
-            current: is_current,
-            upstream: None,
-            ahead: 0,
-            behind: 0,
-            head_commit,
-        });
+        branches.push(branch_dto("local", short, is_current, &reference));
+    }
+    let remote = platform
+        .remote_branches()
+        .context("failed to start remote-branch iteration")?;
+    for reference in remote {
+        let reference = match reference {
+            Ok(r) => r,
+            Err(err) => {
+                tracing::warn!(target: "scm", error = %err, "skipping unreadable remote branch");
+                continue;
+            }
+        };
+        // `refs/remotes/origin/HEAD` is a symbolic ref with no direct object id;
+        // it is not a real branch and must not appear in the list (ideals mirror
+        // `git branch -r`, which omits it). `id()` panics on symbolic refs, so
+        // skip any entry that has no peeled object id.
+        if reference.try_id().is_none() {
+            continue;
+        }
+        let short = branch_short_name(reference.name());
+        branches.push(branch_dto("remote", short, false, &reference));
     }
     Ok(branches)
+}
+
+fn branch_short_name(name: &gix::refs::FullNameRef) -> String {
+    name.shorten()
+        .to_str()
+        .map(str::to_owned)
+        .unwrap_or_default()
+}
+
+fn branch_dto(
+    kind: &str,
+    name: String,
+    current: bool,
+    reference: &gix::Reference<'_>,
+) -> GitBranchDto {
+    GitBranchDto {
+        name,
+        kind: kind.to_owned(),
+        current,
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        head_commit: reference.id().detach().to_hex().to_string(),
+    }
 }
 
 /// Read the staged (HEAD → index) change set, mirroring `git diff --cached`.
@@ -258,7 +324,10 @@ fn read_staged_changes(
                 gix::diff::index::ChangeRef::Addition { .. } => GitChangeStatusDto::Added,
                 gix::diff::index::ChangeRef::Deletion { .. } => GitChangeStatusDto::Deleted,
                 gix::diff::index::ChangeRef::Modification { .. } => GitChangeStatusDto::Modified,
-                gix::diff::index::ChangeRef::Rewrite { .. } => GitChangeStatusDto::Renamed,
+                // Rename tracking is disabled; if a rewrite ever surfaces,
+                // report it as a modification — a `Renamed` without an
+                // `old_path` would fail the frontend contract validator.
+                gix::diff::index::ChangeRef::Rewrite { .. } => GitChangeStatusDto::Modified,
             };
             changes.push(GitChangeDto {
                 id: format!("staged:{path}"),
@@ -308,7 +377,10 @@ fn map_status_item(item: &index_worktree::Item) -> Option<GitChangeDto> {
             (GitChangeAreaDto::Untracked, GitChangeStatusDto::Untracked)
         }
         index_worktree::iter::Summary::Renamed | index_worktree::iter::Summary::Copied => {
-            (GitChangeAreaDto::Unstaged, GitChangeStatusDto::Renamed)
+            // Rename tracking is off by default; if a rename/copy summary
+            // ever surfaces, report a modification — a `Renamed` without an
+            // `old_path` would fail the frontend contract validator.
+            (GitChangeAreaDto::Unstaged, GitChangeStatusDto::Modified)
         }
         index_worktree::iter::Summary::Conflict => {
             (GitChangeAreaDto::Conflicted, GitChangeStatusDto::Conflicted)
@@ -717,12 +789,6 @@ fn count_hunk_lines(hunks: &[GitDiffHunkDto]) -> (i64, i64) {
     (additions, deletions)
 }
 
-/// `true` when the byte slice contains a NUL byte, matching Git's binary
-/// detection heuristic.
-fn is_binary(bytes: &[u8]) -> bool {
-    bytes.contains(&0u8)
-}
-
 /// Classify a byte buffer's diffability. Returns `(binary, truncated)` flags.
 fn classify(bytes_before: &[u8], bytes_after: &[u8]) -> (bool, bool) {
     let max_bytes = bytes_before.len().max(bytes_after.len());
@@ -736,7 +802,10 @@ fn classify(bytes_before: &[u8], bytes_after: &[u8]) -> (bool, bool) {
     {
         return (false, true);
     }
-    (is_binary(bytes_before) || is_binary(bytes_after), false)
+    (
+        is_binary_bytes(bytes_before) || is_binary_bytes(bytes_after),
+        false,
+    )
 }
 
 /// Render a `GitFileDiffDto` body (binary/truncated/text + counts/hunks) from
@@ -899,17 +968,19 @@ pub(crate) fn blob_id_in_tree(tree: &gix::Tree<'_>, path: &str) -> Result<Option
 }
 
 /// Generate a single-file diff for a review request (working-tree or commit
-/// target). See the module-level spec: working-tree diffs HEAD↔worktree,
-/// commit-mode diffs `<parent>↔<commit>`.
+/// target). Working-tree diffs use per-area bases matching `git diff`:
+/// staged compares HEAD→index (`git diff --cached`), unstaged compares
+/// index→worktree, untracked compares empty→worktree. Commit-mode diffs
+/// `<parent>↔<commit>`.
 pub(super) fn read_file_diff(
     repo: &gix::Repository,
-    _workspace_path: &Path,
     workspace_generation: i64,
     input: &super::GitDiffRequest,
 ) -> Result<GitFileDiffDto> {
     let path = path_from_change_id(&input.change_id)
         .ok_or_else(|| anyhow::anyhow!("Git change id is missing a path: {}", input.change_id))?
         .to_owned();
+    let area = area_from_change_id(&input.change_id);
 
     let (bytes_before, bytes_after, before_present, after_present) = match input.target_kind {
         GitReviewTargetKindDto::WorkingTree => {
@@ -924,30 +995,51 @@ pub(super) fn read_file_diff(
                 )
                 .into());
             }
-            // before: HEAD version of the file (empty when untracked).
             let head_commit = repo
                 .head_commit()
                 .context("failed to resolve HEAD commit for diff")?;
             let head_tree = head_commit.tree().context("failed to read HEAD tree")?;
-            let before_id = blob_id_in_tree(&head_tree, &path)?;
-            let before_present = before_id.is_some();
-            let bytes_before = bounded_blob_bytes(repo, before_id)?;
-            // after: worktree file contents (empty when deleted). Untracked
-            // directories and links reported as single entries have no text
-            // content: report an empty diff instead of a read error.
-            let workdir = repo
-                .workdir()
-                .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
-            let abs = workdir.join(&path);
-            let bytes_after = if abs.is_dir() {
-                Some(Vec::new())
+
+            if area == GitChangeAreaDto::Staged {
+                // Staged: HEAD → index (`git diff --cached`).
+                let before_id = blob_id_in_tree(&head_tree, &path)?;
+                let before_present = before_id.is_some();
+                let bytes_before = bounded_blob_bytes(repo, before_id)?;
+                let index = repo.index().context("failed to open worktree index")?;
+                let (after_present, bytes_after) = index_blob_bytes(repo, &index, &path);
+                (bytes_before, bytes_after, before_present, after_present)
             } else {
-                bounded_worktree_bytes(&abs)?
-            };
-            // A working-tree entry is present unless the worktree bytes read
-            // failed (which yields None only for oversized files).
-            let after_present = !abs.is_dir() && bytes_after.is_some();
-            (bytes_before, bytes_after, before_present, after_present)
+                // Unstaged / untracked / conflicted: tracked baseline →
+                // worktree (`git diff`). Untracked files have an empty
+                // baseline; unstaged entries compare against the index so
+                // staged edits do not leak into the unstaged diff.
+                let (before_present, bytes_before) = if area == GitChangeAreaDto::Untracked {
+                    (false, Some(Vec::new()))
+                } else {
+                    match repo.index() {
+                        Ok(index) => index_blob_bytes(repo, &index, &path),
+                        // Without a readable index the baseline degrades to HEAD.
+                        Err(_) => {
+                            let before_id = blob_id_in_tree(&head_tree, &path)?;
+                            (before_id.is_some(), bounded_blob_bytes(repo, before_id)?)
+                        }
+                    }
+                };
+                // Untracked directories and links reported as single entries
+                // have no text content: report an empty diff instead of a
+                // read error.
+                let workdir = repo
+                    .workdir()
+                    .ok_or_else(|| anyhow::anyhow!("repository has no work tree (bare repo)"))?;
+                let abs = workdir.join(&path);
+                let (after_present, bytes_after) = if abs.is_dir() {
+                    (false, Some(Vec::new()))
+                } else {
+                    let bytes = bounded_worktree_bytes(&abs)?;
+                    (abs.exists(), bytes)
+                };
+                (bytes_before, bytes_after, before_present, after_present)
+            }
         }
         GitReviewTargetKindDto::Commit => {
             // Commit mode: target_id is the commit hash.
@@ -981,16 +1073,12 @@ pub(super) fn read_file_diff(
     let (binary, truncated, message, additions, deletions, hunks) =
         diff_body_from_bounded(bytes_before, bytes_after);
 
-    let status = match area_from_change_id(&input.change_id) {
+    let status = match area {
         GitChangeAreaDto::Untracked => GitChangeStatusDto::Untracked,
-        GitChangeAreaDto::Commit => match (before_present, after_present) {
+        GitChangeAreaDto::Conflicted => GitChangeStatusDto::Conflicted,
+        _ => match (before_present, after_present) {
             (false, true) => GitChangeStatusDto::Added,
             (true, false) => GitChangeStatusDto::Deleted,
-            _ => GitChangeStatusDto::Modified,
-        },
-        _ => match (before_present, after_present) {
-            (false, _) => GitChangeStatusDto::Added,
-            (_, false) => GitChangeStatusDto::Deleted,
             _ => GitChangeStatusDto::Modified,
         },
     };
@@ -1002,7 +1090,7 @@ pub(super) fn read_file_diff(
         target_id: input.target_id.clone(),
         change_id: input.change_id.clone(),
         status,
-        area: area_from_change_id(&input.change_id),
+        area,
         old_path: None,
         path,
         binary,

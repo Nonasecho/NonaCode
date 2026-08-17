@@ -281,7 +281,7 @@ describe('AppShell', () => {
     runtime.injectError('memory.accept', new Error('memory accept failed'));
     fireEvent.click(within(memoryView).getByRole('button', { name: '接受' }));
     const mutationAlert = await within(memoryView).findByRole('alert');
-    expect(mutationAlert).toHaveTextContent('memory accept failed');
+    expect(mutationAlert).toHaveTextContent('无法接受 Memory，请重试。');
     expect(accept).toHaveBeenCalledOnce();
     runtime.clearError('memory.accept');
     fireEvent.click(within(mutationAlert).getByRole('button', { name: '重试接受' }));
@@ -487,7 +487,7 @@ describe('AppShell', () => {
     const initialStageReads = loadWorkflow.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
     const authoring = screen.getByRole('form', { name: '创建 Skill 表单' });
-    fireEvent.change(within(authoring).getByLabelText('Canonical ID'), {
+    fireEvent.change(within(authoring).getByLabelText('规范 ID'), {
       target: { value: 'review-guide' },
     });
     fireEvent.change(within(authoring).getByLabelText('名称'), {
@@ -595,8 +595,8 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '删除 Skill' }));
     await waitFor(() => expect(deleteSkill).toHaveBeenCalledTimes(1));
-    const boundError = await screen.findByText(/Skill is bound to Stage records/);
-    expect(boundError).toHaveTextContent('/mock/workspace / design (Design)');
+    const boundError = await screen.findByText(/无法删除 Skill，请重试。/);
+    expect(boundError).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看 Release Notes' })).toBeInTheDocument();
 
     fireEvent.click(within(binding).getByRole('checkbox', { name: /Design/ }));
@@ -825,7 +825,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(diagnose).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(diagnoseButton).toBeEnabled());
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Tools' }));
+    fireEvent.click(screen.getByRole('tab', { name: '工具' }));
     const loadToolsButton = screen.getByRole('button', { name: '加载 Tools' });
     fireEvent.click(loadToolsButton);
     await waitFor(() => expect(listTools).toHaveBeenCalledTimes(1));
@@ -1874,7 +1874,7 @@ describe('AppShell', () => {
       .toHaveAttribute('aria-selected', 'true'));
     expect(within(systemToolsView).queryByRole('button', { name: '重试系统工具变更' }))
       .not.toBeInTheDocument();
-    expect(await within(systemToolsView).findByText('工具 revision 1')).toBeInTheDocument();
+    expect(await within(systemToolsView).findByText('工具修订 1')).toBeInTheDocument();
 
     const lateTools = createSystemToolSettingsFixture();
     lateTools.revision = 41;
@@ -1884,8 +1884,8 @@ describe('AppShell', () => {
       await Promise.allSettled([oldTools, oldHooks]);
       await Promise.resolve();
     });
-    expect(within(systemToolsView).getByText('工具 revision 1')).toBeInTheDocument();
-    expect(within(systemToolsView).getByText('Hooks revision 1')).toBeInTheDocument();
+    expect(within(systemToolsView).getByText('工具修订 1')).toBeInTheDocument();
+    expect(within(systemToolsView).getByText('Hooks 修订 1')).toBeInTheDocument();
     expect(within(systemToolsView).queryByText(/无法读取/)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('late old Hook failure');
   });
@@ -2321,7 +2321,7 @@ describe('AppShell', () => {
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
     fireEvent.click(screen.getByRole('tab', { name: 'Stage 与工作流' }));
     const stageSettings = await screen.findByRole('region', { name: 'Stage 与工作流设置' });
-    expect(await within(stageSettings).findByRole('alert')).toHaveTextContent('stage workflow unavailable');
+    expect(await within(stageSettings).findByRole('alert')).toHaveTextContent('无法读取 Stage 与工作流设置');
     expect(screen.getByLabelText('关闭通知')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
@@ -2376,7 +2376,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(label).toBeEnabled());
     fireEvent.change(label, { target: { value: 'Architecture design' } });
     fireEvent.submit(form);
-    expect((await within(stageSettings).findAllByText(/stage authored update failed/)).length).toBeGreaterThan(0);
+    expect((await within(stageSettings).findAllByText(/无法保存 Stage 与工作流设置/)).length).toBeGreaterThan(0);
     expect(label).toHaveValue('Architecture design');
     expect(within(stageSettings).queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
 
@@ -2408,7 +2408,7 @@ describe('AppShell', () => {
     fireEvent.click(within(stageSettings).getByRole('button', { name: '恢复默认' }));
     fireEvent.click(within(stageSettings).getByRole('button', { name: '确认恢复默认' }));
     expect(await within(stageSettings).findByRole('button', { name: '重试变更' })).toBeInTheDocument();
-    expect(within(stageSettings).getByRole('alert')).toHaveTextContent('stage restore failed');
+    expect(within(stageSettings).getByRole('alert')).toHaveTextContent('无法保存 Stage 与工作流设置');
 
     fireEvent.click(within(stageSettings).getByRole('button', { name: '重试变更' }));
     await waitFor(() => expect(services.stageWorkflow.restoreDefaults).toHaveBeenCalledTimes(2));
@@ -2503,7 +2503,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(selectResearch).toBeEnabled());
     fireEvent.click(selectResearch);
     expect(await within(stageSettings).findByText(/首选 Model gemini-pro 当前不可用/)).toBeInTheDocument();
-    expect(within(stageSettings).getByText(/revision 1/)).toBeInTheDocument();
+    expect(within(stageSettings).getByText(/修订 1/)).toBeInTheDocument();
 
     providers = await services.providerModelSettings.mutateSettings({
       action: 'update-provider',
@@ -2518,7 +2518,7 @@ describe('AppShell', () => {
       within(stageSettings).queryByText(/首选 Model gemini-pro 当前不可用/),
     ).not.toBeInTheDocument());
     expect(within(stageSettings).getByLabelText('首选 Model')).toHaveValue('gemini-pro');
-    expect(within(stageSettings).getByText(/revision 1/)).toBeInTheDocument();
+    expect(within(stageSettings).getByText(/修订 1/)).toBeInTheDocument();
   });
 
   it('drops late Stage success and failure after tab and navigation replacement', async () => {
@@ -2634,7 +2634,7 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('tab', { name: '执行与协作' }));
     const executionSettings = await screen.findByRole('region', { name: '执行与协作设置' });
     expect(await within(executionSettings).findByRole('alert')).toHaveTextContent(
-      'execution policy unavailable',
+      '无法读取执行策略，请重试。',
     );
     expect(loadMessages).toHaveBeenCalledTimes(1);
     expect(loadTodos).toHaveBeenCalledTimes(1);
@@ -2704,7 +2704,7 @@ describe('AppShell', () => {
     const paths = within(policyForm).getByLabelText('允许输出路径（每行一个）');
     fireEvent.change(paths, { target: { value: 'src/**' } });
     fireEvent.submit(policyForm);
-    expect((await within(executionSettings).findAllByText(/authored policy update failed/)).length)
+    expect((await within(executionSettings).findAllByText(/无法保存执行策略，请重试。/)).length)
       .toBeGreaterThan(0);
     expect(paths).toHaveValue('src/**');
     expect(within(executionSettings).queryByRole('button', { name: '重试恢复' }))
@@ -2730,7 +2730,7 @@ describe('AppShell', () => {
     const messageBody = within(messageForm).getByLabelText('消息内容');
     fireEvent.change(messageBody, { target: { value: 'AppShell simulated handoff.' } });
     fireEvent.submit(messageForm);
-    expect((await within(executionSettings).findAllByText(/message send failed/)).length)
+    expect((await within(executionSettings).findAllByText(/无法发送模拟消息，请重试。/)).length)
       .toBeGreaterThan(0);
     expect(messageBody).toHaveValue('AppShell simulated handoff.');
     expect(within(executionSettings).queryByRole('button', { name: /重试/ })).not.toBeInTheDocument();
@@ -2746,7 +2746,7 @@ describe('AppShell', () => {
     fireEvent.change(todoTitle, { target: { value: 'AppShell coordination Todo' } });
     fireEvent.change(todoDescription, { target: { value: 'Verify retry ownership.' } });
     fireEvent.submit(todoForm);
-    expect((await within(executionSettings).findAllByText(/authored Todo create failed/)).length)
+    expect((await within(executionSettings).findAllByText(/无法更新 Todo，请重试。/)).length)
       .toBeGreaterThan(0);
     expect(todoTitle).toHaveValue('AppShell coordination Todo');
     expect(within(executionSettings).queryByRole('button', { name: '重试变更' }))
@@ -3255,7 +3255,7 @@ describe('AppShell', () => {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
     }));
     const detail = await screen.findByRole('region', { name: '任务流水线详情' });
-    expect(await within(detail).findByRole('alert')).toHaveTextContent('Injected Pipeline detail failure');
+    expect(await within(detail).findByRole('alert')).toHaveTextContent('无法读取 Pipeline 详情');
     fireEvent.click(within(detail).getByRole('button', { name: '重试任务详情' }));
 
     await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
@@ -3280,7 +3280,7 @@ describe('AppShell', () => {
     const detail = await screen.findByRole('region', { name: '任务流水线详情' });
     await waitFor(() => expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument());
     const lifecycle = within(detail).getByRole('region', { name: 'Pipeline 生命周期' });
-    expect(await within(lifecycle).findByRole('alert')).toHaveTextContent('Injected lifecycle read failure');
+    expect(await within(lifecycle).findByRole('alert')).toHaveTextContent('无法读取 Pipeline 生命周期');
     expect(within(detail).getByRole('list', { name: '阶段时间线' })).toBeInTheDocument();
 
     fireEvent.click(within(lifecycle).getByRole('button', { name: '重试生命周期' }));
@@ -3384,7 +3384,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(lifecycle).toHaveTextContent('等待审查'));
     fireEvent.click(within(lifecycle).getByRole('button', { name: '通过审查并完成' }));
 
-    expect(await within(lifecycle).findByRole('alert')).toHaveTextContent('Injected lifecycle mutation failure');
+    expect(await within(lifecycle).findByRole('alert')).toHaveTextContent('无法更新 Pipeline 生命周期');
     expect(lifecycle).toHaveTextContent('等待审查');
     fireEvent.click(within(lifecycle).getByRole('button', { name: '重试上次生命周期操作' }));
     await waitFor(() => expect(lifecycle).toHaveTextContent('等待 Apply'));
@@ -3489,8 +3489,8 @@ describe('AppShell', () => {
     const completed = await startResponse.mock.results[0].value;
     expect(completed.message.content).toContain('typed Mock streaming');
     await waitFor(() => {
-      expect(screen.getByText('响应完成')).toBeInTheDocument();
-      expect(screen.getByLabelText('响应用量')).toHaveTextContent('96 输入 · 18 输出 · 114 tokens · 230 ms');
+      expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
+      expect(screen.getAllByLabelText('响应用量')[0]).toHaveTextContent('96 输入 · 18 输出 · 共 114 Token · 230 ms');
       expect(textarea).toBeEnabled();
     }, { timeout: 3_000 });
     await waitFor(() => {
@@ -3523,7 +3523,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(compact).toHaveBeenCalledTimes(1), { timeout: 3_000 });
     await waitFor(() => expect(claimNext).toHaveBeenCalled(), { timeout: 3_000 });
     expect(compact.mock.invocationCallOrder[0]).toBeLessThan(claimNext.mock.invocationCallOrder[0]);
-    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Context checkpoint Generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
 
     const transcript = await services.chatTranscript.listMessages(chatTranscriptInput(
       '/mock/workspace',
@@ -3567,7 +3567,7 @@ describe('AppShell', () => {
       { name: '立即压缩 context' },
     ));
 
-    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Context checkpoint Generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
     expect(compact).toHaveBeenCalledWith(
       expect.objectContaining({ trigger: 'manual' }),
       expect.any(Function),
@@ -3591,10 +3591,10 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
     await compact.mock.results[0].value;
-    expect(screen.queryByLabelText('Context checkpoint generation 2')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Context checkpoint Generation 2')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
-    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Context checkpoint Generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
   });
 
   it('blocks queue drain on compaction failure and resumes exactly once after retry', async () => {
@@ -3645,12 +3645,12 @@ describe('AppShell', () => {
       { name: 'Context budget 详情' },
       { timeout: 3_000 },
     );
-    expect(within(dialog).getByText('Injected context compaction failure')).toHaveAttribute('role', 'alert');
+    expect(within(dialog).getByText('Context 压缩失败')).toHaveAttribute('role', 'alert');
     runtime.clearError('chatContext.compact');
     fireEvent.click(within(dialog).getByRole('button', { name: '重试 context 压缩' }));
     await waitFor(() => expect(compact).toHaveBeenCalledTimes(2), { timeout: 3_000 });
     await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2), { timeout: 3_000 });
-    expect(await screen.findByLabelText('Context checkpoint generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Context checkpoint Generation 2', {}, { timeout: 3_000 })).toBeInTheDocument();
     await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(2), { timeout: 5_000 });
     await startResponse.mock.results[1].value;
   }, 15_000);
@@ -3711,7 +3711,7 @@ describe('AppShell', () => {
     await waitFor(() => {
       expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
       expect(screen.getByText(/0 blocking issues/)).toBeInTheDocument();
-      expect(screen.getByText('响应完成')).toBeInTheDocument();
+      expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
     }, { timeout: 3_000 });
   });
 
@@ -3847,7 +3847,7 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
     expect(await screen.findByText('当前响应由 typed Mock streaming 事件逐段生成。')).toBeInTheDocument();
-    expect(await screen.findByText('响应完成')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0));
   });
 
   it('rehydrates a pending tool approval after a conversation switch and follows it to completion', async () => {
@@ -3871,7 +3871,7 @@ describe('AppShell', () => {
     fireEvent.click(approve);
     await waitFor(() => {
       expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
-      expect(screen.getByText('响应完成')).toBeInTheDocument();
+      expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
     }, { timeout: 3_000 });
   }, 8_000);
 
@@ -4083,8 +4083,8 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '保存文件' }));
     await waitFor(() => expect(screen.getByText('已保存')).toBeInTheDocument());
-    expect(screen.getByText('revision 3')).toBeInTheDocument();
-    expect(screen.getByText(workspaceDocumentUtf8Size('# Unsaved stable draft') + ' bytes')).toBeInTheDocument();
+    expect(screen.getByText('修订 3')).toBeInTheDocument();
+    expect(screen.getByText(workspaceDocumentUtf8Size('# Unsaved stable draft') + ' 字节')).toBeInTheDocument();
   });
 
   it('initializes created files empty and removes deleted stable-node drafts', async () => {
@@ -4134,7 +4134,7 @@ describe('AppShell', () => {
     fireEvent.change(editor, { target: { value: 'preserved failed draft' } });
     fireEvent.click(screen.getByRole('button', { name: '保存文件' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('save unavailable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法保存文档');
     expect(screen.getByRole('textbox', { name: '编辑 notes.txt' })).toHaveValue('preserved failed draft');
     await waitFor(() => expect(screen.getByRole('button', { name: '保存文件' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '保存文件' }));
@@ -4319,6 +4319,31 @@ describe('AppShell', () => {
     await waitFor(() => expect(screen.getByLabelText('检查分支')).toHaveValue('main'));
     expect(await screen.findByText(/分支选择仅切换审查上下文/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('审查进度')).toHaveTextContent('已查看 0 /'));
+  });
+
+  it('enriches history commits from the review and survives a light history refresh', async () => {
+    // Backend parity: history commits arrive WITHOUT change lists; the
+    // selected commit's files come from the review projection, and a refresh
+    // (which reloads the light history) must not clobber them.
+    renderAppShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
+    await screen.findByLabelText('检查分支');
+    fireEvent.click(await screen.findByRole('tab', { name: /^历史/ }));
+
+    await screen.findAllByRole('button', { name: /查看提交/ });
+    expect((await screen.findAllByRole('button', { name: /查看 提交/ })).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(screen.queryByText('此提交没有修改文件')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('没有可显示的文件差异')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新 Git 状态' }));
+    await screen.findByText('已刷新');
+    expect(screen.queryByText('此提交没有修改文件')).not.toBeInTheDocument();
+    expect(screen.queryByText('没有可显示的文件差异')).not.toBeInTheDocument();
+    expect((await screen.findAllByRole('button', { name: /查看 提交/ })).length).toBeGreaterThan(0);
   });
 
   it('keeps the newest selected Git change when an older diff resolves late', async () => {

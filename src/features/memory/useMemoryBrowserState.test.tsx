@@ -82,7 +82,7 @@ describe('useMemoryBrowserState', () => {
     await screen.findByTestId('detail-slug');
     runtime.injectError('memory.browse', new Error('browse failed'));
     fireEvent.click(screen.getByTestId('refresh'));
-    expect(await screen.findByTestId('browse-error')).toHaveTextContent('browse failed');
+    expect(await screen.findByTestId('browse-error')).toHaveTextContent('Memory 列表暂时无法读取，请重试。');
     expect(screen.getByTestId('retained')).toHaveTextContent('true');
     expect(screen.getByTestId('page-total')).toHaveTextContent('9');
     runtime.clearError('memory.browse');
@@ -98,7 +98,7 @@ describe('useMemoryBrowserState', () => {
     await screen.findByTestId('detail-slug');
     runtime.injectError('memory.read', new Error('detail failed'));
     fireEvent.click(screen.getByTestId('select-content-truth-source'));
-    expect(await screen.findByTestId('detail-error')).toHaveTextContent('detail failed');
+    expect(await screen.findByTestId('detail-error')).toHaveTextContent('Memory 详情暂时无法读取，请重试。');
     expect(screen.getByTestId('page-total')).toHaveTextContent('9');
     expect(screen.getByTestId('selected-id')).toHaveTextContent('memory:content-truth-source');
     runtime.clearError('memory.read');
@@ -255,7 +255,7 @@ describe('useMemoryBrowserState', () => {
 
     fireEvent.click(screen.getByTestId('create-memory'));
     await waitFor(() => expect(screen.getByTestId('mutation-success')).toHaveTextContent('已创建'));
-    expect(await screen.findByTestId('browse-error')).toHaveTextContent('reconciliation browse failed');
+    expect(await screen.findByTestId('browse-error')).toHaveTextContent('Memory 列表暂时无法读取，请重试。');
     expect(screen.queryByTestId('mutation-error')).not.toBeInTheDocument();
     expect(screen.getByTestId('mutation-retry')).toHaveTextContent('false');
     expect(screen.getByTestId('browse-retry')).toHaveTextContent('true');
@@ -287,7 +287,7 @@ describe('useMemoryBrowserState', () => {
 
     runtime.injectError('memory.accept', new AppError('NETWORK_ERROR', 'temporary accept failure'));
     fireEvent.click(screen.getByTestId('accept-selected'));
-    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('temporary accept failure');
+    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('无法接受 Memory，请重试。');
     expect(screen.getByTestId('mutation-retry')).toHaveTextContent('true');
     expect(screen.getByTestId('detail-review')).toHaveTextContent('unreviewed');
     const firstInput = acceptSpy.mock.calls[0]?.[0];
@@ -330,7 +330,7 @@ describe('useMemoryBrowserState', () => {
 
     runtime.injectError('memory.delete', new AppError('NETWORK_ERROR', 'temporary delete failure'));
     fireEvent.click(screen.getByTestId('delete-selected'));
-    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('temporary delete failure');
+    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('无法删除 Memory，请重试。');
     expect(screen.getByTestId('mutation-retry')).toHaveTextContent('true');
     const firstInput = deleteSpy.mock.calls[0]?.[0];
 
@@ -375,7 +375,7 @@ describe('useMemoryBrowserState', () => {
     await waitFor(() => expect(screen.getByTestId('page-total')).toHaveTextContent('10'));
     await act(async () => resolveConfirm?.(true));
 
-    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('状态已变化');
+    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('无法删除 Memory，请重试。');
     expect(remove).not.toHaveBeenCalled();
     expect(screen.getByTestId('mutation-retry')).toHaveTextContent('false');
   });
@@ -399,7 +399,7 @@ describe('useMemoryBrowserState', () => {
 
     runtime.injectError('memory.accept', new AppError('NOT_FOUND', 'accept target disappeared'));
     fireEvent.click(screen.getByTestId('accept-selected'));
-    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('accept target disappeared');
+    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('无法接受 Memory，请重试。');
     expect(screen.getByTestId('mutation-retry')).toHaveTextContent('false');
     expect(screen.getByTestId('mutation-action')).toHaveTextContent('accept');
     fireEvent.click(screen.getByTestId('clear-mutation'));

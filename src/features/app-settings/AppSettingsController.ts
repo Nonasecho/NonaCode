@@ -56,7 +56,7 @@ export class AppSettingsController {
       if (epoch !== this.settingsMutationEpoch) return null;
       validateSettingsSnapshot(snapshot);
       if (snapshot.revision !== input.expectedRevision + 1) {
-        throw new AppError('IPC_ERROR', '应用设置结果版本无效');
+        throw new AppError('IPC_ERROR', 'appSettings.error.revision');
       }
       return cloneAppSettingsSnapshot(snapshot);
     } catch (cause) {
@@ -103,7 +103,7 @@ export class AppSettingsController {
       if (epoch !== currentEpoch) return null;
       validateUpdateSnapshot(snapshot);
       if (snapshot.revision !== input.expectedRevision + 1) {
-        throw new AppError('IPC_ERROR', '应用更新结果版本无效');
+        throw new AppError('IPC_ERROR', 'appSettings.error.updateRevision');
       }
       return cloneAppUpdateSnapshot(snapshot);
     } catch (cause) {
@@ -116,10 +116,10 @@ export class AppSettingsController {
 
 function validateSettingsSnapshot(snapshot: AppSettingsSnapshot): void {
   const error = appSettingsSnapshotValidationError(snapshot);
-  if (error) throw new AppError('IPC_ERROR', error);
+  if (error) throw new AppError('IPC_ERROR', 'appSettings.error.settingsLoad');
 }
 
 function validateUpdateSnapshot(snapshot: AppUpdateSnapshot): void {
   const error = appUpdateSnapshotValidationError(snapshot);
-  if (error) throw new AppError('IPC_ERROR', error);
+  if (error) throw new AppError('IPC_ERROR', 'appSettings.error.updateLoad');
 }

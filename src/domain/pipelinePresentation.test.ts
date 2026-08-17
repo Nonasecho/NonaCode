@@ -8,10 +8,10 @@ import {
 
 describe('Pipeline lifecycle presentation', () => {
   it('presents lifecycle phases, actions, apply Stage, and adapter capability', () => {
-    expect(pipelineLifecyclePhasePresentation('rejected')).toMatchObject({ label: '审查已打回', tone: 'rose' });
-    expect(pipelineLifecycleActionPresentation('complete-stage', 'reviewing').label).toBe('通过审查并完成');
-    expect(pipelineLifecycleActionPresentation('complete-stage', 'executing').label).toBe('完成当前阶段');
-    expect(pipelineStagePresentation('apply').label).toBe('应用结果');
+    expect(pipelineLifecyclePhasePresentation('rejected')).toMatchObject({ labelKey: 'pipeline.phase.rejected', tone: 'rose' });
+    expect(pipelineLifecycleActionPresentation('complete-stage', 'reviewing').labelKey).toBe('pipeline.action.completeReview');
+    expect(pipelineLifecycleActionPresentation('complete-stage', 'executing').labelKey).toBe('pipeline.action.completeStage');
+    expect(pipelineStagePresentation('apply').labelKey).toBe('pipeline.stage.apply');
     expect(pipelineLifecycleCapabilityPresentation({
       source: 'mock-scenario',
       execution: 'simulated',

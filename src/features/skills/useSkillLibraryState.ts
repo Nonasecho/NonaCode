@@ -31,7 +31,6 @@ import {
   mergeSkillLibraryCreateResult,
   mergeSkillLibraryDeleteResult,
   mergeSkillLibraryValidationResult,
-  skillPackageArtifactPresentation,
 } from '../../domain/skillAuthoring';
 import {
   createEmptySkillLibraryPreviewState,
@@ -45,6 +44,7 @@ import {
   type SkillLibraryTargetOperationState,
 } from '../../shared/skillLibraryState';
 import { SkillLibraryController } from './SkillLibraryController';
+import { useI18n } from '../../i18n';
 
 export type {
   SkillLibraryPreviewState,
@@ -59,6 +59,7 @@ export function useSkillLibraryState(
   externalRefreshVersion = 0,
   confirmPort?: ConfirmPort,
 ): SkillLibraryState {
+  const { t } = useI18n();
   const controller = useMemo(() => new SkillLibraryController(service), [service]);
   const capabilities = useMemo(() => service.getCapabilities(), [service]);
   const surfaces = useMemo(() => skillLibrarySurfaceCapabilities(capabilities), [capabilities]);
@@ -179,11 +180,11 @@ export function useSkillLibraryState(
         || !activeRef.current) return false;
       applySnapshot(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (loadTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current) {
-        setLoadError(String(cause));
+        setLoadError(t('skills.error.load'));
         setShowingRetainedData(snapshotRef.current !== null);
       }
       return false;
@@ -193,7 +194,7 @@ export function useSkillLibraryState(
         setLoading(false);
       }
     }
-  }, [applySnapshot, controller]);
+  }, [applySnapshot, controller, t]);
 
   const setEnablement = useCallback(async (
     skillId: string,
@@ -227,15 +228,15 @@ export function useSkillLibraryState(
       if (!latest) return false;
       applySnapshot(mergeSkillLibraryEnablementResult(latest, result));
       updateTargetOperation(skillId, null);
-      setSuccessMessage(action === 'enable' ? 'Skill 已启用。' : 'Skill 已停用。');
+      setSuccessMessage(t(action === 'enable' ? 'skills.feedback.enabled' : 'skills.feedback.disabled'));
       return true;
-    } catch (cause) {
+    } catch {
       if (targetTokensRef.current.get(skillId) === token
         && serviceEpochRef.current === serviceEpoch) {
         retryActionsRef.current.set(skillId, action);
         updateTargetOperation(
           skillId,
-          createSkillLibraryTargetOperationState(null, action, String(cause), true),
+          createSkillLibraryTargetOperationState(null, action, t('skills.error.enablement'), true),
         );
       }
       return false;
@@ -251,7 +252,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [applySnapshot, controller, updateTargetOperation]);
+  }, [applySnapshot, controller, t, updateTargetOperation]);
 
   const retryEnablement = useCallback((skillId: string): Promise<boolean> => {
     const action = retryActionsRef.current.get(skillId);
@@ -277,8 +278,8 @@ export function useSkillLibraryState(
         tags: [...draft.tags],
         expectedCatalogRevision: current.catalogRevision,
       });
-    } catch (cause) {
-      setCreateError(String(cause));
+    } catch {
+      setCreateError(t('skills.error.create'));
       setCreateRetryAvailable(false);
       return false;
     }
@@ -306,13 +307,13 @@ export function useSkillLibraryState(
       applySnapshot(next, result.skill.id);
       previewDataRef.current = result.preview;
       setPreview({ data: result.preview, loading: false, error: null, showingRetainedData: false });
-      setSuccessMessage(`已创建 ${result.skill.name}。`);
+      setSuccessMessage(t('skills.feedback.created', { name: result.skill.name }));
       setLibraryMutationVersion((version) => version + 1);
       return true;
-    } catch (cause) {
+    } catch {
       if (createTokenRef.current === token && serviceEpochRef.current === serviceEpoch) {
         createRetryDraftRef.current = { ...draft, tags: [...draft.tags] };
-        setCreateError(String(cause));
+        setCreateError(t('skills.error.create'));
         setCreateRetryAvailable(true);
       }
       return false;
@@ -322,7 +323,7 @@ export function useSkillLibraryState(
         setCreatePending(false);
       }
     }
-  }, [applySnapshot, controller, refresh, surfaces.authoring]);
+  }, [applySnapshot, controller, refresh, surfaces.authoring, t]);
 
   const retryCreate = useCallback(
     (): Promise<boolean> => createRetryDraftRef.current
@@ -350,8 +351,8 @@ export function useSkillLibraryState(
     let input;
     try {
       input = createSkillLibraryValidationInput(skill.id, skill.revision);
-    } catch (cause) {
-      updateTargetOperation(skillId, createSkillLibraryTargetOperationState(null, 'validate', String(cause), false));
+    } catch {
+      updateTargetOperation(skillId, createSkillLibraryTargetOperationState(null, 'validate', t('skills.error.validation'), false));
       return false;
     }
     const token = Symbol('skill-validate');
@@ -381,16 +382,16 @@ export function useSkillLibraryState(
         previewDataRef.current = result.preview;
         setPreview({ data: result.preview, loading: false, error: null, showingRetainedData: false });
       }
-      setSuccessMessage(`已完成 ${result.skill.name} 的主动验证。`);
+      setSuccessMessage(t('skills.feedback.validated', { name: result.skill.name }));
       setLibraryMutationVersion((version) => version + 1);
       updateTargetOperation(skillId, null);
       return true;
-    } catch (cause) {
+    } catch {
       if (targetTokensRef.current.get(skillId) === token && serviceEpochRef.current === serviceEpoch) {
         retryActionsRef.current.set(skillId, 'validate');
         updateTargetOperation(
           skillId,
-          createSkillLibraryTargetOperationState(null, 'validate', String(cause), true),
+          createSkillLibraryTargetOperationState(null, 'validate', t('skills.error.validation'), true),
         );
       }
       return false;
@@ -406,7 +407,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [applySnapshot, controller, surfaces.validation, updateTargetOperation]);
+  }, [applySnapshot, controller, surfaces.validation, t, updateTargetOperation]);
 
   const retryValidation = useCallback((skillId: string): Promise<boolean> => (
     retryActionsRef.current.get(skillId) === 'validate'
@@ -425,15 +426,15 @@ export function useSkillLibraryState(
     if (!previewForSkill) {
       updateTargetOperation(
         skillId,
-        createSkillLibraryTargetOperationState(null, 'package', '请先加载当前 Skill 的预览。', false),
+        createSkillLibraryTargetOperationState(null, 'package', t('skills.error.packagePreviewRequired'), false),
       );
       return false;
     }
     let input;
     try {
       input = createSkillLibraryPackageInput(skill.id, skill.revision, previewForSkill.skillRevision);
-    } catch (cause) {
-      updateTargetOperation(skillId, createSkillLibraryTargetOperationState(null, 'package', String(cause), false));
+    } catch {
+      updateTargetOperation(skillId, createSkillLibraryTargetOperationState(null, 'package', t('skills.error.package'), false));
       return false;
     }
     const token = Symbol('skill-package');
@@ -450,15 +451,20 @@ export function useSkillLibraryState(
         || serviceEpochRef.current !== serviceEpoch
       ) return false;
       setPackageArtifacts((artifacts) => ({ ...artifacts, [skillId]: artifact }));
-      setSuccessMessage('已生成 ' + skill.name + ' 的' + skillPackageArtifactPresentation(artifact.format).successLabel + '。');
+      setSuccessMessage(t(
+        artifact.format === 'local-skill-directory'
+          ? 'skills.feedback.packagedPersisted'
+          : 'skills.feedback.packagedMock',
+        { name: skill.name },
+      ));
       updateTargetOperation(skillId, null);
       return true;
-    } catch (cause) {
+    } catch {
       if (targetTokensRef.current.get(skillId) === token && serviceEpochRef.current === serviceEpoch) {
         retryActionsRef.current.set(skillId, 'package');
         updateTargetOperation(
           skillId,
-          createSkillLibraryTargetOperationState(null, 'package', String(cause), true),
+          createSkillLibraryTargetOperationState(null, 'package', t('skills.error.package'), true),
         );
       }
       return false;
@@ -474,7 +480,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [controller, surfaces.packaging, updateTargetOperation]);
+  }, [controller, surfaces.packaging, t, updateTargetOperation]);
 
   const retryPackage = useCallback((skillId: string): Promise<boolean> => (
     retryActionsRef.current.get(skillId) === 'package'
@@ -499,7 +505,7 @@ export function useSkillLibraryState(
     let confirmation = false;
     try {
       confirmation = confirmPort
-        ? await confirmPort.confirm(`确认删除 Skill「${skill.name}」？绑定中的 Skill 需要先在 Stage 中解除绑定。`)
+        ? await confirmPort.confirm(t('skills.delete.confirm', { name: skill.name }))
         : false;
     } catch {
       return false;
@@ -516,8 +522,8 @@ export function useSkillLibraryState(
     let input;
     try {
       input = createSkillLibraryDeleteInput(skill.id, current.catalogRevision, skill.revision);
-    } catch (cause) {
-      updateTargetOperation(skillId, createSkillLibraryTargetOperationState(null, 'delete', String(cause), false));
+    } catch {
+      updateTargetOperation(skillId, createSkillLibraryTargetOperationState(null, 'delete', t('skills.error.delete'), false));
       return false;
     }
     const token = Symbol('skill-delete');
@@ -548,15 +554,15 @@ export function useSkillLibraryState(
         delete copy[skillId];
         return copy;
       });
-      setSuccessMessage(`已删除 ${skill.name}。`);
+      setSuccessMessage(t('skills.feedback.deleted', { name: skill.name }));
       setLibraryMutationVersion((version) => version + 1);
       return true;
-    } catch (cause) {
+    } catch {
       if (deleteTokenRef.current === token && serviceEpochRef.current === serviceEpoch) {
         retryActionsRef.current.set(skillId, 'delete');
         updateTargetOperation(
           skillId,
-          createSkillLibraryTargetOperationState(null, 'delete', String(cause), true),
+          createSkillLibraryTargetOperationState(null, 'delete', t('skills.error.delete'), true),
         );
       }
       return false;
@@ -573,7 +579,7 @@ export function useSkillLibraryState(
         });
       }
     }
-  }, [applySnapshot, confirmPort, controller, surfaces.authoring, updateTargetOperation]);
+  }, [applySnapshot, confirmPort, controller, surfaces.authoring, t, updateTargetOperation]);
 
   const retryDelete = useCallback((skillId: string): Promise<boolean> => (
     retryActionsRef.current.get(skillId) === 'delete'
@@ -609,7 +615,7 @@ export function useSkillLibraryState(
       previewDataRef.current = result;
       setPreview({ data: result, loading: false, error: null, showingRetainedData: false });
       return true;
-    } catch (cause) {
+    } catch {
       if (previewTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current
@@ -618,7 +624,7 @@ export function useSkillLibraryState(
         setPreview({
           data: retained,
           loading: false,
-          error: String(cause),
+          error: t('skills.error.preview'),
           showingRetainedData: retained !== null,
         });
       }
@@ -626,7 +632,7 @@ export function useSkillLibraryState(
     } finally {
       if (previewTokenRef.current === token) previewTokenRef.current = null;
     }
-  }, [controller, surfaces.preview]);
+  }, [controller, surfaces.preview, t]);
 
   const runImport = useCallback(async (sourcePath: string): Promise<boolean> => {
     const current = snapshotRef.current;
@@ -662,13 +668,13 @@ export function useSkillLibraryState(
         applySnapshot(next, result.skill.id);
       }
       else applySnapshot(next);
-      setSuccessMessage(`已导入 ${result.skill.name}。`);
+      setSuccessMessage(t('skills.feedback.imported', { name: result.skill.name }));
       setLibraryMutationVersion((version) => version + 1);
       return true;
-    } catch (cause) {
+    } catch {
       if (importTokenRef.current === token && serviceEpochRef.current === serviceEpoch) {
         importRetryPathRef.current = sourcePath;
-        setImportError(String(cause));
+        setImportError(t('skills.error.import'));
         setImportRetryAvailable(true);
       }
       return false;
@@ -678,7 +684,7 @@ export function useSkillLibraryState(
         setImportPending(false);
       }
     }
-  }, [applySnapshot, controller, refresh, surfaces.import]);
+  }, [applySnapshot, controller, refresh, surfaces.import, t]);
 
   const importFromDirectory = useCallback(async (): Promise<boolean> => {
     if (!surfaces.import
@@ -696,7 +702,7 @@ export function useSkillLibraryState(
     setImportRetryAvailable(false);
     importRetryPathRef.current = null;
     try {
-      const sourcePath = await directoryPort.pickDirectory('导入 Skill 目录');
+      const sourcePath = await directoryPort.pickDirectory(t('skills.import.directoryTitle'));
       if (directoryTokenRef.current !== token
         || serviceEpochRef.current !== serviceEpoch
         || !activeRef.current
@@ -706,7 +712,7 @@ export function useSkillLibraryState(
       if (directoryTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current) {
-        setImportError('无法选择 Skill 目录。');
+        setImportError(t('skills.error.directory'));
       }
       return false;
     } finally {
@@ -715,7 +721,7 @@ export function useSkillLibraryState(
         setDirectorySelecting(false);
       }
     }
-  }, [directoryPort, runImport, surfaces.import]);
+  }, [directoryPort, runImport, surfaces.import, t]);
 
   const retryImport = useCallback((): Promise<boolean> => {
     const sourcePath = importRetryPathRef.current;

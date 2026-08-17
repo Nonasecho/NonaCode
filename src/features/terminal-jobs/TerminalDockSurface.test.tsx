@@ -75,7 +75,7 @@ describe('TerminalDockSurface', () => {
     const input = screen.getByRole('textbox', { name: '输入' });
     fireEvent.change(input, { target: { value: 'help' } });
     fireEvent.click(screen.getByRole('button', { name: '提交 Terminal 输入' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('terminal submit failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法更新 Terminal 会话');
     expect(input).toHaveValue('help');
 
     fixture.runtime.clearError('terminal.submit-input');
@@ -89,7 +89,7 @@ describe('TerminalDockSurface', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     runtime.injectError('terminal.load', new Error('terminal load failed'));
     const failed = render(<Harness runtime={runtime} workspace={defaultWorkspace} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('terminal load failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法读取 Terminal 会话');
     runtime.clearError('terminal.load');
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByRole('option', { name: /Terminal 1/ })).toBeInTheDocument();

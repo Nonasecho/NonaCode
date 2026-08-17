@@ -3,6 +3,7 @@ import { AlertCircle, FileQuestion, ImageOff, Loader2, RotateCcw, Save } from 'l
 import type { FileTreeNode } from '../../domain/fileTree';
 import type { WorkspaceDocument } from '../../domain/workspaceDocument';
 import { StrictMarkdownContent } from '../../shared/markdown/MarkdownContent';
+import { useI18n } from '../../i18n';
 
 const MAX_VISIBLE_LINE_NUMBERS = 1_000;
 
@@ -33,6 +34,7 @@ export function WorkspaceDocumentPane({
   onSave,
   onRevert,
 }: WorkspaceDocumentPaneProps) {
+  const { t } = useI18n();
   const [markdownMode, setMarkdownMode] = useState<'edit' | 'preview'>('preview');
   const [imageFailed, setImageFailed] = useState(false);
   const editableDraft = draft ?? document?.content ?? '';
@@ -64,7 +66,7 @@ export function WorkspaceDocumentPane({
     return (
       <div className="mt-5 flex min-h-52 items-center justify-center gap-2 rounded-[8px] border border-slate-200 bg-slate-50 text-[12px] text-slate-500" role="status">
         <Loader2 size={16} className="animate-spin" />
-        正在加载文档
+        {t('files.document.loading')}
       </div>
     );
   }
@@ -81,7 +83,7 @@ export function WorkspaceDocumentPane({
           className="mt-3 rounded-[6px] border border-rose-200 bg-white px-3 py-1.5 font-medium hover:bg-rose-100"
           onClick={onRetry}
         >
-          重试加载文档
+          {t('files.document.retry')}
         </button>
       </div>
     );
@@ -90,7 +92,7 @@ export function WorkspaceDocumentPane({
   if (!document) {
     return (
       <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-[12px] text-slate-500">
-        文档尚未加载。
+        {t('files.document.notLoaded')}
       </div>
     );
   }
@@ -98,7 +100,7 @@ export function WorkspaceDocumentPane({
   if (document.nodeId !== node.id || document.path !== node.path) {
     return (
       <div className="mt-5 rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-5 text-[12px] text-amber-700" role="alert">
-        当前文档与所选文件不匹配，请重新加载。
+        {t('files.document.mismatch')}
       </div>
     );
   }
@@ -107,7 +109,11 @@ export function WorkspaceDocumentPane({
     return (
       <div className="mt-5 min-w-0 overflow-hidden rounded-[8px] border border-slate-200 bg-slate-50">
         <div className="border-b border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500">
-          只读图片 · {document.mimeType} · {document.image?.width ?? 0} × {document.image?.height ?? 0}
+          {t('files.document.readonlyImage', {
+            mimeType: document.mimeType,
+            width: document.image?.width ?? 0,
+            height: document.image?.height ?? 0,
+          })}
         </div>
         {document.image && !imageFailed ? (
           <div className="flex min-h-52 items-center justify-center overflow-auto p-4">
@@ -121,7 +127,7 @@ export function WorkspaceDocumentPane({
         ) : (
           <div className="flex min-h-52 items-center justify-center gap-2 p-4 text-[12px] text-slate-500" role="img" aria-label={document.image?.alt ?? node.name}>
             <ImageOff size={18} />
-            图片无法加载
+            {t('files.document.imageFailed')}
           </div>
         )}
       </div>
@@ -133,8 +139,8 @@ export function WorkspaceDocumentPane({
       <div className="mt-5 flex min-h-40 items-center gap-3 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 p-4 text-[12px] text-slate-600">
         <FileQuestion size={20} className="shrink-0 text-slate-400" />
         <div>
-          <p className="font-medium text-slate-700">暂不支持预览此文件</p>
-          <p className="mt-1 break-all text-[11px] text-slate-500">{document.mimeType} · {document.sizeBytes} bytes · 只读</p>
+          <p className="font-medium text-slate-700">{t('files.document.unsupported')}</p>
+          <p className="mt-1 break-all text-[11px] text-slate-500">{t('files.document.readonlyMeta', { mimeType: document.mimeType, size: document.sizeBytes })}</p>
         </div>
       </div>
     );
@@ -148,9 +154,9 @@ export function WorkspaceDocumentPane({
             {document.language ?? document.kind}
           </span>
           <span className={dirty ? 'font-medium text-amber-700' : 'text-emerald-700'}>
-            {dirty ? '已修改，尚未保存' : '已保存'}
+            {t(dirty ? 'files.document.dirty' : 'files.document.saved')}
           </span>
-          {saving ? <span className="inline-flex items-center gap-1 text-sky-700"><Loader2 size={12} className="animate-spin" />正在保存</span> : null}
+          {saving ? <span className="inline-flex items-center gap-1 text-sky-700"><Loader2 size={12} className="animate-spin" />{t('files.document.saving')}</span> : null}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -158,18 +164,18 @@ export function WorkspaceDocumentPane({
             className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onRevert}
             disabled={!dirty || saving}
-            aria-label="还原更改"
+            aria-label={t('files.document.revertAria')}
           >
-            <RotateCcw size={13} />还原
+            <RotateCcw size={13} />{t('files.document.revert')}
           </button>
           <button
             type="button"
             className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-sky-600 px-2.5 text-[11px] font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onSave}
             disabled={!dirty || saving}
-            aria-label="保存文件"
+            aria-label={t('files.document.saveAria')}
           >
-            <Save size={13} />保存
+            <Save size={13} />{t('files.document.save')}
           </button>
         </div>
       </div>
@@ -182,14 +188,14 @@ export function WorkspaceDocumentPane({
 
       {document.kind === 'markdown' ? (
         <>
-          <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2" role="group" aria-label="Markdown 模式">
+          <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2" role="group" aria-label={t('files.document.markdownMode')}>
             <button
               type="button"
               className={markdownMode === 'edit' ? 'document-mode-button document-mode-active' : 'document-mode-button'}
               onClick={() => setMarkdownMode('edit')}
               aria-pressed={markdownMode === 'edit'}
             >
-              编辑
+              {t('files.document.edit')}
             </button>
             <button
               type="button"
@@ -197,7 +203,7 @@ export function WorkspaceDocumentPane({
               onClick={() => setMarkdownMode('preview')}
               aria-pressed={markdownMode === 'preview'}
             >
-              预览
+              {t('files.document.preview')}
             </button>
           </div>
           {markdownMode === 'preview' ? (
@@ -240,6 +246,7 @@ function DocumentTextarea({
   onChange: (content: string) => void;
   code: boolean;
 }) {
+  const { t } = useI18n();
   const gutterRef = useRef<HTMLDivElement>(null);
   const lineCount = Math.max(1, value.split('\n').length);
   const visibleLineCount = Math.min(lineCount, MAX_VISIBLE_LINE_NUMBERS);
@@ -253,7 +260,7 @@ function DocumentTextarea({
     <div className="relative min-h-52 max-h-[520px] min-w-0 overflow-hidden bg-white">
       {value.length === 0 ? (
         <span className={`pointer-events-none absolute top-3 z-10 text-[11px] text-slate-400 ${code ? 'left-16' : 'left-4'}`}>
-          此文件为空，可以开始输入。
+          {t('files.document.empty')}
         </span>
       ) : null}
       <div className="flex min-h-52 max-h-[520px] min-w-0">
@@ -272,7 +279,7 @@ function DocumentTextarea({
           className={code
             ? 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto whitespace-pre p-3 font-mono text-[12px] leading-5 text-slate-800 outline-none'
             : 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto p-3 text-[13px] leading-6 text-slate-800 outline-none'}
-          aria-label={'编辑 ' + name}
+          aria-label={t('files.document.editAria', { name })}
           value={value}
           disabled={disabled}
           spellCheck={!code}

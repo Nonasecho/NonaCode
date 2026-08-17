@@ -134,29 +134,28 @@ export interface SkillLibraryImportResult {
 
 export interface SkillLibraryFilterOption<T extends string> {
   value: T;
-  label: string;
 }
 
 export const SKILL_LIBRARY_SOURCE_FILTER_OPTIONS: readonly SkillLibraryFilterOption<SkillLibrarySourceFilter>[] = [
-  { value: 'all', label: '全部来源' },
-  { value: 'builtin', label: '内置' },
-  { value: 'local', label: '本地' },
-  { value: 'imported', label: '已导入' },
-  { value: 'clawhub', label: 'ClawHub' },
+  { value: 'all' },
+  { value: 'builtin' },
+  { value: 'local' },
+  { value: 'imported' },
+  { value: 'clawhub' },
 ];
 
 export const SKILL_LIBRARY_ENABLEMENT_FILTER_OPTIONS: readonly SkillLibraryFilterOption<SkillLibraryEnablementFilter>[] = [
-  { value: 'all', label: '全部启用状态' },
-  { value: 'enabled', label: '已启用' },
-  { value: 'disabled', label: '已停用' },
-  { value: 'always-on', label: '始终启用' },
+  { value: 'all' },
+  { value: 'enabled' },
+  { value: 'disabled' },
+  { value: 'always-on' },
 ];
 
 export const SKILL_LIBRARY_HEALTH_FILTER_OPTIONS: readonly SkillLibraryFilterOption<SkillLibraryHealthFilter>[] = [
-  { value: 'all', label: '全部健康状态' },
-  { value: 'ready', label: '可用' },
-  { value: 'needs-attention', label: '需要关注' },
-  { value: 'invalid', label: '无效' },
+  { value: 'all' },
+  { value: 'ready' },
+  { value: 'needs-attention' },
+  { value: 'invalid' },
 ];
 
 export const skillLibraryCapabilities: MockSkillLibraryCapabilities = {
@@ -328,34 +327,6 @@ export function skillLibrarySurfaceCapabilities(
     stageBinding: capabilities !== null && capabilities.stageBinding !== 'unavailable',
     persistedEnablement: capabilities?.enablement === 'persisted',
   };
-}
-
-export interface SkillLibraryPackagingPresentation {
-  actionLabel: string;
-  actionTitle: string;
-  description: string;
-}
-
-export function skillLibraryPackagingPresentation(
-  capabilities: SkillLibraryCapabilities,
-): SkillLibraryPackagingPresentation {
-  const packaging = capabilities.packaging;
-  switch (packaging) {
-    case 'simulated-artifact':
-      return {
-        actionLabel: '生成模拟包',
-        actionTitle: '生成模拟包 artifact',
-        description: '主动验证会更新当前 Skill 健康记录；打包只生成会话内的模拟 artifact。',
-      };
-    case 'filesystem-artifact':
-      return {
-        actionLabel: '生成本地包',
-        actionTitle: '生成持久化本地 artifact',
-        description: '主动验证会更新当前 Skill 健康记录；打包会生成应用自有位置持久化的本地 artifact。',
-      };
-    default:
-      return assertNever(packaging);
-  }
 }
 
 export function skillLibraryAdapterLabel(capabilities: SkillLibraryCapabilities): string {

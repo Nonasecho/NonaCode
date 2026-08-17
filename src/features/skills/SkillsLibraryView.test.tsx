@@ -105,7 +105,7 @@ describe('SkillsLibraryView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
     let form = screen.getByRole('form', { name: '创建 Skill 表单' });
-    fireEvent.change(within(form).getByLabelText('Canonical ID'), { target: { value: 'review-guide' } });
+    fireEvent.change(within(form).getByLabelText('规范 ID'), { target: { value: 'review-guide' } });
     fireEvent.change(within(form).getByLabelText('名称'), { target: { value: 'Review Guide' } });
     fireEvent.change(within(form).getByLabelText('描述'), {
       target: { value: 'Reviews a focused change against current project contracts.' },
@@ -131,7 +131,7 @@ describe('SkillsLibraryView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '创建 Skill' }));
     form = screen.getByRole('form', { name: '创建 Skill 表单' });
-    expect(within(form).getByLabelText('Canonical ID')).toHaveValue('');
+    expect(within(form).getByLabelText('规范 ID')).toHaveValue('');
     fireEvent.click(within(form).getByRole('button', { name: '取消创建 Skill' }));
     expect(screen.queryByRole('form', { name: '创建 Skill 表单' })).not.toBeInTheDocument();
 
@@ -178,7 +178,7 @@ describe('SkillsLibraryView', () => {
     const view = render(<SkillsLibraryView state={current} />);
 
     expect(screen.getByTestId('skill-validation-report')).toHaveTextContent('主动验证：需要关注');
-    expect(screen.getByTestId('skill-validation-report')).toHaveTextContent(report.diagnostics[0].message);
+    expect(screen.getByTestId('skill-validation-report')).toHaveTextContent('Fixture 请求返回警告结果');
     expect(screen.getByTestId('skill-package-artifact')).toHaveTextContent(artifact.name);
     expect(screen.getByTestId('skill-package-artifact')).toHaveTextContent(artifact.checksum);
     fireEvent.click(screen.getByRole('button', { name: '主动验证' }));

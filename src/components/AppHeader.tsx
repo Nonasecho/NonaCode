@@ -1,5 +1,6 @@
 import type { Workspace } from '../domain/workspace';
 import { Search, Settings, Moon } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export function AppHeader({
   statusText,
@@ -18,19 +19,20 @@ export function AppHeader({
   onSearch: () => void;
   onSettings: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <header className="flex h-[84px] shrink-0 items-center justify-between border-b border-transparent px-7">
       <div className="min-w-0 text-[13px] text-slate-500">
         <div className="flex items-center gap-2">
           <span className="font-medium text-slate-800">NonaCode</span>
           <span>/</span>
-          <span className="truncate font-medium text-slate-700">{activeWorkspace?.name ?? '加载工作空间'}</span>
+          <span className="truncate font-medium text-slate-700">{activeWorkspace?.name ?? t('components.header.workspaceLoading')}</span>
         </div>
         <div
           className="mt-1 max-w-[420px] truncate text-[11px] text-slate-400"
           title={activeWorkspace?.path}
         >
-          {activeWorkspace?.path ?? '正在读取本地目录清单'}
+          {activeWorkspace?.path ?? t('components.header.pathLoading')}
         </div>
       </div>
 
@@ -48,18 +50,18 @@ export function AppHeader({
         </div>
         <button
           className={['icon-button', searchOpen ? 'bg-sky-50 text-sky-700' : ''].join(' ')}
-          aria-label="搜索历史"
+          aria-label={t('components.header.searchHistory')}
           aria-pressed={searchOpen}
           onClick={onSearch}
         >
           <Search size={18} />
         </button>
-        <button className="icon-button" aria-label="主题">
+        <button className="icon-button" aria-label={t('components.header.theme')}>
           <Moon size={18} />
         </button>
         <button
           className={['icon-button', settingsOpen ? 'bg-sky-50 text-sky-700' : ''].join(' ')}
-          aria-label="设置"
+          aria-label={t('components.header.settings')}
           aria-pressed={settingsOpen}
           onClick={onSettings}
         >

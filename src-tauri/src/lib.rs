@@ -279,6 +279,8 @@ pub fn run() {
             workspace_files::workspace_document_save,
             scm::scm_load,
             scm::scm_history,
+            scm::scm_remote_pull,
+            scm::scm_remote_push,
             scm::git_review_diff,
             scm::git_review_review,
             scm::git_review_set_viewed,

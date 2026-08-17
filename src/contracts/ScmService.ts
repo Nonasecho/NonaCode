@@ -2,6 +2,8 @@ import type {
   DiscardGitChangeInput,
   GitHistoryInput,
   GitHistorySnapshot,
+  GitRemoteOpInput,
+  GitRemoteOpResult,
   ScmCapabilities,
   ScmScopeInput,
   ScmWorkspaceSnapshot,
@@ -12,4 +14,6 @@ export interface ScmService {
   load(input: ScmScopeInput): Promise<ScmWorkspaceSnapshot>;
   history(input: GitHistoryInput): Promise<GitHistorySnapshot>;
   discardChange(input: DiscardGitChangeInput): Promise<void>;
+  pullRemote(input: GitRemoteOpInput): Promise<GitRemoteOpResult>;
+  pushRemote(input: GitRemoteOpInput): Promise<GitRemoteOpResult>;
 }

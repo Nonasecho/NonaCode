@@ -19,7 +19,7 @@ describe('ClawHubView', () => {
     expect(screen.getByRole('searchbox', { name: '搜索 ClawHub' })).toHaveAttribute('maxlength', '200');
     expect(screen.getByRole('combobox', { name: 'ClawHub 排序' })).toHaveValue('relevance');
     expect(screen.getByRole('listbox', { name: 'ClawHub 条目' })).toBeInTheDocument();
-    expect(screen.getAllByText('名称冲突').length).toBeGreaterThan(0);
+		expect(screen.getAllByText(/名称冲突/).length).toBeGreaterThan(0);
     expect(screen.getByTestId('clawhub-markdown-source')).toHaveTextContent('# Change Review');
     expect(screen.getByRole('button', { name: '记录并替换' })).toBeEnabled();
     expect(screen.getByTestId('clawhub-list-scroll-pane')).toHaveClass('overflow-x-hidden');

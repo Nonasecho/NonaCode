@@ -13,6 +13,7 @@ import {
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { createSkillLibraryFixture } from '../../mocks/fixtures/skillLibraryFixtures';
 import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
+import { I18nProvider } from '../../i18n';
 import { StageWorkflowView, type StageWorkflowViewProps } from './StageWorkflowView';
 
 describe('StageWorkflowView', () => {
@@ -45,7 +46,7 @@ describe('StageWorkflowView', () => {
     expect(screen.getByRole('status', { name: '所有 Stage 均为可选' })).toHaveTextContent('不判断执行就绪状态');
 
     rerender(<StageWorkflowView {...props({ snapshot: null, loading: false })} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Stage workflow unavailable');
+    expect(screen.getByRole('status')).toHaveTextContent('Stage 工作流不可用');
   });
 
   it('submits edit, toggle, required, and bounded reorder mutations', async () => {
@@ -113,12 +114,12 @@ describe('StageWorkflowView', () => {
     const releaseRow = releaseNotes.closest('label');
     if (!releaseRow) throw new Error('Expected Release Notes binding row');
     expect(within(releaseRow).getByText('已停用')).toBeInTheDocument();
-    expect(within(releaseRow).getByText('needs-attention')).toBeInTheDocument();
+    expect(within(releaseRow).getByText('需要处理')).toBeInTheDocument();
     const legacyAudit = within(form).getByRole('checkbox', { name: /Legacy Audit/ });
     const legacyRow = legacyAudit.closest('label');
     if (!legacyRow) throw new Error('Expected Legacy Audit binding row');
     expect(within(legacyRow).getByText('已停用')).toBeInTheDocument();
-    expect(within(legacyRow).getByText('invalid')).toBeInTheDocument();
+    expect(within(legacyRow).getByText('无效')).toBeInTheDocument();
 
     fireEvent.click(planning);
     fireEvent.click(workspaceMap);
@@ -143,7 +144,7 @@ describe('StageWorkflowView', () => {
     fireEvent.change(within(createForm).getByLabelText('Stage ID'), { target: { value: 'bad id' } });
     fireEvent.change(within(createForm).getByLabelText('显示名称'), { target: { value: 'Release' } });
     fireEvent.submit(createForm);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Stage ID is invalid');
+    expect(await screen.findByRole('alert')).toHaveTextContent('请检查 Stage 创建字段');
     expect(onMutate).not.toHaveBeenCalled();
 
     fireEvent.change(within(createForm).getByLabelText('Stage ID'), { target: { value: 'release' } });
@@ -151,7 +152,7 @@ describe('StageWorkflowView', () => {
       target: { value: 'x'.repeat(MAX_STAGE_LABEL_LENGTH + 1) },
     });
     fireEvent.submit(createForm);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Stage label is too long');
+    expect(await screen.findByRole('alert')).toHaveTextContent('请检查 Stage 创建字段');
     expect(onMutate).not.toHaveBeenCalled();
     fireEvent.change(within(createForm).getByLabelText('显示名称'), { target: { value: 'Release' } });
     fireEvent.change(within(createForm).getByLabelText('描述'), { target: { value: 'Prepare release evidence.' } });
@@ -288,6 +289,20 @@ describe('StageWorkflowView', () => {
 
     expect(label).toHaveValue('Design');
     expect(onMutate).not.toHaveBeenCalled();
+  });
+
+  it('renders the workflow surface in en-US', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <StageWorkflowView {...props()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'Stage and workflow settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Stages & workflow' })).toBeInTheDocument();
+    expect(screen.getByText('Workspace: /mock/workspace')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Stage' })).toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Stage settings form' })).toBeInTheDocument();
   });
 });
 

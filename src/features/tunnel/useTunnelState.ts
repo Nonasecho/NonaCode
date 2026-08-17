@@ -12,6 +12,7 @@ import {
   type TunnelState,
 } from '../../shared/tunnelState';
 import { TunnelController } from './TunnelController';
+import { useI18n } from '../../i18n';
 
 export type { TunnelMutationPending, TunnelState } from '../../shared/tunnelState';
 
@@ -19,6 +20,7 @@ export function useTunnelState(
   service: TunnelService,
   workspacePath: string | null,
 ): TunnelState {
+  const { t } = useI18n();
   const controller = useMemo(() => new TunnelController(service), [service]);
   const [snapshot, setSnapshot] = useState<TunnelWorkspaceSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,12 +56,12 @@ export function useTunnelState(
       ) return false;
       applySnapshot(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (
         readTokenRef.current === token
         && scopeEpochRef.current === scopeEpoch
         && activeScopeRef.current === scope
-      ) setError(String(cause));
+      ) setError(t('dock.error.tunnelLoad'));
       return false;
     } finally {
       if (readTokenRef.current === token) {
@@ -67,7 +69,7 @@ export function useTunnelState(
         setLoading(false);
       }
     }
-  }, [applySnapshot, controller]);
+  }, [applySnapshot, controller, t]);
 
   const runMutation = useCallback(async (
     pending: Exclude<TunnelMutationPending, null>,
@@ -95,12 +97,12 @@ export function useTunnelState(
       ) return false;
       applySnapshot(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (
         mutationTokenRef.current === token
         && scopeEpochRef.current === scopeEpoch
         && activeScopeRef.current === scope
-      ) setMutationError(String(cause));
+      ) setMutationError(t('dock.error.tunnelMutation'));
       return false;
     } finally {
       if (mutationTokenRef.current === token) {
@@ -108,7 +110,7 @@ export function useTunnelState(
         setMutationPending(null);
       }
     }
-  }, [applySnapshot, controller]);
+  }, [applySnapshot, controller, t]);
 
   const createTunnel = useCallback((localPort: number) => runMutation(
     'create',

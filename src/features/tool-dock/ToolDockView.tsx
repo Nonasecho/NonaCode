@@ -29,6 +29,7 @@ import {
   type ToolDockSurfaceIconKey,
   type ToolDockSurfaceId,
 } from '../../domain/toolDock';
+import { useI18n, type Locale, type Translate } from '../../i18n';
 
 const TOOL_DOCK_SHELL_RESERVE = 560;
 const TOOL_DOCK_RESIZE_STEP = 24;
@@ -63,6 +64,7 @@ export function ToolDockView({
   onAction,
   renderSurface,
 }: ToolDockViewProps) {
+  const { t, locale } = useI18n();
   const [openerVisible, setOpenerVisible] = useState(false);
   const [maximumWidth, setMaximumWidth] = useState(() => toolDockMaximumWidth(currentViewportWidth()));
   const [resizeOrigin, setResizeOrigin] = useState<ResizeOrigin | null>(null);
@@ -276,8 +278,8 @@ export function ToolDockView({
           ref={openerRef}
           type="button"
           className={compact ? 'panel-toggle' : 'icon-button'}
-          aria-label="打开工具标签"
-          title="打开工具标签"
+          aria-label={t('dock.openTab')}
+          title={t('dock.openTab')}
           aria-haspopup="menu"
           aria-expanded={openerVisible}
           disabled={closedSurfaces.length === 0}
@@ -288,7 +290,7 @@ export function ToolDockView({
         {openerVisible ? (
           <div
             role="menu"
-            aria-label="可打开的工具标签"
+            aria-label={t('dock.availableTabs')}
             className={[
               'absolute z-30 w-48 overflow-hidden rounded-[8px] border border-slate-200 bg-white p-1 shadow-lg',
               compact ? 'bottom-0 right-12' : 'right-0 top-10',
@@ -310,7 +312,7 @@ export function ToolDockView({
                 onClick={() => openSurface(surface.id)}
               >
                 <ToolDockIcon icon={surface.icon} size={15} />
-                <span className="truncate">{surface.label}</span>
+                <span className="truncate">{surfaceLabel(surface, t, locale)}</span>
               </button>
             ))}
           </div>
@@ -322,7 +324,7 @@ export function ToolDockView({
   if (snapshot.collapsed) {
     return (
       <aside
-        aria-label="工具 Dock"
+        aria-label={t('dock.aria')}
         data-tool-dock-version="t03"
         className="flex h-full w-[64px] shrink-0 flex-col items-center border-l border-slate-200 bg-white py-4"
       >
@@ -330,8 +332,8 @@ export function ToolDockView({
           type="button"
           className="panel-toggle"
           onClick={() => onAction({ type: 'set-collapsed', collapsed: false })}
-          aria-label="展开右侧栏"
-          title="展开右侧栏"
+          aria-label={t('dock.expand')}
+          title={t('dock.expand')}
         >
           <PanelRightOpen size={18} />
         </button>
@@ -346,8 +348,8 @@ export function ToolDockView({
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900',
               ].join(' ')}
-              aria-label={surface.label}
-              title={surface.label}
+              aria-label={surfaceLabel(surface, t, locale)}
+              title={surfaceLabel(surface, t, locale)}
               aria-pressed={snapshot.activeSurfaceId === surface.id}
               onClick={() => {
                 onAction({ type: 'activate', surfaceId: surface.id });
@@ -366,14 +368,14 @@ export function ToolDockView({
 
   return (
     <aside
-      aria-label="工具 Dock"
+      aria-label={t('dock.aria')}
       data-tool-dock-version="t03"
       className="relative flex h-full shrink-0 flex-col border-l border-slate-200 bg-white"
       style={{ width: snapshot.width }}
     >
       <div
         role="separator"
-        aria-label="调整工具 Dock 宽度"
+        aria-label={t('dock.resize')}
         aria-orientation="vertical"
         aria-valuemin={TOOL_DOCK_MIN_WIDTH}
         aria-valuemax={maximumWidth}
@@ -394,8 +396,8 @@ export function ToolDockView({
           type="button"
           className="panel-toggle shrink-0"
           onClick={() => onAction({ type: 'set-collapsed', collapsed: true })}
-          aria-label="收起右侧栏"
-          title="收起右侧栏"
+          aria-label={t('dock.collapse')}
+          title={t('dock.collapse')}
         >
           <PanelRightClose size={18} />
         </button>
@@ -404,7 +406,7 @@ export function ToolDockView({
           ref={tablistRef}
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
           role="tablist"
-          aria-label="工具 Dock 标签"
+          aria-label={t('dock.tabs')}
         >
           {openSurfaces.map((surface) => {
             const active = snapshot.activeSurfaceId === surface.id;
@@ -437,7 +439,7 @@ export function ToolDockView({
                   onKeyDown={(event) => activateFromKeyboard(event, surface.id)}
                 >
                   <ToolDockIcon icon={surface.icon} size={14} />
-                  <span className="truncate">{surface.label}</span>
+                  <span className="truncate">{surfaceLabel(surface, t, locale)}</span>
                   {badges[surface.id] !== undefined ? (
                     <span className="min-w-4 rounded-full bg-slate-200 px-1 text-center text-[9px] text-slate-600">
                       {compactBadge(badges[surface.id])}
@@ -447,8 +449,8 @@ export function ToolDockView({
                 <button
                   type="button"
                   className="mr-1 flex h-6 w-5 items-center justify-center rounded-[5px] text-slate-400 hover:bg-white hover:text-slate-800"
-                  aria-label={`关闭${surface.label}标签`}
-                  title={`关闭${surface.label}标签`}
+                  aria-label={t('dock.closeTab', { label: surfaceLabel(surface, t, locale) })}
+                  title={t('dock.closeTab', { label: surfaceLabel(surface, t, locale) })}
                   onClick={() => closeSurface(surface.id)}
                 >
                   <X size={12} />
@@ -481,12 +483,12 @@ export function ToolDockView({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Wrench size={24} className="text-slate-300" />
-          <p className="text-[13px] font-medium text-slate-600">没有打开的工具</p>
+          <p className="text-[13px] font-medium text-slate-600">{t('dock.empty')}</p>
           <button
             type="button"
             className="icon-button"
-            aria-label="打开工具标签"
-            title="打开工具标签"
+            aria-label={t('dock.openTab')}
+            title={t('dock.openTab')}
             onClick={() => setOpenerVisible(true)}
           >
             <Plus size={18} />
@@ -534,6 +536,18 @@ function ToolDockBadge({ value }: { value: number | undefined }) {
 function compactBadge(value: number | undefined): string {
   if (value === undefined) return '';
   return value > 9 ? '9+' : String(value);
+}
+
+function surfaceLabel(surface: ToolDockSurfaceDefinition, t: Translate, locale: Locale): string {
+  if (locale === 'zh-CN') return surface.label;
+  switch (surface.id) {
+    case 'pipelines': return t('dock.surface.pipelines');
+    case 'tools': return t('dock.surface.tools');
+    case 'terminal': return t('dock.surface.terminal');
+    case 'jobs': return t('dock.surface.jobs');
+    case 'tunnel': return t('dock.surface.tunnel');
+    default: return surface.label;
+  }
 }
 
 function toolDockTabId(surfaceId: ToolDockSurfaceId): string {

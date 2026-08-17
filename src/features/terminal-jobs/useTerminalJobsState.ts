@@ -22,6 +22,7 @@ import {
   type TerminalMutationPending,
 } from '../../shared/terminalJobsState';
 import { TerminalJobsController } from './TerminalJobsController';
+import { useI18n } from '../../i18n';
 
 export type {
   BackgroundJobMutationPending,
@@ -34,6 +35,7 @@ export function useTerminalJobsState(
   backgroundJobService: BackgroundJobService,
   workspacePath: string | null,
 ): TerminalJobsState {
+  const { t } = useI18n();
   const controller = useMemo(
     () => new TerminalJobsController(terminalService, backgroundJobService),
     [backgroundJobService, terminalService],
@@ -105,12 +107,12 @@ export function useTerminalJobsState(
       ) return false;
       applyTerminalSnapshot(snapshot);
       return true;
-    } catch (cause) {
+    } catch {
       if (
         terminalReadTokenRef.current === token
         && scopeEpochRef.current === scopeEpoch
         && activeScopeRef.current === scope
-      ) setTerminalError(String(cause));
+      ) setTerminalError(t('dock.error.terminalLoad'));
       return false;
     } finally {
       if (terminalReadTokenRef.current === token) {
@@ -118,7 +120,7 @@ export function useTerminalJobsState(
         setTerminalLoading(false);
       }
     }
-  }, [applyTerminalSnapshot, controller]);
+  }, [applyTerminalSnapshot, controller, t]);
 
   const refreshJobs = useCallback(async (): Promise<boolean> => {
     const scope = activeScopeRef.current;
@@ -138,12 +140,12 @@ export function useTerminalJobsState(
       ) return false;
       applyJobsSnapshot(snapshot);
       return true;
-    } catch (cause) {
+    } catch {
       if (
         jobsReadTokenRef.current === token
         && scopeEpochRef.current === scopeEpoch
         && activeScopeRef.current === scope
-      ) setJobsError(String(cause));
+      ) setJobsError(t('dock.error.jobsLoad'));
       return false;
     } finally {
       if (jobsReadTokenRef.current === token) {
@@ -151,7 +153,7 @@ export function useTerminalJobsState(
         setJobsLoading(false);
       }
     }
-  }, [applyJobsSnapshot, controller]);
+  }, [applyJobsSnapshot, controller, t]);
 
   const runTerminalMutation = useCallback(async (
     pending: Exclude<TerminalMutationPending, null>,
@@ -180,12 +182,12 @@ export function useTerminalJobsState(
       ) return false;
       applyTerminalSnapshot(snapshot, preferredSession(snapshot));
       return true;
-    } catch (cause) {
+    } catch {
       if (
         terminalMutationTokenRef.current === token
         && scopeEpochRef.current === scopeEpoch
         && activeScopeRef.current === scope
-      ) setTerminalMutationError(String(cause));
+      ) setTerminalMutationError(t('dock.error.terminalMutation'));
       return false;
     } finally {
       if (terminalMutationTokenRef.current === token) {
@@ -193,7 +195,7 @@ export function useTerminalJobsState(
         setTerminalMutationPending(null);
       }
     }
-  }, [applyTerminalSnapshot, controller]);
+  }, [applyTerminalSnapshot, controller, t]);
 
   const runJobsMutation = useCallback(async (
     pending: Exclude<BackgroundJobMutationPending, null>,
@@ -222,12 +224,12 @@ export function useTerminalJobsState(
       ) return false;
       applyJobsSnapshot(snapshot, preferredJob(snapshot));
       return true;
-    } catch (cause) {
+    } catch {
       if (
         jobsMutationTokenRef.current === token
         && scopeEpochRef.current === scopeEpoch
         && activeScopeRef.current === scope
-      ) setJobsMutationError(String(cause));
+      ) setJobsMutationError(t('dock.error.jobsMutation'));
       return false;
     } finally {
       if (jobsMutationTokenRef.current === token) {
@@ -235,7 +237,7 @@ export function useTerminalJobsState(
         setJobsMutationPending(null);
       }
     }
-  }, [applyJobsSnapshot, controller]);
+  }, [applyJobsSnapshot, controller, t]);
 
   const createTerminalSession = useCallback(() => runTerminalMutation(
     'create',

@@ -210,10 +210,6 @@ export function messageBusSnapshotValidationError(value: unknown): string | null
   return messageCollectionValidationError(value.messages);
 }
 
-export function messageBusOutcomeLabel(outcome: MessageBusMessage['outcome']): string {
-  return outcome === 'simulated' ? '模拟发送' : outcome;
-}
-
 function messageCollectionValidationError(messages: unknown[]): string | null {
   const ids = new Set<string>();
   let previousSentAt: number | null = null;

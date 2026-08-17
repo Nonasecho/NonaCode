@@ -4,14 +4,18 @@ import type {
   DiscardGitChangeInput,
   GitHistoryInput,
   GitHistorySnapshot,
+  GitRemoteOpInput,
+  GitRemoteOpResult,
   ScmScopeInput,
   ScmWorkspaceSnapshot,
 } from '../domain/workspaceGit';
 import type {
   DiscardGitChangeIpcArgs,
   GitHistoryIpcArgs,
+  GitRemoteOpIpcArgs,
   ScmLoadIpcArgs,
 } from '../adapters/tauri/ipc/scm';
+import { mapGitRemoteOpResultIpc } from '../adapters/tauri/mappers/scmMapper';
 import {
   mapGitHistorySnapshotIpc,
   mapScmWorkspaceSnapshotIpc,
@@ -79,6 +83,25 @@ export class TauriScmService implements ScmService {
       throw normalizeScmError(cause);
     }
   }
+
+  async pullRemote(input: GitRemoteOpInput): Promise<GitRemoteOpResult> {
+    return remoteOp('scm_remote_pull', input);
+  }
+
+  async pushRemote(input: GitRemoteOpInput): Promise<GitRemoteOpResult> {
+    return remoteOp('scm_remote_push', input);
+  }
+}
+
+async function remoteOp(command: string, input: GitRemoteOpInput): Promise<GitRemoteOpResult> {
+  requireScope(input.workspacePath);
+  const args: GitRemoteOpIpcArgs = { input };
+  try {
+    const response: unknown = await invoke(command, args);
+    return mapGitRemoteOpResultIpc(response);
+  } catch (cause) {
+    throw normalizeScmError(cause);
+  }
 }
 
 function requireScope(workspacePath: string): void {
@@ -93,6 +116,12 @@ function normalizeScmError(error: unknown): AppError {
     code = AppError.fromUnknown(error, 'IPC_ERROR').code;
   } catch {
     // Treat hostile/opaque transport values as a generic IPC failure.
+  }
+  // The backend reports a failed/shelled git op as `UNAVAILABLE`; surface it
+  // under the existing "operation unavailable" code so the UI can react.
+  if (code === 'IPC_ERROR' && typeof error === 'object' && error !== null
+    && (error as { code?: unknown }).code === 'UNAVAILABLE') {
+    code = 'UNSUPPORTED_OPERATION';
   }
   return new AppError(code, SCM_ERROR_MESSAGES[code]);
 }

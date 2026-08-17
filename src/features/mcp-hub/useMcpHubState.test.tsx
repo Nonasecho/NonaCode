@@ -59,7 +59,7 @@ describe('useMcpHubState', () => {
     render(<Harness service={service} active />);
     await screen.findByTestId('entry-repo-navigator-available');
     fireEvent.click(screen.getByTestId('install-repo-navigator'));
-    expect(await screen.findByTestId('install-error')).toHaveTextContent('install failed');
+    expect(await screen.findByTestId('install-error')).toHaveTextContent('MCP 连接器安装失败，请重试。');
     expect(screen.getByTestId('entry-repo-navigator-available')).toBeInTheDocument();
     runtime.clearError('mcpHub.install');
     fireEvent.click(screen.getByTestId('retry-install'));
@@ -73,7 +73,7 @@ describe('useMcpHubState', () => {
     await screen.findByTestId('entry-repo-navigator-available');
     runtime.injectError('mcpHub.browse', new Error('refresh failed'));
     fireEvent.click(screen.getByTestId('refresh'));
-    expect(await screen.findByTestId('browse-error')).toHaveTextContent('refresh failed');
+    expect(await screen.findByTestId('browse-error')).toHaveTextContent('MCP Hub 目录暂时无法读取，请重试。');
     expect(screen.getByTestId('retained')).toHaveTextContent('true');
     expect(screen.getByTestId('entry-repo-navigator-available')).toBeInTheDocument();
   });

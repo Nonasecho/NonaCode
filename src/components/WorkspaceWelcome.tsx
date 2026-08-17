@@ -1,5 +1,6 @@
 import type { QuickAction } from '../domain/capability';
 import { CircleHelp, Code2 } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export function WorkspaceWelcome({
   rightCollapsed,
@@ -10,6 +11,7 @@ export function WorkspaceWelcome({
   quickActions: QuickAction[];
   onQuickAction: (prompt: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <section
       className={[
@@ -21,10 +23,10 @@ export function WorkspaceWelcome({
         <div className="hero-mark">
           <Code2 size={34} strokeWidth={2.2} />
         </div>
-        <h1 className="mt-7 text-[28px] font-semibold tracking-normal text-slate-900">早上好</h1>
+        <h1 className="mt-7 text-[28px] font-semibold tracking-normal text-slate-900">{t('components.welcome.greeting')}</h1>
         <p className="mt-3 flex items-center gap-2 text-[14px] text-slate-500">
           <CircleHelp size={16} className="text-amber-500" />
-          今天想从哪里开始？
+          {t('components.welcome.prompt')}
         </p>
       </div>
 

@@ -24,6 +24,7 @@ import {
   createRetriableMemoryOrganizerMutation,
 } from '../../domain/memoryOrganizer';
 import { AppError } from '../../shared/types';
+import { useI18n, type Translate } from '../../i18n';
 import { MemoryOrganizerController } from './MemoryOrganizerController';
 
 export type MemoryOrganizerMutationAction =
@@ -85,6 +86,7 @@ export function useMemoryOrganizerState(
   confirmPort: ConfirmPort,
   onCanonicalMutation: () => void | Promise<void>,
 ): MemoryOrganizerState {
+  const { t } = useI18n();
   const controller = useMemo(() => new MemoryOrganizerController(service), [service]);
   const [models, setModels] = useState<MemoryOrganizerModelRef[]>([]);
   const [settings, setSettings] = useState<MemoryOrganizerSettings | null>(null);
@@ -216,14 +218,14 @@ export function useMemoryOrganizerState(
       if (!result || !currentRequest(epoch, expectedWorkspace)) return false;
       setModels(result);
       return true;
-    } catch (cause) {
+    } catch {
       if (currentRequest(epoch, expectedWorkspace)) {
-        setSettingsError(String(cause));
+        setSettingsError(t('memory.organizer.error.models'));
         setSettingsRetained(settingsRef.current !== null);
       }
       return false;
     }
-  }, [controller, currentRequest]);
+  }, [controller, currentRequest, t]);
 
   const refreshSettings = useCallback(async (): Promise<boolean> => {
     const epoch = serviceEpochRef.current;
@@ -241,16 +243,16 @@ export function useMemoryOrganizerState(
       setModels(modelResult);
       applySettings(result, false);
       return true;
-    } catch (cause) {
+    } catch {
       if (currentRequest(epoch, expectedWorkspace)) {
-        setSettingsError(String(cause));
+        setSettingsError(t('memory.organizer.error.settings'));
         setSettingsRetained(settingsRef.current !== null);
       }
       return false;
     } finally {
       if (serviceEpochRef.current === epoch) setSettingsLoading(false);
     }
-  }, [applySettings, controller, currentRequest]);
+  }, [applySettings, controller, currentRequest, t]);
 
   const refreshQuota = useCallback(async (): Promise<boolean> => {
     const epoch = serviceEpochRef.current;
@@ -264,16 +266,16 @@ export function useMemoryOrganizerState(
       if (!result || !currentRequest(epoch, expectedWorkspace)) return false;
       applyQuota(result);
       return true;
-    } catch (cause) {
+    } catch {
       if (currentRequest(epoch, expectedWorkspace)) {
-        setQuotaError(String(cause));
+        setQuotaError(t('memory.organizer.error.quota'));
         setQuotaRetained(quotaRef.current !== null);
       }
       return false;
     } finally {
       if (serviceEpochRef.current === epoch) setQuotaLoading(false);
     }
-  }, [applyQuota, controller, currentRequest]);
+  }, [applyQuota, controller, currentRequest, t]);
 
   const selectRun = useCallback(async (runId: string): Promise<boolean> => {
     const epoch = serviceEpochRef.current;
@@ -292,16 +294,16 @@ export function useMemoryOrganizerState(
         || selectedRunIdRef.current !== runId) return false;
       applyRun(result, changed || runRef.current?.id !== result.id);
       return true;
-    } catch (cause) {
+    } catch {
       if (currentRequest(epoch, expectedWorkspace) && selectedRunIdRef.current === runId) {
-        setRunError(String(cause));
+        setRunError(t('memory.organizer.error.run'));
         setRunRetained(runRef.current?.id === runId);
       }
       return false;
     } finally {
       if (serviceEpochRef.current === epoch && selectedRunIdRef.current === runId) setRunLoading(false);
     }
-  }, [applyRun, applySelectedRunId, controller, currentRequest]);
+  }, [applyRun, applySelectedRunId, controller, currentRequest, t]);
 
   const loadHistory = useCallback(async (
     filter: MemoryOrganizerHistoryFilter,
@@ -327,16 +329,16 @@ export function useMemoryOrganizerState(
         void selectRun(nextRunId);
       }
       return true;
-    } catch (cause) {
+    } catch {
       if (currentRequest(epoch, expectedWorkspace)) {
-        setHistoryError(String(cause));
+        setHistoryError(t('memory.organizer.error.history'));
         setHistoryRetained(historyRef.current !== null);
       }
       return false;
     } finally {
       if (serviceEpochRef.current === epoch) setHistoryLoading(false);
     }
-  }, [applyHistory, applyRun, applySelectedRunId, controller, currentRequest, selectRun]);
+  }, [applyHistory, applyRun, applySelectedRunId, controller, currentRequest, selectRun, t]);
 
   const refreshHistory = useCallback(
     () => loadHistory(statusFilterRef.current),
@@ -398,7 +400,7 @@ export function useMemoryOrganizerState(
     cause: unknown,
     retry: RetriableMemoryOrganizerMutation | null,
   ) => {
-    setMutationError(String(cause));
+    setMutationError(memoryOrganizerMutationErrorMessage(action, t));
     setMutationErrorAction(action);
     setSuccessMessage(null);
     if (retry && isRecoverableOrganizerError(cause)) {
@@ -407,7 +409,7 @@ export function useMemoryOrganizerState(
     } else {
       clearRetry();
     }
-  }, [clearRetry]);
+  }, [clearRetry, t]);
 
   const executeSettingsUpdate = useCallback(async (
     input: MemoryOrganizerSettingsUpdateInput,
@@ -421,7 +423,7 @@ export function useMemoryOrganizerState(
       }
       applySettings(result, true);
       clearRetry();
-      setSuccessMessage('Organizer 设置已保存。');
+      setSuccessMessage(t('memory.organizer.feedback.settingsSaved'));
       return true;
     } catch (cause) {
       if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
@@ -431,7 +433,7 @@ export function useMemoryOrganizerState(
     } finally {
       releaseMutation(token);
     }
-  }, [applySettings, clearRetry, controller, releaseMutation, reportMutationError]);
+  }, [applySettings, clearRetry, controller, releaseMutation, reportMutationError, t]);
 
   const saveSettings = useCallback((): Promise<boolean> => {
     const currentSettings = settingsRef.current;
@@ -462,7 +464,7 @@ export function useMemoryOrganizerState(
       applySelectedRunId(result.id);
       applyRun(result, true);
       clearRetry();
-      setSuccessMessage('Organizer 运行已完成，Memory 尚未更改。');
+      setSuccessMessage(t('memory.organizer.feedback.runCompleted'));
       const historyRequest = refreshHistory();
       const quotaRequest = refreshQuota();
       await historyRequest;
@@ -486,6 +488,7 @@ export function useMemoryOrganizerState(
     refreshQuota,
     releaseMutation,
     reportMutationError,
+    t,
   ]);
 
   const runNow = useCallback((): Promise<boolean> => {
@@ -515,7 +518,7 @@ export function useMemoryOrganizerState(
       }
       applyRun(result.run, false);
       clearRetry();
-      setSuccessMessage(`已应用 ${result.appliedDecisionIds.length} 条 Organizer 决策。`);
+      setSuccessMessage(t('memory.organizer.feedback.applied', { count: result.appliedDecisionIds.length }));
       const historyRequest = refreshHistory();
       const quotaRequest = refreshQuota();
       const canonicalRequest = Promise.resolve(onCanonicalMutation());
@@ -540,6 +543,7 @@ export function useMemoryOrganizerState(
     refreshQuota,
     releaseMutation,
     reportMutationError,
+    t,
   ]);
 
   const applySelected = useCallback(async (): Promise<boolean> => {
@@ -547,12 +551,12 @@ export function useMemoryOrganizerState(
     const selected = [...selectedDecisionIdsRef.current];
     if (!activeRef.current || !currentRun) return false;
     if (selected.length === 0) {
-      reportMutationError('apply', new AppError('VALIDATION_ERROR', '请至少选择一条可应用决策。'), null);
+      reportMutationError('apply', new AppError('VALIDATION_ERROR', t('memory.organizer.error.selectDecision')), null);
       return false;
     }
     const decisions = selected.map((id) => currentRun.decisions.find((decision) => decision.id === id));
     if (decisions.some((decision) => !decision || !decision.eligible || decision.applyState !== 'pending')) {
-      reportMutationError('apply', new AppError('VALIDATION_ERROR', 'Organizer 决策状态已变化，请重新选择。'), null);
+      reportMutationError('apply', new AppError('VALIDATION_ERROR', t('memory.organizer.error.decisionChanged')), null);
       return false;
     }
     const destructive = decisions.filter((decision) => (
@@ -575,7 +579,10 @@ export function useMemoryOrganizerState(
       let confirmed: boolean;
       try {
         confirmed = await confirmPort.confirm(
-          `应用 ${selected.length} 条 Organizer 决策？其中 ${destructive.length} 条会合并或删除 Memory。`,
+          t('memory.organizer.confirm.apply', {
+            count: selected.length,
+            destructive: destructive.length,
+          }),
         );
       } catch (cause) {
         if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
@@ -601,7 +608,7 @@ export function useMemoryOrganizerState(
         || selected.some((id) => !selectedDecisionIdsRef.current.includes(id))) {
         reportMutationError(
           'apply',
-          new AppError('VALIDATION_ERROR', 'Organizer 决策状态已变化，请重新执行应用。'),
+          new AppError('VALIDATION_ERROR', t('memory.organizer.error.applyChanged')),
           null,
         );
         releaseMutation(token);
@@ -609,7 +616,7 @@ export function useMemoryOrganizerState(
       }
     }
     return executeApply(input, token, epoch);
-  }, [acquireMutation, confirmPort, executeApply, releaseMutation, reportMutationError]);
+  }, [acquireMutation, confirmPort, executeApply, releaseMutation, reportMutationError, t]);
 
   const clearHistory = useCallback(async (): Promise<boolean> => {
     const currentHistory = historyRef.current;
@@ -619,7 +626,7 @@ export function useMemoryOrganizerState(
     const epoch = serviceEpochRef.current;
     let confirmed: boolean;
     try {
-      confirmed = await confirmPort.confirm('清空已完成的 Organizer 运行历史？正在运行的记录会保留。');
+      confirmed = await confirmPort.confirm(t('memory.organizer.confirm.clearHistory'));
     } catch (cause) {
       if (mutationTokenRef.current === token && activeRef.current) reportMutationError('history-clear', cause, null);
       releaseMutation(token);
@@ -642,7 +649,7 @@ export function useMemoryOrganizerState(
         return false;
       }
       clearRetry();
-      setSuccessMessage(`已清除 ${result.removedRunIds.length} 条 Organizer 历史。`);
+      setSuccessMessage(t('memory.organizer.feedback.historyCleared', { count: result.removedRunIds.length }));
       await refreshHistory();
       return true;
     } catch (cause) {
@@ -661,6 +668,7 @@ export function useMemoryOrganizerState(
     refreshHistory,
     releaseMutation,
     reportMutationError,
+    t,
   ]);
 
   const clearMemory = useCallback(async (): Promise<boolean> => {
@@ -671,7 +679,7 @@ export function useMemoryOrganizerState(
     const epoch = serviceEpochRef.current;
     let confirmed: boolean;
     try {
-      confirmed = await confirmPort.confirm('清空全部 global、project 与 daily Memory？此操作不可撤销。');
+      confirmed = await confirmPort.confirm(t('memory.organizer.confirm.clearMemory'));
     } catch (cause) {
       if (mutationTokenRef.current === token && activeRef.current) reportMutationError('memory-clear', cause, null);
       releaseMutation(token);
@@ -696,7 +704,7 @@ export function useMemoryOrganizerState(
         return false;
       }
       clearRetry();
-      setSuccessMessage(`已清空 ${result.deletedCount} 条 Memory。`);
+      setSuccessMessage(t('memory.organizer.feedback.memoryCleared', { count: result.deletedCount }));
       const quotaRequest = refreshQuota();
       const historyRequest = refreshHistory();
       const canonicalRequest = Promise.resolve(onCanonicalMutation());
@@ -722,6 +730,7 @@ export function useMemoryOrganizerState(
     refreshQuota,
     releaseMutation,
     reportMutationError,
+    t,
   ]);
 
   const retryMutation = useCallback((): Promise<boolean> => {
@@ -730,7 +739,7 @@ export function useMemoryOrganizerState(
     if (retry.action === 'settings-update') {
       if (settingsRef.current?.revision !== retry.input.expectedRevision) {
         clearRetry();
-        setMutationError('Organizer 设置状态已变化，请重新保存。');
+        setMutationError(t('memory.organizer.error.settingsChanged'));
         setMutationErrorAction('settings-update');
         return Promise.resolve(false);
       }
@@ -743,7 +752,7 @@ export function useMemoryOrganizerState(
       if (settingsRef.current?.revision !== retry.input.expectedSettingsRevision
         || workspacePathRef.current !== retry.input.workspacePath) {
         clearRetry();
-        setMutationError('Organizer 运行条件已变化，请重新运行。');
+        setMutationError(t('memory.organizer.error.runChanged'));
         setMutationErrorAction('run-now');
         return Promise.resolve(false);
       }
@@ -759,7 +768,7 @@ export function useMemoryOrganizerState(
       )));
     if (!corresponds) {
       clearRetry();
-      setMutationError('Organizer 决策状态已变化，请重新选择。');
+      setMutationError(t('memory.organizer.error.decisionChanged'));
       setMutationErrorAction('apply');
       return Promise.resolve(false);
     }
@@ -771,6 +780,7 @@ export function useMemoryOrganizerState(
     executeApply,
     executeRun,
     executeSettingsUpdate,
+    t,
   ]);
 
   useEffect(() => {
@@ -883,4 +893,22 @@ function isRecoverableOrganizerError(cause: unknown): boolean {
   return cause.code === 'NETWORK_ERROR'
     || cause.code === 'IPC_ERROR'
     || cause.code === 'UNKNOWN_ERROR';
+}
+
+function memoryOrganizerMutationErrorMessage(
+  action: MemoryOrganizerMutationAction,
+  t: Translate,
+): string {
+  switch (action) {
+    case 'settings-update': return t('memory.organizer.error.settingsUpdate');
+    case 'run-now': return t('memory.organizer.error.runNow');
+    case 'apply': return t('memory.organizer.error.apply');
+    case 'history-clear': return t('memory.organizer.error.historyClear');
+    case 'memory-clear': return t('memory.organizer.error.memoryClear');
+    default: return assertNever(action);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled Memory Organizer mutation value: ${String(value)}`);
 }

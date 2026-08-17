@@ -6,6 +6,7 @@ import {
   createEmptyMcpServerFixture,
   createMcpServerFixture,
 } from '../../mocks/fixtures/mcpServerFixtures';
+import { I18nProvider } from '../../i18n';
 import type { McpServerState } from './useMcpServerState';
 import { McpServerManagementView } from './McpServerManagementView';
 
@@ -171,7 +172,7 @@ describe('McpServerManagementView', () => {
     fireEvent.click(screen.getByRole('button', { name: '运行诊断' }));
     expect(current.runDiagnostics).toHaveBeenCalledWith(running.id);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Tools' }));
+    fireEvent.click(screen.getByRole('tab', { name: '工具' }));
     expect(screen.getByText('repository.inspect')).toBeInTheDocument();
     expect(screen.getByText('schema.compare')).toBeInTheDocument();
     expect(screen.getByText(/Tool 定义刷新失败/).closest('[role="alert"]'))
@@ -232,6 +233,24 @@ describe('McpServerManagementView', () => {
       selectedServer: longServer,
     })} />);
     expect(screen.getByText(longDescription)).toHaveClass('break-words');
+  });
+
+  it('renders the MCP Server surface in en-US while preserving server data', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <McpServerManagementView state={serverState()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'MCP Server management' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'MCP Servers' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh MCP Server list' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'New Server' })).toBeEnabled();
+    expect(screen.getByRole('complementary', { name: 'MCP Server list' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Local Fixture Server' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tests and diagnostics' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tools' })).toBeInTheDocument();
   });
 });
 

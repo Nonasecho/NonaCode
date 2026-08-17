@@ -102,7 +102,7 @@ describe('ChatTranscriptPanel', () => {
     };
     renderPanel(service);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('initial failure');
+    expect(await screen.findByRole('alert')).toHaveTextContent('对话记录加载失败');
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByText('Recovered message')).toBeInTheDocument();
   });
@@ -137,7 +137,7 @@ describe('ChatTranscriptPanel', () => {
 
     expect(await screen.findByText('Visible message')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '加载更早消息' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('older failure');
+    expect(await screen.findByRole('alert')).toHaveTextContent('更早消息加载失败');
     expect(screen.getByText('Visible message')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '重试加载更早消息' }));

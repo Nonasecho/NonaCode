@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import { ServerCog, Store } from 'lucide-react';
+import { useI18n } from '../../i18n';
 import { McpHubView } from '../mcp-hub/McpHubView';
 import type { McpHubState } from '../mcp-hub/useMcpHubState';
 import { McpServerManagementView } from '../mcp-management/McpServerManagementView';
@@ -18,6 +19,7 @@ export function McpWorkspaceView({
   hubState: McpHubState;
   serverState: McpServerState;
 }) {
+  const { t } = useI18n();
   const selectSection = (section: McpWorkspaceSection) => {
     onSectionChange(section);
   };
@@ -35,8 +37,8 @@ export function McpWorkspaceView({
   };
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label="MCP Workspace" data-testid="m02-mcp-workspace">
-      <div className="shrink-0 px-5 pb-3" role="tablist" aria-label="MCP 区域">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label={t('mcp.workspace.aria')} data-testid="m02-mcp-workspace">
+      <div className="shrink-0 px-5 pb-3" role="tablist" aria-label={t('mcp.workspace.sections')}>
         <div className="inline-flex max-w-full rounded-[7px] border border-slate-200 bg-white p-1 shadow-sm">
           <WorkspaceTab
             section="hub"
@@ -45,7 +47,7 @@ export function McpWorkspaceView({
             onKeyDown={handleTabKey}
             icon={<Store size={14} aria-hidden="true" />}
           >
-            Hub
+            {t('mcp.workspace.hub')}
           </WorkspaceTab>
           <WorkspaceTab
             section="servers"
@@ -54,7 +56,7 @@ export function McpWorkspaceView({
             onKeyDown={handleTabKey}
             icon={<ServerCog size={14} aria-hidden="true" />}
           >
-            Servers
+            {t('mcp.workspace.servers')}
           </WorkspaceTab>
         </div>
       </div>

@@ -2,6 +2,7 @@
 //! overview and security boundary.
 
 use std::path::Path;
+use std::process::Command;
 
 use anyhow::{Context, Result};
 use rusqlite::OptionalExtension;
@@ -13,7 +14,8 @@ use crate::services::workspace::path::normalize_observed_path;
 use super::git_ops;
 use super::{
     DiscardGitChangeRequest, GitChangeCountsDto, GitHistoryRequest, GitHistorySnapshotDto,
-    GitRepositoryStateDto, ScmScopeRequest, ScmWorkspaceSnapshotDto,
+    GitRemoteOpRequest, GitRemoteOpResultDto, GitRepositoryStateDto, ScmScopeRequest,
+    ScmWorkspaceSnapshotDto,
 };
 
 impl super::ScmStore {
@@ -39,7 +41,7 @@ impl super::ScmStore {
             Err(err) => return Err(err),
         };
 
-        let projection = git_ops::project_working_tree(&repo, input.branch_name.as_deref())?;
+        let projection = git_ops::project_working_tree(&repo)?;
 
         // The inspected branch is what the caller asked for (if any), else the
         // current branch. Changes are still computed against the checked-out
@@ -185,6 +187,83 @@ impl super::ScmStore {
         }
         Ok(())
     }
+
+    /// `git pull` the current branch (fetch + merge). May update the local
+    /// worktree and index; the command layer gates this behind confirmation.
+    pub fn pull_remote(
+        &self,
+        authorized_workspace_path: &str,
+        input: &GitRemoteOpRequest,
+    ) -> Result<GitRemoteOpResultDto> {
+        run_remote_git(authorized_workspace_path, input, &["pull"])
+    }
+
+    /// `git push` the current branch to its remote. May update the remote;
+    /// the command layer gates this behind confirmation.
+    pub fn push_remote(
+        &self,
+        authorized_workspace_path: &str,
+        input: &GitRemoteOpRequest,
+    ) -> Result<GitRemoteOpResultDto> {
+        run_remote_git(authorized_workspace_path, input, &["push"])
+    }
+}
+
+/// Run a remote git operation (`pull` / `push`) against the
+/// authorized workspace. The workspace path goes through
+/// [`canonicalize_workspace`] + [`validate_scope`] so the command can only ever
+/// touch the single workspace the command layer resolved; git runs via
+/// `-C <workspace>` with a fixed argument array (never a shell), which prevents
+/// path/argument injection.
+fn run_remote_git(
+    authorized_workspace_path: &str,
+    input: &GitRemoteOpRequest,
+    args: &[&str],
+) -> Result<GitRemoteOpResultDto> {
+    let workspace = canonicalize_workspace(authorized_workspace_path)?;
+    validate_scope(&workspace, &input.workspace_path)?;
+
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(&workspace)
+        .args(args)
+        .output()
+        .map_err(|error| {
+            ServiceError::unavailable(
+                "git",
+                format!("could not run git: {error} (is git installed and on PATH?)"),
+            )
+        })?;
+
+    let mut message = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !message.is_empty() && !stderr.is_empty() {
+        message.push('\n');
+    }
+    message.push_str(&stderr);
+    let message = message.trim().to_owned();
+
+    // A failed pull/push is a normal, user-visible outcome (auth failure,
+    // non-fast-forward, missing upstream, …). Report git's own output through
+    // the success channel — the generic error envelope intentionally strips
+    // details and would hide the reason.
+    if !output.status.success() {
+        let code = output.status.code().unwrap_or(-1);
+        let message = if message.is_empty() {
+            format!("git {} failed (exit {code})", args.join(" "))
+        } else {
+            message
+        };
+        return Ok(GitRemoteOpResultDto {
+            success: false,
+            message,
+        });
+    }
+
+    Ok(GitRemoteOpResultDto {
+        success: true,
+        message,
+    })
 }
 
 /// Split a change id of the form `<area>:<path>` (for example
@@ -193,7 +272,6 @@ impl super::ScmStore {
 fn split_change_id(change_id: &str) -> Result<(&str, &str)> {
     change_id
         .split_once(':')
-        .map(|(area, path)| (area, path))
         .filter(|(_, path)| !path.is_empty())
         .ok_or_else(|| ServiceError::validation("changeId", "git change id is malformed").into())
 }
@@ -674,6 +752,161 @@ mod tests {
         )?;
 
         assert_eq!(std::fs::read_to_string(dir.path().join("a.txt"))?, "x\ny\n");
+        Ok(())
+    }
+
+    #[test]
+    fn remote_pull_push_run_git_against_a_remote() -> Result<()> {
+        // A bare "origin" repo.
+        let origin = tempfile::tempdir().expect("origin tempdir");
+        run_git(origin.path(), &["init", "-q", "--bare", "."]);
+        // A working repo with one commit, pushed to origin.
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\ny\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        // Windows canonicalize() yields a `\\?\` verbatim prefix git chokes on;
+        // strip it and reference the origin by a file:// URL.
+        let origin_path = origin.path().canonicalize()?.to_string_lossy().into_owned();
+        let origin_path = origin_path.trim_start_matches(r"\\?\");
+        let origin_url = format!("file://{origin_path}");
+        run_git(dir.path(), &["remote", "add", "origin", &origin_url]);
+        run_git(dir.path(), &["push", "-q", "-u", "origin", "main"]);
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        let request = GitRemoteOpRequest {
+            workspace_path: display.clone(),
+            branch_name: Some("main".into()),
+        };
+
+        // pull on an up-to-date branch reports no-merge.
+        let pull = store().pull_remote(&display, &request)?;
+        assert!(pull.success, "pull should succeed: {}", pull.message);
+        // push reports up-to-date / rejected-free success.
+        let push = store().push_remote(&display, &request)?;
+        assert!(push.success, "push should succeed: {}", push.message);
+        assert!(!push.message.contains("rejected"), "unexpected push issue: {}", push.message);
+        Ok(())
+    }
+
+    #[test]
+    fn remote_push_without_remote_reports_failure_with_git_output() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        let result = store().push_remote(
+            &display,
+            &GitRemoteOpRequest {
+                workspace_path: display.clone(),
+                branch_name: Some("main".into()),
+            },
+        )?;
+        assert!(!result.success, "push without a remote must fail");
+        assert!(
+            !result.message.is_empty(),
+            "the failure must carry git's own output"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn remote_op_rejects_a_workspace_that_differs_from_authorized() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        let result = store().pull_remote(
+            &display,
+            &GitRemoteOpRequest {
+                workspace_path: "C:/some/other/workspace".into(),
+                branch_name: None,
+            },
+        );
+        assert!(result.is_err(), "pull must reject a mismatched workspace");
+        Ok(())
+    }
+
+    #[test]
+    fn load_lists_local_and_remote_branches_with_kind() -> Result<()> {
+        let origin = tempfile::tempdir().expect("origin tempdir");
+        run_git(origin.path(), &["init", "-q", "--bare", "."]);
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        let origin_url = format!(
+            "file://{}",
+            origin.path().canonicalize()?.to_string_lossy().trim_start_matches(r"\\?\")
+        );
+        run_git(dir.path(), &["remote", "add", "origin", &origin_url]);
+        run_git(dir.path(), &["push", "-q", "-u", "origin", "main"]);
+        run_git(dir.path(), &["fetch", "-q", "origin"]);
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        let snapshot = store().load(
+            1,
+            &display,
+            &ScmScopeRequest {
+                workspace_path: display.clone(),
+                branch_name: None,
+            },
+        )?;
+        assert!(
+            snapshot.branches.iter().any(|b| b.name == "main" && b.kind == "local"),
+            "local branch 'main' expected, got {:?}",
+            snapshot.branches
+        );
+        assert!(
+            snapshot.branches.iter().any(|b| b.name == "origin/main" && b.kind == "remote"),
+            "remote branch 'origin/main' expected, got {:?}",
+            snapshot.branches
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn load_skips_symbolic_remote_head() -> Result<()> {
+        let origin = tempfile::tempdir().expect("origin tempdir");
+        run_git(origin.path(), &["init", "-q", "--bare", "."]);
+        let dir = fresh_repo();
+        write_file(dir.path(), "a.txt", "x\n");
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        let origin_url = format!(
+            "file://{}",
+            origin.path().canonicalize()?.to_string_lossy().trim_start_matches(r"\\?\")
+        );
+        run_git(dir.path(), &["remote", "add", "origin", &origin_url]);
+        run_git(dir.path(), &["push", "-q", "-u", "origin", "main"]);
+        run_git(dir.path(), &["fetch", "-q", "origin"]);
+        // Simulate the symbolic `refs/remotes/origin/HEAD` that `git clone`
+        // leaves behind; it is not a real branch and must be skipped.
+        run_git(dir.path(), &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+
+        let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
+        let snapshot = store().load(
+            1,
+            &display,
+            &ScmScopeRequest {
+                workspace_path: display.clone(),
+                branch_name: None,
+            },
+        )?;
+        assert!(
+            !snapshot.branches.iter().any(|b| b.name == "origin/HEAD"),
+            "symbolic origin/HEAD must be skipped, got {:?}",
+            snapshot.branches
+        );
+        assert!(
+            snapshot.branches.iter().any(|b| b.name == "origin/main" && b.kind == "remote"),
+            "origin/main remote branch expected, got {:?}",
+            snapshot.branches
+        );
         Ok(())
     }
 

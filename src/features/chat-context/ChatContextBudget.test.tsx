@@ -38,7 +38,7 @@ describe('ChatContextBudget', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /查看 context budget/ }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Mock context compaction failed');
+    expect(screen.getByRole('alert')).toHaveTextContent('Context 压缩失败');
     expect(screen.getByRole('button', { name: '重试 context 压缩' })).toBeEnabled();
 
     const compactingCheckpoint = checkpoint('compacting');

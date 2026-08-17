@@ -4,8 +4,8 @@ use super::error::{CommandError, CommandResult};
 use crate::{
     services::scm::{
         DiscardGitChangeRequest, GitDiffRequest, GitFileDiffDto, GitHistoryRequest,
-        GitHistorySnapshotDto, GitReviewScopeRequest, GitReviewStateDto, ScmScopeRequest,
-        ScmWorkspaceSnapshotDto, SetGitChangeViewedRequest,
+        GitHistorySnapshotDto, GitRemoteOpRequest, GitRemoteOpResultDto, GitReviewScopeRequest,
+        GitReviewStateDto, ScmScopeRequest, ScmWorkspaceSnapshotDto, SetGitChangeViewedRequest,
     },
     AppState,
 };
@@ -54,6 +54,45 @@ pub async fn scm_history(
         .await
         .map_err(|error| CommandError::from_anyhow("scm_history", error.into()))?
         .map_err(|error| CommandError::from_anyhow("scm_history", error))
+}
+
+/// `git pull` the active workspace (fetch + merge). May update the worktree;
+/// callers gate this behind a confirmation dialog.
+#[tauri::command]
+pub async fn scm_remote_pull(
+    input: GitRemoteOpRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<GitRemoteOpResultDto> {
+    run_remote_op("scm_remote_pull", "pull", input, state).await
+}
+
+/// `git push` the active workspace. May update the remote; callers gate this
+/// behind a confirmation dialog.
+#[tauri::command]
+pub async fn scm_remote_push(
+    input: GitRemoteOpRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<GitRemoteOpResultDto> {
+    run_remote_op("scm_remote_push", "push", input, state).await
+}
+
+/// Shared wrapper resolving the authorized workspace and offloading a single
+/// remote op to the store's blocking thread pool.
+async fn run_remote_op(
+    operation: &'static str,
+    kind: &'static str,
+    input: GitRemoteOpRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<GitRemoteOpResultDto> {
+    let authorized = active_workspace_path(&state)?;
+    let store = state.scm_store;
+    tauri::async_runtime::spawn_blocking(move || match kind {
+        "pull" => store.pull_remote(&authorized, &input),
+        _ => store.push_remote(&authorized, &input),
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow(operation, error.into()))?
+    .map_err(|error| CommandError::from_anyhow(operation, error))
 }
 
 /// Read the workspace generation (config DB query reused by GitReview commands).

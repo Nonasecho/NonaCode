@@ -52,6 +52,7 @@ import {
   type McpServerToolsState,
 } from '../../shared/mcpServerState';
 import { McpServerController } from './McpServerController';
+import { useI18n, type Translate } from '../../i18n';
 
 type McpServerCanonicalMutationInput = Exclude<McpServerOperationInput, McpServerListToolsInput>;
 
@@ -68,6 +69,7 @@ export function useMcpServerState(
   confirmPort: ConfirmPort,
   active: boolean,
 ): McpServerState {
+  const { t } = useI18n();
   const controller = useMemo(() => new McpServerController(service), [service]);
   const [snapshot, setSnapshot] = useState<McpServerSnapshot | null>(null);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
@@ -207,9 +209,9 @@ export function useMcpServerState(
     if (intent !== null
       && !next.installedSources.some((source) => source.id === intent.sourceEntryId)) {
       replaceSourceIntent(null);
-      setCreateError('所选 Hub 安装来源已不可用，请重新选择。');
+      setCreateError(t('mcp.error.sourceUnavailable'));
     }
-  }, [clearTools, commitSelection, controller, replaceSourceIntent, replaceTargetOperations, replaceTools]);
+  }, [clearTools, commitSelection, controller, replaceSourceIntent, replaceTargetOperations, replaceTools, t]);
 
   const refresh = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current) return false;
@@ -227,11 +229,11 @@ export function useMcpServerState(
         || !activeRef.current) return false;
       applySnapshot(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (loadTokenRef.current === token
         && projectionEpochRef.current === projectionEpoch
         && activeRef.current) {
-        setLoadError(String(cause));
+        setLoadError(t('mcp.error.serverLoad'));
         setShowingRetainedData(snapshotRef.current !== null);
       }
       return false;
@@ -241,21 +243,21 @@ export function useMcpServerState(
         setLoading(false);
       }
     }
-  }, [applySnapshot, controller]);
+  }, [applySnapshot, controller, t]);
 
   const recordTargetFailure = useCallback((
     serverId: string,
     action: McpServerTargetAction,
-    cause: unknown,
+    _cause: unknown,
     retryAvailable: boolean,
   ) => {
     updateTargetOperation(serverId, (current) => createMcpServerTargetOperationState(
       current?.pendingAction ?? null,
       action,
-      String(cause),
+      mcpServerOperationErrorMessage(action, t),
       retryAvailable,
     ));
-  }, [updateTargetOperation]);
+  }, [t, updateTargetOperation]);
 
   const runCanonicalOperation = useCallback(async (
     input: McpServerCanonicalMutationInput,
@@ -307,7 +309,7 @@ export function useMcpServerState(
         updateTargetOperation(targetId, () => null);
       }
       if (result.action === 'create') replaceSourceIntent(null);
-      setSuccessMessage(successMessageForAction(result.action));
+      setSuccessMessage(successMessageForAction(result.action, t));
       return true;
     } catch (cause) {
       if (projectionEpochRef.current === projectionEpoch
@@ -315,7 +317,7 @@ export function useMcpServerState(
         && (!usesMembership || membershipTokenRef.current === token)
         && (targetId === null || targetTokensRef.current.get(targetId) === token)) {
         if (targetId === null) {
-          setCreateError(String(cause));
+          setCreateError(mcpServerCanonicalErrorMessage(input.action, t));
         } else {
           if (targetAction === null) return false;
           const retryInput = cloneRetriableMcpServerOperationInput(input);
@@ -344,7 +346,7 @@ export function useMcpServerState(
         updateTargetOperation(targetId, settleMcpServerTargetOperationState);
       }
     }
-  }, [applySnapshot, controller, recordTargetFailure, refresh, replaceSourceIntent, updateTargetOperation]);
+  }, [applySnapshot, controller, recordTargetFailure, refresh, replaceSourceIntent, t, updateTargetOperation]);
 
   const selectServer = useCallback((serverId: string | null): boolean => {
     if (serverId !== null
@@ -359,10 +361,10 @@ export function useMcpServerState(
     try {
       return await runCanonicalOperation(createMcpServerCreateInput(draft, current.catalogRevision));
     } catch (cause) {
-      setCreateError(String(cause));
+      setCreateError(t('mcp.error.serverCreate'));
       return false;
     }
-  }, [runCanonicalOperation]);
+  }, [runCanonicalOperation, t]);
 
   const updateServer = useCallback(async (
     serverId: string,
@@ -391,7 +393,7 @@ export function useMcpServerState(
     setConfirmingDeleteServerId(serverId);
     let confirmed: boolean;
     try {
-      confirmed = await confirmPort.confirm(`确认删除 MCP Server “${server.name}”？此操作仅影响当前 Mock 会话。`);
+      confirmed = await confirmPort.confirm(t('mcp.confirm.delete', { name: server.name }));
       if (deleteConfirmationRef.current?.token !== token
         || projectionEpochRef.current !== projectionEpoch
         || !activeRef.current) return false;
@@ -420,7 +422,7 @@ export function useMcpServerState(
       latest.catalogRevision,
       latestServer.revision,
     ));
-  }, [confirmPort, recordTargetFailure, runCanonicalOperation]);
+  }, [confirmPort, recordTargetFailure, runCanonicalOperation, t]);
 
   const enableServer = useCallback((serverId: string): Promise<boolean> => {
     const server = currentServer(snapshotRef.current, serverId);
@@ -471,7 +473,7 @@ export function useMcpServerState(
       replaceTools(createMcpServerToolsState(
         toolsRef.current.result,
         false,
-        String(cause),
+        t('mcp.error.serverTools'),
         true,
       ));
       return false;
@@ -511,7 +513,7 @@ export function useMcpServerState(
         replaceTools(createMcpServerToolsState(
           toolsRef.current.result,
           false,
-          String(cause),
+          t('mcp.error.serverTools'),
           toolsRef.current.result !== null,
         ));
       }
@@ -523,7 +525,7 @@ export function useMcpServerState(
         updateTargetOperation(serverId, () => null);
       }
     }
-  }, [controller, replaceTools, updateTargetOperation]);
+  }, [controller, replaceTools, t, updateTargetOperation]);
 
   const retryServerOperation = useCallback((serverId: string): Promise<boolean> => {
     const retryInput = retryInputsRef.current.get(serverId);
@@ -723,26 +725,59 @@ function invokeCanonicalOperation(
   }
 }
 
-function successMessageForAction(action: McpServerCanonicalMutationResult['action']): string {
+function successMessageForAction(
+  action: McpServerCanonicalMutationResult['action'],
+  t: Translate,
+): string {
   switch (action) {
     case 'create':
-      return 'MCP Server 已创建。';
+      return t('mcp.feedback.serverCreated');
     case 'update':
-      return 'MCP Server 配置已更新。';
+      return t('mcp.feedback.serverUpdated');
     case 'delete':
-      return 'MCP Server 已删除。';
+      return t('mcp.feedback.serverDeleted');
     case 'enable':
-      return 'MCP Server 已启用。';
+      return t('mcp.feedback.serverEnabled');
     case 'disable':
-      return 'MCP Server 已停用。';
+      return t('mcp.feedback.serverDisabled');
     case 'restart':
-      return 'MCP Server 已重启。';
+      return t('mcp.feedback.serverRestarted');
     case 'test-connection':
-      return '连接测试已完成。';
+      return t('mcp.feedback.testCompleted');
     case 'run-diagnostics':
-      return '诊断已完成。';
+      return t('mcp.feedback.diagnosticsCompleted');
     default:
       return assertNever(action);
+  }
+}
+
+function mcpServerCanonicalErrorMessage(
+  action: McpServerCanonicalMutationInput['action'],
+  t: Translate,
+): string {
+  switch (action) {
+    case 'create': return t('mcp.error.serverCreate');
+    case 'update': return t('mcp.error.serverUpdate');
+    case 'delete': return t('mcp.error.serverDelete');
+    case 'enable': return t('mcp.error.serverEnable');
+    case 'disable': return t('mcp.error.serverDisable');
+    case 'restart': return t('mcp.error.serverRestart');
+    case 'test-connection': return t('mcp.error.serverTest');
+    case 'run-diagnostics': return t('mcp.error.serverDiagnostics');
+    default: return assertNever(action);
+  }
+}
+
+function mcpServerOperationErrorMessage(action: McpServerTargetAction, t: Translate): string {
+  switch (action) {
+    case 'update': return t('mcp.error.serverUpdate');
+    case 'delete': return t('mcp.error.serverDelete');
+    case 'enable': return t('mcp.error.serverEnable');
+    case 'disable': return t('mcp.error.serverDisable');
+    case 'restart': return t('mcp.error.serverRestart');
+    case 'test-connection': return t('mcp.error.serverTest');
+    case 'run-diagnostics': return t('mcp.error.serverDiagnostics');
+    default: return assertNever(action);
   }
 }
 

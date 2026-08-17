@@ -3,6 +3,7 @@ import type { ScmService } from '../../contracts/ScmService';
 import {
   cloneGitFileDiff,
   cloneGitHistorySnapshot,
+  cloneGitRemoteOpResult,
   cloneGitReviewState,
   cloneScmWorkspaceSnapshot,
   gitFileDiffValidationError,
@@ -14,6 +15,7 @@ import {
   type GitFileDiff,
   type GitHistoryInput,
   type GitHistorySnapshot,
+  type GitRemoteOpResult,
   type GitReviewCapabilities,
   type GitReviewScopeInput,
   type GitReviewState,
@@ -38,7 +40,7 @@ export class WorkspaceGitController {
   private repositoryEpoch = 0;
   private historyEpoch = 0;
   private diffEpoch = 0;
-  private reviewEpoch = 0;
+  private reviewLoadEpoch = 0;
 
   constructor(
     private readonly scmService: ScmService,
@@ -74,14 +76,15 @@ export class WorkspaceGitController {
     this.target = target ? { ...target } : null;
     this.selectedChangeId = null;
     this.diffEpoch += 1;
-    this.reviewEpoch += 1;
+    this.reviewLoadEpoch += 1;
   }
 
   setSelectedChangeId(changeId: string | null): void {
     if (changeId === this.selectedChangeId) return;
     this.selectedChangeId = changeId;
+    // Review state is scoped to the target, not to the selected change, so
+    // switching changes must not invalidate in-flight review/viewed mutations.
     this.diffEpoch += 1;
-    this.reviewEpoch += 1;
   }
 
   isActiveWorkspace(workspacePath: string): boolean {
@@ -143,30 +146,29 @@ export class WorkspaceGitController {
 
   async loadReview(input: GitReviewScopeInput): Promise<GitReviewState | null> {
     this.assertReviewScope(input);
-    const epoch = ++this.reviewEpoch;
+    const epoch = ++this.reviewLoadEpoch;
     try {
       const state = await this.reviewService.review(input);
-      if (!this.isCurrentReview(epoch, input)) return null;
+      if (!this.isCurrentReviewLoad(epoch, input)) return null;
       const error = gitReviewStateValidationError(state, input);
       if (error) throw new AppError('VALIDATION_ERROR', error);
       return cloneGitReviewState(state);
     } catch (error) {
-      if (!this.isCurrentReview(epoch, input)) return null;
+      if (!this.isCurrentReviewLoad(epoch, input)) return null;
       throw error;
     }
   }
 
   async setViewed(input: SetGitChangeViewedInput): Promise<GitReviewState | null> {
     this.assertDiffScope(input);
-    const epoch = ++this.reviewEpoch;
     try {
       const state = await this.reviewService.setViewed(input);
-      if (!this.isCurrentReview(epoch, input)) return null;
+      if (!this.matchesReviewScope(input)) return null;
       const error = gitReviewStateValidationError(state, input);
       if (error) throw new AppError('VALIDATION_ERROR', error);
       return cloneGitReviewState(state);
     } catch (error) {
-      if (!this.isCurrentReview(epoch, input)) return null;
+      if (!this.matchesReviewScope(input)) return null;
       throw error;
     }
   }
@@ -177,6 +179,18 @@ export class WorkspaceGitController {
       throw new AppError('VALIDATION_ERROR', 'Git discard request is outside the active target');
     }
     await this.scmService.discardChange(input);
+  }
+
+  /** `git pull` the active workspace. */
+  async pullRemote(workspacePath: string, branchName: string): Promise<GitRemoteOpResult> {
+    this.assertBranchScope(workspacePath, branchName);
+    return cloneGitRemoteOpResult(await this.scmService.pullRemote({ workspacePath, branchName }));
+  }
+
+  /** `git push` the active workspace. */
+  async pushRemote(workspacePath: string, branchName: string): Promise<GitRemoteOpResult> {
+    this.assertBranchScope(workspacePath, branchName);
+    return cloneGitRemoteOpResult(await this.scmService.pushRemote({ workspacePath, branchName }));
   }
 
   private assertRepositoryScope(input: ScmScopeInput): void {
@@ -222,8 +236,8 @@ export class WorkspaceGitController {
       && input.changeId === this.selectedChangeId;
   }
 
-  private isCurrentReview(epoch: number, input: GitReviewScopeInput): boolean {
-    return epoch === this.reviewEpoch && this.matchesReviewScope(input);
+  private isCurrentReviewLoad(epoch: number, input: GitReviewScopeInput): boolean {
+    return epoch === this.reviewLoadEpoch && this.matchesReviewScope(input);
   }
 
   private matchesReviewScope(input: GitReviewScopeInput): boolean {
@@ -238,6 +252,6 @@ export class WorkspaceGitController {
     this.repositoryEpoch += 1;
     this.historyEpoch += 1;
     this.diffEpoch += 1;
-    this.reviewEpoch += 1;
+    this.reviewLoadEpoch += 1;
   }
 }

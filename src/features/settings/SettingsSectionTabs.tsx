@@ -4,6 +4,7 @@ import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
 } from '../../domain/settingsNavigation';
+import { useI18n } from '../../i18n';
 
 export function SettingsSectionTabs({
   activeSection,
@@ -12,6 +13,7 @@ export function SettingsSectionTabs({
   activeSection: SettingsSection;
   onChange: (section: SettingsSection) => void;
 }) {
+  const { t } = useI18n();
   const providerTabRef = useRef<HTMLButtonElement>(null);
   const agentTabRef = useRef<HTMLButtonElement>(null);
   const stageTabRef = useRef<HTMLButtonElement>(null);
@@ -54,7 +56,7 @@ export function SettingsSectionTabs({
 
   return (
     <div className="flex h-12 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-6">
-      <div className="flex h-9 min-w-max items-center gap-1 rounded-[8px] bg-slate-100 p-1" role="tablist" aria-label="设置类别">
+      <div className="flex h-9 min-w-max items-center gap-1 rounded-[8px] bg-slate-100 p-1" role="tablist" aria-label={t('settings.tabs.aria')}>
         <button
           type="button"
           role="tab"
@@ -68,7 +70,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'providers')}
         >
           <ServerCog size={14} />
-          Provider 与 Model
+          {t('settings.tabs.providers')}
         </button>
         <button
           type="button"
@@ -83,7 +85,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'agents')}
         >
           <Bot size={14} />
-          Agent 与委派
+          {t('settings.tabs.agents')}
         </button>
         <button
           type="button"
@@ -98,7 +100,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'stages')}
         >
           <Workflow size={14} />
-          Stage 与工作流
+          {t('settings.tabs.workflow')}
         </button>
         <button
           type="button"
@@ -113,7 +115,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'execution')}
         >
           <ListChecks size={14} />
-          执行与协作
+          {t('settings.tabs.execution')}
         </button>
         <button
           type="button"
@@ -128,7 +130,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'cron')}
         >
           <CalendarClock size={14} />
-          Cron 任务
+          {t('settings.tabs.cron')}
         </button>
         <button
           type="button"
@@ -143,7 +145,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'app')}
         >
           <Settings2 size={14} />
-          应用
+          {t('settings.tabs.app')}
         </button>
         <button
           type="button"
@@ -158,7 +160,7 @@ export function SettingsSectionTabs({
           onKeyDown={(event) => selectFromKeyboard(event, 'tools')}
         >
           <Wrench size={14} />
-          工具与 Hooks
+          {t('settings.tabs.tools')}
         </button>
       </div>
     </div>

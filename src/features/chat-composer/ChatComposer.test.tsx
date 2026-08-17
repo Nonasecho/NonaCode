@@ -297,7 +297,7 @@ describe('ChatComposer', () => {
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
 
     rejectFirst(new Error('send failed'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('send failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('消息发送失败');
     expect(textarea).toHaveValue('  Retry this message  ');
     expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');

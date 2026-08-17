@@ -33,6 +33,7 @@ import type { ChatTurnQueueEnqueueResult, ChatTurnQueueSnapshot } from '../../do
 import { ChatTurnQueuePanel } from '../chat-queue/ChatTurnQueuePanel';
 import { chatContextStateIsCompacting, type ChatContextScopeState } from '../../domain/chatContext';
 import { ChatContextBudget } from '../chat-context/ChatContextBudget';
+import { useI18n } from '../../i18n';
 
 export interface ChatComposerProps {
   controller: ChatComposerController;
@@ -91,6 +92,7 @@ export function ChatComposer({
   onResumeQueue,
   onCompactContext,
 }: ChatComposerProps) {
+  const { t } = useI18n();
   const [configuration, setConfiguration] = useState<ChatComposerConfiguration | null>(null);
   const [context, setContext] = useState<ChatComposerContext | null>(null);
   const [configurationLoading, setConfigurationLoading] = useState(false);
@@ -134,14 +136,14 @@ export function ChatComposer({
       setConfiguration(loaded);
       setContext(nextContext);
       setConfigurationLoading(false);
-    } catch (cause) {
+    } catch {
       if (request !== loadRequestRef.current || activeScopeKeyRef.current !== targetScopeKey) {
         return;
       }
-      setConfigurationError(String(cause));
+      setConfigurationError(t('chat.composer.feedback.configurationError'));
       setConfigurationLoading(false);
     }
-  }, [controller]);
+  }, [controller, t]);
 
   useEffect(() => {
     loadRequestRef.current += 1;
@@ -201,20 +203,20 @@ export function ChatComposer({
       return;
     }
     if (context.attachments.length >= MAX_COMPOSER_ATTACHMENTS) {
-      setContextError(`最多添加 ${MAX_COMPOSER_ATTACHMENTS} 个附件`);
+      setContextError(t('chat.composer.maxAttachments', { count: MAX_COMPOSER_ATTACHMENTS }));
       return;
     }
     const nextBytes = context.attachments.reduce((total, attachment) => total + attachment.sizeBytes, 0)
       + candidate.sizeBytes;
     if (nextBytes > MAX_COMPOSER_ATTACHMENT_BYTES) {
-      setContextError('附件总大小不能超过 25 MiB');
+      setContextError(t('chat.composer.maxAttachmentSize'));
       return;
     }
     updateContext({
       ...context,
       attachments: context.attachments.concat({ ...candidate }),
     });
-  }, [context, updateContext]);
+  }, [context, t, updateContext]);
 
   const removeAttachment = useCallback((attachmentId: string) => {
     if (!context) {
@@ -227,7 +229,7 @@ export function ChatComposer({
   }, [context, updateContext]);
 
   const contentLengthError = draft.length > MAX_CHAT_MESSAGE_LENGTH
-    ? `消息不能超过 ${MAX_CHAT_MESSAGE_LENGTH} 个字符`
+    ? t('chat.composer.maxMessageLength', { count: MAX_CHAT_MESSAGE_LENGTH })
     : null;
   const scopeAvailable = runtimeAvailable && Boolean(workspacePath && conversationId && currentScopeKey);
   const effectiveResponseActive = runtimeAvailable && responseActive;
@@ -274,14 +276,14 @@ export function ChatComposer({
       } else {
         onSent(result as SendChatMessageResult);
       }
-    } catch (cause) {
+    } catch {
       if (request !== sendRequestRef.current || activeScopeKeyRef.current !== submittedScopeKey) {
         return;
       }
-      setSendError(String(cause));
+      setSendError(t('chat.composer.feedback.sendError'));
       setSending(false);
     }
-  }, [canSend, context, controller, conversationId, currentScopeKey, draft, onDraftChange, onQueued, onSent, queueController, queueMode, workspacePath]);
+  }, [canSend, context, controller, conversationId, currentScopeKey, draft, onDraftChange, onQueued, onSent, queueController, queueMode, t, workspacePath]);
 
   const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
@@ -292,14 +294,14 @@ export function ChatComposer({
   }, [submit]);
 
   const placeholder = !runtimeAvailable
-    ? '当前后端暂不支持发送消息'
+    ? t('chat.composer.placeholderRuntimeUnavailable')
     : !scopeAvailable
-    ? '请选择可用会话后发送消息'
+    ? t('chat.composer.placeholderNoConversation')
     : configurationLoading
-      ? '正在加载会话上下文'
+      ? t('chat.composer.placeholderLoading')
       : configurationError
-        ? '会话上下文加载失败'
-        : '输入消息，@ 引用文件，$ 引用 Skills';
+        ? t('chat.composer.placeholderConfigurationError')
+        : t('chat.composer.placeholderDefaultRich');
   const feedback = contentLengthError ?? contextError ?? sendError;
 
   return (
@@ -321,10 +323,10 @@ export function ChatComposer({
 
       <section
         className="pointer-events-auto relative h-[178px] w-full max-w-[820px] rounded-[16px] border border-slate-200 bg-white shadow-[0_18px_50px_rgba(15,23,42,0.14)]"
-        aria-label="消息编辑器"
+        aria-label={t('chat.composer.editorAria')}
       >
         {openMenu === 'workingDirectory' && configuration ? (
-          <ComposerMenuPanel label="工作目录选项" className="bottom-[186px] left-3">
+          <ComposerMenuPanel label={t('chat.composer.cwdOptionsAria')} className="bottom-[186px] left-3">
             {configuration.workingDirectories.map((option) => (
               <button
                 key={option.path}
@@ -345,7 +347,7 @@ export function ChatComposer({
         ) : null}
 
         {openMenu === 'model' && configuration ? (
-          <ComposerMenuPanel label="模型选项" className="bottom-[186px] right-3">
+          <ComposerMenuPanel label={t('chat.composer.modelOptionsAria')} className="bottom-[186px] right-3">
             {configuration.models.map((option) => (
               <button
                 key={option.id}
@@ -368,9 +370,9 @@ export function ChatComposer({
         ) : null}
 
         {openMenu === 'attachment' && configuration ? (
-          <ComposerMenuPanel label="附件候选" className="bottom-[186px] left-3 max-h-64 overflow-y-auto">
+          <ComposerMenuPanel label={t('chat.composer.attachmentOptionsAria')} className="bottom-[186px] left-3 max-h-64 overflow-y-auto">
             {configuration.attachmentCandidates.length === 0 ? (
-              <p className="px-2.5 py-3 text-[11px] text-slate-400">当前工作空间没有附件候选</p>
+              <p className="px-2.5 py-3 text-[11px] text-slate-400">{t('chat.composer.noAttachments')}</p>
             ) : configuration.attachmentCandidates.map((candidate) => {
               const selected = context?.attachments.some((attachment) => attachment.id === candidate.id) ?? false;
               return (
@@ -379,7 +381,7 @@ export function ChatComposer({
                   role="menuitem"
                   className="flex w-full min-w-0 items-center gap-2 rounded-[5px] px-2.5 py-2 text-left hover:bg-slate-100"
                   onClick={() => addAttachment(candidate)}
-                  aria-label={`添加 ${candidate.name}`}
+                  aria-label={t('chat.composer.addAttachmentAria', { name: candidate.name })}
                   title={candidate.path}
                 >
                   <FileText size={13} className="shrink-0 text-slate-400" />
@@ -400,13 +402,15 @@ export function ChatComposer({
             className="flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={() => setOpenMenu((current) => current === 'workingDirectory' ? null : 'workingDirectory')}
             disabled={editingDisabled}
-            aria-label={`选择工作目录${selectedWorkingDirectory ? `，当前 ${selectedWorkingDirectory.label}` : ''}`}
+            aria-label={selectedWorkingDirectory
+              ? t('chat.composer.selectCwdAria', { path: selectedWorkingDirectory.label })
+              : t('chat.composer.cwd')}
             aria-haspopup="menu"
             aria-expanded={openMenu === 'workingDirectory'}
             title={selectedWorkingDirectory?.path}
           >
             <Folder size={12} className="shrink-0" />
-            <span className="truncate">{selectedWorkingDirectory?.label ?? '工作目录'}</span>
+            <span className="truncate">{selectedWorkingDirectory?.label ?? t('chat.composer.cwd')}</span>
             <ChevronDown size={11} className="shrink-0" />
           </button>
 
@@ -414,16 +418,18 @@ export function ChatComposer({
             className="flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={() => setOpenMenu((current) => current === 'model' ? null : 'model')}
             disabled={editingDisabled}
-            aria-label={`选择模型${selectedModel ? `，当前 ${selectedModel.label}` : ''}`}
+            aria-label={selectedModel
+              ? t('chat.composer.selectModelAria', { name: selectedModel.label })
+              : t('chat.composer.model')}
             aria-haspopup="menu"
             aria-expanded={openMenu === 'model'}
           >
             <Cpu size={12} className="shrink-0" />
-            <span className="truncate">{selectedModel?.label ?? '模型'}</span>
+            <span className="truncate">{selectedModel?.label ?? t('chat.composer.model')}</span>
             <ChevronDown size={11} className="shrink-0" />
           </button>
 
-          <div className="flex h-7 shrink-0 items-center rounded-[6px] border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="运行模式">
+          <div className="flex h-7 shrink-0 items-center rounded-[6px] border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label={t('chat.composer.mode')}>
             {configuration?.modes.map((mode) => (
               <button
                 key={mode.id}
@@ -450,7 +456,7 @@ export function ChatComposer({
               <button
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] hover:bg-sky-100"
                 onClick={() => removeAttachment(attachment.id)}
-                aria-label={`移除附件 ${attachment.name}`}
+                aria-label={t('chat.composer.removeAttachmentAria', { name: attachment.name })}
                 disabled={sending}
               >
                 <X size={11} />
@@ -479,7 +485,7 @@ export function ChatComposer({
           }}
           onKeyDown={handleKeyDown}
           disabled={editingDisabled || sending}
-          aria-label="消息内容"
+          aria-label={t('chat.composer.message')}
         />
 
         <div className="flex h-11 items-center justify-between gap-3 border-t border-slate-100 px-3">
@@ -488,7 +494,7 @@ export function ChatComposer({
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300"
               onClick={() => setOpenMenu((current) => current === 'attachment' ? null : 'attachment')}
               disabled={editingDisabled || sending}
-              aria-label="添加附件"
+              aria-label={t('chat.composer.addAttachment')}
               aria-haspopup="menu"
               aria-expanded={openMenu === 'attachment'}
             >
@@ -497,40 +503,40 @@ export function ChatComposer({
 
             {!runtimeAvailable ? (
               <span className="truncate text-[10px] text-slate-500" role="status">
-                消息写入服务尚未开放
+                {t('chat.composer.unavailable')}
               </span>
             ) : configurationLoading ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-slate-400">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
-                <span className="truncate">正在加载上下文</span>
+                <span className="truncate">{t('chat.composer.loadingContext')}</span>
               </span>
             ) : configurationError ? (
               <button
                 className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium text-rose-600 hover:text-rose-700"
                 onClick={() => workspacePath && conversationId && currentScopeKey && void loadConfiguration(workspacePath, conversationId, currentScopeKey)}
-                aria-label="重试加载消息编辑器"
+                aria-label={t('chat.composer.retryLoadAria')}
               >
                 <RefreshCw size={12} className="shrink-0" />
-                <span className="truncate">加载失败，重试</span>
+                <span className="truncate">{t('chat.composer.retryLoad')}</span>
               </button>
             ) : feedback ? (
               <span className="truncate text-[10px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
             ) : contextActionPending || (contextState && chatContextStateIsCompacting(contextState)) ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-violet-600">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
-                <span className="truncate">正在压缩 context，完成后继续</span>
+                <span className="truncate">{t('chat.composer.compacting')}</span>
               </span>
             ) : effectiveResponseActive ? (
               <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-emerald-600">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
-                <span className="truncate">assistant 正在响应，可继续排队</span>
+                <span className="truncate">{t('chat.composer.responding')}</span>
               </span>
             ) : context ? (
               <span className="truncate text-[10px] text-slate-400">
-                {context.attachments.length} / {MAX_COMPOSER_ATTACHMENTS} 个附件
+                {t('chat.composer.attachmentCount', { count: context.attachments.length, max: MAX_COMPOSER_ATTACHMENTS })}
               </span>
             ) : (
-              <span className="truncate text-[10px] text-slate-400">请选择可用会话</span>
+              <span className="truncate text-[10px] text-slate-400">{t('chat.composer.selectConversation')}</span>
             )}
           </div>
 
@@ -543,7 +549,7 @@ export function ChatComposer({
                 ].join(' ')}
                 onClick={() => void submit()}
                 disabled={!canSend}
-                aria-label={queueMode ? '加入发送队列' : '发送消息'}
+                aria-label={queueMode ? t('chat.composer.enqueue') : t('chat.composer.send')}
               >
                 {sending ? <Loader2 className="animate-spin" size={15} /> : queueMode ? <ListPlus size={15} /> : <Send size={15} />}
               </button>
@@ -553,7 +559,7 @@ export function ChatComposer({
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-rose-200"
                 onClick={onStopResponse}
                 disabled={!canStopResponse || responseStopping}
-                aria-label="停止响应"
+                aria-label={t('chat.composer.stop')}
                 aria-busy={responseStopping}
               >
                 {responseStopping ? <Loader2 className="animate-spin" size={15} /> : <Square size={13} fill="currentColor" />}

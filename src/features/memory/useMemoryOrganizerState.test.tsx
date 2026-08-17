@@ -34,7 +34,7 @@ describe('useMemoryOrganizerState', () => {
     expect(screen.getByTestId('draft-mode')).toHaveTextContent('aggressive');
     runtime.injectError('memory.organizer.settings.update', new Error('temporary settings failure'));
     fireEvent.click(screen.getByRole('button', { name: 'save-settings' }));
-    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('temporary settings failure');
+    expect(await screen.findByTestId('mutation-error')).toHaveTextContent('无法保存 Organizer 设置，请重试。');
     expect(screen.getByTestId('retry-available')).toHaveTextContent('yes');
     expect(screen.getByTestId('draft-mode')).toHaveTextContent('aggressive');
     runtime.clearError('memory.organizer.settings.update');

@@ -135,7 +135,7 @@ const WINDOWS_HEAD_SOURCE = [
 
 export const mockScmCapabilities: ScmCapabilities = {
   source: 'mock-scenario',
-  access: 'read-only',
+  access: 'read-write',
   persistence: 'memory',
 };
 

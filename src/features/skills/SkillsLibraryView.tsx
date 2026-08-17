@@ -19,23 +19,19 @@ import {
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import type {
   SkillLibraryEnablementAction,
+  SkillLibraryEnablementFilter,
   SkillLibraryFilterOption,
+  SkillLibraryHealthFilter,
   SkillLibraryHealth,
   SkillLibraryItem,
+  SkillLibrarySource,
+  SkillLibrarySourceFilter,
 } from '../../domain/skillLibrary';
 import {
   SKILL_LIBRARY_ENABLEMENT_FILTER_OPTIONS,
   SKILL_LIBRARY_HEALTH_FILTER_OPTIONS,
   SKILL_LIBRARY_QUERY_MAX_LENGTH,
   SKILL_LIBRARY_SOURCE_FILTER_OPTIONS,
-  skillLibraryAdapterLabel,
-  skillLibraryEmptyDescription,
-  skillLibraryEnablementLabel,
-  skillLibraryHealthLabel,
-  skillLibraryPackagingPresentation,
-  skillLibraryPersistenceLabel,
-  skillLibraryScopeDescription,
-  skillLibrarySourceLabel,
 } from '../../domain/skillLibrary';
 import type {
   StageWorkflowMutationInput,
@@ -55,9 +51,10 @@ import {
 import type { SkillLibraryState, SkillLibraryTargetOperationState } from '../../shared/skillLibraryState';
 import type {
   SkillPackageArtifact,
+  SkillPackageFormat,
   SkillValidationReport,
 } from '../../domain/skillAuthoring';
-import { skillPackageArtifactPresentation } from '../../domain/skillAuthoring';
+import { formatI18nDateTime, useI18n, type Translate } from '../../i18n';
 
 export interface SkillsLibraryViewProps {
   state: SkillLibraryState;
@@ -74,6 +71,7 @@ export interface SkillLibraryStageBindingProps {
 }
 
 export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProps) {
+  const { t } = useI18n();
   const [authoringOpen, setAuthoringOpen] = useState(false);
   const [authoringDraft, setAuthoringDraft] = useState<SkillAuthoringFormDraft>(
     createEmptySkillAuthoringFormDraft,
@@ -127,12 +125,12 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <BookOpenText size={19} className="shrink-0 text-sky-600" aria-hidden="true" />
-              <h1 className="text-[18px] font-semibold text-slate-900">Skills</h1>
-              <StatusChip tone="sky">{skillLibraryAdapterLabel(state.capabilities)}</StatusChip>
-              <StatusChip tone="slate">{skillLibraryPersistenceLabel(state.capabilities)}</StatusChip>
+              <h1 className="text-[18px] font-semibold text-slate-900">{t('skills.title')}</h1>
+              <StatusChip tone="sky">{skillLibraryAdapterLabel(state.capabilities.adapter, t)}</StatusChip>
+              <StatusChip tone="slate">{skillLibraryPersistenceLabel(state.capabilities.persistence, t)}</StatusChip>
             </div>
             <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
-              {skillLibraryScopeDescription(state.capabilities)}
+              {skillLibraryScopeDescription(state.capabilities.adapter, t)}
             </p>
           </div>
 
@@ -144,7 +142,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
               disabled={state.loading}
             >
               {state.loading ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-              刷新
+              {t('skills.refresh')}
             </button>
             {surfaces.import ? (
               <button
@@ -154,7 +152,11 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
                 disabled={state.snapshot === null || state.loading || membershipBusy}
               >
                 {importBusy ? <LoaderCircle size={15} className="animate-spin" /> : <FolderInput size={15} />}
-                {state.directorySelecting ? '选择目录中' : state.importPending ? '导入中' : '从目录导入'}
+                {t(state.directorySelecting
+                  ? 'skills.import.selecting'
+                  : state.importPending
+                    ? 'skills.import.pending'
+                    : 'skills.import.action')}
               </button>
             ) : null}
             {surfaces.authoring ? (
@@ -168,7 +170,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
                 disabled={membershipBusy}
               >
                 {authoringBusy ? <LoaderCircle size={15} className="animate-spin" /> : <Plus size={15} />}
-                {authoringOpen ? '关闭创建' : '创建 Skill'}
+                {t(authoringOpen ? 'skills.create.close' : 'skills.create.action')}
               </button>
             ) : null}
           </div>
@@ -192,7 +194,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
       <div className="shrink-0 border-b border-slate-200 bg-white px-5 py-3">
         <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(180px,1.4fr)_repeat(3,minmax(128px,0.7fr))_auto]">
           <label className="relative min-w-0">
-            <span className="sr-only">搜索 Skill</span>
+            <span className="sr-only">{t('skills.search.label')}</span>
             <Search
               size={15}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -203,26 +205,29 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
               value={state.query}
               maxLength={SKILL_LIBRARY_QUERY_MAX_LENGTH}
               onChange={(event) => state.setQuery(event.target.value)}
-              placeholder="搜索名称、描述、版本或标签"
+              placeholder={t('skills.search.placeholder')}
               className="h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 pl-9 pr-3 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-300 focus:bg-white focus:ring-2 focus:ring-sky-100"
             />
           </label>
           <FilterSelect
-            ariaLabel="按来源筛选 Skill"
+            ariaLabel={t('skills.filter.sourceAria')}
             value={state.sourceFilter}
             options={SKILL_LIBRARY_SOURCE_FILTER_OPTIONS}
+            labelFor={(value) => skillLibrarySourceFilterLabel(value, t)}
             onChange={state.setSourceFilter}
           />
           <FilterSelect
-            ariaLabel="按启用状态筛选 Skill"
+            ariaLabel={t('skills.filter.enablementAria')}
             value={state.enablementFilter}
             options={SKILL_LIBRARY_ENABLEMENT_FILTER_OPTIONS}
+            labelFor={(value) => skillLibraryEnablementFilterLabel(value, t)}
             onChange={state.setEnablementFilter}
           />
           <FilterSelect
-            ariaLabel="按健康状态筛选 Skill"
+            ariaLabel={t('skills.filter.healthAria')}
             value={state.healthFilter}
             options={SKILL_LIBRARY_HEALTH_FILTER_OPTIONS}
+            labelFor={(value) => skillLibraryHealthFilterLabel(value, t)}
             onChange={state.setHealthFilter}
           />
           <button
@@ -232,7 +237,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
             disabled={!hasFilters}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            清除筛选
+            {t('skills.filter.clear')}
           </button>
         </div>
       </div>
@@ -242,38 +247,38 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
       {!state.snapshot && state.loading ? (
         <CenteredState
           icon={<LoaderCircle size={26} className="animate-spin text-sky-600" />}
-          title="正在读取 Skill 库"
+          title={t('skills.loading')}
         />
       ) : !state.snapshot ? (
         <CenteredState
           icon={<AlertTriangle size={28} className="text-rose-400" />}
-          title="无法读取 Skill 库"
-          description={state.loadError ?? '当前没有可用的 Skill 库数据。'}
-          actionLabel="重试"
+          title={t('skills.load.unavailable')}
+          description={state.loadError ?? t('skills.load.emptyData')}
+          actionLabel={t('skills.retry')}
           onAction={() => void state.refresh()}
         />
       ) : state.snapshot.skills.length === 0 ? (
         <CenteredState
           icon={<PackageOpen size={30} className="text-slate-300" />}
-          title="Skill 库为空"
-          description={skillLibraryEmptyDescription(state.capabilities)}
-          actionLabel={surfaces.authoring ? '创建 Skill' : '刷新'}
+          title={t('skills.empty.title')}
+          description={skillLibraryEmptyDescription(state.capabilities.adapter, t)}
+          actionLabel={t(surfaces.authoring ? 'skills.create.action' : 'skills.refresh')}
           onAction={surfaces.authoring ? openAuthoring : () => void state.refresh()}
         />
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,0.78fr)_minmax(0,1.42fr)] lg:divide-x lg:divide-slate-200">
-          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label="Skill 列表">
+          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label={t('skills.list.aria')}>
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 text-[11px] text-slate-500">
-              <span>{state.visibleSkills.length} / {state.snapshot.skills.length} 项</span>
-              <span className="break-words text-right">目录版本 {state.snapshot.catalogRevision}</span>
+              <span>{t('skills.list.count', { visible: state.visibleSkills.length, total: state.snapshot.skills.length })}</span>
+              <span className="break-words text-right">{t('skills.list.revision', { revision: state.snapshot.catalogRevision })}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" data-testid="skills-list-scroll-pane">
               {state.visibleSkills.length === 0 ? (
                 <div className="flex min-h-52 items-center justify-center px-6 py-8 text-center" role="status">
                   <div className="min-w-0 max-w-xs">
                     <Search size={26} className="mx-auto text-slate-300" aria-hidden="true" />
-                    <h2 className="mt-3 text-[13px] font-semibold text-slate-800">没有匹配的 Skill</h2>
-                    <p className="mt-1.5 break-words text-[11px] leading-5 text-slate-500">调整搜索内容或清除筛选条件。</p>
+                    <h2 className="mt-3 text-[13px] font-semibold text-slate-800">{t('skills.search.empty')}</h2>
+                    <p className="mt-1.5 break-words text-[11px] leading-5 text-slate-500">{t('skills.search.emptyDescription')}</p>
                     <div className="mt-3 flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
@@ -281,7 +286,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
                         onClick={state.clearFilters}
                       >
                         <RotateCcw size={13} aria-hidden="true" />
-                        清除筛选
+                        {t('skills.filter.clear')}
                       </button>
                       {surfaces.authoring ? (
                         <button
@@ -290,7 +295,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
                           onClick={openAuthoring}
                         >
                           <Plus size={13} aria-hidden="true" />
-                          创建 Skill
+                          {t('skills.create.action')}
                         </button>
                       ) : null}
                     </div>
@@ -308,7 +313,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
             </div>
           </section>
 
-          <section className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50/50" aria-label="Skill 详情">
+          <section className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50/50" aria-label={t('skills.detail.aria')}>
             {state.selectedSkill ? (
               <SkillDetail
                 skill={state.selectedSkill}
@@ -319,7 +324,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
             ) : (
               <CenteredState
                 icon={<BookOpenText size={28} className="text-slate-300" />}
-                title="选择一个 Skill"
+                title={t('skills.detail.select')}
               />
             )}
           </section>
@@ -327,28 +332,29 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
       )}
 
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {(state.importPending ? '正在导入 Skill' : null)
-          ?? (state.directorySelecting ? '正在选择 Skill 目录' : null)
-          ?? (state.loading ? '正在刷新 Skill 库' : '')}
+        {(state.importPending ? t('skills.import.srPending') : null)
+          ?? (state.directorySelecting ? t('skills.import.srSelecting') : null)
+          ?? (state.loading ? t('skills.refreshing') : '')}
       </p>
     </div>
   );
 }
 
 function FeedbackStrip({ state }: SkillsLibraryViewProps) {
+  const { t } = useI18n();
   if (state.loadError && state.snapshot) {
     return (
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2 text-[11px] text-amber-800" role="alert">
         <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 break-words">
-          刷新失败，正在显示上次成功读取的数据。{state.loadError}
+          {t('skills.feedback.refreshRetained')} {state.loadError}
         </span>
         <button
           type="button"
           className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           onClick={() => void state.refresh()}
         >
-          重试
+          {t('skills.retry')}
         </button>
       </div>
     );
@@ -358,7 +364,7 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
     return (
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-rose-200 bg-rose-50 px-5 py-2 text-[11px] text-rose-700" role="alert">
         <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 break-words">导入未完成。{state.importError}</span>
+        <span className="min-w-0 flex-1 break-words">{t('skills.feedback.importFailed')} {state.importError}</span>
         {state.importRetryAvailable ? (
           <button
             type="button"
@@ -366,14 +372,14 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
             onClick={() => void state.retryImport()}
             disabled={state.importPending}
           >
-            重试
+            {t('skills.retry')}
           </button>
         ) : null}
         <button
           type="button"
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
           onClick={state.clearImportError}
-          aria-label="关闭导入错误"
+          aria-label={t('skills.feedback.closeImportError')}
         >
           <X size={14} aria-hidden="true" />
         </button>
@@ -385,7 +391,7 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
     return (
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-rose-200 bg-rose-50 px-5 py-2 text-[11px] text-rose-700" role="alert">
         <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 break-words">创建未完成。{state.createError}</span>
+        <span className="min-w-0 flex-1 break-words">{t('skills.feedback.createFailed')} {state.createError}</span>
         {state.createRetryAvailable ? (
           <button
             type="button"
@@ -393,14 +399,14 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
             onClick={() => void state.retryCreate()}
             disabled={state.createPending}
           >
-            重试
+            {t('skills.retry')}
           </button>
         ) : null}
         <button
           type="button"
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
           onClick={state.clearCreateError}
-          aria-label="关闭创建错误"
+          aria-label={t('skills.feedback.closeCreateError')}
         >
           <X size={14} aria-hidden="true" />
         </button>
@@ -431,6 +437,7 @@ function SkillListRow({
   pending: boolean;
   onSelect: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
@@ -439,7 +446,7 @@ function SkillListRow({
       }`}
       onClick={onSelect}
       aria-current={selected ? 'true' : undefined}
-      aria-label={`查看 ${skill.name}`}
+      aria-label={t('skills.list.viewAria', { name: skill.name })}
     >
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] ${
         selected ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'
@@ -453,9 +460,9 @@ function SkillListRow({
         </span>
         <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-500">{skill.description}</span>
         <span className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-400">
-          <span>{skillLibrarySourceLabel(skill.source)}</span>
+          <span>{skillLibrarySourceLabel(skill.source, t)}</span>
           <span aria-hidden="true">·</span>
-          <span>{skillLibraryEnablementLabel(skill)}</span>
+          <span>{skillLibraryEnablementLabel(skill, t)}</span>
           <span aria-hidden="true">·</span>
           <span className="break-all">v{skill.version}</span>
         </span>
@@ -475,6 +482,7 @@ function SkillDetail({
   state: SkillLibraryState;
   stageBinding?: SkillLibraryStageBindingProps;
 }) {
+  const { t, locale } = useI18n();
   const action: SkillLibraryEnablementAction = skill.enabled ? 'disable' : 'enable';
   const surfaces = state.surfaces;
   const authoringSectionVisible = surfaces.validation || surfaces.packaging || surfaces.authoring;
@@ -490,7 +498,7 @@ function SkillDetail({
     && state.preview.data.skillRevision === skill.revision
     && state.preview.data.markdown !== null
     && skill.health === 'ready';
-  const packagingPresentation = skillLibraryPackagingPresentation(state.capabilities);
+  const packagingPresentation = skillLibraryPackagingPresentation(state.capabilities.packaging, t);
 
   return (
     <div className="min-w-0 px-5 py-4">
@@ -499,7 +507,7 @@ function SkillDetail({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2 className="min-w-0 break-words text-[17px] font-semibold text-slate-900">{skill.name}</h2>
             <HealthChip health={skill.health} />
-            <StatusChip tone="slate">{skillLibrarySourceLabel(skill.source)}</StatusChip>
+            <StatusChip tone="slate">{skillLibrarySourceLabel(skill.source, t)}</StatusChip>
           </div>
           <p className="mt-2 max-w-3xl break-words text-[12px] leading-5 text-slate-600">{skill.description}</p>
           <p className="mt-2 break-all font-mono text-[10px] text-slate-400">{skill.id}</p>
@@ -508,7 +516,7 @@ function SkillDetail({
         {skill.enablementPolicy === 'always-on' ? (
           <div className="inline-flex h-9 shrink-0 items-center gap-2 text-[11px] font-medium text-emerald-700">
             <ShieldCheck size={16} aria-hidden="true" />
-            始终启用
+            {t('skills.enablement.alwaysOn')}
           </div>
         ) : (
           <button
@@ -529,9 +537,9 @@ function SkillDetail({
               <Power size={15} />
             )}
             {enablementPending
-              ? operation?.pendingAction === 'enable' ? '启用中' : '停用中'
-              : enablementBlocked ? '不可启用'
-              : skill.enabled ? '停用' : '启用'}
+              ? t(operation?.pendingAction === 'enable' ? 'skills.enablement.enabling' : 'skills.enablement.disabling')
+              : enablementBlocked ? t('skills.enablement.blocked')
+              : t(skill.enabled ? 'skills.enablement.disable' : 'skills.enablement.enable')}
           </button>
         )}
       </div>
@@ -539,7 +547,7 @@ function SkillDetail({
       {operation?.error ? (
         <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700" role="alert">
           <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 break-words">{targetActionLabel(operation.failedAction)}未完成。{operation.error}</span>
+          <span className="min-w-0 flex-1 break-words">{t('skills.operation.failed', { action: targetActionLabel(operation.failedAction, t) })} {operation.error}</span>
           {operation.retryAvailable ? (
             <button
               type="button"
@@ -551,28 +559,28 @@ function SkillDetail({
                 else if (operation.failedAction === 'delete') void state.retryDelete(skill.id);
               }}
             >
-              重试
+              {t('skills.retry')}
             </button>
           ) : null}
         </div>
       ) : null}
 
       <dl className="mt-5 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[11px] sm:grid-cols-4">
-        <Metadata label="版本" value={skill.version} mono />
-        <Metadata label="启用状态" value={skillLibraryEnablementLabel(skill)} />
-        <Metadata label="Skill 修订" value={String(skill.revision)} />
-        <Metadata label="目录顺序" value={String(skill.sortOrder)} />
-        <Metadata label="登记时间" value={formatTimestamp(skill.installedAt)} />
-        <Metadata label="更新时间" value={formatTimestamp(skill.updatedAt)} />
-        <Metadata label="状态检查" value={formatTimestamp(skill.checkedAt)} />
-        <Metadata label="来源" value={skillLibrarySourceLabel(skill.source)} />
+        <Metadata label={t('skills.metadata.version')} value={skill.version} mono />
+        <Metadata label={t('skills.metadata.enablement')} value={skillLibraryEnablementLabel(skill, t)} />
+        <Metadata label={t('skills.metadata.revision')} value={String(skill.revision)} />
+        <Metadata label={t('skills.metadata.order')} value={String(skill.sortOrder)} />
+        <Metadata label={t('skills.metadata.installedAt')} value={formatI18nDateTime(skill.installedAt, locale)} />
+        <Metadata label={t('skills.metadata.updatedAt')} value={formatI18nDateTime(skill.updatedAt, locale)} />
+        <Metadata label={t('skills.metadata.checkedAt')} value={formatI18nDateTime(skill.checkedAt, locale)} />
+        <Metadata label={t('skills.metadata.source')} value={skillLibrarySourceLabel(skill.source, t)} />
       </dl>
 
       {authoringSectionVisible ? (
         <section className="mt-5 min-w-0 rounded-[8px] border border-slate-200 bg-white p-4" aria-labelledby={`skill-actions-${skill.id}`}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-slate-800">Authoring 操作</h3>
+              <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.authoring.actions')}</h3>
               <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{packagingPresentation.description}</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -584,7 +592,7 @@ function SkillDetail({
                   disabled={operationPending}
                 >
                   {validationPending ? <LoaderCircle size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-                  {validationPending ? '验证中' : '主动验证'}
+                  {t(validationPending ? 'skills.validation.pending' : 'skills.validation.action')}
                 </button>
               ) : null}
               {surfaces.packaging ? (
@@ -593,10 +601,10 @@ function SkillDetail({
                   className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-medium text-violet-700 hover:bg-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => void state.packageSkill(skill.id)}
                   disabled={operationPending || !packageReady}
-                  title={packageReady ? packagingPresentation.actionTitle : '需要有效健康状态和当前预览'}
+                  title={packageReady ? packagingPresentation.actionTitle : t('skills.package.requirements')}
                 >
                   {packagePending ? <LoaderCircle size={13} className="animate-spin" /> : <PackageOpen size={13} />}
-                  {packagePending ? '打包中' : packagingPresentation.actionLabel}
+                  {packagePending ? t('skills.package.pending') : packagingPresentation.actionLabel}
                 </button>
               ) : null}
               {surfaces.authoring && skill.enablementPolicy !== 'always-on' ? (
@@ -607,13 +615,13 @@ function SkillDetail({
                   disabled={operationPending || deletePending}
                 >
                   {deletePending ? <LoaderCircle size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                  {deletePending ? '删除中' : '删除 Skill'}
+                  {t(deletePending ? 'skills.delete.pending' : 'skills.delete.action')}
                 </button>
               ) : null}
             </div>
           </div>
           {state.selectedValidationReport ? <ValidationReport report={state.selectedValidationReport} /> : (
-            <p className="mt-3 text-[10px] text-slate-400">尚未运行主动验证。</p>
+            <p className="mt-3 text-[10px] text-slate-400">{t('skills.validation.notRun')}</p>
           )}
           {state.selectedPackageArtifact ? <PackageArtifactCard artifact={state.selectedPackageArtifact} /> : null}
         </section>
@@ -622,19 +630,19 @@ function SkillDetail({
       <section className="mt-5 min-w-0" aria-labelledby={`skill-health-${skill.id}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <ShieldCheck size={15} className={healthTextClass(skill.health)} aria-hidden="true" />
-          <h3 id={`skill-health-${skill.id}`} className="text-[12px] font-semibold text-slate-800">已存储健康状态</h3>
+          <h3 id={`skill-health-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.health.stored')}</h3>
           <HealthChip health={skill.health} />
         </div>
         <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">
-          {skill.healthDetail ?? '上次记录未发现需要处理的问题。'}
+          {skill.healthDetail ?? t('skills.health.noIssues')}
         </p>
-        <p className="mt-1 break-words text-[10px] leading-4 text-slate-400">此处仅展示状态记录，不会运行验证。</p>
+        <p className="mt-1 break-words text-[10px] leading-4 text-slate-400">{t('skills.health.note')}</p>
       </section>
 
       <section className="mt-5 min-w-0" aria-labelledby={`skill-tags-${skill.id}`}>
         <div className="flex items-center gap-2">
           <Tags size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`skill-tags-${skill.id}`} className="text-[12px] font-semibold text-slate-800">标签</h3>
+          <h3 id={`skill-tags-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.tags')}</h3>
         </div>
         <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">
           {skill.tags.map((tag) => (
@@ -657,13 +665,13 @@ function SkillDetail({
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <BookOpenText size={15} className="text-sky-600" aria-hidden="true" />
-              <h3 id={`skill-preview-${skill.id}`} className="text-[12px] font-semibold text-slate-800">只读预览</h3>
-              <StatusChip tone="slate">源文本</StatusChip>
+              <h3 id={`skill-preview-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.preview.title')}</h3>
+              <StatusChip tone="slate">{t('skills.preview.source')}</StatusChip>
             </div>
             {state.preview.loading ? (
               <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500" role="status">
                 <LoaderCircle size={13} className="animate-spin" />
-                读取中
+                {t('skills.preview.reading')}
               </span>
             ) : null}
           </div>
@@ -672,15 +680,14 @@ function SkillDetail({
             <div className="mt-3 flex min-w-0 flex-wrap items-center gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" role="alert">
               <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 break-words">
-                {state.preview.showingRetainedData ? '预览刷新失败，正在显示上次内容。' : '无法读取预览。'}
-                {state.preview.error}
+                {t(state.preview.showingRetainedData ? 'skills.preview.retainedError' : 'skills.preview.error')} {state.preview.error}
               </span>
               <button
                 type="button"
                 className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 onClick={() => void state.retryPreview()}
               >
-                重试
+                {t('skills.retry')}
               </button>
             </div>
           ) : null}
@@ -688,13 +695,13 @@ function SkillDetail({
           {!state.preview.data && state.preview.loading ? (
             <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-[11px] text-slate-500">
               <LoaderCircle size={18} className="mr-2 animate-spin text-sky-600" aria-hidden="true" />
-              正在读取预览
+              {t('skills.preview.loading')}
             </div>
           ) : state.preview.data?.markdown === null ? (
             <div className="mt-3 flex min-h-32 items-center justify-center rounded-[8px] border border-dashed border-slate-300 bg-white px-5 text-center">
               <div className="min-w-0">
                 <PackageOpen size={24} className="mx-auto text-slate-300" aria-hidden="true" />
-                <p className="mt-2 text-[11px] font-medium text-slate-600">此 Skill 没有可预览的 Markdown 内容</p>
+                <p className="mt-2 text-[11px] font-medium text-slate-600">{t('skills.preview.empty')}</p>
               </div>
             </div>
           ) : state.preview.data?.markdown ? (
@@ -731,48 +738,49 @@ function SkillAuthoringForm({
   onRetry: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLFormElement>) => void;
 }) {
+  const { t } = useI18n();
   return (
     <form
       className="shrink-0 border-b border-slate-200 bg-sky-50/60 px-5 py-4"
-      aria-label="创建 Skill 表单"
+      aria-label={t('skills.create.formAria')}
       onSubmit={onSubmit}
       onKeyDown={onKeyDown}
     >
       <div className="mx-auto max-w-[1120px]">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[13px] font-semibold text-slate-900">创建本地 Skill</h2>
-            <p className="mt-1 break-words text-[10px] text-slate-500">内容仅保存在当前 Mock 会话；不会写入目录、下载包或执行 Markdown。</p>
+            <h2 className="text-[13px] font-semibold text-slate-900">{t('skills.create.localTitle')}</h2>
+            <p className="mt-1 break-words text-[10px] text-slate-500">{t('skills.create.description')}</p>
           </div>
-          <button type="button" className="icon-button h-8 w-8" onClick={onCancel} disabled={busy} aria-label="取消创建 Skill" title="取消创建 Skill"><X size={14} /></button>
+          <button type="button" className="icon-button h-8 w-8" onClick={onCancel} disabled={busy} aria-label={t('skills.create.cancelAria')} title={t('skills.create.cancelAria')}><X size={14} /></button>
         </div>
         <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <AuthoringField label="Canonical ID">
+          <AuthoringField label={t('skills.fields.canonicalId')}>
             <input className="settings-input font-mono" value={draft.id} onChange={(event) => onChange({ ...draft, id: event.target.value })} disabled={busy} autoFocus />
           </AuthoringField>
-          <AuthoringField label="名称">
+          <AuthoringField label={t('skills.fields.name')}>
             <input className="settings-input" value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} disabled={busy} />
           </AuthoringField>
-          <AuthoringField label="版本">
+          <AuthoringField label={t('skills.fields.version')}>
             <input className="settings-input font-mono" value={draft.version} onChange={(event) => onChange({ ...draft, version: event.target.value })} disabled={busy} />
           </AuthoringField>
-          <AuthoringField label="标签（逗号分隔）">
+          <AuthoringField label={t('skills.fields.tags')}>
             <input className="settings-input" value={draft.tagsText} onChange={(event) => onChange({ ...draft, tagsText: event.target.value })} disabled={busy} />
           </AuthoringField>
-          <AuthoringField label="描述" className="md:col-span-2 xl:col-span-4">
+          <AuthoringField label={t('skills.fields.description')} className="md:col-span-2 xl:col-span-4">
             <textarea className="settings-input min-h-[68px] resize-y" value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} disabled={busy} />
           </AuthoringField>
-          <AuthoringField label="SKILL.md Markdown" className="md:col-span-2 xl:col-span-4">
+          <AuthoringField label={t('skills.fields.markdown')} className="md:col-span-2 xl:col-span-4">
             <textarea className="settings-input min-h-[132px] resize-y font-mono text-[11px] leading-5" value={draft.markdown} onChange={(event) => onChange({ ...draft, markdown: event.target.value })} disabled={busy} />
           </AuthoringField>
         </div>
         {error ? <p className="mt-3 break-words text-[11px] text-rose-700" role="alert">{error}</p> : null}
         <div className="mt-3 flex flex-wrap justify-end gap-2">
-          {retryAvailable ? <button type="button" className="settings-secondary-button" onClick={onRetry} disabled={busy}><RotateCcw size={13} />重试创建</button> : null}
-          <button type="button" className="settings-secondary-button" onClick={onCancel} disabled={busy}>取消</button>
+          {retryAvailable ? <button type="button" className="settings-secondary-button" onClick={onRetry} disabled={busy}><RotateCcw size={13} />{t('skills.create.retry')}</button> : null}
+          <button type="button" className="settings-secondary-button" onClick={onCancel} disabled={busy}>{t('skills.cancel')}</button>
           <button type="submit" className="settings-primary-button" disabled={busy}>
             {busy ? <LoaderCircle size={14} className="animate-spin" /> : <Plus size={14} />}
-            {busy ? '创建中' : '创建 Skill'}
+            {t(busy ? 'skills.create.pending' : 'skills.create.action')}
           </button>
         </div>
       </div>
@@ -793,6 +801,7 @@ function AuthoringField({
 }
 
 function ValidationReport({ report }: { report: SkillValidationReport }) {
+  const { t, locale } = useI18n();
   const tone = report.status === 'valid'
     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
     : report.status === 'warning'
@@ -801,37 +810,39 @@ function ValidationReport({ report }: { report: SkillValidationReport }) {
   return (
     <div className={`mt-3 min-w-0 rounded-[7px] border px-3 py-2.5 ${tone}`} data-testid="skill-validation-report">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[10px]">
-        <strong>主动验证：{validationStatusLabel(report.status)}</strong>
-        <span>{formatTimestamp(report.checkedAt)} · revision {report.skillRevision}</span>
+        <strong>{t('skills.validation.result', { status: validationStatusLabel(report.status, t) })}</strong>
+        <span>{formatI18nDateTime(report.checkedAt, locale)} · {t('skills.validation.revision', { revision: report.skillRevision })}</span>
       </div>
       {report.diagnostics.length > 0 ? (
         <ul className="mt-2 space-y-1 text-[10px] leading-4">
           {report.diagnostics.map((diagnostic) => (
-            <li key={`${diagnostic.code}:${diagnostic.message}`} className="break-words">{diagnostic.severity === 'error' ? '错误' : '警告'} · {diagnostic.message}</li>
+            <li key={`${diagnostic.code}:${diagnostic.message}`} className="break-words">{t(diagnostic.severity === 'error' ? 'skills.validation.severity.error' : 'skills.validation.severity.warning')} · {validationDiagnosticLabel(diagnostic.code, t)}</li>
           ))}
         </ul>
-      ) : <p className="mt-2 text-[10px]">未发现诊断项。</p>}
+      ) : <p className="mt-2 text-[10px]">{t('skills.validation.noDiagnostics')}</p>}
     </div>
   );
 }
 
 function PackageArtifactCard({ artifact }: { artifact: SkillPackageArtifact }) {
+  const { t, locale } = useI18n();
+  const presentation = skillPackageArtifactPresentation(artifact.format, t);
   return (
     <div className="mt-3 min-w-0 rounded-[7px] border border-violet-200 bg-violet-50 px-3 py-2.5 text-[10px] text-violet-800" data-testid="skill-package-artifact">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <PackageOpen size={13} className="shrink-0" />
-        <strong className="break-all">模拟 artifact · {artifact.name}</strong>
-        <StatusChip tone="slate">仅当前会话</StatusChip>
+        <strong className="break-all">{presentation.artifactLabel} · {artifact.name}</strong>
+        <StatusChip tone="slate">{presentation.storageLabel}</StatusChip>
       </div>
       <dl className="mt-2 grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-2">
-        <Metadata label="Artifact ID" value={artifact.artifactId} mono />
-        <Metadata label="格式" value={artifact.format} mono />
-        <Metadata label="修订" value={`${artifact.skillRevision} / ${artifact.previewRevision}`} />
-        <Metadata label="条目 / 字节" value={`${artifact.entryCount} / ${artifact.byteCount}`} />
-        <Metadata label="Checksum" value={artifact.checksum} mono />
-        <Metadata label="生成时间" value={formatTimestamp(artifact.createdAt)} />
+        <Metadata label={t('skills.package.artifactId')} value={artifact.artifactId} mono />
+        <Metadata label={t('skills.package.format')} value={artifact.format} mono />
+        <Metadata label={t('skills.package.revision')} value={`${artifact.skillRevision} / ${artifact.previewRevision}`} />
+        <Metadata label={t('skills.package.entriesBytes')} value={`${artifact.entryCount} / ${artifact.byteCount}`} />
+        <Metadata label={t('skills.package.checksum')} value={artifact.checksum} mono />
+        <Metadata label={t('skills.package.createdAt')} value={formatI18nDateTime(artifact.createdAt, locale)} />
       </dl>
-      <p className="mt-2 break-words text-violet-700">未写入文件，也没有触发下载、网络或包执行。</p>
+      <p className="mt-2 break-words text-violet-700">{presentation.detail}</p>
     </div>
   );
 }
@@ -843,6 +854,7 @@ function StageBindingSection({
   skill: SkillLibraryItem;
   stageBinding?: SkillLibraryStageBindingProps;
 }) {
+  const { t } = useI18n();
   if (!stageBinding) return null;
   const binding = stageBinding;
   const snapshot = binding.snapshot;
@@ -859,18 +871,18 @@ function StageBindingSection({
     <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`skill-stage-bindings-${skill.id}`}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 id={`skill-stage-bindings-${skill.id}`} className="text-[12px] font-semibold text-slate-800">当前工作空间 Stage 绑定</h3>
+          <h3 id={`skill-stage-bindings-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.stageBinding.title')}</h3>
           <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">
-            {boundStages.length === 0 ? '未绑定时，此 Skill 对所有 Stage 全局可见。' : `已绑定 ${boundStages.length} 个 Stage，仅在这些 Stage 的配置预览中可见。`}
+            {t(boundStages.length === 0 ? 'skills.stageBinding.global' : 'skills.stageBinding.bound', { count: boundStages.length })}
           </p>
         </div>
-        <button type="button" className="icon-button h-8 w-8" onClick={binding.onRefresh} disabled={binding.loading || binding.mutationPending} aria-label="刷新 Stage 绑定" title="刷新 Stage 绑定"><RefreshCw size={14} className={binding.loading ? 'animate-spin' : ''} /></button>
+        <button type="button" className="icon-button h-8 w-8" onClick={binding.onRefresh} disabled={binding.loading || binding.mutationPending} aria-label={t('skills.stageBinding.refresh')} title={t('skills.stageBinding.refresh')}><RefreshCw size={14} className={binding.loading ? 'animate-spin' : ''} /></button>
       </div>
       {binding.error ? <p className="mt-2 break-words text-[10px] text-rose-700" role="alert">{binding.error}</p> : null}
       {!snapshot ? (
-        <div className="mt-3 rounded-[7px] border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-[10px] text-slate-500">{binding.loading ? '正在读取 Stage 绑定' : '当前工作空间 Stage 绑定不可用'}</div>
+        <div className="mt-3 rounded-[7px] border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-[10px] text-slate-500">{t(binding.loading ? 'skills.stageBinding.loading' : 'skills.stageBinding.unavailable')}</div>
       ) : snapshot.stages.length === 0 ? (
-        <div className="mt-3 rounded-[7px] border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-[10px] text-slate-500">当前工作空间没有 Stage。</div>
+        <div className="mt-3 rounded-[7px] border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-[10px] text-slate-500">{t('skills.stageBinding.empty')}</div>
       ) : (
         <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2">
           {snapshot.stages.map((stage) => {
@@ -884,27 +896,27 @@ function StageBindingSection({
           })}
         </div>
       )}
-      {!skillAvailable && snapshot ? <p className="mt-2 break-words text-[10px] text-amber-700">Skill catalog 已变化，请刷新 Stage 绑定后再操作。</p> : null}
+      {!skillAvailable && snapshot ? <p className="mt-2 break-words text-[10px] text-amber-700">{t('skills.stageBinding.stale')}</p> : null}
     </section>
   );
 }
 
-function validationStatusLabel(status: SkillValidationReport['status']): string {
+function validationStatusLabel(status: SkillValidationReport['status'], t: Translate): string {
   switch (status) {
-    case 'valid': return '通过';
-    case 'warning': return '需要关注';
-    case 'invalid': return '无效';
+    case 'valid': return t('skills.validation.status.valid');
+    case 'warning': return t('skills.validation.status.warning');
+    case 'invalid': return t('skills.validation.status.invalid');
   }
 }
 
-function targetActionLabel(action: SkillLibraryTargetOperationState['failedAction']): string {
+function targetActionLabel(action: SkillLibraryTargetOperationState['failedAction'], t: Translate): string {
   switch (action) {
-    case 'enable': return '启用';
-    case 'disable': return '停用';
-    case 'validate': return '主动验证';
-    case 'package': return '模拟打包';
-    case 'delete': return '删除';
-    case null: return '操作';
+    case 'enable': return t('skills.enablement.enable');
+    case 'disable': return t('skills.enablement.disable');
+    case 'validate': return t('skills.validation.action');
+    case 'package': return t('skills.package.action');
+    case 'delete': return t('skills.delete.label');
+    case null: return t('skills.operation.label');
   }
 }
 
@@ -912,11 +924,13 @@ function FilterSelect<T extends string>({
   ariaLabel,
   value,
   options,
+  labelFor,
   onChange,
 }: {
   ariaLabel: string;
   value: T;
   options: readonly SkillLibraryFilterOption<T>[];
+  labelFor: (value: T) => string;
   onChange: (value: T) => void;
 }) {
   return (
@@ -926,7 +940,7 @@ function FilterSelect<T extends string>({
       onChange={(event) => onChange(resolveFilterValue(options, event.target.value, value))}
       className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-100"
     >
-      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      {options.map((option) => <option key={option.value} value={option.value}>{labelFor(option.value)}</option>)}
     </select>
   );
 }
@@ -949,9 +963,10 @@ function Metadata({ label, value, mono = false }: { label: string; value: string
 }
 
 function HealthChip({ health }: { health: SkillLibraryHealth }) {
+  const { t } = useI18n();
   return (
     <span className={`inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[9px] font-medium ${healthChipClass(health)}`}>
-      {skillLibraryHealthLabel(health)}
+      {skillLibraryHealthLabel(health, t)}
     </span>
   );
 }
@@ -1001,14 +1016,6 @@ function CenteredState({
   );
 }
 
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(value));
-}
-
 function healthChipClass(health: SkillLibraryHealth): string {
   switch (health) {
     case 'ready': return 'border-emerald-200 bg-emerald-50 text-emerald-700';
@@ -1023,4 +1030,73 @@ function healthTextClass(health: SkillLibraryHealth): string {
     case 'needs-attention': return 'text-amber-600';
     case 'invalid': return 'text-rose-600';
   }
+}
+
+function skillLibraryAdapterLabel(adapter: 'mock-scenario' | 'tauri', t: Translate): string {
+  return t(adapter === 'tauri' ? 'skills.capabilities.localBackend' : 'skills.capabilities.mock');
+}
+
+function skillLibraryPersistenceLabel(persistence: 'session-only' | 'config', t: Translate): string {
+  return t(persistence === 'config' ? 'skills.capabilities.persisted' : 'skills.capabilities.sessionOnly');
+}
+
+function skillLibraryScopeDescription(adapter: 'mock-scenario' | 'tauri', t: Translate): string {
+  return t(adapter === 'tauri' ? 'skills.capabilities.description.persisted' : 'skills.capabilities.description.mock');
+}
+
+function skillLibraryEmptyDescription(adapter: 'mock-scenario' | 'tauri', t: Translate): string {
+  return t(adapter === 'tauri' ? 'skills.empty.description.persisted' : 'skills.empty.description.mock');
+}
+
+function skillLibrarySourceLabel(source: SkillLibrarySource, t: Translate): string {
+  return t(`skills.source.${source}`);
+}
+
+function skillLibraryEnablementLabel(skill: SkillLibraryItem, t: Translate): string {
+  if (skill.enablementPolicy === 'always-on') return t('skills.enablement.alwaysOn');
+  return t(skill.enabled ? 'skills.enablement.enabled' : 'skills.enablement.disabled');
+}
+
+function skillLibraryHealthLabel(health: SkillLibraryHealth, t: Translate): string {
+  return t(`skills.health.${health}`);
+}
+
+function skillLibrarySourceFilterLabel(value: SkillLibrarySourceFilter, t: Translate): string {
+  return value === 'all' ? t('skills.filter.source.all') : skillLibrarySourceLabel(value, t);
+}
+
+function skillLibraryEnablementFilterLabel(value: SkillLibraryEnablementFilter, t: Translate): string {
+  return t(`skills.filter.enablement.${value}`);
+}
+
+function skillLibraryHealthFilterLabel(value: SkillLibraryHealthFilter, t: Translate): string {
+  return value === 'all' ? t('skills.filter.health.all') : skillLibraryHealthLabel(value, t);
+}
+
+function skillLibraryPackagingPresentation(
+  packaging: 'simulated-artifact' | 'filesystem-artifact',
+  t: Translate,
+) {
+  const persisted = packaging === 'filesystem-artifact';
+  return {
+    description: t(persisted ? 'skills.package.description.persisted' : 'skills.package.description.mock'),
+    actionLabel: t(persisted ? 'skills.package.action.persisted' : 'skills.package.action.mock'),
+    actionTitle: t(persisted ? 'skills.package.title.persisted' : 'skills.package.title.mock'),
+  };
+}
+
+function skillPackageArtifactPresentation(format: SkillPackageFormat, t: Translate) {
+  const persisted = format === 'local-skill-directory';
+  return {
+    artifactLabel: t(persisted ? 'skills.package.artifact.persisted' : 'skills.package.artifact.mock'),
+    storageLabel: t(persisted ? 'skills.capabilities.persisted' : 'skills.capabilities.sessionOnly'),
+    detail: t(persisted ? 'skills.package.artifactDetail.persisted' : 'skills.package.artifactDetail.mock'),
+  };
+}
+
+function validationDiagnosticLabel(
+  code: SkillValidationReport['diagnostics'][number]['code'],
+  t: Translate,
+): string {
+  return t(`skills.validation.diagnostic.${code}`);
 }

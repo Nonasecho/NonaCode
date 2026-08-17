@@ -67,7 +67,7 @@ describe('BackgroundJobsDockSurface', () => {
     const command = screen.getByRole('textbox', { name: '模拟命令' });
     fireEvent.change(command, { target: { value: 'private authored command' } });
     fireEvent.click(screen.getByRole('button', { name: '启动 Background Job' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('background start failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法更新后台任务');
     expect(command).toHaveValue('private authored command');
 
     fixture.runtime.clearError('background-jobs.start-job');
@@ -81,7 +81,7 @@ describe('BackgroundJobsDockSurface', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     runtime.injectError('background-jobs.load', new Error('jobs load failed'));
     const failed = render(<Harness runtime={runtime} workspace={defaultWorkspace} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('jobs load failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法读取后台任务');
     runtime.clearError('background-jobs.load');
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByRole('option', { name: /pnpm test --run/ })).toBeInTheDocument();

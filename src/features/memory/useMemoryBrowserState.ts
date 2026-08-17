@@ -28,6 +28,7 @@ import {
   normalizeMemoryQuery,
 } from '../../domain/memory';
 import { AppError } from '../../shared/types';
+import { useI18n, type Translate } from '../../i18n';
 import { MemoryBrowserController } from './MemoryBrowserController';
 import { MemoryMutationController } from './MemoryMutationController';
 
@@ -89,6 +90,7 @@ export function useMemoryBrowserState(
   active: boolean,
   confirmPort: ConfirmPort,
 ): MemoryBrowserState {
+  const { t } = useI18n();
   const controller = useMemo(() => new MemoryBrowserController(service), [service]);
   const mutationController = useMemo(
     () => new MemoryMutationController(mutationService),
@@ -203,13 +205,13 @@ export function useMemoryBrowserState(
 
   const reportMutationError = useCallback((
     action: MemoryMutationAction,
-    cause: unknown,
+    _cause: unknown,
   ) => {
     clearMutationRetry();
-    setMutationError(String(cause));
+    setMutationError(memoryMutationErrorMessage(action, t));
     setMutationErrorAction(action);
     setSuccessMessage(null);
-  }, [clearMutationRetry]);
+  }, [clearMutationRetry, t]);
 
   const runRead = useCallback(async (memoryId: string): Promise<boolean> => {
     const currentWorkspace = workspacePathRef.current;
@@ -234,7 +236,7 @@ export function useMemoryBrowserState(
         || selectedMemoryIdRef.current !== memoryId) return false;
       applyDetail(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (readTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && workspacePathRef.current === currentWorkspace
@@ -242,7 +244,7 @@ export function useMemoryBrowserState(
         && selectedMemoryIdRef.current === memoryId) {
         detailRetryMemoryIdRef.current = memoryId;
         setDetailRetryMemoryId(memoryId);
-        setDetailError(String(cause));
+        setDetailError(t('memory.error.detail'));
       }
       return false;
     } finally {
@@ -251,7 +253,7 @@ export function useMemoryBrowserState(
         setDetailLoading(false);
       }
     }
-  }, [applyDetail, applySelection, controller]);
+  }, [applyDetail, applySelection, controller, t]);
 
   const runBrowse = useCallback(async (
     input: MemoryBrowseInput,
@@ -296,14 +298,14 @@ export function useMemoryBrowserState(
         void runRead(nextSelection);
       }
       return true;
-    } catch (cause) {
+    } catch {
       if (browseTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && workspacePathRef.current === currentWorkspace
         && activeRef.current) {
         browseRetryRef.current = { input: { ...input }, append };
         setBrowseRetryAvailable(true);
-        setError(String(cause));
+        setError(t('memory.error.browse'));
         setShowingRetainedData(pageRef.current !== null);
       }
       return false;
@@ -314,7 +316,7 @@ export function useMemoryBrowserState(
         setLoadingMore(false);
       }
     }
-  }, [applyDetail, applyPage, applySelection, controller, runRead]);
+  }, [applyDetail, applyPage, applySelection, controller, runRead, t]);
 
   const runFirstPage = useCallback((
     query: string,
@@ -443,7 +445,7 @@ export function useMemoryBrowserState(
       setMutationError(null);
       setMutationErrorAction(null);
       clearMutationRetry();
-      setSuccessMessage(memoryMutationSuccessMessage(result));
+      setSuccessMessage(memoryMutationSuccessMessage(result, t));
 
       await runFirstPage(
         committedQueryRef.current,
@@ -463,7 +465,7 @@ export function useMemoryBrowserState(
         } else {
           clearMutationRetry();
         }
-        setMutationError(String(cause));
+        setMutationError(memoryMutationErrorMessage(input.action, t));
         setMutationErrorAction(input.action);
       }
       return false;
@@ -477,6 +479,7 @@ export function useMemoryBrowserState(
     mutationController,
     releaseMutation,
     runFirstPage,
+    t,
   ]);
 
   const createMemory = useCallback((draft: MemoryCreateDraft): Promise<boolean> => {
@@ -484,7 +487,7 @@ export function useMemoryBrowserState(
     const currentPage = pageRef.current;
     if (!activeRef.current || !currentWorkspace) return Promise.resolve(false);
     if (!currentPage) {
-      reportMutationError('create', new AppError('VALIDATION_ERROR', '请先加载 Memory 列表。'));
+      reportMutationError('create', new AppError('VALIDATION_ERROR', t('memory.error.listRequired')));
       return Promise.resolve(false);
     }
     let input;
@@ -497,7 +500,7 @@ export function useMemoryBrowserState(
     const token = acquireMutation('create', null);
     if (!token) return Promise.resolve(false);
     return executeMutation(input, token, serviceEpochRef.current);
-  }, [acquireMutation, executeMutation, reportMutationError]);
+  }, [acquireMutation, executeMutation, reportMutationError, t]);
 
   const updateMemory = useCallback((
     memoryId: string,
@@ -507,7 +510,7 @@ export function useMemoryBrowserState(
     const memory = projectedMemory(memoryId);
     if (!activeRef.current || !currentWorkspace) return Promise.resolve(false);
     if (!memory) {
-      reportMutationError('update', new AppError('NOT_FOUND', '当前 Memory 已不可用。'));
+      reportMutationError('update', new AppError('NOT_FOUND', t('memory.error.unavailable')));
       return Promise.resolve(false);
     }
     let input;
@@ -520,18 +523,18 @@ export function useMemoryBrowserState(
     const token = acquireMutation('update', memory.id);
     if (!token) return Promise.resolve(false);
     return executeMutation(input, token, serviceEpochRef.current);
-  }, [acquireMutation, executeMutation, projectedMemory, reportMutationError]);
+  }, [acquireMutation, executeMutation, projectedMemory, reportMutationError, t]);
 
   const acceptMemory = useCallback((memoryId: string): Promise<boolean> => {
     const currentWorkspace = workspacePathRef.current;
     const memory = projectedMemory(memoryId);
     if (!activeRef.current || !currentWorkspace) return Promise.resolve(false);
     if (!memory) {
-      reportMutationError('accept', new AppError('NOT_FOUND', '当前 Memory 已不可用。'));
+      reportMutationError('accept', new AppError('NOT_FOUND', t('memory.error.unavailable')));
       return Promise.resolve(false);
     }
     if (memory.reviewStatus !== 'unreviewed') {
-      reportMutationError('accept', new AppError('VALIDATION_ERROR', '只有未审核 Memory 可以接受。'));
+      reportMutationError('accept', new AppError('VALIDATION_ERROR', t('memory.error.acceptReviewed')));
       return Promise.resolve(false);
     }
     let input;
@@ -544,7 +547,7 @@ export function useMemoryBrowserState(
     const token = acquireMutation('accept', memory.id);
     if (!token) return Promise.resolve(false);
     return executeMutation(input, token, serviceEpochRef.current);
-  }, [acquireMutation, executeMutation, projectedMemory, reportMutationError]);
+  }, [acquireMutation, executeMutation, projectedMemory, reportMutationError, t]);
 
   const deleteMemory = useCallback(async (memoryId: string): Promise<boolean> => {
     const currentWorkspace = workspacePathRef.current;
@@ -552,7 +555,7 @@ export function useMemoryBrowserState(
     const memory = projectedMemory(memoryId);
     if (!activeRef.current || !currentWorkspace) return false;
     if (!currentPage || !memory) {
-      reportMutationError('delete', new AppError('NOT_FOUND', '当前 Memory 已不可用。'));
+      reportMutationError('delete', new AppError('NOT_FOUND', t('memory.error.unavailable')));
       return false;
     }
     let input;
@@ -572,7 +575,7 @@ export function useMemoryBrowserState(
     const serviceEpoch = serviceEpochRef.current;
     let confirmed: boolean;
     try {
-      confirmed = await confirmPort.confirm(`删除 Memory“${memory.slug}”？此操作不可撤销。`);
+      confirmed = await confirmPort.confirm(t('memory.confirm.delete', { slug: memory.slug }));
     } catch (cause) {
       if (mutationTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
@@ -599,7 +602,7 @@ export function useMemoryBrowserState(
       || latestMemory?.revision !== input.expectedMemoryRevision) {
       reportMutationError(
         'delete',
-        new AppError('VALIDATION_ERROR', 'Memory 状态已变化，请重新执行删除。'),
+        new AppError('VALIDATION_ERROR', t('memory.error.deleteChanged')),
       );
       releaseMutation(token);
       return false;
@@ -612,6 +615,7 @@ export function useMemoryBrowserState(
     projectedMemory,
     releaseMutation,
     reportMutationError,
+    t,
   ]);
 
   const retryMutation = useCallback((): Promise<boolean> => {
@@ -630,14 +634,14 @@ export function useMemoryBrowserState(
       && (input.action !== 'accept' || memory.reviewStatus === 'unreviewed');
     if (!corresponds) {
       clearMutationRetry();
-      setMutationError('Memory 状态已变化，请重新执行操作。');
+      setMutationError(t('memory.error.operationChanged'));
       setMutationErrorAction(input.action);
       return Promise.resolve(false);
     }
     const token = acquireMutation(input.action, input.memoryId);
     if (!token) return Promise.resolve(false);
     return executeMutation(input, token, serviceEpochRef.current);
-  }, [acquireMutation, clearMutationRetry, executeMutation, projectedMemory]);
+  }, [acquireMutation, clearMutationRetry, executeMutation, projectedMemory, t]);
 
   useEffect(() => {
     serviceEpochRef.current += 1;
@@ -766,14 +770,18 @@ function isRecoverableMemoryMutationError(cause: unknown): boolean {
     || cause.code === 'UNKNOWN_ERROR';
 }
 
-function memoryMutationSuccessMessage(result: MemoryMutationResult): string {
+function memoryMutationSuccessMessage(result: MemoryMutationResult, t: Translate): string {
   switch (result.action) {
-    case 'create': return 'Memory 已创建。';
-    case 'update': return 'Memory 已更新。';
-    case 'delete': return 'Memory 已删除。';
-    case 'accept': return 'Memory 已接受并标记为已审核。';
+    case 'create': return t('memory.feedback.created');
+    case 'update': return t('memory.feedback.updated');
+    case 'delete': return t('memory.feedback.deleted');
+    case 'accept': return t('memory.feedback.accepted');
     default: return assertNever(result);
   }
+}
+
+function memoryMutationErrorMessage(action: MemoryMutationAction, t: Translate): string {
+  return t(`memory.error.mutation.${action}`);
 }
 
 function assertNever(value: never): never {

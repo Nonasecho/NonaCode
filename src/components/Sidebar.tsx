@@ -20,6 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { RailButton, SectionTitle, SidebarButton } from './common';
+import { useI18n } from '../i18n';
 
 const SIDEBAR_SPLIT_MIN_PERCENT = 20;
 const SIDEBAR_SPLIT_MAX_PERCENT = 80;
@@ -96,6 +97,7 @@ export function Sidebar({
   onConversationTogglePinned: (conversation: ConversationSummary) => void;
   onConversationToggleShared: (conversation: ConversationSummary) => void;
 }) {
+  const { t } = useI18n();
   const [splitPercent, setSplitPercent] = useState(50);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const splitDragStateRef = useRef<{ pointerId: number } | null>(null);
@@ -147,17 +149,17 @@ export function Sidebar({
         <div className="brand-mark">
           <Code2 size={18} strokeWidth={2.4} />
         </div>
-        <button className="panel-toggle mt-4" onClick={onToggle} aria-label="展开左侧栏">
+        <button className="panel-toggle mt-4" onClick={onToggle} aria-label={t('components.sidebar.expand')}>
           <PanelLeftOpen size={18} />
         </button>
         <nav className="mt-6 flex flex-col gap-2">
-          <RailButton icon={Sparkles} label="Skills" active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
+          <RailButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
           <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
-          <RailButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
-          <RailButton icon={Brain} label="Memory" active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
-          <RailButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
+          <RailButton icon={MessageSquareText} label={t('components.sidebar.workbench')} active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
+          <RailButton icon={Brain} label={t('components.sidebar.memory')} active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
+          <RailButton icon={Folder} label={t('components.sidebar.files')} active={activeView === 'files'} onClick={() => onNavigate('files')} />
           <RailButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
-          <RailButton icon={BookOpen} label="最近会话" />
+          <RailButton icon={BookOpen} label={t('components.sidebar.recentConversations')} />
         </nav>
         <div className="mt-auto h-2 w-2 rounded-full bg-emerald-500" />
       </aside>
@@ -173,17 +175,17 @@ export function Sidebar({
           </div>
           <span className="text-[15px] font-semibold text-slate-950">NonaCode</span>
         </div>
-        <button className="panel-toggle" onClick={onToggle} aria-label="收起左侧栏">
+        <button className="panel-toggle" onClick={onToggle} aria-label={t('components.sidebar.collapse')}>
           <PanelLeftClose size={18} />
         </button>
       </div>
 
       <nav className="shrink-0 space-y-1 px-3 text-[14px] text-slate-700">
-        <SidebarButton icon={Sparkles} label="Skills" active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
+        <SidebarButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
         <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
-        <SidebarButton icon={MessageSquareText} label="工作台" active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
-        <SidebarButton icon={Brain} label="Memory" active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
-        <SidebarButton icon={Folder} label="文件" active={activeView === 'files'} onClick={() => onNavigate('files')} />
+        <SidebarButton icon={MessageSquareText} label={t('components.sidebar.workbench')} active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
+        <SidebarButton icon={Brain} label={t('components.sidebar.memory')} active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
+        <SidebarButton icon={Folder} label={t('components.sidebar.files')} active={activeView === 'files'} onClick={() => onNavigate('files')} />
         <SidebarButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
       </nav>
 
@@ -193,7 +195,7 @@ export function Sidebar({
           style={{ flexBasis: `${splitPercent}%` }}
         >
           <SectionTitle
-            label="工作空间"
+            label={t('components.sidebar.workspace')}
             count={workspaces.length}
             addPending={mutation === '__add__'}
             refreshPending={mutation === '__refresh__'}
@@ -212,7 +214,7 @@ export function Sidebar({
                 <Loader2 className="animate-spin" size={17} />
               </div>
             ) : workspaces.length === 0 ? (
-              <div className="px-3 py-3 text-[12px] text-slate-500">暂无工作空间</div>
+              <div className="px-3 py-3 text-[12px] text-slate-500">{t('components.sidebar.emptyWorkspace')}</div>
             ) : (
               workspaces.map((workspace) => {
                 const isActive = workspace.path === activeWorkspace?.path;
@@ -233,8 +235,8 @@ export function Sidebar({
                       disabled={isMissing || interactionDisabled}
                       aria-pressed={isActive}
                       aria-busy={isMutating}
-                      aria-label={`${workspace.name}${isMissing ? '（缺失）' : ''}：${workspace.path}`}
-                      title={isMissing ? `目录不可用：${workspace.path}` : workspace.path}
+                      aria-label={t('components.sidebar.workspaceAria', { name: workspace.name, missing: isMissing ? t('components.sidebar.missingSuffix') : '', path: workspace.path })}
+                      title={isMissing ? t('components.sidebar.missingDirectory', { path: workspace.path }) : workspace.path}
                     >
                       {isMutating ? (
                         <Loader2 className="shrink-0 animate-spin text-slate-500" size={16} />
@@ -252,10 +254,10 @@ export function Sidebar({
                       <span className="flex min-w-0 flex-1 items-center gap-2">
                         <span className="truncate text-[13px] font-medium text-slate-800">{workspace.name}</span>
                         {workspace.kind === 'history' ? (
-                          <span className="shrink-0 text-[10px] text-slate-400">历史</span>
+                          <span className="shrink-0 text-[10px] text-slate-400">{t('components.sidebar.history')}</span>
                         ) : null}
                         {isMissing ? (
-                          <span className="shrink-0 text-[10px] font-medium text-amber-600">缺失</span>
+                          <span className="shrink-0 text-[10px] font-medium text-amber-600">{t('components.sidebar.missing')}</span>
                         ) : null}
                       </span>
                     </button>
@@ -264,8 +266,8 @@ export function Sidebar({
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => onWorkspaceRemove(workspace)}
                         disabled={interactionDisabled}
-                        title="从列表移除"
-                        aria-label={`从列表移除 ${workspace.name}`}
+                        title={t('components.sidebar.removeWorkspace')}
+                        aria-label={t('components.sidebar.removeWorkspaceAria', { name: workspace.name })}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -279,7 +281,7 @@ export function Sidebar({
 
         <div
           role="separator"
-          aria-label="调整工作空间与会话高度"
+          aria-label={t('components.sidebar.resize')}
           aria-orientation="horizontal"
           aria-valuemin={SIDEBAR_SPLIT_MIN_PERCENT}
           aria-valuemax={SIDEBAR_SPLIT_MAX_PERCENT}
@@ -320,10 +322,10 @@ export function Sidebar({
         <div className="rounded-[8px] border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
           <div className="flex items-center gap-2 text-[12px] font-medium text-slate-700">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            本地索引
+            {t('components.sidebar.localIndex')}
           </div>
           <div className="mt-1 truncate text-[11px] text-slate-500">
-            {health ? `${health.chatHistoryTableCount} tables · ${health.memoryEntryCount} memories` : 'pending'}
+            {health ? t('components.sidebar.localIndexStats', { tables: health.chatHistoryTableCount, memories: health.memoryEntryCount }) : t('components.sidebar.pending')}
           </div>
         </div>
       </div>

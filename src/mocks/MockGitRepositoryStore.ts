@@ -155,7 +155,7 @@ export class MockGitRepositoryStore {
       throw new AppError('NOT_FOUND', 'Git branch not found: ' + branchName);
     }
     const currentTree = this.workspaceStore.loadTree(fixture.workspacePath);
-    const branches = fixture.branches.map((branch) => ({ ...branch }));
+    const branches = fixture.branches.map((branch) => ({ ...branch, kind: 'local' as const }));
     if (branchName !== fixture.currentBranch) {
       const snapshot: ScmWorkspaceSnapshot = {
         workspacePath: fixture.workspacePath,

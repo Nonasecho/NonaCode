@@ -44,13 +44,8 @@ import {
   MEMORY_TYPE_FILTER_OPTIONS,
   MEMORY_WRITABLE_TYPE_OPTIONS,
   cloneMemoryEditableDraft,
-  memoryConfidenceLabel,
-  memoryMatchFieldLabel,
-  memoryRelationKindLabel,
-  memoryReviewStatusLabel,
-  memoryScopeLabel,
-  memoryTypeLabel,
 } from '../../domain/memory';
+import { formatI18nDateTime, useI18n, type Translate } from '../../i18n';
 import type { MemoryBrowserState } from './useMemoryBrowserState';
 
 type MemoryEditorState =
@@ -77,6 +72,7 @@ interface MemoryEditorValidationErrors {
 }
 
 export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
+  const { t } = useI18n();
   const [editor, setEditor] = useState<MemoryEditorState | null>(null);
   const editorOpenerRef = useRef<HTMLButtonElement | null>(null);
   const editorWasOpenRef = useRef(false);
@@ -180,9 +176,9 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Brain size={19} className="shrink-0 text-teal-600" aria-hidden="true" />
-            <h1 className="text-[18px] font-semibold text-slate-900">Memory</h1>
-            <StatusChip tone="teal">Mock</StatusChip>
-            <StatusChip tone="amber">会话内</StatusChip>
+            <h1 className="text-[18px] font-semibold text-slate-900">{t('memory.browser.title')}</h1>
+            <StatusChip tone="teal">{t('memory.common.mock')}</StatusChip>
+            <StatusChip tone="amber">{t('memory.common.sessionOnly')}</StatusChip>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -192,19 +188,19 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               disabled={!page || state.mutationPending !== null}
             >
               <Plus size={15} aria-hidden="true" />
-              新建
+              {t('memory.browser.create')}
             </button>
             <button
               type="button"
               className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => void state.refresh()}
               disabled={state.loading && !state.loadingMore}
-              aria-label="刷新 Memory"
+              aria-label={t('memory.browser.refreshAria')}
             >
               {state.loading && !state.loadingMore
                 ? <LoaderCircle size={15} className="animate-spin" />
                 : <RefreshCw size={15} />}
-              刷新
+              {t('memory.common.refresh')}
             </button>
           </div>
         </div>
@@ -217,19 +213,19 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
           onSubmit={submitSearch}
         >
           <label className="relative min-w-0">
-            <span className="sr-only">搜索 Memory</span>
+            <span className="sr-only">{t('memory.browser.searchAria')}</span>
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
             <input
               type="search"
               value={state.draftQuery}
               maxLength={MEMORY_QUERY_MAX_LENGTH}
               onChange={(event) => state.setDraftQuery(event.target.value)}
-              placeholder="标识、摘要、正文、别名或来源"
+              placeholder={t('memory.browser.searchPlaceholder')}
               className="h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 pl-9 pr-3 text-[12px] text-slate-800 outline-none focus:border-teal-300 focus:bg-white focus:ring-2 focus:ring-teal-100"
             />
           </label>
           <select
-            aria-label="Memory 范围"
+            aria-label={t('memory.browser.scopeAria')}
             value={state.scopeFilter}
             onChange={(event) => {
               const value = MEMORY_SCOPE_FILTER_OPTIONS.find((option) => option.value === event.target.value)?.value;
@@ -238,11 +234,11 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
           >
             {MEMORY_SCOPE_FILTER_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+              <option key={option.value} value={option.value}>{t(`memory.scope.${option.value}`)}</option>
             ))}
           </select>
           <select
-            aria-label="Memory 类型"
+            aria-label={t('memory.browser.typeAria')}
             value={state.typeFilter}
             onChange={(event) => {
               const value = MEMORY_TYPE_FILTER_OPTIONS.find((option) => option.value === event.target.value)?.value;
@@ -251,7 +247,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
           >
             {MEMORY_TYPE_FILTER_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+              <option key={option.value} value={option.value}>{t(`memory.type.${option.value}`)}</option>
             ))}
           </select>
           <button
@@ -259,7 +255,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] bg-slate-900 px-4 text-[12px] font-medium text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
           >
             <Search size={14} aria-hidden="true" />
-            搜索
+            {t('memory.common.search')}
           </button>
           <button
             type="button"
@@ -267,7 +263,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             onClick={() => void state.clearAll()}
             disabled={!hasDraftOrFilters}
           >
-            清除
+            {t('memory.common.clear')}
           </button>
         </form>
       </div>
@@ -283,30 +279,30 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
       {!page && state.loading ? (
         <CenteredState
           icon={<LoaderCircle size={26} className="animate-spin text-teal-600" />}
-          title="正在读取 Memory"
+          title={t('memory.browser.loading')}
         />
       ) : !page && state.error ? (
         <CenteredState
           icon={<AlertTriangle size={28} className="text-rose-400" />}
-          title="Memory 暂不可用"
+          title={t('memory.browser.unavailable')}
           description={state.error}
-          actionLabel={state.browseRetryAvailable ? '重试' : '刷新'}
+          actionLabel={state.browseRetryAvailable ? t('memory.common.retry') : t('memory.common.refresh')}
           onAction={() => void (state.browseRetryAvailable ? state.retryBrowse() : state.refresh())}
           role="alert"
         />
       ) : !page ? (
         <CenteredState
           icon={<Brain size={30} className="text-slate-300" />}
-          title="当前工作空间不可用"
+          title={t('memory.browser.workspaceUnavailable')}
         />
       ) : page.items.length === 0 ? (
         <CenteredState
           icon={<Search size={30} className="text-slate-300" />}
           title={page.normalizedQuery || page.scopeFilter !== 'all' || page.typeFilter !== 'all'
-            ? '没有匹配的 Memory'
-            : '当前没有 Memory'}
+            ? t('memory.browser.noMatches')
+            : t('memory.browser.empty')}
           actionLabel={page.normalizedQuery || page.scopeFilter !== 'all' || page.typeFilter !== 'all'
-            ? '清除条件'
+            ? t('memory.browser.clearConditions')
             : undefined}
           onAction={page.normalizedQuery || page.scopeFilter !== 'all' || page.typeFilter !== 'all'
             ? () => void state.clearAll()
@@ -314,17 +310,19 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
         />
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(280px,0.82fr)_minmax(0,1.38fr)] lg:divide-x lg:divide-slate-200">
-          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label="Memory 列表">
+          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label={t('memory.browser.listAria')}>
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 text-[10px] text-slate-500">
-              <span>已显示 {page.items.length} / {page.total}</span>
+              <span>{t('memory.browser.shown', { shown: page.items.length, total: page.total })}</span>
               <span className="min-w-0 break-words text-right">
-                {page.normalizedQuery ? `搜索：${page.normalizedQuery}` : '全局 + 当前项目'}
+                {page.normalizedQuery
+                  ? t('memory.browser.searchSummary', { query: page.normalizedQuery })
+                  : t('memory.browser.allContext')}
               </span>
             </div>
             <div
               className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
               role="listbox"
-              aria-label="Memory 条目"
+              aria-label={t('memory.browser.itemsAria')}
               data-testid="memory-list-scroll-pane"
             >
               {page.items.map((item, index) => (
@@ -347,7 +345,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
                   disabled={state.loading}
                 >
                   {state.loading ? <LoaderCircle size={14} className="animate-spin" /> : <ChevronDown size={14} />}
-                  加载更多
+                  {t('memory.browser.loadMore')}
                 </button>
               </div>
             ) : null}
@@ -355,7 +353,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
 
           <section
             className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50/70"
-            aria-label="Memory 详情"
+            aria-label={t('memory.detail.aria')}
             data-testid="memory-detail-scroll-pane"
           >
             <MemoryDetailPane state={state} onEdit={openEdit} />
@@ -389,6 +387,7 @@ function MemoryRow({
   onSelect: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
+  const { t } = useI18n();
   const memory = item.memory;
   return (
     <button
@@ -417,15 +416,19 @@ function MemoryRow({
         <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-500">{memory.description}</span>
         {item.match ? (
           <span className="mt-2 block min-w-0 rounded-[6px] bg-slate-100 px-2 py-1.5 text-[9px] leading-4 text-slate-600">
-            <span className="font-medium text-teal-700">{memoryMatchFieldLabel(item.match.field)}</span>
+            <span className="font-medium text-teal-700">{t(`memory.match.${item.match.field}`)}</span>
             <span className="ml-1 break-words">{item.match.excerpt}</span>
           </span>
         ) : null}
         <span className="mt-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-slate-400">
-          <span>{memoryScopeLabel(memory.scope)}</span>
-          <span>{memoryTypeLabel(memory.type)}</span>
-          {memory.relationCounts.supersedes > 0 ? <span>取代 {memory.relationCounts.supersedes}</span> : null}
-          {memory.relationCounts.conflictsWith > 0 ? <span>冲突 {memory.relationCounts.conflictsWith}</span> : null}
+          <span>{t(`memory.scope.${memory.scope}`)}</span>
+          <span>{t(`memory.type.${memory.type}`)}</span>
+          {memory.relationCounts.supersedes > 0
+            ? <span>{t('memory.relation.supersedesCount', { count: memory.relationCounts.supersedes })}</span>
+            : null}
+          {memory.relationCounts.conflictsWith > 0
+            ? <span>{t('memory.relation.conflictsCount', { count: memory.relationCounts.conflictsWith })}</span>
+            : null}
         </span>
       </span>
     </button>
@@ -439,27 +442,28 @@ function MemoryDetailPane({
   state: MemoryBrowserState;
   onEdit: (detail: MemoryDetail, opener: HTMLButtonElement) => void;
 }) {
+  const { t } = useI18n();
   const detail = state.detail?.id === state.selectedMemoryId ? state.detail : null;
   if (!state.selectedMemoryId) {
-    return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title="未选择 Memory" />;
+    return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title={t('memory.detail.notSelected')} />;
   }
   if (!detail && state.detailLoading) {
-    return <CenteredState icon={<LoaderCircle size={26} className="animate-spin text-teal-600" />} title="正在读取详情" />;
+    return <CenteredState icon={<LoaderCircle size={26} className="animate-spin text-teal-600" />} title={t('memory.detail.loading')} />;
   }
   if (!detail && state.detailError) {
     return (
       <CenteredState
         icon={<AlertTriangle size={28} className="text-rose-400" />}
-        title="无法读取详情"
+        title={t('memory.detail.loadFailed')}
         description={state.detailError}
-        actionLabel={state.detailRetryMemoryId ? '重试' : undefined}
+        actionLabel={state.detailRetryMemoryId ? t('memory.common.retry') : undefined}
         onAction={state.detailRetryMemoryId ? () => void state.retryDetail() : undefined}
         role="alert"
       />
     );
   }
   if (!detail) {
-    return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title="详情不可用" />;
+    return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title={t('memory.detail.unavailable')} />;
   }
 
   return <MemoryDetailContent detail={detail} state={state} onEdit={onEdit} />;
@@ -474,6 +478,7 @@ function MemoryDetailContent({
   state: MemoryBrowserState;
   onEdit: (detail: MemoryDetail, opener: HTMLButtonElement) => void;
 }) {
+  const { locale, t } = useI18n();
   const supersedes = detail.relations.filter((relation) => relation.kind === 'supersedes');
   const conflicts = detail.relations.filter((relation) => relation.kind === 'conflicts-with');
   const mutationBusy = state.mutationPending !== null;
@@ -486,7 +491,9 @@ function MemoryDetailContent({
             <h2 className="break-all font-mono text-[16px] font-semibold text-slate-900">{detail.slug}</h2>
             <ConfidenceChip confidence={detail.confidence} />
             <ReviewChip status={detail.reviewStatus} />
-            {detail.confidenceAutoDowngraded ? <StatusChip tone="amber">自动降级</StatusChip> : null}
+            {detail.confidenceAutoDowngraded
+              ? <StatusChip tone="amber">{t('memory.detail.autoDowngraded')}</StatusChip>
+              : null}
           </div>
           <p className="mt-1 break-all font-mono text-[9px] text-slate-400">{detail.id}</p>
           <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{detail.description}</p>
@@ -494,7 +501,7 @@ function MemoryDetailContent({
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {state.detailLoading ? (
             <span className="inline-flex h-8 shrink-0 items-center gap-1.5 text-[10px] text-slate-500" role="status">
-              <LoaderCircle size={13} className="animate-spin" />刷新详情
+              <LoaderCircle size={13} className="animate-spin" />{t('memory.detail.refreshing')}
             </span>
           ) : null}
           {detail.reviewStatus === 'unreviewed' ? (
@@ -507,7 +514,7 @@ function MemoryDetailContent({
               {targetPending && state.mutationPending === 'accept'
                 ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
                 : <Check size={13} aria-hidden="true" />}
-              接受
+              {t('memory.detail.accept')}
             </button>
           ) : null}
           <button
@@ -517,7 +524,7 @@ function MemoryDetailContent({
             disabled={mutationBusy}
           >
             <Pencil size={13} aria-hidden="true" />
-            编辑
+            {t('memory.detail.edit')}
           </button>
           <button
             type="button"
@@ -528,7 +535,7 @@ function MemoryDetailContent({
             {targetPending && state.mutationPending === 'delete'
               ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
               : <Trash2 size={13} aria-hidden="true" />}
-            删除
+            {t('memory.detail.delete')}
           </button>
         </div>
       </div>
@@ -536,36 +543,36 @@ function MemoryDetailContent({
       {state.detailError ? (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" role="alert">
           <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 break-words">详情刷新失败，正在显示上次内容。{state.detailError}</span>
+          <span className="min-w-0 flex-1 break-words">{t('memory.detail.refreshRetained')}{state.detailError}</span>
           {state.detailRetryMemoryId ? (
             <button
               type="button"
               className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               onClick={() => void state.retryDetail()}
             >
-              重试
+              {t('memory.common.retry')}
             </button>
           ) : null}
         </div>
       ) : null}
 
       <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[10px] sm:grid-cols-5">
-        <Metadata label="范围" value={memoryScopeLabel(detail.scope)} />
-        <Metadata label="类型" value={memoryTypeLabel(detail.type)} />
-        <Metadata label="置信度" value={memoryConfidenceLabel(detail.confidence)} />
-        <Metadata label="审核" value={memoryReviewStatusLabel(detail.reviewStatus)} />
-        <Metadata label="版本" value={String(detail.revision)} />
-        <Metadata label="更新时间" value={formatTimestamp(detail.updatedAt)} />
-        <Metadata label="创建时间" value={formatTimestamp(detail.createdAt)} />
-        <Metadata label="工作空间" value={detail.workspacePath ?? '全局'} mono />
-        <Metadata label="取代关系" value={String(detail.relationCounts.supersedes)} />
-        <Metadata label="冲突关系" value={String(detail.relationCounts.conflictsWith)} />
+        <Metadata label={t('memory.metadata.scope')} value={t(`memory.scope.${detail.scope}`)} />
+        <Metadata label={t('memory.metadata.type')} value={t(`memory.type.${detail.type}`)} />
+        <Metadata label={t('memory.metadata.confidence')} value={t(`memory.confidence.${detail.confidence}`)} />
+        <Metadata label={t('memory.metadata.review')} value={t(`memory.review.${detail.reviewStatus}`)} />
+        <Metadata label={t('memory.metadata.version')} value={String(detail.revision)} />
+        <Metadata label={t('memory.metadata.updatedAt')} value={formatI18nDateTime(detail.updatedAt, locale)} />
+        <Metadata label={t('memory.metadata.createdAt')} value={formatI18nDateTime(detail.createdAt, locale)} />
+        <Metadata label={t('memory.metadata.workspace')} value={detail.workspacePath ?? t('memory.metadata.global')} mono />
+        <Metadata label={t('memory.metadata.supersedes')} value={String(detail.relationCounts.supersedes)} />
+        <Metadata label={t('memory.metadata.conflicts')} value={String(detail.relationCounts.conflictsWith)} />
       </dl>
 
       <section className="mt-5 min-w-0" aria-labelledby={`memory-body-${detail.id}`}>
         <div className="flex items-center gap-2">
           <FileText size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-body-${detail.id}`} className="text-[11px] font-semibold text-slate-700">正文</h3>
+          <h3 id={`memory-body-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.body')}</h3>
         </div>
         <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-6 text-slate-700">{detail.body}</p>
       </section>
@@ -573,18 +580,18 @@ function MemoryDetailContent({
       <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`memory-evidence-${detail.id}`}>
         <div className="flex items-center gap-2">
           <Quote size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-evidence-${detail.id}`} className="text-[11px] font-semibold text-slate-700">证据与推理</h3>
+          <h3 id={`memory-evidence-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.evidence')}</h3>
         </div>
         <dl className="mt-3 min-w-0 space-y-3 text-[10px]">
-          <Evidence label="来源片段" value={detail.sourceQuote} />
-          <Evidence label="推理" value={detail.reasoning} />
+          <Evidence label={t('memory.detail.sourceQuote')} value={detail.sourceQuote} />
+          <Evidence label={t('memory.detail.reasoning')} value={detail.reasoning} />
         </dl>
       </section>
 
       <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`memory-aliases-${detail.id}`}>
         <div className="flex items-center gap-2">
           <Tags size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-aliases-${detail.id}`} className="text-[11px] font-semibold text-slate-700">别名</h3>
+          <h3 id={`memory-aliases-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.aliases')}</h3>
         </div>
         {detail.aliases.length > 0 ? (
           <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">
@@ -592,23 +599,23 @@ function MemoryDetailContent({
               <span key={alias} className="max-w-full break-words rounded-full border border-slate-200 bg-white px-2 py-1 text-[9px] text-slate-600">{alias}</span>
             ))}
           </div>
-        ) : <p className="mt-2 text-[10px] text-slate-400">无别名</p>}
+        ) : <p className="mt-2 text-[10px] text-slate-400">{t('memory.detail.noAliases')}</p>}
       </section>
 
       <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`memory-relations-${detail.id}`}>
         <div className="flex items-center gap-2">
           <Network size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-relations-${detail.id}`} className="text-[11px] font-semibold text-slate-700">关系追踪</h3>
+          <h3 id={`memory-relations-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.relations')}</h3>
         </div>
         <div className="mt-3 grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
           <RelationGroup
-            title={memoryRelationKindLabel('supersedes')}
+            title={t('memory.relation.supersedes')}
             icon={<ArrowRight size={13} />}
             relations={supersedes}
             onOpen={(relation) => void state.openRelation(relation)}
           />
           <RelationGroup
-            title={memoryRelationKindLabel('conflicts-with')}
+            title={t('memory.relation.conflicts-with')}
             icon={<GitCompareArrows size={13} />}
             relations={conflicts}
             onOpen={(relation) => void state.openRelation(relation)}
@@ -630,6 +637,7 @@ function RelationGroup({
   relations: MemoryRelation[];
   onOpen: (relation: MemoryRelation) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
@@ -637,7 +645,7 @@ function RelationGroup({
         <span>{title} · {relations.length}</span>
       </div>
       {relations.length === 0 ? (
-        <p className="mt-2 text-[10px] text-slate-400">无记录</p>
+        <p className="mt-2 text-[10px] text-slate-400">{t('memory.common.noRecords')}</p>
       ) : (
         <div className="mt-2 min-w-0 divide-y divide-slate-200 border-y border-slate-200">
           {relations.map((relation) => (
@@ -653,12 +661,12 @@ function RelationGroup({
                   type="button"
                   className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-slate-200 bg-white px-2 text-[9px] font-medium text-slate-600 hover:border-teal-200 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
                   onClick={() => onOpen(relation)}
-                  aria-label={`打开关系 ${relation.targetSlug}`}
+                  aria-label={t('memory.relation.openAria', { slug: relation.targetSlug })}
                 >
-                  打开 <ArrowRight size={12} aria-hidden="true" />
+                  {t('memory.relation.open')} <ArrowRight size={12} aria-hidden="true" />
                 </button>
               ) : (
-                <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[9px] text-amber-700">不可用</span>
+                <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[9px] text-amber-700">{t('memory.relation.unavailable')}</span>
               )}
             </div>
           ))}
@@ -669,13 +677,16 @@ function RelationGroup({
 }
 
 function BrowseFeedback({ state }: { state: MemoryBrowserState }) {
+  const { t } = useI18n();
   return (
     <>
       {state.error && state.page ? (
         <div className="mx-5 mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" role="alert">
           <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words">
-            {state.showingRetainedData ? '列表刷新失败，正在显示上次结果。' : '列表请求失败。'}{state.error}
+            {state.showingRetainedData
+              ? t('memory.browser.refreshRetained')
+              : t('memory.browser.requestFailed')}{state.error}
           </span>
           {state.browseRetryAvailable ? (
             <button
@@ -684,16 +695,16 @@ function BrowseFeedback({ state }: { state: MemoryBrowserState }) {
               onClick={() => void state.retryBrowse()}
               disabled={state.loading}
             >
-              重试
+              {t('memory.common.retry')}
             </button>
           ) : null}
         </div>
       ) : null}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {state.loading && state.page
-          ? '正在刷新 Memory 列表'
+          ? t('memory.browser.refreshing')
           : state.detailLoading
-            ? '正在读取 Memory 详情'
+            ? t('memory.browser.readingDetail')
             : ''}
       </p>
     </>
@@ -707,6 +718,7 @@ function MutationFeedback({
   state: MemoryBrowserState;
   suppressError: boolean;
 }) {
+  const { t } = useI18n();
   const error = suppressError ? null : state.mutationError;
   return (
     <>
@@ -721,15 +733,17 @@ function MutationFeedback({
               onClick={() => void state.retryMutation()}
               disabled={state.mutationPending !== null}
             >
-              重试{memoryMutationActionLabel(state.mutationErrorAction)}
+              {t('memory.mutation.retry', {
+                action: memoryMutationActionLabel(state.mutationErrorAction, t),
+              })}
             </button>
           ) : null}
           <button
             type="button"
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
             onClick={state.clearMutationFeedback}
-            aria-label="关闭 Memory 操作错误"
-            title="关闭"
+            aria-label={t('memory.mutation.closeError')}
+            title={t('memory.common.close')}
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -743,15 +757,19 @@ function MutationFeedback({
             type="button"
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-teal-700 hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
             onClick={state.clearMutationFeedback}
-            aria-label="关闭 Memory 操作结果"
-            title="关闭"
+            aria-label={t('memory.mutation.closeResult')}
+            title={t('memory.common.close')}
           >
             <X size={14} aria-hidden="true" />
           </button>
         </div>
       ) : null}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {state.mutationPending ? `正在${memoryMutationActionLabel(state.mutationPending)} Memory` : ''}
+        {state.mutationPending
+          ? t('memory.mutation.pending', {
+            action: memoryMutationActionLabel(state.mutationPending, t),
+          })
+          : ''}
       </p>
     </>
   );
@@ -770,6 +788,7 @@ function MemoryEditorDialog({
   onClose: () => void;
   onSubmit: () => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [validationErrors, setValidationErrors] = useState<MemoryEditorValidationErrors>({});
   const action = editor.mode === 'create' ? 'create' : 'update';
   const pending = state.mutationPending === action;
@@ -784,7 +803,7 @@ function MemoryEditorDialog({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nextValidationErrors = validateMemoryEditor(editor);
+    const nextValidationErrors = validateMemoryEditor(editor, t);
     setValidationErrors(nextValidationErrors);
     if (Object.keys(nextValidationErrors).length > 0) return;
     void onSubmit();
@@ -833,7 +852,9 @@ function MemoryEditorDialog({
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
           <div className="min-w-0">
             <h2 id={titleId} className="text-[15px] font-semibold text-slate-900">
-              {editor.mode === 'create' ? '新建 Memory' : '编辑 Memory'}
+              {editor.mode === 'create'
+                ? t('memory.editor.createTitle')
+                : t('memory.editor.editTitle')}
             </h2>
             {editor.mode === 'edit' ? (
               <p className="mt-1 break-all font-mono text-[10px] text-slate-500">{editor.slug}</p>
@@ -844,8 +865,8 @@ function MemoryEditorDialog({
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
             onClick={onClose}
             disabled={state.mutationPending !== null}
-            aria-label="关闭 Memory 编辑器"
-            title="关闭"
+            aria-label={t('memory.editor.closeAria')}
+            title={t('memory.common.close')}
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -860,14 +881,14 @@ function MemoryEditorDialog({
             {editor.mode === 'create' ? (
               <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
                 <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                  标识
+                  {t('memory.editor.field.slug')}
                   <input
                     autoFocus
                     required
                     value={editor.draft.slug}
                     maxLength={MEMORY_SLUG_MAX_LENGTH}
                     pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-                    aria-label="标识"
+                    aria-label={t('memory.editor.field.slug')}
                     aria-invalid={Boolean(validationErrors.slug)}
                     aria-describedby={validationErrors.slug ? 'memory-editor-slug-error' : undefined}
                     onChange={(event) => {
@@ -886,7 +907,7 @@ function MemoryEditorDialog({
                   ) : null}
                 </label>
                 <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                  范围
+                  {t('memory.editor.field.scope')}
                   <select
                     value={editor.draft.scope}
                     onChange={(event) => {
@@ -903,12 +924,12 @@ function MemoryEditorDialog({
                     className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                   >
                     {MEMORY_SCOPES.map((scope) => (
-                      <option key={scope} value={scope}>{memoryScopeLabel(scope)}</option>
+                      <option key={scope} value={scope}>{t(`memory.scope.${scope}`)}</option>
                     ))}
                   </select>
                 </label>
                 <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                  类型
+                  {t('memory.editor.field.type')}
                   <select
                     value={editor.draft.type}
                     onChange={(event) => {
@@ -918,29 +939,29 @@ function MemoryEditorDialog({
                     className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                   >
                     {MEMORY_WRITABLE_TYPE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
+                      <option key={option.value} value={option.value}>{t(`memory.type.${option.value}`)}</option>
                     ))}
                   </select>
                 </label>
               </div>
             ) : (
               <dl className="grid min-w-0 grid-cols-2 gap-4 border-b border-slate-200 pb-4 text-[10px] sm:grid-cols-4">
-                <Metadata label="标识" value={editor.slug} mono />
-                <Metadata label="范围" value={memoryScopeLabel(editor.scope)} />
-                <Metadata label="类型" value={memoryTypeLabel(editor.type)} />
-                <Metadata label="ID" value={editor.memoryId} mono />
+                <Metadata label={t('memory.metadata.slug')} value={editor.slug} mono />
+                <Metadata label={t('memory.metadata.scope')} value={t(`memory.scope.${editor.scope}`)} />
+                <Metadata label={t('memory.metadata.type')} value={t(`memory.type.${editor.type}`)} />
+                <Metadata label={t('memory.common.id')} value={editor.memoryId} mono />
               </dl>
             )}
 
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
               <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                摘要
+                {t('memory.editor.field.description')}
                 <input
                   autoFocus={editor.mode === 'edit'}
                   required
                   value={editor.draft.description}
                   maxLength={MEMORY_DESCRIPTION_MAX_LENGTH}
-                  aria-label="摘要"
+                  aria-label={t('memory.editor.field.description')}
                   aria-invalid={Boolean(validationErrors.description)}
                   aria-describedby={validationErrors.description ? 'memory-editor-description-error' : undefined}
                   onChange={(event) => {
@@ -956,7 +977,7 @@ function MemoryEditorDialog({
                 ) : null}
               </label>
               <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                置信度
+                {t('memory.editor.field.confidence')}
                 <select
                   value={editor.draft.confidence}
                   onChange={(event) => {
@@ -966,20 +987,20 @@ function MemoryEditorDialog({
                   className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                 >
                   {MEMORY_CONFIDENCE_LEVELS.map((confidence) => (
-                    <option key={confidence} value={confidence}>{memoryConfidenceLabel(confidence)}</option>
+                    <option key={confidence} value={confidence}>{t(`memory.confidence.${confidence}`)}</option>
                   ))}
                 </select>
               </label>
             </div>
 
             <label className="mt-4 block min-w-0 text-[10px] font-medium text-slate-600">
-              正文
+              {t('memory.editor.field.body')}
               <textarea
                 required
                 value={editor.draft.body}
                 maxLength={MEMORY_BODY_MAX_LENGTH}
                 rows={7}
-                aria-label="正文"
+                aria-label={t('memory.editor.field.body')}
                 aria-invalid={Boolean(validationErrors.body)}
                 aria-describedby={validationErrors.body ? 'memory-editor-body-error' : undefined}
                 onChange={(event) => {
@@ -997,7 +1018,7 @@ function MemoryEditorDialog({
 
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
               <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                来源片段
+                {t('memory.editor.field.sourceQuote')}
                 <textarea
                   value={editor.draft.sourceQuote ?? ''}
                   maxLength={MEMORY_SOURCE_QUOTE_MAX_LENGTH}
@@ -1009,7 +1030,7 @@ function MemoryEditorDialog({
                 />
               </label>
               <label className="min-w-0 text-[10px] font-medium text-slate-600">
-                推理
+                {t('memory.editor.field.reasoning')}
                 <textarea
                   value={editor.draft.reasoning ?? ''}
                   maxLength={MEMORY_REASONING_MAX_LENGTH}
@@ -1023,7 +1044,7 @@ function MemoryEditorDialog({
             </div>
 
             <label className="mt-4 block min-w-0 text-[10px] font-medium text-slate-600">
-              别名
+              {t('memory.editor.field.aliases')}
               <textarea
                 value={editor.draft.aliases.join('\n')}
                 maxLength={(MEMORY_ALIAS_MAX_LENGTH + 1) * MEMORY_MAX_ALIASES}
@@ -1038,10 +1059,10 @@ function MemoryEditorDialog({
             <fieldset className="mt-5 min-w-0 border-t border-slate-200 pt-4">
               <legend className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
                 <GitCompareArrows size={14} className="text-slate-400" aria-hidden="true" />
-                冲突关系
+                {t('memory.editor.conflicts')}
               </legend>
               {conflictOptions.length === 0 ? (
-                <p className="mt-3 text-[10px] text-slate-400">没有可选目标</p>
+                <p className="mt-3 text-[10px] text-slate-400">{t('memory.editor.noConflictTargets')}</p>
               ) : (
                 <div className="mt-3 grid max-h-48 min-w-0 grid-cols-1 gap-px overflow-y-auto rounded-[7px] border border-slate-200 bg-slate-200 sm:grid-cols-2">
                   {conflictOptions.map((option) => (
@@ -1055,7 +1076,7 @@ function MemoryEditorDialog({
                       <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="break-all font-mono font-medium text-slate-700">{option.slug}</span>
-                          {option.missing ? <StatusChip tone="amber">缺失</StatusChip> : null}
+                          {option.missing ? <StatusChip tone="amber">{t('memory.editor.missing')}</StatusChip> : null}
                         </span>
                         {option.description ? (
                           <span className="mt-1 block break-words leading-4 text-slate-500">{option.description}</span>
@@ -1082,7 +1103,7 @@ function MemoryEditorDialog({
               onClick={onClose}
               disabled={state.mutationPending !== null}
             >
-              取消
+              {t('memory.common.cancel')}
             </button>
             <button
               type="submit"
@@ -1092,7 +1113,7 @@ function MemoryEditorDialog({
               {pending
                 ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
                 : <Save size={14} aria-hidden="true" />}
-              {pending ? '正在保存' : '保存'}
+              {pending ? t('memory.common.saving') : t('memory.common.save')}
             </button>
           </div>
         </form>
@@ -1150,16 +1171,16 @@ function createRelationsForScope(
   return relations.filter((relation) => !projectSlugs.has(relation.targetSlug));
 }
 
-function validateMemoryEditor(editor: MemoryEditorState): MemoryEditorValidationErrors {
+function validateMemoryEditor(editor: MemoryEditorState, t: Translate): MemoryEditorValidationErrors {
   const errors: MemoryEditorValidationErrors = {};
   if (editor.mode === 'create') {
     const slug = editor.draft.slug.trim().toLocaleLowerCase('en-US');
     if (!slug || slug.length > MEMORY_SLUG_MAX_LENGTH || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-      errors.slug = '请输入有效标识。';
+      errors.slug = t('memory.editor.validation.slug');
     }
   }
-  if (!editor.draft.description.trim()) errors.description = '请输入摘要。';
-  if (!editor.draft.body.trim()) errors.body = '请输入正文。';
+  if (!editor.draft.description.trim()) errors.description = t('memory.editor.validation.description');
+  if (!editor.draft.body.trim()) errors.body = t('memory.editor.validation.body');
   return errors;
 }
 
@@ -1188,18 +1209,22 @@ function updateMemoryEditorDraft(
   return { ...editor, draft: { ...editor.draft, ...patch } };
 }
 
-function memoryMutationActionLabel(action: MemoryBrowserState['mutationErrorAction']): string {
+function memoryMutationActionLabel(
+  action: MemoryBrowserState['mutationErrorAction'],
+  t: Translate,
+): string {
   switch (action) {
-    case 'create': return '创建';
-    case 'update': return '更新';
-    case 'delete': return '删除';
-    case 'accept': return '接受';
-    case null: return '操作';
+    case 'create': return t('memory.mutation.action.create');
+    case 'update': return t('memory.mutation.action.update');
+    case 'delete': return t('memory.mutation.action.delete');
+    case 'accept': return t('memory.mutation.action.accept');
+    case null: return t('memory.mutation.action.operation');
     default: return assertNever(action);
   }
 }
 
 function ConfidenceChip({ confidence }: { confidence: MemoryConfidence }) {
+  const { t } = useI18n();
   const classes = confidence === 'high'
     ? 'border-teal-200 bg-teal-50 text-teal-700'
     : confidence === 'medium'
@@ -1207,15 +1232,16 @@ function ConfidenceChip({ confidence }: { confidence: MemoryConfidence }) {
       : 'border-amber-200 bg-amber-50 text-amber-700';
   return (
     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${classes}`}>
-      置信度 {memoryConfidenceLabel(confidence)}
+      {t('memory.confidence.chip', { level: t(`memory.confidence.${confidence}`) })}
     </span>
   );
 }
 
 function ReviewChip({ status }: { status: MemoryDetail['reviewStatus'] }) {
+  const { t } = useI18n();
   return (
     <StatusChip tone={status === 'reviewed' ? 'teal' : 'amber'}>
-      {memoryReviewStatusLabel(status)}
+      {t(`memory.review.${status}`)}
     </StatusChip>
   );
 }
@@ -1239,10 +1265,11 @@ function Metadata({ label, value, mono = false }: { label: string; value: string
 }
 
 function Evidence({ label, value }: { label: string; value: string | null }) {
+  const { t } = useI18n();
   return (
     <div className="min-w-0">
       <dt className="text-slate-400">{label}</dt>
-      <dd className="mt-1 whitespace-pre-wrap break-words leading-5 text-slate-600">{value ?? '未记录'}</dd>
+      <dd className="mt-1 whitespace-pre-wrap break-words leading-5 text-slate-600">{value ?? t('memory.common.notRecorded')}</dd>
     </div>
   );
 }
@@ -1280,10 +1307,6 @@ function CenteredState({
       </div>
     </div>
   );
-}
-
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
 function assertNever(value: never): never {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MemoryBrowsePage, MemoryDetail } from '../../domain/memory';
 import { cloneMemorySummary } from '../../domain/memory';
 import { createMemoryFixtures } from '../../mocks/fixtures/memoryFixtures';
+import { I18nProvider } from '../../i18n';
 import { MemoryBrowserView } from './MemoryBrowserView';
 import type { MemoryBrowserState } from './useMemoryBrowserState';
 
@@ -313,6 +314,25 @@ describe('MemoryBrowserView', () => {
     expect(screen.getByRole('button', { name: '删除' })).toBeDisabled();
     expect(screen.getByRole('searchbox', { name: '搜索 Memory' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /解决冲突/ })).not.toBeInTheDocument();
+  });
+
+  it('renders the memory browser surface in en-US while preserving authored entries', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <MemoryBrowserView state={createState()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New' })).toBeEnabled();
+    expect(screen.getByRole('searchbox', { name: 'Search Memory' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Memory scope' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Memory type' })).toBeInTheDocument();
+    expect(screen.getByRole('listbox', { name: 'Memory entries' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Memory details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(screen.getByRole('heading', { name: 'mock-first-memory-browser' })).toBeInTheDocument();
   });
 });
 

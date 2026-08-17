@@ -13,6 +13,7 @@ export type ScmChangeStatusIpcDto = GitChangeStatus;
 
 export interface GitBranchIpcDto {
   name: string;
+  kind: 'local' | 'remote';
   current: boolean;
   upstream: string | null;
   ahead: number;
@@ -82,4 +83,18 @@ export interface GitHistoryIpcArgs extends Record<string, unknown> {
 
 export interface DiscardGitChangeIpcArgs extends Record<string, unknown> {
   input: DiscardGitChangeInput;
+}
+
+export interface GitRemoteOpInputIpcDto {
+  workspacePath: string;
+  branchName: string | null;
+}
+
+export interface GitRemoteOpResultIpcDto {
+  success: boolean;
+  message: string;
+}
+
+export interface GitRemoteOpIpcArgs extends Record<string, unknown> {
+  input: GitRemoteOpInputIpcDto;
 }

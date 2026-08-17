@@ -191,20 +191,19 @@ export interface ClawHubMutationResult {
 
 export interface ClawHubOption<T extends string> {
   value: T;
-  label: string;
 }
 
 export const CLAW_HUB_SORT_OPTIONS: readonly ClawHubOption<ClawHubSort>[] = [
-  { value: 'relevance', label: '相关度' },
-  { value: 'recent', label: '最近更新' },
-  { value: 'downloads', label: '下载量' },
-  { value: 'name', label: '名称' },
+  { value: 'relevance' },
+  { value: 'recent' },
+  { value: 'downloads' },
+  { value: 'name' },
 ];
 
 export const CLAW_HUB_CONFLICT_POLICY_OPTIONS: readonly ClawHubOption<ClawHubConflictPolicy>[] = [
-  { value: 'backup', label: '记录备份后替换' },
-  { value: 'fail', label: '保留现有 Skill' },
-  { value: 'overwrite', label: '确认后覆盖' },
+  { value: 'backup' },
+  { value: 'fail' },
+  { value: 'overwrite' },
 ];
 
 export const clawHubCapabilities: MockClawHubCapabilities = {
@@ -427,16 +426,6 @@ export function clawHubInstallStatusLabel(status: ClawHubInstallStatus): string 
     case 'conflict': return '名称冲突';
     case 'protected-conflict': return '受保护冲突';
     default: return assertNever(status);
-  }
-}
-
-export function clawHubMutationOutcomeLabel(outcome: ClawHubMutationOutcome): string {
-  switch (outcome) {
-    case 'installed': return '已安装';
-    case 'updated': return '已更新';
-    case 'replaced': return '已替换';
-    case 'blocked': return '已阻止';
-    default: return assertNever(outcome);
   }
 }
 

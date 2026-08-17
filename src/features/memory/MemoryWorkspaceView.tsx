@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import { Brain, BrainCircuit } from 'lucide-react';
+import { useI18n } from '../../i18n';
 import type { MemoryBrowserState } from './useMemoryBrowserState';
 import type { MemoryOrganizerState } from './useMemoryOrganizerState';
 import { MemoryBrowserView } from './MemoryBrowserView';
@@ -20,6 +21,7 @@ export function MemoryWorkspaceView({
   browserState: MemoryBrowserState;
   organizerState: MemoryOrganizerState;
 }) {
+  const { t } = useI18n();
   const handleTabKey = (
     event: KeyboardEvent<HTMLButtonElement>,
     section: MemoryWorkspaceSection,
@@ -42,13 +44,13 @@ export function MemoryWorkspaceView({
       <nav
         className="flex h-11 shrink-0 items-end gap-1 border-b border-slate-200 bg-white px-5"
         role="tablist"
-        aria-label="Memory 工作区"
+        aria-label={t('memory.workspace.aria')}
       >
         <WorkspaceTab
           section="browse"
           active={activeSection === 'browse'}
           icon={<Brain size={14} aria-hidden="true" />}
-          label="浏览"
+          label={t('memory.workspace.browse')}
           onSelect={onSectionChange}
           onKeyDown={handleTabKey}
         />
@@ -56,7 +58,7 @@ export function MemoryWorkspaceView({
           section="organizer"
           active={activeSection === 'organizer'}
           icon={<BrainCircuit size={14} aria-hidden="true" />}
-          label="Organizer"
+          label={t('memory.workspace.organizer')}
           onSelect={onSectionChange}
           onKeyDown={handleTabKey}
         />

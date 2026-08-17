@@ -9,14 +9,15 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
-  chatContextInjectionStatusLabel,
   chatContextCheckpointIsCompleted,
+  chatContextInjectionStatusKey,
   chatContextStateHasFailed,
   chatContextStateIsCompacting,
-  chatContextStatusLabel,
+  chatContextStatusKey,
   type ChatContextScopeState,
   type ChatContextStatus,
 } from '../../domain/chatContext';
+import { useI18n } from '../../i18n';
 
 export function ChatContextBudget({
   state,
@@ -29,6 +30,7 @@ export function ChatContextBudget({
   actionDisabled?: boolean;
   onCompact?: () => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export function ChatContextBudget({
     return (
       <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 text-[10px] text-slate-400">
         <Gauge size={12} />
-        Context --
+        {t('chat.context.unavailable')}
       </span>
     );
   }
@@ -55,7 +57,7 @@ export function ChatContextBudget({
       <button
         className={`flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-[10px] font-medium ${statusTone.button}`}
         onClick={() => setOpen((current) => !current)}
-        aria-label={`查看 context budget，${state.budget.usedTokens} / ${state.budget.maxTokens} tokens，${chatContextStatusLabel(state.status)}`}
+        aria-label={t('chat.context.summaryAria', { status: t(chatContextStatusKey(state.status)) })}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
@@ -68,25 +70,25 @@ export function ChatContextBudget({
         <section
           className="absolute bottom-[38px] right-0 z-40 flex max-h-[min(430px,calc(100vh-230px))] w-[min(390px,calc(100vw-740px))] flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-white text-left shadow-[0_18px_48px_rgba(15,23,42,0.18)]"
           role="dialog"
-          aria-label="Context budget 详情"
+          aria-label={t('chat.context.details')}
         >
           <header className="shrink-0 border-b border-slate-100 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-[12px] font-semibold text-slate-800">Context budget</h3>
+                <h3 className="text-[12px] font-semibold text-slate-800">{t('chat.context.title')}</h3>
                 <p className={`mt-0.5 text-[10px] font-medium ${statusTone.text}`} role="status">
-                  Generation {state.generation} · {chatContextStatusLabel(state.status)}
+                  {t('chat.context.checkpoint.generation')} {state.generation} · {t(chatContextStatusKey(state.status))}
                 </p>
               </div>
-              <span className="text-[10px] text-slate-400">剩余 {state.budget.remainingTokens}</span>
+              <span className="text-[10px] text-slate-400">{t('chat.context.remaining')} {state.budget.remainingTokens}</span>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" aria-label={`Context 已使用 ${usedPercent}%`}>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" aria-label={`${t('chat.context.used')} ${usedPercent}%`}>
               <span className={`block h-full rounded-full transition-all ${statusTone.bar}`} style={{ width: `${usedPercent}%` }} />
             </div>
             <div className="mt-1.5 flex justify-between text-[9px] text-slate-400">
-              <span>已用 {state.budget.usedTokens}</span>
-              <span>保留 {state.budget.reservedTokens}</span>
-              <span>上限 {state.budget.maxTokens}</span>
+              <span>{t('chat.context.usedShort')} {state.budget.usedTokens}</span>
+              <span>{t('chat.context.reserved')} {state.budget.reservedTokens}</span>
+              <span>{t('chat.context.limit')} {state.budget.maxTokens}</span>
             </div>
           </header>
 
@@ -94,18 +96,18 @@ export function ChatContextBudget({
             {state.automaticCompactionPending ? (
               <p className="mb-3 flex items-start gap-2 rounded-[7px] border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] leading-4 text-amber-800">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-                下一次 idle 边界会先完成自动压缩，再解锁编辑器或继续 FIFO 队列。
+                {t('chat.context.pendingAutoCompact')}
               </p>
             ) : null}
 
             {chatContextStateHasFailed(state) && state.activeCheckpoint?.error ? (
               <p className="mb-3 break-words rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] leading-4 text-rose-700" role="alert">
-                {state.activeCheckpoint.error}
+                {t('chat.context.checkpoint.failed')}
               </p>
             ) : null}
 
-            <section aria-label="Context 来源">
-              <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">来源</h4>
+            <section aria-label={t('chat.context.sources')}>
+              <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t('chat.context.source')}</h4>
               <div className="divide-y divide-slate-100 rounded-[7px] border border-slate-100">
                 {state.sources.map((source) => (
                   <div key={source.kind} className="flex min-w-0 items-center gap-2 px-2.5 py-2">
@@ -116,7 +118,7 @@ export function ChatContextBudget({
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block text-[10px] font-medium text-slate-600">{source.tokens}</span>
-                      <span className="block text-[9px] text-slate-400">{chatContextInjectionStatusLabel(source.injectionStatus)}</span>
+                      <span className="block text-[9px] text-slate-400">{t(chatContextInjectionStatusKey(source.injectionStatus))}</span>
                     </span>
                   </div>
                 ))}
@@ -124,13 +126,13 @@ export function ChatContextBudget({
             </section>
 
             <div className="mt-3 flex items-center justify-between rounded-[7px] bg-slate-50 px-3 py-2 text-[10px]">
-              <span className="text-slate-500">排队投影（不计入已用）</span>
+              <span className="text-slate-500">{t('chat.context.queuedProjection')}</span>
               <span className="font-semibold text-slate-700">+{state.budget.projectedQueuedTokens}</span>
             </div>
 
             {state.checkpoints.length > 0 ? (
-              <section className="mt-3" aria-label="最近 checkpoint">
-                <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Checkpoint</h4>
+              <section className="mt-3" aria-label={t('chat.context.latestCheckpoint')}>
+                <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t('chat.context.checkpoint.title')}</h4>
                 <div className="space-y-2">
                   {[...state.checkpoints].reverse().map((checkpoint) => (
                     <article key={checkpoint.id} className="rounded-[7px] border border-slate-100 px-3 py-2">
@@ -138,12 +140,16 @@ export function ChatContextBudget({
                         {chatContextCheckpointIsCompleted(checkpoint)
                           ? <CheckCircle2 size={12} className="shrink-0 text-emerald-500" />
                           : <AlertTriangle size={12} className="shrink-0 text-rose-500" />}
-                        <span className="font-medium text-slate-700">Generation {checkpoint.generation}</span>
-                        <span className="ml-auto text-slate-400">{checkpoint.trigger === 'automatic' ? '自动' : '手动'}</span>
+                        <span className="font-medium text-slate-700">{t('chat.context.checkpoint.generation')} {checkpoint.generation}</span>
+                        <span className="ml-auto text-slate-400">{t(checkpoint.trigger === 'automatic' ? 'chat.context.automatic' : 'chat.context.manual')}</span>
                       </div>
                       {checkpoint.summary ? <p className="mt-1.5 break-words text-[9px] leading-4 text-slate-500">{checkpoint.summary}</p> : null}
                       <p className="mt-1 text-[9px] text-slate-400">
-                        {checkpoint.beforeTokens} → {checkpoint.afterTokens ?? '--'} tokens · through #{checkpoint.compactedThroughSequence}
+                        {t('chat.context.checkpoint.summary', {
+                          before: checkpoint.beforeTokens,
+                          after: checkpoint.afterTokens ?? '--',
+                          sequence: checkpoint.compactedThroughSequence,
+                        })}
                       </p>
                     </article>
                   ))}
@@ -153,18 +159,18 @@ export function ChatContextBudget({
           </div>
 
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
-            <span className="text-[9px] text-slate-400">Warning {state.budget.warningAtTokens} · Critical {state.budget.criticalAtTokens}</span>
+            <span className="text-[9px] text-slate-400">{t('chat.context.thresholds', { warning: state.budget.warningAtTokens, critical: state.budget.criticalAtTokens })}</span>
             {onCompact ? (
               <button
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] bg-slate-900 px-3 text-[10px] font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                 onClick={onCompact}
                 disabled={compactDisabled}
-                aria-label={retry ? '重试 context 压缩' : '立即压缩 context'}
+                aria-label={t(retry ? 'chat.context.retryCompactAria' : 'chat.context.compactAria')}
               >
                 {actionPending || compacting
                   ? <Loader2 size={12} className="animate-spin" />
                   : <RefreshCw size={12} />}
-                {retry ? '重试压缩' : compacting ? '正在压缩' : '立即压缩'}
+                {t(retry ? 'chat.context.retryCompact' : compacting ? 'chat.context.compacting' : 'chat.context.compact')}
               </button>
             ) : null}
           </footer>

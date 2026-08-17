@@ -117,15 +117,8 @@ export function isRetryableChatAssistantStatus(status: ChatAssistantResponseStat
   return status === 'stopped' || status === 'failed';
 }
 
-export function chatAssistantStatusLabel(status: ChatAssistantResponseStatus): string {
-  if (status === 'pending') return '等待响应';
-  if (status === 'thinking') return '正在思考';
-  if (status === 'streaming') return '正在生成';
-  if (status === 'awaitingApproval') return '等待工具批准';
-  if (status === 'toolRunning') return '工具执行中';
-  if (status === 'completed') return '响应完成';
-  if (status === 'stopped') return '已停止';
-  return '响应失败';
+export function chatAssistantStatusKey(status: ChatAssistantResponseStatus): string {
+  return `chat.assistant.status.${status}`;
 }
 
 export function chatStreamingUpdateMatchesStatus(

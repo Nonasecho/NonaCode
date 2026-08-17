@@ -23,10 +23,10 @@ describe('MockScmService', () => {
     vi.useRealTimers();
   });
 
-  it('advertises read-only Mock capability and loads detached repository/history results', async () => {
+  it('advertises read-write Mock capability and loads detached repository/history results', async () => {
     expect(service.capabilities).toEqual({
       source: 'mock-scenario',
-      access: 'read-only',
+      access: 'read-write',
       persistence: 'memory',
     });
     const loadPending = service.load(scmScopeInput('/mock/workspace'));
@@ -43,6 +43,8 @@ describe('MockScmService', () => {
     await vi.advanceTimersByTimeAsync(90);
     const history = await historyPending;
     expect(history.commits).toHaveLength(2);
+    // Backend parity: history is light — per-commit files arrive via review.
+    expect(history.commits.every((commit) => commit.changes.length === 0)).toBe(true);
     expect(runtime.getEvents()).toEqual(['scm.load', 'scm.load', 'scm.history']);
   });
 

@@ -5,12 +5,12 @@ import {
 } from './executionCoordinationPresentation';
 
 describe('execution coordination presentation', () => {
-  it('owns the stable local tab order and labels', () => {
+  it('owns the stable local tab order', () => {
     expect(EXECUTION_COORDINATION_TAB_ORDER).toEqual(['policy', 'messages', 'todos']);
-    expect(EXECUTION_COORDINATION_TAB_OPTIONS.map((option) => option.label)).toEqual([
-      '策略',
-      '消息',
-      'Todo',
+    expect(EXECUTION_COORDINATION_TAB_OPTIONS.map((option) => option.id)).toEqual([
+      'policy',
+      'messages',
+      'todos',
     ]);
     expect(new Set(EXECUTION_COORDINATION_TAB_ORDER).size).toBe(
       EXECUTION_COORDINATION_TAB_ORDER.length,

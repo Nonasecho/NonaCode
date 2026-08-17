@@ -139,7 +139,7 @@ describe('HistorySearchPanel', () => {
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索用户消息' }), { target: { value: 'adapter' } });
     await advance(250);
-    expect(screen.getByText('Error: search failed')).toBeInTheDocument();
+    expect(screen.getByText('搜索历史消息失败')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await flushPromises();
     expect(screen.getByRole('button', { name: `定位到 ${conversation.title} 中的消息` })).toBeInTheDocument();

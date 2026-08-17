@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { mcpHubCapabilities, mcpHubTauriCapabilities, type McpHubBrowseResult } from '../../domain/mcpHub';
 import { createMcpHubFixture } from '../../mocks/fixtures/mcpHubFixtures';
+import { I18nProvider } from '../../i18n';
 import type { McpHubState } from './useMcpHubState';
 import { McpHubView } from './McpHubView';
 
@@ -164,5 +165,22 @@ describe('McpHubView', () => {
     expect(screen.getByText('跨会话持久化')).toBeInTheDocument();
     expect(screen.getByText(/跨会话保留/)).toBeInTheDocument();
     expect(screen.queryByText('仅当前会话')).not.toBeInTheDocument();
+  });
+
+  it('renders the MCP Hub surface in en-US while preserving connector data', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <McpHubView state={state()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'MCP Hub' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh MCP Hub catalog' })).toBeEnabled();
+    expect(screen.getByRole('searchbox', { name: 'Search MCP connectors' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'MCP Hub categories' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Install Repo Navigator' })).toBeEnabled();
+    expect(screen.getByText('Nona Labs', { exact: false })).toBeInTheDocument();
   });
 });

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ConversationSummary } from '../../domain/conversation';
+import { useI18n } from '../../i18n';
 
 export interface ConversationCatalogPanelProps {
   conversations: ConversationSummary[];
@@ -57,6 +58,7 @@ export function ConversationCatalogPanel({
   onTogglePinned,
   onToggleShared,
 }: ConversationCatalogPanelProps) {
+  const { t } = useI18n();
   const [menuConversationId, setMenuConversationId] = useState<string | null>(null);
   const [editingConversationId, setEditingConversationId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -82,11 +84,11 @@ export function ConversationCatalogPanel({
   };
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-3" aria-label="会话目录">
+    <section className="flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-3" aria-label={t('chat.conversations.aria')}>
       <div className="flex h-7 shrink-0 items-center justify-between px-4 text-[12px] font-medium text-slate-500">
         <div className="flex min-w-0 items-center gap-2">
           <ChevronDown size={14} />
-          <span className="truncate">会话</span>
+          <span className="truncate">{t('chat.conversations.title')}</span>
           <span className="min-w-6 rounded-full bg-white px-2 py-0.5 text-center text-[11px] text-slate-500">
             {total}
           </span>
@@ -96,8 +98,8 @@ export function ConversationCatalogPanel({
             className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={onRefresh}
             disabled={loading || loadingMore || mutation !== null}
-            title="刷新会话"
-            aria-label="刷新会话"
+            title={t('chat.conversations.refresh')}
+            aria-label={t('chat.conversations.refresh')}
           >
             {loading ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
           </button>
@@ -105,8 +107,8 @@ export function ConversationCatalogPanel({
             className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={onCreate}
             disabled={loading || mutation !== null}
-            title="新建会话"
-            aria-label="新建会话"
+            title={t('chat.conversations.create')}
+            aria-label={t('chat.conversations.create')}
           >
             <Plus size={15} />
           </button>
@@ -123,21 +125,21 @@ export function ConversationCatalogPanel({
           <button
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-rose-600 hover:bg-rose-100"
             onClick={onRefresh}
-            aria-label="重试会话加载"
-            title="重试"
+            aria-label={t('chat.conversations.retryLoad')}
+            title={t('chat.conversations.retry')}
           >
             <RefreshCw size={13} />
           </button>
         </div>
       ) : null}
 
-      <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2" role="list" aria-label="会话列表">
+      <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2" role="list" aria-label={t('chat.conversations.listAria')}>
         {loading && conversations.length === 0 ? (
-          <div className="flex h-20 items-center justify-center text-slate-400" role="status" aria-label="正在加载会话">
+          <div className="flex h-20 items-center justify-center text-slate-400" role="status" aria-label={t('chat.conversations.loading')}>
             <Loader2 className="animate-spin" size={17} />
           </div>
         ) : conversations.length === 0 ? (
-          <div className="px-3 py-4 text-[12px] text-slate-500">暂无会话</div>
+          <div className="px-3 py-4 text-[12px] text-slate-500">{t('chat.conversations.empty')}</div>
         ) : (
           <>
             <div className="space-y-1">
@@ -166,23 +168,23 @@ export function ConversationCatalogPanel({
                             if (event.key === 'Enter') saveRename(conversation);
                             if (event.key === 'Escape') cancelRename();
                           }}
-                          aria-label={`重命名 ${conversation.title}`}
+                          aria-label={t('chat.conversations.renameAria', { title: conversation.title })}
                           autoFocus
                         />
                         <button
                           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-emerald-600 hover:bg-emerald-50 disabled:text-slate-300"
                           onClick={() => saveRename(conversation)}
                           disabled={busy || !editingTitle.trim()}
-                          aria-label="保存会话名称"
-                          title="保存"
+                          aria-label={t('chat.conversations.saveName')}
+                          title={t('chat.conversations.save')}
                         >
                           <Check size={14} />
                         </button>
                         <button
                           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-slate-400 hover:bg-slate-100"
                           onClick={cancelRename}
-                          aria-label="取消重命名"
-                          title="取消"
+                          aria-label={t('chat.conversations.cancelRename')}
+                          title={t('chat.conversations.cancel')}
                         >
                           <X size={14} />
                         </button>
@@ -194,7 +196,7 @@ export function ConversationCatalogPanel({
                           onClick={() => onSelect(conversation)}
                           disabled={busy}
                           aria-pressed={active}
-                          aria-label={`${conversation.title}${conversation.unreadCount ? `，${conversation.unreadCount} 条未读` : ''}`}
+                          aria-label={`${conversation.title}${conversation.unreadCount ? t('chat.conversations.unread', { count: conversation.unreadCount }) : ''}`}
                         >
                           <MessageSquareText className={['shrink-0', active ? 'text-sky-600' : 'text-slate-400'].join(' ')} size={15} />
                           <span className="min-w-0 flex-1">
@@ -216,18 +218,18 @@ export function ConversationCatalogPanel({
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-slate-400 opacity-0 transition hover:bg-white hover:text-slate-700 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
                           onClick={() => setMenuConversationId(menuOpen ? null : conversation.id)}
                           disabled={busy}
-                          title="会话操作"
-                          aria-label={`打开 ${conversation.title} 的会话操作`}
+                          title={t('chat.conversations.actions')}
+                          aria-label={t('chat.conversations.openActions', { title: conversation.title })}
                           aria-expanded={menuOpen}
                         >
                           <MoreHorizontal size={16} />
                         </button>
                         {menuOpen ? (
                           <div className="absolute right-1 top-10 z-10 w-40 rounded-[7px] border border-slate-200 bg-white p-1 shadow-lg" role="menu">
-                            <CatalogMenuButton icon={Pencil} label="重命名" onClick={() => beginRename(conversation)} />
+                            <CatalogMenuButton icon={Pencil} label={t('chat.conversations.rename')} onClick={() => beginRename(conversation)} />
                             <CatalogMenuButton
                               icon={Pin}
-                              label={conversation.pinned ? '取消固定' : '固定会话'}
+                              label={conversation.pinned ? t('chat.conversations.unpin') : t('chat.conversations.pin')}
                               onClick={() => {
                                 setMenuConversationId(null);
                                 onTogglePinned(conversation);
@@ -235,7 +237,7 @@ export function ConversationCatalogPanel({
                             />
                             <CatalogMenuButton
                               icon={conversation.shareState === 'shared' ? LockKeyhole : Share2}
-                              label={conversation.shareState === 'shared' ? '取消分享' : '开启分享'}
+                              label={conversation.shareState === 'shared' ? t('chat.conversations.unshare') : t('chat.conversations.share')}
                               onClick={() => {
                                 setMenuConversationId(null);
                                 onToggleShared(conversation);
@@ -243,7 +245,7 @@ export function ConversationCatalogPanel({
                             />
                             <CatalogMenuButton
                               icon={Trash2}
-                              label="删除会话"
+                              label={t('chat.conversations.delete')}
                               danger
                               onClick={() => {
                                 setMenuConversationId(null);
@@ -265,7 +267,7 @@ export function ConversationCatalogPanel({
                 disabled={loadingMore || mutation !== null}
               >
                 {loadingMore ? <Loader2 className="animate-spin" size={13} /> : null}
-                {loadingMore ? '正在加载' : '加载更多'}
+                {loadingMore ? t('chat.conversations.loadingMore') : t('chat.conversations.loadMore')}
               </button>
             ) : null}
           </>

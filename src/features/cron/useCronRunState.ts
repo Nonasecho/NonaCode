@@ -24,6 +24,7 @@ import {
 } from '../../shared/cronRunState';
 import { AppError } from '../../shared/types';
 import { CronRunController } from './CronRunController';
+import { useI18n, type Translate } from '../../i18n';
 
 export function useCronRunState(
   service: CronRunService,
@@ -32,6 +33,7 @@ export function useCronRunState(
   conversationId: string | null,
   onTaskSnapshot: (snapshot: CronTaskSnapshot) => void,
 ): CronRunState {
+  const { t } = useI18n();
   const controller = useMemo(() => new CronRunController(service), [service]);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -81,7 +83,7 @@ export function useCronRunState(
       return true;
     } catch (cause) {
       if (loadTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
-        setLoadError(cronRunDisplayError(cause, 'load'));
+        setLoadError(cronRunDisplayError(cause, 'load', t));
         setShowingRetainedData(snapshotRef.current !== null);
       }
       return false;
@@ -91,7 +93,7 @@ export function useCronRunState(
         setLoading(false);
       }
     }
-  }, [commitSnapshot, controller]);
+  }, [commitSnapshot, controller, t]);
 
   const setStatusFilter = useCallback((status: CronRunStatus | null) => {
     filterRef.current = status;
@@ -123,22 +125,22 @@ export function useCronRunState(
       onTaskSnapshotRef.current(result.taskSnapshot);
       setOperations((current) => ({ ...current, [key]: { ...EMPTY_CRON_RUN_OPERATION } }));
       setFeedback(cronRunIsFailed(result.run)
-        ? '模拟运行已记录失败结果'
-        : action === 'retry' ? 'Cron 失败运行已重试' : '模拟运行已完成');
+        ? t('cron.feedback.runFailed')
+        : action === 'retry' ? t('cron.feedback.retryFailed') : t('cron.feedback.runDone'));
       return true;
     } catch (cause) {
       if (operationTokensRef.current.get(key) === token
         && projectionEpochRef.current === epoch && activeRef.current) {
         setOperations((current) => ({
           ...current,
-          [key]: failedCronRunOperation(cronRunDisplayError(cause, action)),
+          [key]: failedCronRunOperation(cronRunDisplayError(cause, action, t)),
         }));
       }
       return false;
     } finally {
       if (operationTokensRef.current.get(key) === token) operationTokensRef.current.delete(key);
     }
-  }, [commitSnapshot]);
+  }, [commitSnapshot, t]);
 
   const runTask = useCallback(async (
     task: Pick<CronTask, 'id' | 'revision'>,
@@ -150,11 +152,11 @@ export function useCronRunState(
     } catch (cause) {
       setOperations((current) => ({
         ...current,
-        [task.id]: failedCronRunOperation(cronRunDisplayError(cause, 'run')),
+        [task.id]: failedCronRunOperation(cronRunDisplayError(cause, 'run', t)),
       }));
       return false;
     }
-  }, [controller, runOperation]);
+  }, [controller, runOperation, t]);
 
   const retryRun = useCallback(async (
     run: CronRun,
@@ -168,11 +170,11 @@ export function useCronRunState(
     } catch (cause) {
       setOperations((current) => ({
         ...current,
-        [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'retry')),
+        [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'retry', t)),
       }));
       return false;
     }
-  }, [controller, runOperation]);
+  }, [controller, runOperation, t]);
 
   const handoffRun = useCallback(async (run: CronRun): Promise<boolean> => {
     const workspace = workspacePathRef.current;
@@ -191,7 +193,7 @@ export function useCronRunState(
     } catch (cause) {
       setOperations((operations) => ({
         ...operations,
-        [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'handoff')),
+        [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'handoff', t)),
       }));
       return false;
     }
@@ -215,21 +217,21 @@ export function useCronRunState(
         ...currentOperations,
         [run.id]: { ...EMPTY_CRON_RUN_OPERATION },
       }));
-      setFeedback('Prompt 已发送到工作台会话');
+      setFeedback(t('cron.feedback.handoff'));
       return true;
     } catch (cause) {
       if (operationTokensRef.current.get(run.id) === token
         && projectionEpochRef.current === epoch && activeRef.current) {
         setOperations((currentOperations) => ({
           ...currentOperations,
-          [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'handoff')),
+          [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'handoff', t)),
         }));
       }
       return false;
     } finally {
       if (operationTokensRef.current.get(run.id) === token) operationTokensRef.current.delete(run.id);
     }
-  }, [commitSnapshot, controller]);
+  }, [commitSnapshot, controller, t]);
 
   const clearOperation = useCallback((id: string) => {
     setOperations((current) => {
@@ -314,11 +316,12 @@ function filterHistorySnapshot(snapshot: CronRunSnapshot, status: CronRunStatus 
 function cronRunDisplayError(
   cause: unknown,
   action: 'load' | CronRunOperationAction,
+  t: Translate,
 ): string {
-  if (cause instanceof AppError && cause.code === 'NOT_FOUND') return 'Cron 运行记录已不存在，请刷新历史';
+  if (cause instanceof AppError && cause.code === 'NOT_FOUND') return t('cron.error.runNotFound');
   if (cause instanceof AppError && cause.code === 'VALIDATION_ERROR') {
-    return action === 'load' ? 'Cron 运行历史暂时无法读取' : 'Cron 运行操作未被接受，请刷新后重试';
+    return action === 'load' ? t('cron.error.runLoadUnavailable') : t('cron.error.runRejected');
   }
-  if (action === 'handoff') return 'Prompt 暂时无法发送到工作台，请重试';
-  return action === 'load' ? 'Cron 运行历史暂时无法读取' : 'Cron 运行服务暂时不可用，请重试';
+  if (action === 'handoff') return t('cron.error.handoffUnavailable');
+  return action === 'load' ? t('cron.error.runLoadUnavailable') : t('cron.error.runService');
 }

@@ -33,14 +33,17 @@ pub(crate) const MAX_WORKING_TREE_CHANGES: usize = 5_000;
 /// are truncated to the newest entries.
 pub(crate) const MAX_HISTORY_COMMITS: usize = 500;
 
-/// Maximum file size (in bytes) for which line-level additions/deletions are
-/// computed. Larger (or binary) files report zero additions/deletions, matching
-/// the Mock's `MAX_GIT_DIFF_RENDER_BYTES` ceiling in `src/domain/workspaceGit.ts`.
-pub(crate) const MAX_DIFF_BYTES: usize = 262_144;
+/// Maximum file size (in bytes) for which diffs and line-level
+/// additions/deletions are computed. Larger (or binary) files report a
+/// truncated presentation with zero counts. Sized for desktop editor
+/// expectations; intentionally larger than the Mock's
+/// `MAX_GIT_DIFF_RENDER_BYTES` (256 KiB) in `src/domain/workspaceGit.ts`.
+pub(crate) const MAX_DIFF_BYTES: usize = 5_242_880; // 5 MiB
 
-/// Maximum number of diffed lines above which additions/deletions are zeroed
-/// out. Matches `MAX_GIT_DIFF_RENDER_LINES` in `src/domain/workspaceGit.ts`.
-pub(crate) const MAX_DIFF_LINES: usize = 10_000;
+/// Maximum number of diffed lines above which the diff is reported as
+/// truncated. Intentionally larger than the Mock's
+/// `MAX_GIT_DIFF_RENDER_LINES` (10 000) in `src/domain/workspaceGit.ts`.
+pub(crate) const MAX_DIFF_LINES: usize = 50_000;
 
 // --- Wire DTOs (camelCase, aligned with src/domain/workspaceGit.ts) ---
 
@@ -80,6 +83,8 @@ pub enum GitChangeStatusDto {
 #[serde(rename_all = "camelCase")]
 pub struct GitBranchDto {
     pub name: String,
+    /// `local` for a `refs/heads/*` branch, `remote` for a `refs/remotes/*` one.
+    pub kind: String,
     pub current: bool,
     pub upstream: Option<String>,
     pub ahead: i64,
@@ -170,6 +175,29 @@ pub struct ScmScopeRequest {
 pub struct GitHistoryRequest {
     pub workspace_path: String,
     pub branch_name: String,
+}
+
+/// Input for a read-write remote operation (`pull` / `push`). The
+/// operation runs against the single authorized workspace the command layer
+/// resolves; `branch_name` is advisory (pull/push may act on the current branch).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteOpRequest {
+    pub workspace_path: String,
+    pub branch_name: Option<String>,
+}
+
+/// Result of a remote operation: a human-readable summary from git's output.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteOpResultDto {
+    /// Whether the git command exited successfully. A failed pull/push is a
+    /// normal outcome (auth, non-fast-forward, no upstream) and is reported
+    /// here with git's own output instead of through the generic error
+    /// envelope, which intentionally strips details.
+    pub success: bool,
+    /// Concatenated stdout+stderr emitted by the git command (trimmed).
+    pub message: String,
 }
 
 /// Stateless read-only SCM store. Construct cheaply via [`ScmStore::new`]; the

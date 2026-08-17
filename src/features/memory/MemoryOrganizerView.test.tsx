@@ -8,6 +8,7 @@ import { ScenarioRuntime } from '../../mocks/scenarioRuntime';
 import { MockMemoryBrowserService } from '../../services/MockMemoryBrowserService';
 import { MockMemoryMutationService } from '../../services/MockMemoryMutationService';
 import { MockMemoryOrganizerService } from '../../services/MockMemoryOrganizerService';
+import { I18nProvider } from '../../i18n';
 import { MemoryOrganizerView } from './MemoryOrganizerView';
 import { MemoryWorkspaceView, type MemoryWorkspaceSection } from './MemoryWorkspaceView';
 import { useMemoryBrowserState } from './useMemoryBrowserState';
@@ -105,6 +106,25 @@ describe('MemoryOrganizerView', () => {
     expect(screen.getByPlaceholderText('标识、摘要、正文、别名或来源')).toHaveValue('retained query');
     fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
     expect(screen.getByLabelText('积极')).toBeChecked();
+  });
+
+  it('renders the organizer surface in en-US while preserving schedule data', async () => {
+    const services = createServices();
+    render(
+      <I18nProvider initialLocale="en-US">
+        <OrganizerHarness services={services} />
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Memory Organizer' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refresh Organizer' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(screen.getByRole('complementary', { name: 'Organizer settings and quota' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet');
+    expect(screen.getByLabelText('Frequency')).toHaveValue('weekly');
+    expect(screen.getByLabelText('Time')).toHaveValue('09:30');
+    expect(screen.getByLabelText('Target scope')).toHaveValue('all');
+    expect(screen.getByRole('main', { name: 'Organizer runs' })).toBeInTheDocument();
   });
 });
 

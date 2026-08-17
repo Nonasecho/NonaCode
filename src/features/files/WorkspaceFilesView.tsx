@@ -25,6 +25,7 @@ import {
   type FileTreeSnapshot,
 } from '../../domain/fileTree';
 import { WorkspaceDocumentPane } from './WorkspaceDocumentPane';
+import { formatI18nDateTime, useI18n, type Translate } from '../../i18n';
 
 export type FileTreeMutationAction = 'create' | 'rename' | 'delete';
 
@@ -79,6 +80,7 @@ export function WorkspaceFilesView({
   onDocumentSave: () => void;
   onDocumentRevert: () => void;
 }) {
+  const { t, locale } = useI18n();
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
   const [formMode, setFormMode] = useState<FileFormMode>(null);
   const [formName, setFormName] = useState('');
@@ -175,10 +177,10 @@ export function WorkspaceFilesView({
   };
 
   if (!workspace) {
-    return <FilesUnavailable title="未选择工作空间" description="选择一个可用工作空间后即可浏览 Mock 文件树。" />;
+    return <FilesUnavailable title={t('files.unavailable.noWorkspace.title')} description={t('files.unavailable.noWorkspace.description')} />;
   }
   if (workspace.status !== 'available') {
-    return <FilesUnavailable title="工作空间不可用" description={`无法浏览缺失目录：${workspace.path}`} />;
+    return <FilesUnavailable title={t('files.unavailable.missing.title')} description={t('files.unavailable.missing.description', { path: workspace.path })} />;
   }
 
   return (
@@ -187,9 +189,9 @@ export function WorkspaceFilesView({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <HardDrive size={18} className="text-orange-500" />
-            <h1 className="text-[17px] font-semibold text-slate-900">文件</h1>
+            <h1 className="text-[17px] font-semibold text-slate-900">{t('files.title')}</h1>
             <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
-              {capabilities.source === 'mock-scenario' ? 'Mock 场景' : capabilities.source}
+              {capabilities.source === 'mock-scenario' ? t('files.source.mock') : capabilities.source}
             </span>
           </div>
           <p className="mt-1 break-all text-[11px] text-slate-500">{workspace.path}</p>
@@ -198,10 +200,10 @@ export function WorkspaceFilesView({
           className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           onClick={onRefresh}
           disabled={busy}
-          aria-label="刷新文件树"
+          aria-label={t('files.refreshAria')}
         >
           {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-          刷新
+          {t('files.refresh')}
         </button>
       </div>
 
@@ -213,7 +215,7 @@ export function WorkspaceFilesView({
             onClick={onRetry}
             disabled={busy}
           >
-            重试加载文件树
+            {t('files.retryTree')}
           </button>
         </div>
       ) : null}
@@ -221,17 +223,17 @@ export function WorkspaceFilesView({
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,0.85fr)_minmax(320px,1.15fr)] gap-4 overflow-hidden">
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-slate-50/60">
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 px-3">
-            <h2 className="text-[12px] font-semibold text-slate-800">工作空间树</h2>
-            {snapshot ? <span className="text-[10px] text-slate-400">revision {snapshot.revision}</span> : null}
+            <h2 className="text-[12px] font-semibold text-slate-800">{t('files.tree.title')}</h2>
+            {snapshot ? <span className="text-[10px] text-slate-400">{t('files.tree.revision', { revision: snapshot.revision })}</span> : null}
           </div>
           <div className="min-h-0 flex-1 overflow-auto py-2" data-testid="file-tree-scroll-pane">
             {loading && !snapshot ? (
               <div className="flex h-full min-h-40 items-center justify-center gap-2 text-[12px] text-slate-500">
                 <Loader2 size={17} className="animate-spin" />
-                正在加载文件树
+                {t('files.tree.loading')}
               </div>
             ) : snapshot ? (
-              <div role="tree" aria-label={`${workspace.name} 文件树`} className="min-w-max px-2">
+              <div role="tree" aria-label={t('files.tree.aria', { name: workspace.name })} className="min-w-max px-2">
                 <FileTreeRow
                   node={snapshot.root}
                   depth={0}
@@ -244,7 +246,7 @@ export function WorkspaceFilesView({
               </div>
             ) : error ? null : (
               <div className="flex h-full min-h-40 items-center justify-center text-[12px] text-slate-500">
-                文件树尚未加载
+                {t('files.tree.notLoaded')}
               </div>
             )}
           </div>
@@ -264,31 +266,31 @@ export function WorkspaceFilesView({
               </div>
 
               <dl className="mt-5 grid grid-cols-[110px_minmax(0,1fr)] gap-x-4 gap-y-3 border-y border-slate-100 py-4 text-[12px]">
-                <dt className="text-slate-500">类型</dt>
-                <dd className="font-medium text-slate-800">{selectedNode.kind === 'directory' ? '文件夹' : '文件'}</dd>
-                <dt className="text-slate-500">节点 ID</dt>
+                <dt className="text-slate-500">{t('files.meta.type')}</dt>
+                <dd className="font-medium text-slate-800">{t(selectedNode.kind === 'directory' ? 'files.meta.directory' : 'files.meta.file')}</dd>
+                <dt className="text-slate-500">{t('files.meta.nodeId')}</dt>
                 <dd className="break-all font-mono text-[11px] text-slate-700">{selectedNode.id}</dd>
-                <dt className="text-slate-500">父路径</dt>
-                <dd className="break-all text-slate-700">{selectedNode.parentPath ?? '工作空间根'}</dd>
-                <dt className="text-slate-500">修改时间</dt>
-                <dd className="break-all text-slate-700">{selectedNode.modifiedAt}</dd>
-                <dt className="text-slate-500">大小</dt>
-                <dd className="text-slate-700">{selectedNode.sizeBytes === null ? '—' : `${selectedNode.sizeBytes} bytes`}</dd>
+                <dt className="text-slate-500">{t('files.meta.parentPath')}</dt>
+                <dd className="break-all text-slate-700">{selectedNode.parentPath ?? t('files.meta.workspaceRoot')}</dd>
+                <dt className="text-slate-500">{t('files.meta.modifiedAt')}</dt>
+                <dd className="break-all text-slate-700">{formatI18nDateTime(selectedNode.modifiedAt, locale)}</dd>
+                <dt className="text-slate-500">{t('files.meta.size')}</dt>
+                <dd className="text-slate-700">{selectedNode.sizeBytes === null ? '—' : t('files.meta.sizeBytes', { size: selectedNode.sizeBytes })}</dd>
               </dl>
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <button className="file-action-button" onClick={() => openForm('create-file')} disabled={busy || !createParent}>
-                  <Plus size={14} />新建文件
+                  <Plus size={14} />{t('files.action.createFile')}
                 </button>
                 <button className="file-action-button" onClick={() => openForm('create-directory')} disabled={busy || !createParent}>
-                  <FolderPlus size={14} />新建文件夹
+                  <FolderPlus size={14} />{t('files.action.createDirectory')}
                 </button>
                 <button
                   className="file-action-button"
                   onClick={() => openForm('rename')}
                   disabled={busy || selectedNode.path === snapshot.root.path}
                 >
-                  <Pencil size={14} />重命名
+                  <Pencil size={14} />{t('files.action.rename')}
                 </button>
                 <button
                   className="file-action-button file-action-danger"
@@ -296,18 +298,18 @@ export function WorkspaceFilesView({
                   disabled={busy || selectedNode.path === snapshot.root.path}
                 >
                   {mutation === 'delete' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                  删除
+                  {t('files.action.delete')}
                 </button>
               </div>
 
               {formMode ? (
                 <form
                   className="mt-4 rounded-[8px] border border-sky-200 bg-sky-50/60 p-3"
-                  aria-label={fileFormLabel(formMode)}
+                  aria-label={fileFormLabel(formMode, t)}
                   onSubmit={(event) => void submitForm(event)}
                 >
                   <label className="block text-[11px] font-medium text-slate-700" htmlFor="file-action-name">
-                    {formMode === 'rename' ? '新名称' : '名称'}
+                    {t(formMode === 'rename' ? 'files.form.newName' : 'files.form.name')}
                   </label>
                   <input
                     id="file-action-name"
@@ -320,14 +322,14 @@ export function WorkspaceFilesView({
                   <p className="mt-1.5 break-all text-[10px] text-slate-500">
                     {formMode === 'rename'
                       ? selectedNode.path
-                      : `创建到：${createParent?.path ?? snapshot.root.path}`}
+                      : t('files.form.createAt', { path: createParent?.path ?? snapshot.root.path })}
                   </p>
                   <div className="mt-3 flex justify-end gap-2">
                     <button type="button" className="rounded-[6px] px-3 py-1.5 text-[11px] text-slate-600 hover:bg-white" onClick={closeForm} disabled={formSubmitting}>
-                      取消
+                      {t('files.form.cancel')}
                     </button>
                     <button type="submit" className="rounded-[6px] bg-sky-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" disabled={busy || !formName.trim()}>
-                      {formSubmitting || mutation === 'create' || mutation === 'rename' ? '正在提交' : '提交'}
+                      {t(formSubmitting || mutation === 'create' || mutation === 'rename' ? 'files.form.submitting' : 'files.form.submit')}
                     </button>
                   </div>
                 </form>
@@ -350,14 +352,14 @@ export function WorkspaceFilesView({
               ) : (
                 <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-[12px] leading-5 text-slate-500">
                   {selectedNode.children.length === 0
-                    ? '这是一个空文件夹，可以在此创建文件或子文件夹。'
-                    : `包含 ${selectedNode.children.length} 个直接子节点。`}
+                    ? t('files.directory.emptyDescription')
+                    : t('files.directory.childCount', { count: selectedNode.children.length })}
                 </div>
               )}
             </div>
           ) : (
             <div className="flex min-h-60 items-center justify-center text-center text-[12px] leading-5 text-slate-500">
-              从左侧文件树选择一个节点以查看元数据和操作。
+              {t('files.detail.selectNode')}
             </div>
           )}
         </section>
@@ -383,6 +385,7 @@ function FileTreeRow({
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
 }) {
+  const { t } = useI18n();
   const isDirectory = node.kind === 'directory';
   const expanded = isDirectory && (depth === 0 || expandedPaths.has(node.path));
   const selected = node.path === selectedPath;
@@ -404,7 +407,7 @@ function FileTreeRow({
           <button
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-slate-500 hover:bg-slate-200/70"
             onClick={() => onToggle(node.path)}
-            aria-label={`${expanded ? '收起' : '展开'} ${node.name}`}
+            aria-label={t(expanded ? 'files.tree.collapse' : 'files.tree.expand', { name: node.name })}
           >
             {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
@@ -415,7 +418,7 @@ function FileTreeRow({
           className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
           onClick={() => onSelect(node.path)}
           disabled={selectionDisabled}
-          aria-label={`选择 ${node.name}`}
+          aria-label={t('files.tree.select', { name: node.name })}
           aria-pressed={selected}
           title={node.path}
         >
@@ -429,7 +432,7 @@ function FileTreeRow({
         <div role="group">
           {node.children.length === 0 ? (
             <div className="h-7 whitespace-nowrap pr-3 text-[11px] leading-7 text-slate-400" style={{ paddingLeft: `${51 + depth * 16}px` }}>
-              空文件夹
+              {t('files.tree.emptyDirectory')}
             </div>
           ) : node.children.map((child) => (
             <FileTreeRow
@@ -463,8 +466,8 @@ function FilesUnavailable({ title, description }: { title: string; description: 
   );
 }
 
-function fileFormLabel(mode: Exclude<FileFormMode, null>): string {
-  if (mode === 'create-file') return '新建文件';
-  if (mode === 'create-directory') return '新建文件夹';
-  return '重命名节点';
+function fileFormLabel(mode: Exclude<FileFormMode, null>, t: Translate): string {
+  if (mode === 'create-file') return t('files.action.createFile');
+  if (mode === 'create-directory') return t('files.action.createDirectory');
+  return t('files.form.renameAria');
 }

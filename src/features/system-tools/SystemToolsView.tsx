@@ -17,16 +17,15 @@ import {
 
 import {
   SYSTEM_TOOL_PERMISSION_PRESENTATIONS,
-  hookEventLabel,
-  systemToolCategoryLabel,
-  systemToolPermissionDescription,
   type HookEntry,
   type SystemToolEntry,
   type SystemToolPermission,
 } from '../../domain/systemTools';
 import type { SystemToolsPanel, SystemToolsState } from '../../shared/systemToolsState';
+import { useI18n } from '../../i18n';
 
 export function SystemToolsView({ state }: { state: SystemToolsState }) {
+  const { t } = useI18n();
   const [panel, setPanel] = useState<SystemToolsPanel>('permissions');
   const viewResetVersionRef = useRef(state.viewResetVersion);
   const systemBusy = state.systemToolsLoading || state.systemToolsMutationPending;
@@ -56,7 +55,7 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50"
       role="region"
-      aria-label="系统工具与 Hooks 设置"
+      aria-label={t('systemTools.aria')}
       data-testid="system-tools-view"
       data-system-tools-version="s02"
     >
@@ -64,35 +63,35 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <Wrench size={16} className="text-sky-600" />
-            系统工具与 Hooks
+            {t('systemTools.title')}
           </div>
           <p className="mt-0.5 break-words text-[11px] text-slate-500">
             {persisted
-              ? '权限策略与生命周期开关的持久化配置记录'
-              : '权限策略与生命周期开关的 session-only Mock 投影'}
+              ? t('systemTools.description.persisted')
+              : t('systemTools.description.mock')}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {state.systemToolsSnapshot ? (
             <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
-              工具 revision {state.systemToolsSnapshot.revision}
+              {t('systemTools.revision.tools', { revision: state.systemToolsSnapshot.revision })}
             </span>
           ) : null}
           {state.hooksSnapshot ? (
             <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
-              Hooks revision {state.hooksSnapshot.revision}
+              {t('systemTools.revision.hooks', { revision: state.hooksSnapshot.revision })}
             </span>
           ) : null}
         </div>
       </header>
 
       <div className="flex min-h-0 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-4">
-        <div className="flex h-11 min-w-max items-center gap-1" role="tablist" aria-label="系统工具设置类别">
+        <div className="flex h-11 min-w-max items-center gap-1" role="tablist" aria-label={t('systemTools.tabs.aria')}>
           <PanelTab
             active={panel === 'permissions'}
             icon={FileCog}
             id="system-tools-tab-permissions"
-            label="工具权限"
+            label={t('systemTools.tabs.permissions')}
             panelId="system-tools-panel-permissions"
             onClick={() => setPanel('permissions')}
             onKeyDown={handlePanelKeyDown}
@@ -101,7 +100,7 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
             active={panel === 'hooks'}
             icon={ToggleRight}
             id="system-tools-tab-hooks"
-            label="Hooks"
+            label={t('systemTools.tabs.hooks')}
             panelId="system-tools-panel-hooks"
             onClick={() => setPanel('hooks')}
             onKeyDown={handlePanelKeyDown}
@@ -114,8 +113,8 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
           <ShieldCheck size={14} className="mt-0.5 shrink-0 text-sky-600" />
           <span className="min-w-0 flex-1 break-words">
             {persisted
-              ? '这是已保存的配置记录：不会执行 shell、文件系统、网络或 MCP 操作，不注册或运行 Hook，也不会改变 C06 一次性审批、Chat、Composer 与队列。'
-              : '这是 session-only Mock 配置：不会执行 shell、文件系统、网络或 MCP 操作，不注册或运行 Hook，也不会持久化或改变 C06 一次性审批、Chat、Composer 与队列。'}
+              ? t('systemTools.boundary.persisted')
+              : t('systemTools.boundary.mock')}
           </span>
         </div>
 
@@ -147,8 +146,8 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
             <button
               type="button"
               className="icon-button h-7 w-7"
-              aria-label="关闭系统工具反馈"
-              title="关闭"
+              aria-label={t('systemTools.feedback.closeAria')}
+              title={t('systemTools.close')}
               onClick={state.clearFeedback}
             >
               <X size={13} />
@@ -161,6 +160,7 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
 }
 
 function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: boolean }) {
+  const { t } = useI18n();
   const snapshot = state.systemToolsSnapshot;
   return (
     <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="system-tools-heading">
@@ -168,35 +168,35 @@ function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: 
         <PanelHeading
           id="system-tools-heading"
           icon={FileCog}
-          title="系统工具权限"
-          description="每个策略只描述未来适配器可能请求的能力；当前不会执行任何工具。"
+          title={t('systemTools.permissions.title')}
+          description={t('systemTools.permissions.description')}
         />
         <div className="flex shrink-0 flex-wrap gap-2">
           <button
             type="button"
             className="settings-secondary-button"
-            aria-label="刷新系统工具权限"
+            aria-label={t('systemTools.permissions.refreshAria')}
             disabled={busy}
             onClick={() => void state.refreshSystemTools()}
           >
             <RefreshCw size={13} className={state.systemToolsLoading ? 'animate-spin' : ''} />
-            刷新
+            {t('systemTools.permissions.refresh')}
           </button>
           <button
             type="button"
             className="settings-secondary-button"
-            aria-label="恢复系统工具默认值"
+            aria-label={t('systemTools.permissions.resetAria')}
             disabled={busy || !snapshot}
             onClick={() => void state.resetSystemTools()}
           >
             <RotateCcw size={13} />
-            恢复默认
+            {t('systemTools.permissions.reset')}
           </button>
         </div>
       </div>
 
       {state.systemToolsLoading && !snapshot ? (
-        <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">正在读取系统工具权限</StatusRow>
+        <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">{t('systemTools.permissions.loading')}</StatusRow>
       ) : null}
       {state.systemToolsError ? (
         <ErrorNotice
@@ -204,11 +204,11 @@ function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: 
           retained={state.showingRetainedSystemTools}
           disabled={busy}
           onRetry={() => void state.refreshSystemTools()}
-          label="重试系统工具读取"
+          label={t('systemTools.permissions.retryLoad')}
         />
       ) : null}
       {!snapshot && !state.systemToolsLoading && !state.systemToolsError ? (
-        <StatusRow icon={CircleHelp}>系统工具权限暂不可用</StatusRow>
+        <StatusRow icon={CircleHelp}>{t('systemTools.permissions.unavailable')}</StatusRow>
       ) : null}
 
       {snapshot ? (
@@ -223,7 +223,7 @@ function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: 
         <MutationError
           message={state.systemToolsMutationError}
           retryAvailable={state.systemToolsMutationRetryAvailable}
-          retryLabel="重试系统工具变更"
+          retryLabel={t('systemTools.permissions.retryMutation')}
           onRetry={state.retrySystemToolsMutation}
         />
       ) : null}
@@ -232,6 +232,7 @@ function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: 
 }
 
 function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolean }) {
+  const { t } = useI18n();
   const snapshot = state.hooksSnapshot;
   const persisted = snapshot?.capabilities.adapter === 'tauri';
   return (
@@ -240,35 +241,35 @@ function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolea
         <PanelHeading
           id="hooks-heading"
           icon={ToggleRight}
-          title="生命周期 Hooks"
-          description="开关只投影生命周期配置；不会注册回调、运行脚本或改变 Chat 状态。"
+          title={t('systemTools.hooks.title')}
+          description={t('systemTools.hooks.description')}
         />
         <div className="flex shrink-0 flex-wrap gap-2">
           <button
             type="button"
             className="settings-secondary-button"
-            aria-label="刷新 Hooks 配置"
+            aria-label={t('systemTools.hooks.refreshAria')}
             disabled={busy}
             onClick={() => void state.refreshHooks()}
           >
             <RefreshCw size={13} className={state.hooksLoading ? 'animate-spin' : ''} />
-            刷新
+            {t('systemTools.hooks.refresh')}
           </button>
           <button
             type="button"
             className="settings-secondary-button"
-            aria-label="恢复 Hooks 默认值"
+            aria-label={t('systemTools.hooks.resetAria')}
             disabled={busy || !snapshot}
             onClick={() => void state.resetHooks()}
           >
             <RotateCcw size={13} />
-            恢复默认
+            {t('systemTools.hooks.reset')}
           </button>
         </div>
       </div>
 
       {state.hooksLoading && !snapshot ? (
-        <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">正在读取 Hooks 配置</StatusRow>
+        <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">{t('systemTools.hooks.loading')}</StatusRow>
       ) : null}
       {state.hooksError ? (
         <ErrorNotice
@@ -276,11 +277,11 @@ function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolea
           retained={state.showingRetainedHooks}
           disabled={busy}
           onRetry={() => void state.refreshHooks()}
-          label="重试 Hooks 读取"
+          label={t('systemTools.hooks.retryLoad')}
         />
       ) : null}
       {!snapshot && !state.hooksLoading && !state.hooksError ? (
-        <StatusRow icon={CircleHelp}>Hooks 配置暂不可用</StatusRow>
+        <StatusRow icon={CircleHelp}>{t('systemTools.hooks.unavailable')}</StatusRow>
       ) : null}
 
       {snapshot ? (
@@ -295,7 +296,7 @@ function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolea
         <MutationError
           message={state.hooksMutationError}
           retryAvailable={state.hooksMutationRetryAvailable}
-          retryLabel="重试 Hook 变更"
+          retryLabel={t('systemTools.hooks.retryMutation')}
           onRetry={state.retryHooksMutation}
         />
       ) : null}
@@ -312,6 +313,7 @@ function SystemToolCard({
   busy: boolean;
   onPermission: (toolId: SystemToolEntry['id'], permission: SystemToolPermission) => Promise<boolean>;
 }) {
+  const { t } = useI18n();
   return (
     <article className="min-w-0 border border-slate-200 p-3">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
@@ -320,7 +322,7 @@ function SystemToolCard({
           <p className="mt-0.5 break-all font-mono text-[10px] text-slate-400">{tool.id}</p>
         </div>
         <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">
-          {systemToolCategoryLabel(tool.category)}
+          {t(`systemTools.category.${tool.category}`)}
         </span>
       </div>
       <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{tool.description}</p>
@@ -329,11 +331,11 @@ function SystemToolCard({
         <span className="min-w-0">{tool.capabilityExplanation}</span>
       </p>
       <label className="mt-3 block text-[10px] font-semibold text-slate-600">
-        权限
+        {t('systemTools.permission.label')}
         <span className="relative mt-1.5 block">
           <select
             className="settings-input appearance-none pr-8"
-            aria-label={`系统工具权限 ${tool.label}`}
+            aria-label={t('systemTools.permission.aria', { name: tool.label })}
             value={tool.permission}
             disabled={busy}
             onChange={(event) => {
@@ -343,14 +345,14 @@ function SystemToolCard({
             }}
           >
             {SYSTEM_TOOL_PERMISSION_PRESENTATIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+              <option key={option.value} value={option.value}>{t(`systemTools.permission.${option.value}`)}</option>
             ))}
           </select>
           <ChevronDown size={13} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
         </span>
       </label>
       <p className="mt-1 break-words text-[10px] leading-4 text-slate-400">
-        {systemToolPermissionDescription(tool.permission)}
+        {t(`systemTools.permissionDescription.${tool.permission}`)}
       </p>
     </article>
   );
@@ -367,6 +369,7 @@ function HookCard({
   persisted: boolean;
   onEnabled: (hookId: HookEntry['id'], enabled: boolean) => Promise<boolean>;
 }) {
+  const { t } = useI18n();
   return (
     <article className="min-w-0 border border-slate-200 p-3">
       <div className="flex min-w-0 items-start gap-3">
@@ -374,12 +377,12 @@ function HookCard({
           <input
             type="checkbox"
             className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-300"
-            aria-label={`启用 ${hook.label}`}
+            aria-label={t('systemTools.hook.enableAria', { name: hook.label })}
             checked={hook.enabled}
             disabled={busy}
             onChange={(event) => void onEnabled(hook.id, event.target.checked)}
           />
-          <span className="sr-only">启用</span>
+          <span className="sr-only">{t('systemTools.hook.enable')}</span>
         </label>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -388,7 +391,7 @@ function HookCard({
               <p className="mt-0.5 break-all font-mono text-[10px] text-slate-400">{hook.id}</p>
             </div>
             <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">
-              {hookEventLabel(hook.event)}
+              {t(`systemTools.hookEvent.${hook.event}`)}
             </span>
           </div>
           <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{hook.description}</p>
@@ -397,7 +400,7 @@ function HookCard({
             <span className="min-w-0">{hook.capabilityExplanation}</span>
           </p>
           <p className="mt-2 text-[10px] font-medium text-slate-400">
-            {hook.enabled ? (persisted ? '已启用配置' : '已启用 Mock 投影') : (persisted ? '已停用配置' : '已停用 Mock 投影')}
+            {t(`systemTools.hookStatus.${hook.enabled ? 'enabled' : 'disabled'}.${persisted ? 'persisted' : 'mock'}`)}
           </p>
         </div>
       </div>
@@ -509,11 +512,12 @@ function ErrorNotice({
   onRetry: () => void;
   label: string;
 }) {
+  const { t } = useI18n();
   return (
     <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 border border-rose-200 bg-rose-50 px-3 py-2" role="alert">
       <AlertTriangle size={14} className="shrink-0 text-rose-500" />
       <span className="min-w-0 flex-1 break-words text-[11px] text-rose-700">
-        {message}{retained ? '（保留上次结果）' : ''}
+        {message}{retained ? t('systemTools.retained') : ''}
       </span>
       <button type="button" className="settings-mini-button" onClick={onRetry} disabled={disabled}>
         <RotateCcw size={12} />

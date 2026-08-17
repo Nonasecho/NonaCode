@@ -3,6 +3,7 @@ import { ArrowLeft, Bot, UserRound } from 'lucide-react';
 import type { HistoryMessageSegment } from '../../domain/historySearch';
 import { ChatMessageContent } from '../chat/ChatMessageContent';
 import { formatChatMessageTime } from '../chat/messageFormatting';
+import { useI18n } from '../../i18n';
 
 const HIGHLIGHT_DURATION_MS = 1800;
 
@@ -15,6 +16,7 @@ export function LocatedHistorySegment({
   onClose: () => void;
   queueVisible?: boolean;
 }) {
+  const { t, locale } = useI18n();
   const targetRef = useRef<HTMLDivElement | null>(null);
   const [highlighted, setHighlighted] = useState(true);
 
@@ -31,21 +33,23 @@ export function LocatedHistorySegment({
   const targetMessage = segment.messages.find((message) => message.id === segment.targetMessageId);
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label="历史消息定位结果">
+    <section className="flex min-h-0 flex-1 flex-col" aria-label={t('chat.history.locatedAria')}>
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-100 px-6">
-        <button className="icon-button" onClick={onClose} aria-label="关闭定位结果" title="返回">
+        <button className="icon-button" onClick={onClose} aria-label={t('chat.history.closeLocatedAria')} title={t('chat.history.back')}>
           <ArrowLeft size={17} />
         </button>
         <div className="min-w-0">
           <h2 className="truncate text-[13px] font-semibold text-slate-900" title={segment.conversationTitle}>
             {segment.conversationTitle}
           </h2>
-          <p className="mt-0.5 text-[10px] text-slate-400">历史定位</p>
+          <p className="mt-0.5 text-[10px] text-slate-400">{t('chat.history.located')}</p>
         </div>
       </header>
 
       <p className="sr-only" role="status" aria-live="polite">
-        {targetMessage ? `已定位到消息：${targetMessage.content}` : '已定位到历史消息'}
+        {targetMessage
+          ? t('chat.history.locatedMessage', { content: targetMessage.content })
+          : t('chat.history.locatedFallback')}
       </p>
 
       <div className={`min-h-0 flex-1 overflow-y-auto px-6 pt-6 ${queueVisible ? 'pb-[356px]' : 'pb-[232px]'}`}>
@@ -75,9 +79,9 @@ export function LocatedHistorySegment({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[11px] font-medium text-slate-500">
-                      {message.role === 'user' ? '用户' : '助手'}
+                      {t(message.role === 'user' ? 'chat.role.user' : 'chat.role.assistant')}
                     </span>
-                    <time className="text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt)}</time>
+                    <time className="text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt, locale)}</time>
                   </div>
                   <ChatMessageContent content={message.content} />
                 </div>

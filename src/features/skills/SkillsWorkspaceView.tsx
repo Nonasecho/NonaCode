@@ -7,6 +7,7 @@ import {
   SkillsLibraryView,
   type SkillLibraryStageBindingProps,
 } from './SkillsLibraryView';
+import { useI18n } from '../../i18n';
 
 export type SkillsWorkspaceSection = 'library' | 'clawhub';
 
@@ -23,6 +24,7 @@ export function SkillsWorkspaceView({
   clawHubState: ClawHubState;
   stageBinding?: SkillLibraryStageBindingProps;
 }) {
+  const { t } = useI18n();
   const handleTabKey = (
     event: KeyboardEvent<HTMLButtonElement>,
     section: SkillsWorkspaceSection,
@@ -41,8 +43,8 @@ export function SkillsWorkspaceView({
   };
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label="Skills Workspace" data-testid="skills-workspace">
-      <div className="shrink-0 border-b border-slate-200 bg-slate-50/70 px-5 py-2" role="tablist" aria-label="Skills 区域">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label={t('skills.workspace.aria')} data-testid="skills-workspace">
+      <div className="shrink-0 border-b border-slate-200 bg-slate-50/70 px-5 py-2" role="tablist" aria-label={t('skills.workspace.sections')}>
         <div className="inline-flex max-w-full rounded-[7px] border border-slate-200 bg-white p-1 shadow-sm">
           <WorkspaceTab
             section="library"
@@ -51,7 +53,7 @@ export function SkillsWorkspaceView({
             onKeyDown={handleTabKey}
             icon={<LibraryBig size={14} aria-hidden="true" />}
           >
-            Library
+            {t('skills.workspace.library')}
           </WorkspaceTab>
           <WorkspaceTab
             section="clawhub"
@@ -60,7 +62,7 @@ export function SkillsWorkspaceView({
             onKeyDown={handleTabKey}
             icon={<Store size={14} aria-hidden="true" />}
           >
-            ClawHub
+            {t('skills.workspace.clawhub')}
           </WorkspaceTab>
         </div>
       </div>

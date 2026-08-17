@@ -1,11 +1,11 @@
 import { Check, CircleX, Loader2, ShieldAlert, Wrench } from 'lucide-react';
 import {
-  chatToolCallStatusLabel,
   chatToolCallPresentation,
   chatToolResultTone,
   type ChatToolCallSnapshot,
   type ChatToolDecision,
 } from '../../domain/chatTools';
+import { useI18n } from '../../i18n';
 
 export function ChatToolCallPanel({
   call,
@@ -16,6 +16,7 @@ export function ChatToolCallPanel({
   actionPending: boolean;
   onDecision?: (call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
 }) {
+  const { t } = useI18n();
   const presentation = chatToolCallPresentation(call.status);
   const badgeClass = TOOL_BADGE_CLASSES[presentation.tone];
   const resultClass = call.result ? TOOL_RESULT_CLASSES[chatToolResultTone(call.result.kind)] : '';
@@ -23,7 +24,7 @@ export function ChatToolCallPanel({
   return (
     <section
       className="mb-3 min-w-0 overflow-hidden rounded-[7px] border border-slate-200 bg-slate-50/80"
-      aria-label={`工具调用：${call.tool.label}`}
+      aria-label={t('chat.tool.callAria', { label: call.tool.label })}
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-slate-200 px-3 py-2">
         {presentation.awaitingApproval ? <ShieldAlert size={13} className="shrink-0 text-amber-600" /> : <Wrench size={13} className="shrink-0 text-slate-500" />}
@@ -38,7 +39,7 @@ export function ChatToolCallPanel({
           ].join(' ')}
           role="status"
         >
-          {chatToolCallStatusLabel(call.status)}
+          {t(`chat.tool.status.${call.status}`)}
         </span>
       </header>
 
@@ -80,20 +81,20 @@ export function ChatToolCallPanel({
             className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-slate-200 px-2.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={() => onDecision(call, 'reject')}
             disabled={actionPending}
-            aria-label={`拒绝工具调用 ${call.tool.label}`}
+            aria-label={`${t('chat.tool.rejectAria')} ${call.tool.label}`}
           >
             <CircleX size={11} />
-            拒绝
+            {t('chat.tool.reject')}
           </button>
           <button
             className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-emerald-500 px-2.5 text-[10px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-emerald-200"
             onClick={() => onDecision(call, 'approve')}
             disabled={actionPending}
-            aria-label={`批准工具调用 ${call.tool.label}`}
+            aria-label={`${t('chat.tool.approveAria')} ${call.tool.label}`}
             aria-busy={actionPending}
           >
             {actionPending ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
-            {actionPending ? '处理中' : '批准'}
+            {actionPending ? t('chat.tool.processing') : t('chat.tool.approve')}
           </button>
         </footer>
       ) : null}

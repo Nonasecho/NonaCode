@@ -11,10 +11,15 @@ import {
   gitReviewScopeInput,
   scmScopeInput,
   type GitFileDiff,
+  type ScmWorkspaceSnapshot,
 } from '../../domain/workspaceGit';
 import { MockGitRepositoryStore } from '../../mocks/MockGitRepositoryStore';
 import { MockWorkspaceFileStore } from '../../mocks/MockWorkspaceFileStore';
 import { WorkspaceGitView } from './WorkspaceGitView';
+import { gitMessages } from '../../i18n/messages/git';
+
+// 断言渲染文案时按默认 zh-CN 字典解析 presentation key。
+const zhGit = gitMessages['zh-CN'];
 
 const defaultWorkspace: Workspace = {
   id: 'workspace-default',
@@ -87,14 +92,21 @@ function createWorkspaceGitProps(
     diffError: null,
     reviewError: null,
     onRefresh: vi.fn(),
+    onPullRemote: vi.fn(),
+    onPushRemote: vi.fn(),
+    remoteOpPending: null,
+    remoteNotice: null,
+    onDismissRemoteNotice: vi.fn(),
     onRetryRepository: vi.fn(),
     onRetryHistory: vi.fn(),
     onRetryDiff: vi.fn(),
+    onRetryReview: vi.fn(),
     onSelectBranch: vi.fn(),
     onSelectWorkingTree: vi.fn(),
     onSelectCommit: vi.fn(),
     onSelectChange: vi.fn(),
     onToggleViewed: vi.fn(),
+    onAutoMarkViewed: vi.fn(),
     onDiscardChange: vi.fn(),
     discardPending: false,
     onShowInFiles: vi.fn(),
@@ -133,9 +145,82 @@ describe('WorkspaceGitView', () => {
     expect(screen.getByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
     expect(screen.getByTestId('git-navigation-scroll-pane')).toHaveClass('overflow-auto');
     expect(screen.getByTestId('git-diff-scroll-pane')).toHaveClass('overflow-auto');
+    expect(screen.getByText(`1 / ${props.diff!.hunks.length}`)).toBeInTheDocument();
     expect(screen.getByLabelText('审查进度')).toHaveTextContent('已查看 0 / 7');
     fireEvent.click(screen.getByRole('button', { name: `标记 ${props.repository!.changes[0].path} 为已查看` }));
     expect(onToggleViewed).toHaveBeenCalledOnce();
+  });
+
+  it('renders remote operation buttons and dispatches to their handlers', () => {
+    const onRefresh = vi.fn();
+    const onPullRemote = vi.fn();
+    const onPushRemote = vi.fn();
+    renderGitView({
+      onRefresh,
+      onPullRemote,
+      onPushRemote,
+    });
+
+    expect(screen.queryByRole('button', { name: '获取远程最新提交' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新 Git 状态' }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: '拉取远程代码' }));
+    expect(onPullRemote).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: '推送本地代码到远程' }));
+    expect(onPushRemote).toHaveBeenCalledOnce();
+  });
+
+  it('disables remote operation buttons while an op is pending', () => {
+    renderGitView({ remoteOpPending: 'pull' });
+    expect(screen.getByRole('button', { name: '拉取远程代码' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '推送本地代码到远程' })).toBeDisabled();
+  });
+
+  it('shows the spinner only on the clicked remote operation button', () => {
+    renderGitView({ remoteOpPending: 'pull' });
+    const refresh = screen.getByRole('button', { name: '刷新 Git 状态' });
+    const pull = screen.getByRole('button', { name: '拉取远程代码' });
+    const push = screen.getByRole('button', { name: '推送本地代码到远程' });
+    expect(refresh.querySelector('.animate-spin')).toBeNull();
+    expect(pull.querySelector('.animate-spin')).not.toBeNull();
+    expect(push.querySelector('.animate-spin')).toBeNull();
+  });
+
+  it('groups local branches above remote branches in the inspection select', () => {
+    const base = createWorkspaceGitProps();
+    const repository: ScmWorkspaceSnapshot = {
+      ...base.repository!,
+      branches: [
+        ...base.repository!.branches.filter((b) => b.kind === 'local'),
+        { name: 'origin/main', kind: 'remote', current: false, upstream: null, ahead: 0, behind: 0, headCommit: 'abc' },
+      ],
+    };
+    renderGitView({ repository });
+
+    const options = within(screen.getByLabelText('检查分支')).getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((text) => text.includes('feature/workspace-review'))).toBe(true);
+    expect(options.some((text) => text.includes('origin/main'))).toBe(true);
+  });
+
+  it('shows a green success notice and a red error notice', () => {
+    const { rerender } = renderGitView({
+      remoteNotice: { message: '已是最新', tone: 'success' },
+    });
+    const success = screen.getByText('已是最新');
+    expect(success.closest('[role="status"]')).not.toBeNull();
+    expect(success.closest('[role="alert"]')).toBeNull();
+
+    rerender(<WorkspaceGitView
+      {...createWorkspaceGitProps()}
+      remoteNotice={{ message: '拉取失败', tone: 'error' }}
+      onDismissRemoteNotice={() => undefined}
+    />);
+    const error = screen.getByText('拉取失败');
+    expect(error.closest('[role="alert"]')).not.toBeNull();
+    expect(error.closest('[role="status"]')).toBeNull();
   });
 
   it('switches to history, selects commits, and exposes commit file changes', () => {
@@ -181,15 +266,32 @@ describe('WorkspaceGitView', () => {
     })).toHaveAttribute('aria-pressed', 'true');
     // The selected commit's file list expands inline, right beneath its row.
     expect(screen.getByRole('region', { name: '提交变更' })).toBeInTheDocument();
-    const areaLabel = gitChangeAreaPresentation('commit').label;
+    const areaLabel = zhGit[gitChangeAreaPresentation('commit').labelKey];
     for (const change of commit.changes) {
       const status = gitChangePresentation(change.status);
       const changeButton = screen.getByRole('button', {
-        name: `查看 ${areaLabel} ${status.label} ${change.path}`,
+        name: `查看 ${areaLabel} ${zhGit[status.labelKey]} ${change.path}`,
       });
       expect(changeButton).toBeInTheDocument();
     }
     expect(screen.getAllByText(commit.shortHash).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows a loading state while an empty history commit is being enriched by review', () => {
+    const base = createWorkspaceGitProps();
+    const commit = { ...base.history!.commits[0], additions: 0, deletions: 0, changes: [] };
+    renderGitView({
+      history: { ...base.history!, commits: [commit, ...base.history!.commits.slice(1)] },
+      target: { kind: 'commit', id: commit.hash },
+      selectedChangeId: null,
+      diff: null,
+      review: null,
+      reviewLoading: true,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
+    expect(screen.getByText('正在加载提交文件')).toBeInTheDocument();
+    expect(screen.queryByText('此提交没有修改文件')).not.toBeInTheDocument();
   });
 
   it('expands the selected commit file list inline beneath its row', () => {
@@ -215,10 +317,10 @@ describe('WorkspaceGitView', () => {
     />);
     fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
 
-    const areaLabel = gitChangeAreaPresentation('commit').label;
+    const areaLabel = zhGit[gitChangeAreaPresentation('commit').labelKey];
     const status = gitChangePresentation(selectedChange.status);
     const fileButton = screen.getByRole('button', {
-      name: `查看 ${areaLabel} ${status.label} ${selectedChange.path}`,
+      name: `查看 ${areaLabel} ${zhGit[status.labelKey]} ${selectedChange.path}`,
     });
     expect(fileButton).toBeInTheDocument();
     // The expanded commit file list is grouped under "提交", never "已暂存",
@@ -316,7 +418,7 @@ describe('WorkspaceGitView', () => {
       review={null}
       repositoryLoading
     />);
-    expect(screen.getByRole('heading', { name: '正在加载 Mock Git 状态' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '正在加载 Git 状态' })).toBeInTheDocument();
 
     rerender(<WorkspaceGitView
       {...base}
@@ -446,6 +548,9 @@ describe('WorkspaceGitView', () => {
 
     render(<WorkspaceGitView {...base} diff={twoHunkDiff} onSelectChange={onSelectChange} />);
 
+    expect(screen.getByText(`1 / ${twoHunkDiff.hunks.length}`)).toBeInTheDocument();
+    expect(screen.queryByText(`1 / ${changes.length}`)).not.toBeInTheDocument();
+
     const nextButton = screen.getByRole('button', { name: '下一个变更' });
     const prevButton = screen.getByRole('button', { name: '上一个变更' });
 
@@ -467,9 +572,10 @@ describe('WorkspaceGitView', () => {
     expect(onSelectChange).toHaveBeenLastCalledWith(changes[changes.length - 1].id);
   });
 
-  it('switches to the next file after the last-hunk hint', () => {
+  it('switches to the next file after the last-hunk hint and auto-marks the current file viewed', () => {
     const base = createWorkspaceGitProps();
     const onSelectChange = vi.fn();
+    const onAutoMarkViewed = vi.fn();
     const changes = base.repository!.changes;
 
     // A single-hunk diff: at the file's only change, next first hints then
@@ -482,22 +588,142 @@ describe('WorkspaceGitView', () => {
       deletions: 1,
       hunks: buildGitTextDiffHunks('a\nb\nc\n', 'a\nB\nc\n'),
     };
-    render(<WorkspaceGitView {...base} diff={singleHunkDiff} onSelectChange={onSelectChange} />);
+    render(<WorkspaceGitView {...base} diff={singleHunkDiff} onSelectChange={onSelectChange} onAutoMarkViewed={onAutoMarkViewed} />);
 
     const nextButton = screen.getByRole('button', { name: '下一个变更' });
     fireEvent.click(nextButton);
     expect(screen.getByText('已是当前文件最后一处变更')).toBeInTheDocument();
     expect(onSelectChange).not.toHaveBeenCalled();
     fireEvent.click(nextButton);
+    expect(onAutoMarkViewed).toHaveBeenCalledOnce();
     expect(onSelectChange).toHaveBeenLastCalledWith(changes[1].id);
+  });
+
+  it('auto-marks the selected change viewed when the diff pane scrolls to the bottom', () => {
+    const base = createWorkspaceGitProps();
+    const onAutoMarkViewed = vi.fn();
+    renderGitView({ onAutoMarkViewed });
+    const pane = screen.getByTestId('git-diff-scroll-pane');
+    Object.defineProperties(pane, {
+      scrollHeight: { configurable: true, value: 600 },
+      clientHeight: { configurable: true, value: 200 },
+      scrollTop: { configurable: true, writable: true, value: 400 },
+    });
+
+    fireEvent.scroll(pane);
+
+    expect(onAutoMarkViewed).toHaveBeenCalledOnce();
+    expect(onAutoMarkViewed).toHaveBeenCalledWith(base.selectedChangeId);
+  });
+
+  it('keeps the hunk cursor where navigation put it when the scroll echo arrives', () => {
+    // jsdom lacks scrollIntoView and layout; polyfill the former and mock the
+    // latter so the navigation → scroll-echo → scrollspy interplay is real.
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    try {
+      const base = createWorkspaceGitProps();
+      const changes = base.repository!.changes;
+      const multiHunkDiff: GitFileDiff = {
+        ...base.diff!,
+        changeId: changes[0].id,
+        path: changes[0].path,
+        additions: 2,
+        deletions: 2,
+        hunks: buildGitTextDiffHunks(
+          Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n'),
+          Array.from({ length: 30 }, (_, i) => (i === 2 || i === 25 ? `LINE ${i}` : `line ${i}`)).join('\n'),
+        ),
+      };
+      render(<WorkspaceGitView {...base} diff={multiHunkDiff} />);
+      const pane = screen.getByTestId('git-diff-scroll-pane');
+      Object.defineProperties(pane, {
+        scrollHeight: { configurable: true, value: 600 },
+        clientHeight: { configurable: true, value: 200 },
+        scrollTop: { configurable: true, writable: true, value: 0 },
+      });
+      // Layout: the pane viewport is 0..200, the first hunk sits at the top,
+      // the second far below the 40% spy line — the spy would resolve hunk 0.
+      pane.getBoundingClientRect = () => ({ top: 0, height: 200 } as DOMRect);
+      const hunk0 = document.getElementById('git-hunk-0')!;
+      const hunk1 = document.getElementById('git-hunk-1')!;
+      hunk0.getBoundingClientRect = () => ({ top: 10, height: 40 } as DOMRect);
+      hunk1.getBoundingClientRect = () => ({ top: 150, height: 40 } as DOMRect);
+
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '下一个变更' }));
+      expect(screen.getByText('2 / 2')).toBeInTheDocument();
+      expect(scrollIntoView).toHaveBeenCalled();
+      // The navigation-driven scrollIntoView produces one scroll event; the
+      // scrollspy must swallow it instead of recomputing the cursor from the
+      // (still unmoved) layout and bouncing the counter back to 1 / 2.
+      fireEvent.scroll(pane);
+      expect(screen.getByText('2 / 2')).toBeInTheDocument();
+      // A real user scroll afterwards re-syncs the cursor from the layout.
+      fireEvent.scroll(pane);
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('marks a diff that fits the pane without scrolling as viewed on render', () => {
+    const clientHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    try {
+      const base = createWorkspaceGitProps();
+      const onAutoMarkViewed = vi.fn();
+      render(<WorkspaceGitView {...base} onAutoMarkViewed={onAutoMarkViewed} />);
+      expect(onAutoMarkViewed).toHaveBeenCalledWith(base.selectedChangeId);
+    } finally {
+      clientHeight.mockRestore();
+      scrollHeight.mockRestore();
+    }
+  });
+
+  it('retries the bottom auto-mark after a review error cleared the pending mark', () => {
+    const base = createWorkspaceGitProps();
+    const onAutoMarkViewed = vi.fn();
+    const { rerender } = render(<WorkspaceGitView {...base} onAutoMarkViewed={onAutoMarkViewed} />);
+    const pane = screen.getByTestId('git-diff-scroll-pane');
+    Object.defineProperties(pane, {
+      scrollHeight: { configurable: true, value: 600 },
+      clientHeight: { configurable: true, value: 200 },
+      scrollTop: { configurable: true, writable: true, value: 400 },
+    });
+    fireEvent.scroll(pane);
+    expect(onAutoMarkViewed).toHaveBeenCalledOnce();
+
+    // A second scroll while the mark is pending stays a no-op...
+    fireEvent.scroll(pane);
+    expect(onAutoMarkViewed).toHaveBeenCalledOnce();
+
+    // ...but after the mutation failed (review error), scrolling retries.
+    rerender(<WorkspaceGitView {...base} onAutoMarkViewed={onAutoMarkViewed} reviewError="mark failed" />);
+    fireEvent.scroll(pane);
+    expect(onAutoMarkViewed).toHaveBeenCalledTimes(2);
   });
 
   it('discards a working-tree change and opens the file in the files view', () => {
     const base = createWorkspaceGitProps();
+    const store = new MockGitRepositoryStore(new MockWorkspaceFileStore());
+    const change = base.repository!.changes.find((candidate) => candidate.area === 'unstaged')!;
+    const diff = store.diff(gitDiffInput(
+      defaultWorkspace.path,
+      base.repository!.inspectedBranch!,
+      'working-tree',
+      String(base.repository!.generation),
+      change.id,
+    ));
     const onDiscardChange = vi.fn();
     const onShowInFiles = vi.fn();
     render(<WorkspaceGitView
       {...base}
+      selectedChangeId={change.id}
+      diff={diff}
       capabilities={{
         scm: { source: 'tauri-git', access: 'read-write', persistence: 'filesystem' },
         review: { source: 'tauri-git', reviewState: 'memory', comments: 'deferred' },
@@ -506,7 +732,6 @@ describe('WorkspaceGitView', () => {
       onShowInFiles={onShowInFiles}
     />);
 
-    const change = base.repository!.changes[0];
     fireEvent.click(screen.getByRole('button', { name: `放弃 ${change.path} 的更改` }));
     expect(onDiscardChange).toHaveBeenCalledOnce();
 
@@ -518,6 +743,20 @@ describe('WorkspaceGitView', () => {
     const base = createWorkspaceGitProps();
     render(<WorkspaceGitView {...base} />);
     expect(screen.queryByRole('button', { name: /^放弃 .+ 的更改$/ })).toBeNull();
+  });
+
+  it('hides the discard button for staged changes because discard only supports worktree edits', () => {
+    const base = createWorkspaceGitProps();
+    const staged = base.repository!.changes.find((change) => change.area === 'staged')!;
+    renderGitView({
+      capabilities: {
+        scm: { source: 'tauri-git', access: 'read-write', persistence: 'filesystem' },
+        review: { source: 'tauri-git', reviewState: 'memory', comments: 'deferred' },
+      },
+      selectedChangeId: staged.id,
+    });
+
+    expect(screen.queryByRole('button', { name: `放弃 ${staged.path} 的更改` })).not.toBeInTheDocument();
   });
 
   it('disables the navigation arrows when the target has at most one change', () => {

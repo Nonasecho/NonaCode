@@ -1,0 +1,43 @@
+import type { MessageModule } from '../types';
+
+/** 跨 feature 复用的通用文案（重试/取消/关闭/加载中……）。 */
+export const commonMessages: MessageModule = {
+  'zh-CN': {
+    'common.retry': '重试',
+    'common.cancel': '取消',
+    'common.confirm': '确认',
+    'common.close': '关闭',
+    'common.save': '保存',
+    'common.delete': '删除',
+    'common.edit': '编辑',
+    'common.loading': '加载中',
+    'common.refresh': '刷新',
+    'common.dismiss': '关闭',
+    'common.copy': '复制',
+    'common.expand': '展开',
+    'common.collapse': '收起',
+    'common.enabled': '已启用',
+    'common.disabled': '已停用',
+    'common.none': '暂无',
+    'common.unknown': '未知',
+  },
+  'en-US': {
+    'common.retry': 'Retry',
+    'common.cancel': 'Cancel',
+    'common.confirm': 'Confirm',
+    'common.close': 'Close',
+    'common.save': 'Save',
+    'common.delete': 'Delete',
+    'common.edit': 'Edit',
+    'common.loading': 'Loading',
+    'common.refresh': 'Refresh',
+    'common.dismiss': 'Dismiss',
+    'common.copy': 'Copy',
+    'common.expand': 'Expand',
+    'common.collapse': 'Collapse',
+    'common.enabled': 'Enabled',
+    'common.disabled': 'Disabled',
+    'common.none': 'None',
+    'common.unknown': 'Unknown',
+  },
+};

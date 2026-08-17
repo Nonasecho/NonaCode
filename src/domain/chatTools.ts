@@ -136,14 +136,8 @@ export function isTerminalChatToolCallStatus(status: ChatToolCallStatus): boolea
   return status === 'rejected' || status === 'succeeded' || status === 'failed' || status === 'cancelled';
 }
 
-export function chatToolCallStatusLabel(status: ChatToolCallStatus): string {
-  if (status === 'awaitingApproval') return '等待批准';
-  if (status === 'approved') return '已批准';
-  if (status === 'rejected') return '已拒绝';
-  if (status === 'running') return '正在执行';
-  if (status === 'succeeded') return '执行成功';
-  if (status === 'failed') return '执行失败';
-  return '已取消';
+export function chatToolCallStatusKey(status: ChatToolCallStatus): string {
+  return `chat.tool.status.${status}`;
 }
 
 export type ChatToolCallTone = 'approval' | 'running' | 'danger' | 'neutral' | 'success';

@@ -8,28 +8,28 @@ import {
 
 export interface CronTaskPresentationOption<T extends string> {
   id: T;
-  label: string;
-  description: string;
+  labelKey: string;
+  descriptionKey: string;
 }
 
 export const CRON_TASK_KIND_OPTIONS: readonly CronTaskPresentationOption<CronTaskKind>[] = [
-  { id: 'bash', label: 'Bash', description: '保存脚本配置，不在主机执行' },
-  { id: 'http', label: 'HTTP', description: '保存请求配置，不访问网络' },
-  { id: 'prompt', label: 'Prompt', description: '保存提示词，不调用模型' },
+  { id: 'bash', labelKey: 'cron.kind.bash', descriptionKey: 'cron.kind.bashDescription' },
+  { id: 'http', labelKey: 'cron.kind.http', descriptionKey: 'cron.kind.httpDescription' },
+  { id: 'prompt', labelKey: 'cron.kind.prompt', descriptionKey: 'cron.kind.promptDescription' },
 ];
 
 export const CRON_HTTP_METHOD_OPTIONS: readonly CronTaskPresentationOption<CronHttpMethod>[] = [
-  { id: 'GET', label: 'GET', description: '读取请求' },
-  { id: 'POST', label: 'POST', description: '创建请求' },
-  { id: 'PUT', label: 'PUT', description: '替换请求' },
-  { id: 'PATCH', label: 'PATCH', description: '部分更新请求' },
-  { id: 'DELETE', label: 'DELETE', description: '删除请求' },
+  { id: 'GET', labelKey: 'cron.http.get', descriptionKey: 'cron.http.read' },
+  { id: 'POST', labelKey: 'cron.http.post', descriptionKey: 'cron.http.create' },
+  { id: 'PUT', labelKey: 'cron.http.put', descriptionKey: 'cron.http.replace' },
+  { id: 'PATCH', labelKey: 'cron.http.patchLabel', descriptionKey: 'cron.http.patch' },
+  { id: 'DELETE', labelKey: 'cron.http.deleteLabel', descriptionKey: 'cron.http.delete' },
 ];
 
 export type CronTaskStatusTone = 'neutral' | 'success' | 'warning';
 
 export interface CronTaskStatusPresentation {
-  label: string;
+  labelKey: string;
   tone: CronTaskStatusTone;
 }
 
@@ -44,10 +44,10 @@ export function cronHttpMethodPresentation(
 }
 
 export function cronTaskStatusPresentation(task: Pick<CronTask, 'enabled' | 'remainingRuns'>): CronTaskStatusPresentation {
-  if (task.remainingRuns === 0) return { label: '已耗尽', tone: 'warning' };
+  if (task.remainingRuns === 0) return { labelKey: 'cron.status.exhausted', tone: 'warning' };
   return task.enabled
-    ? { label: '已启用', tone: 'success' }
-    : { label: '已停用', tone: 'neutral' };
+    ? { labelKey: 'cron.status.enabled', tone: 'success' }
+    : { labelKey: 'cron.status.disabled', tone: 'neutral' };
 }
 
 export function cronTaskRemainingRunsSummary(remainingRuns: number | null): string {

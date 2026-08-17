@@ -481,6 +481,7 @@ export function createScmWorkspaceSnapshotPayload(): ScmWorkspaceSnapshotIpcDto 
     branches: [
       {
         name: SCM_FIXTURE_BRANCH,
+        kind: 'local',
         current: true,
         upstream: 'origin/feature/workspace-review',
         ahead: 1,
@@ -489,8 +490,18 @@ export function createScmWorkspaceSnapshotPayload(): ScmWorkspaceSnapshotIpcDto 
       },
       {
         name: 'main',
+        kind: 'local',
         current: false,
         upstream: 'origin/main',
+        ahead: 0,
+        behind: 0,
+        headCommit: '9e82d74433aabbccddeeff001122334455667788',
+      },
+      {
+        name: 'origin/main',
+        kind: 'remote',
+        current: false,
+        upstream: null,
         ahead: 0,
         behind: 0,
         headCommit: '9e82d74433aabbccddeeff001122334455667788',

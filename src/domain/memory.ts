@@ -55,29 +55,28 @@ export const MEMORY_INITIAL_CATALOG_REVISION = 1;
 
 export interface MemoryFilterOption<T extends string> {
   value: T;
-  label: string;
 }
 
 export const MEMORY_SCOPE_FILTER_OPTIONS: readonly MemoryFilterOption<MemoryScopeFilter>[] = [
-  { value: 'all', label: '全部范围' },
-  { value: 'global', label: '全局' },
-  { value: 'project', label: '当前项目' },
+  { value: 'all' },
+  { value: 'global' },
+  { value: 'project' },
 ];
 
 export const MEMORY_TYPE_FILTER_OPTIONS: readonly MemoryFilterOption<MemoryTypeFilter>[] = [
-  { value: 'all', label: '全部类型' },
-  { value: 'user', label: '用户偏好' },
-  { value: 'feedback', label: '反馈' },
-  { value: 'project', label: '项目' },
-  { value: 'reference', label: '参考资料' },
-  { value: 'daily', label: '每日记录' },
+  { value: 'all' },
+  { value: 'user' },
+  { value: 'feedback' },
+  { value: 'project' },
+  { value: 'reference' },
+  { value: 'daily' },
 ];
 
 export const MEMORY_WRITABLE_TYPE_OPTIONS: readonly MemoryFilterOption<MemoryWritableType>[] = [
-  { value: 'user', label: '用户偏好' },
-  { value: 'feedback', label: '反馈' },
-  { value: 'project', label: '项目' },
-  { value: 'reference', label: '参考资料' },
+  { value: 'user' },
+  { value: 'feedback' },
+  { value: 'project' },
+  { value: 'reference' },
 ];
 
 export interface MemoryRelationCounts {
@@ -404,39 +403,11 @@ export function memoryTypeLabel(type: MemoryType): string {
   }
 }
 
-export function memoryConfidenceLabel(confidence: MemoryConfidence): string {
-  switch (confidence) {
-    case 'low': return '低';
-    case 'medium': return '中';
-    case 'high': return '高';
-    default: return assertNever(confidence);
-  }
-}
-
-export function memoryReviewStatusLabel(status: MemoryReviewStatus): string {
-  switch (status) {
-    case 'reviewed': return '已审核';
-    case 'unreviewed': return '未审核';
-    default: return assertNever(status);
-  }
-}
-
 export function memoryRelationKindLabel(kind: MemoryRelationKind): string {
   switch (kind) {
     case 'supersedes': return '取代';
     case 'conflicts-with': return '冲突';
     default: return assertNever(kind);
-  }
-}
-
-export function memoryMatchFieldLabel(field: MemoryMatchField): string {
-  switch (field) {
-    case 'slug': return '标识';
-    case 'description': return '摘要';
-    case 'body': return '正文';
-    case 'alias': return '别名';
-    case 'source-quote': return '来源';
-    default: return assertNever(field);
   }
 }
 

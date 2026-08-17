@@ -6,6 +6,7 @@ import {
   createAppSettingsFixture,
   createAppUpdateFixture,
 } from '../../mocks/fixtures/appSettingsFixtures';
+import { I18nProvider } from '../../i18n';
 import { AppSettingsView } from './AppSettingsView';
 
 describe('AppSettingsView', () => {
@@ -94,7 +95,7 @@ describe('AppSettingsView', () => {
       },
     })} />);
 
-    expect(screen.getByText('偏好已保存到应用配置；完整产品翻译不属于 S01。')).toBeInTheDocument();
+    expect(screen.getByText('偏好已保存到应用配置；完整产品翻译已启用。')).toBeInTheDocument();
     expect(screen.getByText('该选择已保存到应用配置数据库，不读取或修改系统区域设置。')).toBeInTheDocument();
     expect(screen.getByText('这些开关已保存为应用偏好，不调用宿主平台能力。')).toBeInTheDocument();
     expect(screen.getByText('应用与版本信息')).toBeInTheDocument();
@@ -164,6 +165,24 @@ describe('AppSettingsView', () => {
     const retryButtons = screen.getAllByRole('button', { name: '重试' });
     expect(retryButtons).toHaveLength(2);
     for (const button of retryButtons) expect(button).toBeDisabled();
+  });
+
+  it('renders the application settings surface in en-US', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <AppSettingsView state={createState()} />
+      </I18nProvider>,
+    );
+
+    const view = screen.getByTestId('app-settings-view');
+    expect(view).toHaveAccessibleName('Application settings');
+    expect(within(view).getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
+    expect(within(view).getByRole('heading', { name: 'Interface language' })).toBeInTheDocument();
+    expect(within(view).getByRole('heading', { name: 'General' })).toBeInTheDocument();
+    expect(within(view).getByRole('heading', { name: 'About NonaCode' })).toBeInTheDocument();
+    expect(within(view).getByRole('heading', { name: 'Application updates' })).toBeInTheDocument();
+    expect(within(view).getByLabelText('Language')).toHaveValue('zh-CN');
+    expect(within(view).getByRole('button', { name: 'Check for updates' })).toBeInTheDocument();
   });
 });
 

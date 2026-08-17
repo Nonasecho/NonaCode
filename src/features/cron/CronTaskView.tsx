@@ -34,16 +34,12 @@ import {
   CRON_HTTP_METHOD_OPTIONS,
   CRON_TASK_KIND_OPTIONS,
   cronTaskKindPresentation,
-  cronTaskRemainingRunsSummary,
-  cronTaskScheduleSummary,
   cronTaskStatusPresentation,
 } from '../../domain/cronTaskPresentation';
 import {
   CRON_RUN_STATUS_OPTIONS,
-  cronRunResultSummary,
   cronRunCanRetry,
   cronRunStatusPresentation,
-  cronRunTriggerLabel,
 } from '../../domain/cronRunPresentation';
 import type { CronRun } from '../../domain/cronRun';
 import {
@@ -52,6 +48,7 @@ import {
   type CronTaskTargetAction,
 } from '../../shared/cronTaskState';
 import { EMPTY_CRON_RUN_OPERATION, type CronRunState } from '../../shared/cronRunState';
+import { useI18n, type Translate } from '../../i18n';
 
 interface CronTaskViewProps {
   state: CronTaskState;
@@ -59,6 +56,7 @@ interface CronTaskViewProps {
 }
 
 export function CronTaskView({ state, runState = undefined }: CronTaskViewProps) {
+  const { t } = useI18n();
   const [editor, setEditor] = useState<CronTaskFormModel | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const headerRowCounterRef = useRef(0);
@@ -119,7 +117,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
     const draft = cronTaskFormToDraft(editor);
     const error = cronTaskDraftValidationError(draft);
     if (error) {
-      setValidationError('请检查名称、Cron 表达式、剩余次数以及动作配置');
+      setValidationError(t('cron.validation.form'));
       return;
     }
     setValidationError(null);
@@ -140,7 +138,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
     return (
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-6" role="status">
         <RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-        正在加载 Cron 任务
+        {t('cron.loading')}
       </div>
     );
   }
@@ -150,11 +148,11 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-auto p-6">
         <div className="max-w-md text-center" role="alert">
           <CalendarClock className="mx-auto mb-3 h-8 w-8 text-amber-600" aria-hidden="true" />
-          <p className="text-sm font-medium text-stone-800">Cron 任务目录不可用</p>
+          <p className="text-sm font-medium text-stone-800">{t('cron.unavailable')}</p>
           <p className="mt-1 break-words text-xs text-stone-600">{state.loadError}</p>
           <button type="button" className="settings-secondary-button mt-4" onClick={() => void state.refresh()}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            重试
+            {t('cron.retry')}
           </button>
         </div>
       </div>
@@ -173,12 +171,12 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <CalendarClock className="h-5 w-5 text-emerald-700" aria-hidden="true" />
-            <h2 id="cron-task-heading" className="text-base font-semibold text-stone-900">Cron 任务</h2>
+            <h2 id="cron-task-heading" className="text-base font-semibold text-stone-900">{t('cron.title')}</h2>
           </div>
           <p className="mt-1 max-w-3xl text-xs leading-5 text-stone-600">
             {state.snapshot?.capabilities.persistence === 'config'
-              ? '配置数据库持久化 · UTC 排期；不会执行脚本、网络请求或模型调用。'
-              : 'Mock · 仅当前会话 · UTC 模拟排期；不会执行脚本、网络请求或模型调用。'}
+              ? t('cron.persistence.config')
+              : t('cron.persistence.mock')}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -190,25 +188,25 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
             aria-busy={state.loading}
           >
             <RefreshCw className={`h-4 w-4 ${state.loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            刷新
+            {t('cron.refresh')}
           </button>
           <button type="button" className="settings-primary-button" onClick={openCreate} disabled={state.createPending}>
             <Plus className="h-4 w-4" aria-hidden="true" />
-            新建任务
+            {t('cron.create')}
           </button>
           {runState ? (
             <label className="flex items-center gap-2 text-xs text-stone-600">
-              <span className="sr-only">运行状态筛选</span>
+              <span className="sr-only">{t('cron.statusFilter')}</span>
               <select
                 className="settings-input h-8 w-28"
-                aria-label="运行状态筛选"
+                aria-label={t('cron.statusFilter')}
                 value={runState.statusFilter ?? 'all'}
                 onChange={(event) => runState.setStatusFilter(
                   event.target.value === 'all' ? null : event.target.value as 'succeeded' | 'failed',
                 )}
               >
                 {CRON_RUN_STATUS_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>{option.label}</option>
+                  <option key={option.id} value={option.id}>{t(option.labelKey)}</option>
                 ))}
               </select>
             </label>
@@ -219,16 +217,16 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
       {state.loadError ? (
         <div className="mx-5 mt-3 flex shrink-0 items-start justify-between gap-3 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">
           <span className="min-w-0 break-words">
-            {state.showingRetainedData ? '当前显示上次成功数据。' : null} {state.loadError}
+            {state.showingRetainedData ? t('cron.retained') : null} {state.loadError}
           </span>
-          <button type="button" className="shrink-0 underline" onClick={() => void state.refresh()}>重试</button>
+          <button type="button" className="shrink-0 underline" onClick={() => void state.refresh()}>{t('cron.retry')}</button>
         </div>
       ) : null}
 
       {state.feedback ? (
         <div className="mx-5 mt-3 flex shrink-0 items-center justify-between gap-3 border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900" role="status" aria-live="polite">
           <span>{state.feedback}</span>
-          <button type="button" className="icon-button h-7 w-7" aria-label="关闭成功提示" onClick={state.clearFeedback}>
+          <button type="button" className="icon-button h-7 w-7" aria-label={t('cron.closeSuccess')} onClick={state.clearFeedback}>
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
@@ -237,16 +235,16 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
       {runState?.loadError ? (
         <div className="mx-5 mt-3 flex shrink-0 items-start justify-between gap-3 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">
           <span className="min-w-0 break-words">
-            {runState.showingRetainedData ? '当前显示上次成功的运行历史。' : null} {runState.loadError}
+            {runState.showingRetainedData ? t('cron.retainedRuns') : null} {runState.loadError}
           </span>
-          <button type="button" className="shrink-0 underline" onClick={() => void runState.refresh()}>重试</button>
+          <button type="button" className="shrink-0 underline" onClick={() => void runState.refresh()}>{t('cron.retry')}</button>
         </div>
       ) : null}
 
       {runState?.feedback ? (
         <div className="mx-5 mt-3 flex shrink-0 items-center justify-between gap-3 border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" role="status" aria-live="polite">
           <span>{runState.feedback}</span>
-          <button type="button" className="icon-button h-7 w-7" aria-label="关闭运行提示" onClick={runState.clearFeedback}>
+          <button type="button" className="icon-button h-7 w-7" aria-label={t('cron.closeRunNotice')} onClick={runState.clearFeedback}>
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
@@ -256,17 +254,17 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
           <div className="max-w-md text-center">
             <CalendarClock className="mx-auto h-9 w-9 text-stone-400" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium text-stone-800">暂无 Cron 任务</p>
-            <p className="mt-1 text-xs leading-5 text-stone-600">创建 Bash、HTTP 或 Prompt 配置开始管理模拟排期。</p>
+            <p className="mt-3 text-sm font-medium text-stone-800">{t('cron.empty')}</p>
+            <p className="mt-1 text-xs leading-5 text-stone-600">{t('cron.emptyDescription')}</p>
             <button type="button" className="settings-primary-button mt-4" onClick={openCreate}>
               <Plus className="h-4 w-4" aria-hidden="true" />
-              新建任务
+              {t('cron.create')}
             </button>
           </div>
         </div>
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto overflow-x-hidden lg:grid-cols-[minmax(230px,0.76fr)_minmax(0,2.24fr)] lg:overflow-hidden">
-          <nav className="min-h-[220px] min-w-0 border-b border-stone-200 bg-white p-3 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r" aria-label="Cron 任务列表">
+          <nav className="min-h-[220px] min-w-0 border-b border-stone-200 bg-white p-3 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r" aria-label={t('cron.listAria')}>
             <div className="space-y-2">
               {tasks.map((task) => (
                 <CronTaskRailItem
@@ -312,7 +310,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
               />
             ) : (
               <div className="flex min-h-[260px] items-center justify-center p-6 text-sm text-stone-500">
-                选择一个 Cron 任务查看详情
+                {t('cron.selectTask')}
               </div>
             )}
           </main>
@@ -328,6 +326,7 @@ function CronTaskRailItem({ task, selected, disabled, onSelect }: {
   disabled: boolean;
   onSelect(): void;
 }) {
+  const { t } = useI18n();
   const status = cronTaskStatusPresentation(task);
   const kind = cronTaskKindPresentation(task.action.kind);
   return (
@@ -343,12 +342,12 @@ function CronTaskRailItem({ task, selected, disabled, onSelect }: {
       <span className="flex min-w-0 items-start justify-between gap-2">
         <span className="min-w-0">
           <span className="block break-words text-sm font-medium text-stone-900">{task.name}</span>
-          <span className="mt-1 block text-xs text-stone-500">{kind.label} · {status.label}</span>
+          <span className="mt-1 block text-xs text-stone-500">{t(kind.labelKey)} · {t(status.labelKey)}</span>
         </span>
         <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden="true" />
       </span>
       <span className="mt-2 block break-all font-mono text-[11px] text-stone-600">{task.cronExpression}</span>
-      <span className="mt-1 block text-[11px] text-stone-500">{cronTaskRemainingRunsSummary(task.remainingRuns)}</span>
+      <span className="mt-1 block text-[11px] text-stone-500">{localizedRemainingRuns(task.remainingRuns, t)}</span>
     </button>
   );
 }
@@ -376,6 +375,7 @@ function CronTaskDetail({
   onRetry(): void;
   onDismissError(): void;
 }) {
+  const { t } = useI18n();
   const status = cronTaskStatusPresentation(task);
   const taskRunOperation = runState?.operations[task.id] ?? EMPTY_CRON_RUN_OPERATION;
   const runPending = taskRunOperation.pendingAction === 'run';
@@ -388,71 +388,73 @@ function CronTaskDetail({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="break-words text-base font-semibold text-stone-900">{task.name}</h3>
-            <StatusBadge label={status.label} tone={status.tone} />
+            <StatusBadge label={t(status.labelKey)} tone={status.tone} />
             <span className="border border-stone-200 bg-white px-2 py-0.5 text-[11px] text-stone-600">
-              {cronTaskKindPresentation(task.action.kind).label}
+              {t(cronTaskKindPresentation(task.action.kind).labelKey)}
             </span>
           </div>
           {task.description ? <p className="mt-2 max-w-3xl break-words text-xs leading-5 text-stone-600">{task.description}</p> : null}
-          <p className="mt-2 break-all font-mono text-[11px] text-stone-500">{task.id} · revision {task.revision}</p>
+          <p className="mt-2 break-all font-mono text-[11px] text-stone-500">{t('cron.detail.identityRevision', { id: task.id, revision: task.revision })}</p>
         </div>
         <div className="flex min-w-0 w-full flex-wrap items-center gap-2 xl:w-auto xl:shrink-0">
           <ActionButton
-            label="模拟运行 Cron 任务"
+            label={t('cron.simulateRun')}
             icon={Play}
             onClick={() => runState && void runState.runTask(task, catalogRevision)}
             disabled={pending || runBlocked}
             title={!task.enabled
-              ? task.remainingRuns === 0 ? '已耗尽任务不能运行' : '请先启用任务'
+              ? task.remainingRuns === 0 ? t('cron.detail.runExhausted') : t('cron.detail.enableFirst')
               : undefined}
           />
-          <ActionButton label="编辑 Cron 任务" icon={Pencil} onClick={onEdit} disabled={pending} />
+          <ActionButton label={t('cron.edit')} icon={Pencil} onClick={onEdit} disabled={pending} />
           <ActionButton
-            label={task.enabled ? '停用 Cron 任务' : '启用 Cron 任务'}
+            label={task.enabled ? t('cron.disable') : t('cron.enable')}
             icon={task.enabled ? CirclePause : CirclePlay}
             onClick={onToggle}
             disabled={pending || enableBlocked}
-            title={enableBlocked ? '已耗尽任务不能启用，请先编辑剩余次数' : undefined}
+            title={enableBlocked ? t('cron.detail.enableExhausted') : undefined}
           />
-          <ActionButton label="删除 Cron 任务" icon={Trash2} onClick={onDelete} disabled={pending} destructive />
+          <ActionButton label={t('cron.delete')} icon={Trash2} onClick={onDelete} disabled={pending} destructive />
         </div>
       </div>
 
       {pending ? (
         <div className="mt-3 flex items-center gap-2 border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" role="status" aria-live="polite">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          {runPending ? '正在模拟运行' : `${targetActionLabel(operation.pendingAction!)}处理中`}
+          {runPending
+            ? t('cron.history.running')
+            : t('cron.detail.actionPending', { action: localizedTargetActionLabel(operation.pendingAction!, t) })}
         </div>
       ) : null}
       {operation.error ? (
         <div className="mt-3 flex items-start justify-between gap-3 border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900" role="alert">
           <span className="min-w-0 break-words">{operation.error}</span>
           <span className="flex shrink-0 gap-2">
-            {operation.retryAvailable ? <button type="button" className="underline" onClick={onRetry}>重试</button> : null}
-            <button type="button" className="underline" onClick={onDismissError}>关闭</button>
+            {operation.retryAvailable ? <button type="button" className="underline" onClick={onRetry}>{t('cron.retry')}</button> : null}
+            <button type="button" className="underline" onClick={onDismissError}>{t('cron.history.clear')}</button>
           </span>
         </div>
       ) : null}
       {taskRunOperation.error ? (
         <div className="mt-3 flex items-start justify-between gap-3 border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900" role="alert">
           <span className="min-w-0 break-words">{taskRunOperation.error}</span>
-          <button type="button" className="shrink-0 underline" onClick={() => runState?.clearOperation(task.id)}>关闭</button>
+          <button type="button" className="shrink-0 underline" onClick={() => runState?.clearOperation(task.id)}>{t('cron.history.clear')}</button>
         </div>
       ) : null}
 
       <div className="mt-5 grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
         <section className="min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-schedule-heading">
-          <h4 id="cron-schedule-heading" className="text-xs font-semibold uppercase text-stone-500">排期与次数</h4>
+          <h4 id="cron-schedule-heading" className="text-xs font-semibold uppercase text-stone-500">{t('cron.detail.scheduleSection')}</h4>
           <dl className="mt-3 space-y-3 text-xs">
-            <DetailRow label="Cron 表达式" value={task.cronExpression} mono />
-            <DetailRow label="剩余运行" value={cronTaskRemainingRunsSummary(task.remainingRuns)} />
-            <DetailRow label="排期状态" value={cronTaskScheduleSummary(task)} mono />
-            <DetailRow label="创建时间" value={task.createdAt} mono />
-            <DetailRow label="更新时间" value={task.updatedAt} mono />
+            <DetailRow label={t('cron.detail.expression')} value={task.cronExpression} mono />
+            <DetailRow label={t('cron.detail.remaining')} value={localizedRemainingRuns(task.remainingRuns, t)} />
+            <DetailRow label={t('cron.detail.scheduleStatus')} value={localizedScheduleSummary(task, t)} mono />
+            <DetailRow label={t('cron.detail.createdAt')} value={task.createdAt} mono />
+            <DetailRow label={t('cron.detail.updatedAt')} value={task.updatedAt} mono />
           </dl>
         </section>
         <section className="min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-action-heading">
-          <h4 id="cron-action-heading" className="text-xs font-semibold uppercase text-stone-500">动作配置</h4>
+          <h4 id="cron-action-heading" className="text-xs font-semibold uppercase text-stone-500">{t('cron.detail.action')}</h4>
           <CronTaskActionDetail action={task.action} />
         </section>
       </div>
@@ -469,32 +471,33 @@ function CronTaskDetail({
 }
 
 function CronTaskActionDetail({ action }: { action: CronTaskAction }) {
+  const { t } = useI18n();
   switch (action.kind) {
     case 'bash':
       return (
         <div className="mt-3 min-w-0 space-y-3 text-xs">
-          <DetailRow label="工作目录" value={action.workingDirectory ?? '未设置'} mono />
-          <ContentBlock label="脚本" content={action.script} />
+          <DetailRow label={t('cron.detail.workingDirectory')} value={action.workingDirectory ?? t('cron.detail.unset')} mono />
+          <ContentBlock label={t('cron.detail.script')} content={action.script} />
         </div>
       );
     case 'http':
       return (
         <div className="mt-3 min-w-0 space-y-3 text-xs">
-          <DetailRow label="请求" value={`${action.method} ${action.url}`} mono />
+          <DetailRow label={t('cron.detail.request')} value={`${action.method} ${action.url}`} mono />
           <ContentBlock
-            label="Headers"
+            label={t('cron.detail.headers')}
             content={action.headers.length === 0
-              ? '未设置'
+              ? t('cron.detail.unset')
               : action.headers.map((header) => `${header.name}: ${header.value}`).join('\n')}
           />
-          <ContentBlock label="Body" content={action.body ?? '未设置'} />
+          <ContentBlock label={t('cron.detail.body')} content={action.body ?? t('cron.detail.unset')} />
         </div>
       );
     case 'prompt':
       return (
         <div className="mt-3 min-w-0 space-y-3 text-xs">
-          <DetailRow label="工作目录" value={action.workingDirectory ?? '未设置'} mono />
-          <ContentBlock label="Prompt" content={action.prompt} />
+          <DetailRow label={t('cron.detail.workingDirectory')} value={action.workingDirectory ?? t('cron.detail.unset')} mono />
+          <ContentBlock label={t('cron.detail.prompt')} content={action.prompt} />
         </div>
       );
   }
@@ -511,16 +514,17 @@ function CronRunTimeline({
   runState: CronRunState;
   catalogRevision: number;
 }) {
+  const { t } = useI18n();
   const persistedRunHistory = runState.snapshot?.capabilities.persistence === 'config';
   return (
     <section className="mt-6 min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-run-history-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h4 id="cron-run-history-heading" className="text-xs font-semibold uppercase text-stone-500">运行历史</h4>
+          <h4 id="cron-run-history-heading" className="text-xs font-semibold uppercase text-stone-500">{t('cron.history.title')}</h4>
           <p className="mt-1 text-[11px] text-stone-500">
             {persistedRunHistory
-              ? '运行历史持久化于配置数据库；仅记录模拟执行，不会执行脚本、网络请求或模型调用。'
-              : '仅记录 Mock 模拟回执，不会执行动作。'}
+              ? t('cron.history.persistedDescription')
+              : t('cron.history.mockDescription')}
           </p>
         </div>
         <button
@@ -531,18 +535,18 @@ function CronRunTimeline({
           aria-busy={runState.loading}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${runState.loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          刷新历史
+          {t('cron.history.refresh')}
         </button>
       </div>
 
       {runState.loading && runs.length === 0 ? (
         <div className="mt-3 flex items-center gap-2 border border-stone-200 bg-white px-3 py-3 text-xs text-stone-500" role="status">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          正在加载运行历史
+          {t('cron.loadingHistory')}
         </div>
       ) : runs.length === 0 ? (
         <div className="mt-3 border border-dashed border-stone-300 bg-white px-3 py-4 text-xs text-stone-500">
-          该任务暂无运行记录
+          {t('cron.history.taskEmpty')}
         </div>
       ) : (
         <ol className="mt-3 min-w-0 space-y-3">
@@ -572,6 +576,7 @@ function CronRunRecord({
   runState: CronRunState;
   catalogRevision: number;
 }) {
+  const { t } = useI18n();
   const status = cronRunStatusPresentation(run.status);
   const operation = runState.operations[run.id] ?? EMPTY_CRON_RUN_OPERATION;
   const promptHandoffAvailable = run.result?.kind === 'prompt'
@@ -582,24 +587,26 @@ function CronRunRecord({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <RunStatusBadge status={run.status} label={status.label} />
-            <span className="text-[11px] text-stone-500">{cronRunTriggerLabel(run.trigger)} · attempt {run.attempt}</span>
+            <RunStatusBadge status={run.status} label={t(status.labelKey)} />
+            <span className="text-[11px] text-stone-500">
+              {t('cron.history.attempt', { trigger: localizedRunTrigger(run.trigger, t), attempt: run.attempt })}
+            </span>
           </div>
           <p className="mt-1 break-all font-mono text-[11px] text-stone-500">{run.id} · {run.completedAt}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {cronRunCanRetry(run) ? (
             <ActionButton
-              label="重试运行"
+              label={t('cron.retryRun')}
               icon={RotateCcw}
               onClick={() => void runState.retryRun(run, task, catalogRevision)}
               disabled={operation.pendingAction !== null || task.remainingRuns === 0 || !task.enabled}
-              title={!task.enabled ? '请先启用任务后重试' : undefined}
+              title={!task.enabled ? t('cron.detail.enableFirst') : undefined}
             />
           ) : null}
           {promptHandoffAvailable ? (
             <ActionButton
-              label="发送到工作台"
+              label={t('cron.handoff')}
               icon={Send}
               onClick={() => void runState.handoffRun(run)}
               disabled={operation.pendingAction !== null}
@@ -611,20 +618,24 @@ function CronRunRecord({
       {operation.pendingAction ? (
         <div className="mt-2 flex items-center gap-2 border border-sky-200 bg-sky-50 px-2.5 py-2 text-[11px] text-sky-900" role="status" aria-live="polite">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          {operation.pendingAction === 'handoff' ? '正在发送 Prompt' : operation.pendingAction === 'retry' ? '正在重试运行' : '正在模拟运行'}
+          {operation.pendingAction === 'handoff'
+            ? t('cron.history.sendingPrompt')
+            : operation.pendingAction === 'retry'
+              ? t('cron.history.retrying')
+              : t('cron.history.running')}
         </div>
       ) : null}
       {operation.error ? (
         <div className="mt-2 flex items-start justify-between gap-2 border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-900" role="alert">
           <span className="min-w-0 break-words">{operation.error}</span>
-          <button type="button" className="shrink-0 underline" onClick={() => runState.clearOperation(run.id)}>关闭</button>
+          <button type="button" className="shrink-0 underline" onClick={() => runState.clearOperation(run.id)}>{t('cron.history.clear')}</button>
         </div>
       ) : null}
 
       <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-stone-500">结果</p>
-          <p className="mt-1 break-words text-xs text-stone-800">{cronRunResultSummary(run)}</p>
+          <p className="text-[11px] font-medium text-stone-500">{t('cron.history.result')}</p>
+          <p className="mt-1 break-words text-xs text-stone-800">{localizedRunResult(run, t)}</p>
           {run.failure ? (
             <p className="mt-1 flex items-start gap-1 break-words text-[11px] text-rose-700">
               <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -632,11 +643,16 @@ function CronRunRecord({
             </p>
           ) : null}
           {run.handoff ? (
-            <p className="mt-1 break-all text-[11px] text-emerald-700">已发送到会话 {run.handoff.conversationId} · 消息 {run.handoff.messageId}</p>
+            <p className="mt-1 break-all text-[11px] text-emerald-700">
+              {t('cron.history.sent', {
+                conversationId: run.handoff.conversationId,
+                messageId: run.handoff.messageId,
+              })}
+            </p>
           ) : null}
         </div>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-stone-500">日志</p>
+          <p className="text-[11px] font-medium text-stone-500">{t('cron.history.logs')}</p>
           <div className="mt-1 max-h-24 min-w-0 overflow-auto border border-stone-200 bg-stone-50 p-2">
             <ul className="space-y-1 text-[11px] leading-4 text-stone-700">
               {run.logs.map((log) => <li key={`${run.id}-${log.timestamp}-${log.message}`}>{log.timestamp} · {log.message}</li>)}
@@ -676,6 +692,7 @@ function CronTaskEditorForm({
   onCancel(): void;
   onKeyDown(event: KeyboardEvent<HTMLFormElement>): void;
 }) {
+  const { t } = useI18n();
   const update = <K extends keyof CronTaskFormModel>(key: K, value: CronTaskFormModel[K]) => setEditor({ ...editor, [key]: value });
   return (
     <form
@@ -688,10 +705,12 @@ function CronTaskEditorForm({
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
         <div>
-          <h3 id="cron-editor-heading" className="text-base font-semibold text-stone-900">{editor.mode === 'create' ? '新建 Cron 任务' : '编辑 Cron 任务'}</h3>
-          <p className="mt-1 text-xs text-stone-600">保存配置不会启动计时器或执行动作。</p>
+          <h3 id="cron-editor-heading" className="text-base font-semibold text-stone-900">
+            {t(editor.mode === 'create' ? 'cron.editor.createTitle' : 'cron.editor.editTitle')}
+          </h3>
+          <p className="mt-1 text-xs text-stone-600">{t('cron.editor.description')}</p>
         </div>
-        <button type="button" className="icon-button h-8 w-8" aria-label="取消编辑 Cron 任务" onClick={onCancel} disabled={pending}>
+        <button type="button" className="icon-button h-8 w-8" aria-label={t('cron.editor.cancelAria')} onClick={onCancel} disabled={pending}>
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
@@ -704,9 +723,9 @@ function CronTaskEditorForm({
 
       <fieldset disabled={pending} className="mt-5 min-w-0 space-y-5">
         <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-          <LabeledInput label="任务名称" value={editor.name} onChange={(value) => update('name', value)} required />
+          <LabeledInput label={t('cron.editor.name')} value={editor.name} onChange={(value) => update('name', value)} required />
           <LabeledInput
-            label="Cron 表达式"
+            label={t('cron.editor.expression')}
             value={editor.cronExpression}
             onChange={(value) => update('cronExpression', value)}
             required
@@ -714,21 +733,21 @@ function CronTaskEditorForm({
             placeholder="0 9 * * MON-FRI"
           />
         </div>
-        <LabeledTextarea label="描述" value={editor.description} onChange={(value) => update('description', value)} rows={2} />
+        <LabeledTextarea label={t('cron.editor.descriptionLabel')} value={editor.description} onChange={(value) => update('description', value)} rows={2} />
 
         <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2">
           <fieldset className="min-w-0">
-            <legend className="text-xs font-medium text-stone-700">剩余运行次数</legend>
+            <legend className="text-xs font-medium text-stone-700">{t('cron.editor.remaining')}</legend>
             <div className="mt-2 flex flex-wrap gap-3">
               <RadioChoice
                 name="cron-remaining-mode"
-                label="有限次数"
+                label={t('cron.editor.finite')}
                 checked={editor.remainingRunsMode === 'finite'}
                 onChange={() => update('remainingRunsMode', 'finite')}
               />
               <RadioChoice
                 name="cron-remaining-mode"
-                label="无限次"
+                label={t('cron.editor.unlimited')}
                 checked={editor.remainingRunsMode === 'unlimited'}
                 onChange={() => update('remainingRunsMode', 'unlimited')}
               />
@@ -739,7 +758,7 @@ function CronTaskEditorForm({
                 type="number"
                 min={1}
                 step={1}
-                aria-label="有限运行次数"
+                aria-label={t('cron.editor.finiteAria')}
                 value={editor.remainingRuns}
                 onChange={(event) => update('remainingRuns', event.target.value)}
                 required
@@ -754,13 +773,13 @@ function CronTaskEditorForm({
                 checked={editor.initialEnabled}
                 onChange={(event) => update('initialEnabled', event.target.checked)}
               />
-              <span><strong className="font-medium">创建后启用</strong><br /><span className="text-stone-500">仅投影下次 UTC 时间，不执行任务。</span></span>
+              <span><strong className="font-medium">{t('cron.editor.enableAfterCreate')}</strong><br /><span className="text-stone-500">{t('cron.editor.enableHint')}</span></span>
             </label>
           ) : null}
         </div>
 
         <fieldset className="min-w-0">
-          <legend className="text-xs font-medium text-stone-700">任务类型</legend>
+          <legend className="text-xs font-medium text-stone-700">{t('cron.editor.kind')}</legend>
           <div className="mt-2 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
             {CRON_TASK_KIND_OPTIONS.map((option) => (
               <label key={option.id} className={`min-w-0 cursor-pointer border px-3 py-2 ${editor.kind === option.id ? 'border-emerald-400 bg-emerald-50' : 'border-stone-200 bg-white'}`}>
@@ -772,9 +791,9 @@ function CronTaskEditorForm({
                     checked={editor.kind === option.id}
                     onChange={() => update('kind', option.id)}
                   />
-                  {option.label}
+                  {t(option.labelKey)}
                 </span>
-                <span className="mt-1 block break-words text-[11px] leading-4 text-stone-500">{option.description}</span>
+                <span className="mt-1 block break-words text-[11px] leading-4 text-stone-500">{t(option.descriptionKey)}</span>
               </label>
             ))}
           </div>
@@ -782,8 +801,8 @@ function CronTaskEditorForm({
 
         {editor.kind === 'bash' ? (
           <div className="space-y-4">
-            <LabeledTextarea label="Bash 脚本" value={editor.bashScript} onChange={(value) => update('bashScript', value)} rows={8} required mono />
-            <LabeledInput label="工作目录" value={editor.bashWorkingDirectory} onChange={(value) => update('bashWorkingDirectory', value)} mono />
+            <LabeledTextarea label={t('cron.editor.bashScript')} value={editor.bashScript} onChange={(value) => update('bashScript', value)} rows={8} required mono />
+            <LabeledInput label={t('cron.editor.workingDirectory')} value={editor.bashWorkingDirectory} onChange={(value) => update('bashWorkingDirectory', value)} mono />
           </div>
         ) : null}
 
@@ -791,16 +810,16 @@ function CronTaskEditorForm({
           <div className="min-w-0 space-y-4">
             <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
               <label className="min-w-0 text-xs font-medium text-stone-700">
-                HTTP Method
+                {t('cron.editor.httpMethod')}
                 <select className="settings-input mt-1 w-full" value={editor.httpMethod} onChange={(event) => update('httpMethod', event.target.value as CronHttpMethod)}>
-                  {CRON_HTTP_METHOD_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  {CRON_HTTP_METHOD_OPTIONS.map((option) => <option key={option.id} value={option.id}>{t(option.labelKey)}</option>)}
                 </select>
               </label>
-              <LabeledInput label="URL" value={editor.httpUrl} onChange={(value) => update('httpUrl', value)} required mono placeholder={CRON_TASK_FORM_URL_PLACEHOLDER} />
+              <LabeledInput label={t('cron.editor.url')} value={editor.httpUrl} onChange={(value) => update('httpUrl', value)} required mono placeholder={CRON_TASK_FORM_URL_PLACEHOLDER} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-stone-700">Headers</span>
+                <span className="text-xs font-medium text-stone-700">{t('cron.editor.headers')}</span>
                 <button
                   type="button"
                   className="settings-mini-button"
@@ -810,16 +829,16 @@ function CronTaskEditorForm({
                   ))}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  添加 Header
+                  {t('cron.editor.addHeader')}
                 </button>
               </div>
-              {editor.httpHeaders.length === 0 ? <p className="mt-2 text-xs text-stone-500">未设置 Header</p> : null}
+              {editor.httpHeaders.length === 0 ? <p className="mt-2 text-xs text-stone-500">{t('cron.editor.noHeaders')}</p> : null}
               <div className="mt-2 space-y-2">
                 {editor.httpHeaders.map((header, index) => (
                   <div key={header.rowKey} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px] gap-2">
                     <input
                       className="settings-input min-w-0"
-                      aria-label={`Header ${index + 1} 名称`}
+                      aria-label={t('cron.editor.headerName', { index: index + 1 })}
                       value={header.name}
                       onChange={(event) => updateHeaderRow(editor, setEditor, index, { name: event.target.value })}
                     />
@@ -827,14 +846,14 @@ function CronTaskEditorForm({
                       className="settings-input min-w-0"
                       type="password"
                       autoComplete="off"
-                      aria-label={`Header ${index + 1} 值`}
+                      aria-label={t('cron.editor.headerValue', { index: index + 1 })}
                       value={header.value}
                       onChange={(event) => updateHeaderRow(editor, setEditor, index, { value: event.target.value })}
                     />
                     <button
                       type="button"
                       className="icon-button h-8 w-8"
-                      aria-label={`移除 Header ${index + 1}`}
+                      aria-label={t('cron.editor.removeHeader', { index: index + 1 })}
                       onClick={() => update('httpHeaders', editor.httpHeaders.filter((_, rowIndex) => rowIndex !== index))}
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -843,23 +862,23 @@ function CronTaskEditorForm({
                 ))}
               </div>
             </div>
-            <LabeledTextarea label="HTTP Body" value={editor.httpBody} onChange={(value) => update('httpBody', value)} rows={6} mono />
+            <LabeledTextarea label={t('cron.editor.httpBody')} value={editor.httpBody} onChange={(value) => update('httpBody', value)} rows={6} mono />
           </div>
         ) : null}
 
         {editor.kind === 'prompt' ? (
           <div className="space-y-4">
-            <LabeledTextarea label="Prompt" value={editor.prompt} onChange={(value) => update('prompt', value)} rows={8} required />
-            <LabeledInput label="工作目录" value={editor.promptWorkingDirectory} onChange={(value) => update('promptWorkingDirectory', value)} mono />
+            <LabeledTextarea label={t('cron.editor.prompt')} value={editor.prompt} onChange={(value) => update('prompt', value)} rows={8} required />
+            <LabeledInput label={t('cron.editor.workingDirectory')} value={editor.promptWorkingDirectory} onChange={(value) => update('promptWorkingDirectory', value)} mono />
           </div>
         ) : null}
       </fieldset>
 
       <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-stone-200 pt-4">
-        <button type="button" className="settings-secondary-button" onClick={onCancel} disabled={pending}>取消</button>
+        <button type="button" className="settings-secondary-button" onClick={onCancel} disabled={pending}>{t('cron.editor.cancel')}</button>
         <button type="submit" className="settings-primary-button" disabled={pending}>
           {pending ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-          {editor.mode === 'create' ? '创建任务' : '保存更改'}
+          {t(editor.mode === 'create' ? 'cron.createTask' : 'cron.editor.save')}
         </button>
       </div>
     </form>
@@ -982,11 +1001,41 @@ function updateHeaderRow(
   });
 }
 
-function targetActionLabel(action: CronTaskTargetAction): string {
+function localizedTargetActionLabel(action: CronTaskTargetAction, t: Translate): string {
   switch (action) {
-    case 'update': return '保存';
-    case 'delete': return '删除';
-    case 'enable': return '启用';
-    case 'disable': return '停用';
+    case 'update': return t('cron.action.save');
+    case 'delete': return t('cron.action.delete');
+    case 'enable': return t('cron.action.enable');
+    case 'disable': return t('cron.action.disable');
   }
+}
+
+function localizedRemainingRuns(remainingRuns: number | null, t: Translate): string {
+  if (remainingRuns === null) return t('cron.remaining.unlimited');
+  if (remainingRuns === 0) return t('cron.remaining.exhausted');
+  return t('cron.remaining.summary', { count: remainingRuns });
+}
+
+function localizedScheduleSummary(
+  task: Pick<CronTask, 'cronExpression' | 'nextRunAt'>,
+  t: Translate,
+): string {
+  return task.nextRunAt === null
+    ? t('cron.schedule.none', { expression: task.cronExpression })
+    : t('cron.schedule.next', { expression: task.cronExpression, value: task.nextRunAt });
+}
+
+function localizedRunTrigger(trigger: CronRun['trigger'], t: Translate): string {
+  return t(trigger === 'manual' ? 'cron.history.trigger.manual' : 'cron.history.trigger.retry');
+}
+
+function localizedRunResult(run: CronRun, t: Translate): string {
+  if (run.result) return run.result.summary;
+  if (run.failure) {
+    return t('cron.history.failure', {
+      code: run.failure.code,
+      retryable: run.failure.retryable ? t('cron.history.retryable') : '',
+    });
+  }
+  return t('pipeline.duration.unrecorded');
 }

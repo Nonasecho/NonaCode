@@ -5,10 +5,134 @@
       "rule": "network-config-literal",
       "file": "src-tauri/tauri.conf.json",
       "ownerTask": "F05",
-      "removalCondition": "Remove if Tauri configuration gains supported typed runtime interpolation; no remote feature is required.",
+      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
       "matches": [
         {
           "fingerprint": "bb16fd4d9819047e",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/app/AppShell.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "fb1be9c1c760afdd",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "03f48b4c0699c1fd",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "17990cfb9362066b",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "3bab29f8671dfe51",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "17990cfb9362066b",
+          "occurrence": 2
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/features/agent-settings/AgentSettingsView.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "b40dc5e461ba00f5",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/features/cron/CronTaskView.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "4cd6a20926090caa",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/features/mcp-management/McpServerManagementView.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "ed11d4cc1d0ae458",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "b5bbe142a01c6ae4",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/features/skills/SkillsLibraryView.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "edf46f3c56a96af0",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "489c936b9d017b6e",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/features/skills/useSkillLibraryState.ts",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "8471e0c6c1a482fb",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-collection-in-ui",
+      "file": "src/i18n/index.tsx",
+      "ownerTask": "F03",
+      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "matches": [
+        {
+          "fingerprint": "2c741c1bd78f42d6",
+          "occurrence": 1
+        }
+      ]
+    },
+    {
+      "rule": "business-object-in-mock",
+      "file": "src/services/MockScmService.ts",
+      "ownerTask": "F02",
+      "removalCondition": "Move Mock business objects into deterministic typed fixtures.",
+      "matches": [
+        {
+          "fingerprint": "440aae24aeacfaec",
+          "occurrence": 1
+        },
+        {
+          "fingerprint": "40a32c38c473660e",
           "occurrence": 1
         }
       ]

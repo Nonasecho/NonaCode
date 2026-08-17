@@ -13,6 +13,9 @@ pub enum CommandErrorCode {
     Conflict,
     PermissionDenied,
     IoError,
+    /// An external dependency or environment is unavailable (e.g. the `git`
+    /// binary missing, or a remote operation returned a non-zero status).
+    Unavailable,
     UnknownError,
 }
 
@@ -48,6 +51,14 @@ impl CommandError {
         Self::with_context(
             CommandErrorCode::Conflict,
             "Command conflicts with current application state",
+            [("operation", operation), ("resource", resource)],
+        )
+    }
+
+    pub fn unavailable(operation: &'static str, resource: &'static str) -> Self {
+        Self::with_context(
+            CommandErrorCode::Unavailable,
+            "Requested operation is unavailable",
             [("operation", operation), ("resource", resource)],
         )
     }
@@ -97,6 +108,7 @@ impl CommandError {
                 ServiceError::Validation { field, .. } => Self::validation(operation, field),
                 ServiceError::NotFound { resource, .. } => Self::not_found(operation, resource),
                 ServiceError::Conflict { resource, .. } => Self::conflict(operation, resource),
+                ServiceError::Unavailable { resource, .. } => Self::unavailable(operation, resource),
             };
         }
 

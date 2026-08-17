@@ -30,6 +30,7 @@ import {
   type ClawHubTargetOperationState,
 } from '../../shared/clawHubState';
 import { ClawHubController } from './ClawHubController';
+import { useI18n, type Translate } from '../../i18n';
 
 export type {
   ClawHubDetailState,
@@ -42,6 +43,7 @@ export function useClawHubState(
   confirmPort: ConfirmPort,
   active: boolean,
 ): ClawHubState {
+  const { t } = useI18n();
   const controller = useMemo(() => new ClawHubController(service), [service]);
   const [result, setResult] = useState<ClawHubBrowseResult | null>(null);
   const [draftQuery, setDraftQuery] = useState('');
@@ -144,11 +146,11 @@ export function useClawHubState(
         || !activeRef.current) return false;
       applyResult(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (browseTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current) {
-        setBrowseError(String(cause));
+        setBrowseError(t('clawhub.error.browse'));
         setShowingRetainedData(resultRef.current !== null);
       }
       return false;
@@ -158,7 +160,7 @@ export function useClawHubState(
         setLoading(false);
       }
     }
-  }, [applyResult, controller]);
+  }, [applyResult, controller, t]);
 
   const refresh = useCallback(
     (): Promise<boolean> => runBrowse(committedQueryRef.current, sortRef.current),
@@ -205,7 +207,7 @@ export function useClawHubState(
       detailDataRef.current = next;
       setDetail({ data: next, loading: false, error: null, showingRetainedData: false });
       return true;
-    } catch (cause) {
+    } catch {
       if (detailTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current
@@ -214,7 +216,7 @@ export function useClawHubState(
         setDetail({
           data: retained,
           loading: false,
-          error: String(cause),
+          error: t('clawhub.error.detail'),
           showingRetainedData: retained !== null,
         });
       }
@@ -222,7 +224,7 @@ export function useClawHubState(
     } finally {
       if (detailTokenRef.current === token) detailTokenRef.current = null;
     }
-  }, [controller]);
+  }, [controller, t]);
 
   const buildMutationInput = useCallback((intent: ClawHubRetryIntent): ClawHubMutationInput | null => {
     const currentResult = resultRef.current;
@@ -269,7 +271,7 @@ export function useClawHubState(
     try {
       if (initialEntry?.installStatus === 'conflict' && intent.conflictPolicy === 'overwrite') {
         const confirmed = await confirmPort.confirm(
-          `确认用 ClawHub 版本 ${intent.targetVersion} 覆盖同名 Skill“${initialEntry.name}”？`,
+          t('clawhub.confirm.overwrite', { version: intent.targetVersion, name: initialEntry.name }),
         );
         if (!confirmed
           || targetTokensRef.current.get(intent.entryId) !== token
@@ -305,17 +307,17 @@ export function useClawHubState(
           detailDataRef.current = nextDetail;
           setDetail({ data: nextDetail, loading: false, error: null, showingRetainedData: false });
         }
-        setSuccessMessage(mutationMessage(mutation));
+        setSuccessMessage(mutationMessage(mutation, t));
       }
       return true;
-    } catch (cause) {
+    } catch {
       if (targetTokensRef.current.get(intent.entryId) === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current) {
         retryIntentsRef.current.set(intent.entryId, { ...intent });
         updateTargetOperation(
           intent.entryId,
-          createClawHubTargetOperationState(null, intent.action, String(cause), true),
+          createClawHubTargetOperationState(null, intent.action, t('clawhub.error.mutation'), true),
         );
       }
       return false;
@@ -331,7 +333,7 @@ export function useClawHubState(
         });
       }
     }
-  }, [applyResult, buildMutationInput, confirmPort, controller, updateTargetOperation]);
+  }, [applyResult, buildMutationInput, confirmPort, controller, t, updateTargetOperation]);
 
   const mutateSelected = useCallback((): Promise<boolean> => {
     const currentResult = resultRef.current;
@@ -486,14 +488,14 @@ export function useClawHubState(
   );
 }
 
-function mutationMessage(result: ClawHubMutationResult): string {
-  if (result.outcome === 'installed') return `已安装 ${result.entry.name}，默认保持停用。`;
-  if (result.outcome === 'updated') return `已更新 ${result.entry.name} 至 ${result.targetVersion}。`;
+function mutationMessage(result: ClawHubMutationResult, t: Translate): string {
+  if (result.outcome === 'installed') return t('clawhub.feedback.installed', { name: result.entry.name });
+  if (result.outcome === 'updated') return t('clawhub.feedback.updated', { name: result.entry.name, version: result.targetVersion });
   if (result.outcome === 'replaced' && result.conflictResolution === 'backup-recorded') {
-    return `已记录模拟备份结果并替换 ${result.entry.name}；未创建备份文件。`;
+    return t('clawhub.feedback.backupReplaced', { name: result.entry.name });
   }
-  if (result.outcome === 'replaced') return `已确认替换 ${result.entry.name}，默认保持停用。`;
+  if (result.outcome === 'replaced') return t('clawhub.feedback.replaced', { name: result.entry.name });
   return result.conflictResolution === 'protected-blocked'
-    ? '受保护的始终启用 Skill 未被替换。'
-    : '现有 Skill 已保留，未执行替换。';
+    ? t('clawhub.feedback.protectedBlocked')
+    : t('clawhub.feedback.conflictBlocked');
 }

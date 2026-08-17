@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '../../domain/workspace';
 import { tunnelCapabilities, type TunnelWorkspaceSnapshot } from '../../domain/tunnel';
+import { formatI18nDateTime } from '../../i18n';
 import { TunnelDockSurface } from './TunnelDockSurface';
 import type { TunnelState } from './useTunnelState';
 
@@ -69,7 +70,7 @@ describe('TunnelDockSurface', () => {
     expect(input).toHaveAttribute('placeholder', '1-65535');
     fireEvent.change(input, { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: '创建 Local Tunnel' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('through 65535');
+    expect(await screen.findByRole('alert')).toHaveTextContent('1 到 65535 之间的整数');
     expect(createTunnel).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: '8080' } });
@@ -106,7 +107,7 @@ describe('TunnelDockSurface', () => {
     };
     const view = render(<TunnelDockSurface workspace={workspace} state={createState({ snapshot: stopped })} />);
     expect(screen.getAllByText('已停止')).toHaveLength(2);
-    expect(screen.getAllByText('2026-07-18T00:01:00.000Z')).toHaveLength(2);
+    expect(screen.getAllByText(formatI18nDateTime('2026-07-18T00:01:00.000Z', 'zh-CN'))).toHaveLength(2);
     expect(screen.getByLabelText('本地端口')).toBeEnabled();
     expect(screen.queryByRole('button', { name: '停止 Local Tunnel' })).not.toBeInTheDocument();
 

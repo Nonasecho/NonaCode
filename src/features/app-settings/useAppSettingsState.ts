@@ -23,6 +23,7 @@ import type {
 } from '../../shared/appSettingsState';
 import { AppError } from '../../shared/types';
 import { AppSettingsController } from './AppSettingsController';
+import { useI18n, type Translate } from '../../i18n';
 
 interface AppUpdateRetryDescriptor {
   action: AppUpdatePendingAction;
@@ -34,6 +35,7 @@ export function useAppSettingsState(
   updateService: AppUpdateService,
   active: boolean,
 ): AppSettingsState {
+  const { t } = useI18n();
   const controller = useMemo(
     () => new AppSettingsController(settingsService, updateService),
     [settingsService, updateService],
@@ -108,10 +110,10 @@ export function useAppSettingsState(
       }
       commitSettingsSnapshot(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (settingsLoadTokenRef.current === token
         && projectionEpochRef.current === epoch && activeRef.current) {
-        setSettingsError(displayError(cause, '无法读取应用设置'));
+        setSettingsError(t('appSettings.error.settingsLoad'));
         setShowingRetainedSettings(settingsSnapshotRef.current !== null);
       }
       return false;
@@ -121,7 +123,7 @@ export function useAppSettingsState(
         setSettingsLoading(false);
       }
     }
-  }, [commitSettingsSnapshot, controller]);
+  }, [commitSettingsSnapshot, controller, t]);
 
   const refreshUpdate = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current || updateActionTokenRef.current || updateLoadTokenRef.current) return false;
@@ -138,10 +140,10 @@ export function useAppSettingsState(
       }
       commitUpdateSnapshot(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (updateLoadTokenRef.current === token
         && projectionEpochRef.current === epoch && activeRef.current) {
-        setUpdateError(displayError(cause, '无法读取应用更新状态'));
+        setUpdateError(t('appSettings.error.updateLoad'));
         setShowingRetainedUpdate(updateSnapshotRef.current !== null);
       }
       return false;
@@ -151,7 +153,7 @@ export function useAppSettingsState(
         setUpdateLoading(false);
       }
     }
-  }, [commitUpdateSnapshot, controller]);
+  }, [commitUpdateSnapshot, controller, t]);
 
   const mutateSettings = useCallback(async (
     input: AppSettingsMutationInput,
@@ -176,7 +178,7 @@ export function useAppSettingsState(
         return false;
       }
       commitSettingsSnapshot(next);
-      setFeedback(settingsFeedback(input));
+      setFeedback(settingsFeedback(input, t));
       return true;
     } catch (cause) {
       if (settingsMutationTokenRef.current === token
@@ -186,7 +188,7 @@ export function useAppSettingsState(
           : null;
         settingsRetryRef.current = retry;
         setSettingsMutationRetryAvailable(retry !== null);
-        setSettingsMutationError(displayError(cause, '无法保存应用设置'));
+        setSettingsMutationError(t('appSettings.error.settingsSave'));
       }
       return false;
     } finally {
@@ -195,7 +197,7 @@ export function useAppSettingsState(
         setSettingsMutationPending(false);
       }
     }
-  }, [commitSettingsSnapshot, controller]);
+  }, [commitSettingsSnapshot, controller, t]);
 
   const setTheme = useCallback((theme: AppTheme) => {
     const current = settingsSnapshotRef.current;
@@ -258,7 +260,7 @@ export function useAppSettingsState(
         return false;
       }
       commitUpdateSnapshot(next);
-      setFeedback(action === 'check' ? '更新检查已完成' : '更新已下载');
+      setFeedback(action === 'check' ? t('appSettings.feedback.updateChecked') : t('appSettings.feedback.updateDownloaded'));
       return true;
     } catch (cause) {
       if (updateActionTokenRef.current === token
@@ -268,10 +270,9 @@ export function useAppSettingsState(
           : null;
         updateRetryRef.current = retry;
         setUpdateRetryAvailable(retry !== null);
-        setUpdateActionError(displayError(
-          cause,
-          action === 'check' ? '无法检查更新' : '无法下载更新',
-        ));
+        setUpdateActionError(
+          action === 'check' ? t('appSettings.error.updateCheck') : t('appSettings.error.updateDownload'),
+        );
       }
       return false;
     } finally {
@@ -280,7 +281,7 @@ export function useAppSettingsState(
         setUpdatePendingAction(null);
       }
     }
-  }, [commitUpdateSnapshot, controller]);
+  }, [commitUpdateSnapshot, controller, t]);
 
   const checkForUpdates = useCallback(
     () => runUpdateAction('check'),
@@ -387,21 +388,17 @@ export function useAppSettingsState(
   };
 }
 
-function settingsFeedback(input: AppSettingsMutationInput): string {
+function settingsFeedback(input: AppSettingsMutationInput, t: Translate): string {
   switch (input.action) {
     case 'set-theme':
-      return '应用主题已更新';
+      return t('appSettings.feedback.theme');
     case 'set-language':
-      return '界面语言偏好已更新';
+      return t('appSettings.feedback.language');
     case 'set-restore-last-session':
     case 'set-desktop-notifications':
     case 'set-confirm-before-quit':
-      return '通用设置已更新';
+      return t('appSettings.feedback.general');
   }
-}
-
-function displayError(cause: unknown, fallback: string): string {
-  return cause instanceof AppError ? cause.message : fallback;
 }
 
 function isRetryableFailure(cause: unknown): boolean {

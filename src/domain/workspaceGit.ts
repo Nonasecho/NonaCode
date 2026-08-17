@@ -30,6 +30,8 @@ export const tauriGitReviewCapabilities: GitReviewCapabilities = {
 
 export interface GitBranch {
   name: string;
+  /** `local` for a `refs/heads/*` branch, `remote` for a `refs/remotes/*` one. */
+  kind: 'local' | 'remote';
   current: boolean;
   upstream: string | null;
   ahead: number;
@@ -164,14 +166,17 @@ export interface DiscardGitChangeInput {
 }
 
 export interface GitChangePresentation {
-  label: string;
+  /** i18n key of the human label (translate with `t`). */
+  labelKey: string;
   code: string;
   tone: 'emerald' | 'sky' | 'amber' | 'rose' | 'violet' | 'slate';
 }
 
 export interface GitStatePresentation {
-  label: string;
-  description: string;
+  /** i18n key of the human label (translate with `t`). */
+  labelKey: string;
+  /** i18n key of the description (translate with `t`). */
+  descriptionKey: string;
   tone: 'emerald' | 'sky' | 'amber' | 'slate';
 }
 
@@ -179,20 +184,20 @@ export const MAX_GIT_DIFF_RENDER_BYTES = 262_144;
 export const MAX_GIT_DIFF_RENDER_LINES = 10_000;
 
 const GIT_STATUS_PRESENTATIONS: Record<GitChangeStatus, GitChangePresentation> = {
-  added: { label: '新增', code: 'A', tone: 'emerald' },
-  modified: { label: '修改', code: 'M', tone: 'sky' },
-  deleted: { label: '删除', code: 'D', tone: 'rose' },
-  renamed: { label: '重命名', code: 'R', tone: 'violet' },
-  untracked: { label: '未跟踪', code: 'U', tone: 'amber' },
-  conflicted: { label: '冲突', code: 'C', tone: 'rose' },
+  added: { labelKey: 'git.status.added', code: 'A', tone: 'emerald' },
+  modified: { labelKey: 'git.status.modified', code: 'M', tone: 'sky' },
+  deleted: { labelKey: 'git.status.deleted', code: 'D', tone: 'rose' },
+  renamed: { labelKey: 'git.status.renamed', code: 'R', tone: 'violet' },
+  untracked: { labelKey: 'git.status.untracked', code: 'U', tone: 'amber' },
+  conflicted: { labelKey: 'git.status.conflicted', code: 'C', tone: 'rose' },
 };
 
 const GIT_AREA_PRESENTATIONS: Record<GitChangeArea, GitChangePresentation> = {
-  staged: { label: '已暂存', code: 'S', tone: 'emerald' },
-  unstaged: { label: '未暂存', code: 'W', tone: 'sky' },
-  untracked: { label: '未跟踪', code: 'U', tone: 'amber' },
-  conflicted: { label: '冲突', code: 'C', tone: 'rose' },
-  commit: { label: '提交', code: 'H', tone: 'slate' },
+  staged: { labelKey: 'git.area.staged', code: 'S', tone: 'emerald' },
+  unstaged: { labelKey: 'git.area.unstaged', code: 'W', tone: 'sky' },
+  untracked: { labelKey: 'git.area.untracked', code: 'U', tone: 'amber' },
+  conflicted: { labelKey: 'git.area.conflicted', code: 'C', tone: 'rose' },
+  commit: { labelKey: 'git.area.commit', code: 'H', tone: 'slate' },
 };
 
 const GIT_AREA_ORDER: readonly GitChangeArea[] = [
@@ -212,31 +217,31 @@ const GIT_WORKING_TREE_AREAS: readonly GitChangeArea[] = [
 
 const GIT_REPOSITORY_PRESENTATIONS: Record<GitRepositoryState, GitStatePresentation> = {
   ready: {
-    label: '有待审查变更',
-    description: '当前检查分支与已保存工作树之间存在变更。',
+    labelKey: 'git.repoState.readyLabel',
+    descriptionKey: 'git.repoState.readyDescription',
     tone: 'sky',
   },
   clean: {
-    label: '工作树干净',
-    description: '当前检查分支没有已暂存、未暂存、未跟踪或冲突变更。',
+    labelKey: 'git.repoState.cleanLabel',
+    descriptionKey: 'git.repoState.cleanDescription',
     tone: 'emerald',
   },
   'no-repository': {
-    label: '未检测到仓库',
-    description: '此 Mock 工作空间没有可审查的 Git 仓库。',
+    labelKey: 'git.repoState.noRepositoryLabel',
+    descriptionKey: 'git.repoState.noRepositoryDescription',
     tone: 'slate',
   },
 };
 
 const GIT_TARGET_PRESENTATIONS: Record<GitReviewTargetKind, GitStatePresentation> = {
   'working-tree': {
-    label: '工作树变更',
-    description: '比较所选分支的 HEAD、index 与共享的已保存 Mock 文件状态。',
+    labelKey: 'git.target.workingTreeLabel',
+    descriptionKey: 'git.target.workingTreeDescription',
     tone: 'sky',
   },
   commit: {
-    label: '提交变更',
-    description: '只读查看所选提交中的确定性文件差异。',
+    labelKey: 'git.target.commitLabel',
+    descriptionKey: 'git.target.commitDescription',
     tone: 'amber',
   },
 };
@@ -286,6 +291,36 @@ export function discardGitChangeInput(
   changeId: string,
 ): DiscardGitChangeInput {
   return { workspacePath, branchName, changeId };
+}
+
+/** Input for a read-write remote operation (`pull` / `push`). */
+export interface GitRemoteOpInput {
+  workspacePath: string;
+  branchName: string | null;
+}
+
+/** Build a remote-operation input scoped to a workspace + branch. */
+export function gitRemoteOpInput(
+  workspacePath: string,
+  branchName: string | null,
+): GitRemoteOpInput {
+  return { workspacePath, branchName };
+}
+
+/** Result of a remote operation: git's own output plus its exit outcome. */
+export interface GitRemoteOpResult {
+  /**
+   * Whether the git command exited successfully. Failed pulls/pushes (auth,
+   * non-fast-forward, missing upstream, …) are normal outcomes reported here
+   * with git's output, not through the error channel.
+   */
+  success: boolean;
+  message: string;
+}
+
+/** Clone a remote-operation result defensively. */
+export function cloneGitRemoteOpResult(result: GitRemoteOpResult): GitRemoteOpResult {
+  return { success: result.success, message: result.message };
 }
 
 export function gitChangePresentation(status: GitChangeStatus): GitChangePresentation {
@@ -383,6 +418,46 @@ export function cloneGitHistorySnapshot(snapshot: GitHistorySnapshot): GitHistor
     ...snapshot,
     commits: snapshot.commits.map(cloneGitCommit),
   };
+}
+
+/**
+ * Merge a freshly loaded history into the previous one, preserving per-commit
+ * change lists the review projection already enriched. Backend history is
+ * intentionally light (`changes: []`); a reload must not clobber the file
+ * lists the user is looking at. A commit that the fresh snapshot itself
+ * carries changes for keeps the fresh data.
+ */
+export function mergeGitHistorySnapshots(
+  previous: GitHistorySnapshot | null,
+  next: GitHistorySnapshot,
+): GitHistorySnapshot {
+  if (
+    !previous
+    || previous.workspacePath !== next.workspacePath
+    || previous.branchName !== next.branchName
+  ) {
+    return next;
+  }
+  const enriched = new Map(
+    previous.commits
+      .filter((commit) => commit.changes.length > 0)
+      .map((commit) => [commit.hash, commit]),
+  );
+  if (enriched.size === 0) return next;
+  let changed = false;
+  const commits = next.commits.map((commit) => {
+    if (commit.changes.length > 0) return commit;
+    const prior = enriched.get(commit.hash);
+    if (!prior) return commit;
+    changed = true;
+    return {
+      ...commit,
+      additions: prior.additions,
+      deletions: prior.deletions,
+      changes: prior.changes.map(cloneGitChange),
+    };
+  });
+  return changed ? { ...next, commits } : next;
 }
 
 export function cloneGitDiffLine(line: GitDiffLine): GitDiffLine {
@@ -542,9 +617,10 @@ export function gitHistorySnapshotValidationError(
     if (error) return error;
     if (hashes.has(commit.hash)) return 'Git history commit hashes must be unique';
     hashes.add(commit.hash);
-    if (index > 0 && snapshot.commits[index - 1].authoredAt < commit.authoredAt) {
-      return 'Git history must be newest first';
-    }
+    // No cross-commit time ordering check: the backend walks newest-first by
+    // COMMIT time, while `authoredAt` carries the AUTHOR time. Rebases and
+    // cherry-picks legitimately reorder author dates, so enforcing
+    // monotonicity here would reject ordinary repositories wholesale.
   }
   return null;
 }

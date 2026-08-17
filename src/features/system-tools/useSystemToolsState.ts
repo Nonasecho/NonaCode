@@ -21,8 +21,9 @@ import {
   type SystemToolSettingsSnapshot,
 } from '../../domain/systemTools';
 import type { SystemToolsState } from '../../shared/systemToolsState';
-import { isAppErrorInstance, safeErrorMessage } from '../../shared/safeErrorMessage';
+import { isAppErrorInstance } from '../../shared/safeErrorMessage';
 import { SystemToolsController } from './SystemToolsController';
+import { useI18n } from '../../i18n';
 
 export function useSystemToolsState(
   systemToolSettingsService: SystemToolSettingsService,
@@ -30,6 +31,7 @@ export function useSystemToolsState(
   confirmPort: ConfirmPort,
   active: boolean,
 ): SystemToolsState {
+  const { t } = useI18n();
   const controller = useMemo(
     () => new SystemToolsController(systemToolSettingsService, hookService),
     [hookService, systemToolSettingsService],
@@ -112,7 +114,7 @@ export function useSystemToolsState(
     } catch (cause) {
       if (systemToolsLoadTokenRef.current === token
         && projectionEpochRef.current === epoch && activeRef.current) {
-        setSystemToolsError(safeErrorMessage(cause, '无法读取系统工具权限'));
+        setSystemToolsError(t('systemTools.error.permissionsLoad'));
         setShowingRetainedSystemTools(systemToolsSnapshotRef.current !== null);
       }
       return false;
@@ -122,7 +124,7 @@ export function useSystemToolsState(
         setSystemToolsLoading(false);
       }
     }
-  }, [commitSystemToolsSnapshot, controller]);
+  }, [commitSystemToolsSnapshot, controller, t]);
 
   const refreshHooks = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current || hooksMutationTokenRef.current || hooksLoadTokenRef.current) return false;
@@ -142,7 +144,7 @@ export function useSystemToolsState(
     } catch (cause) {
       if (hooksLoadTokenRef.current === token
         && projectionEpochRef.current === epoch && activeRef.current) {
-        setHooksError(safeErrorMessage(cause, '无法读取 Hooks 配置'));
+        setHooksError(t('systemTools.error.hooksLoad'));
         setShowingRetainedHooks(hooksSnapshotRef.current !== null);
       }
       return false;
@@ -152,7 +154,7 @@ export function useSystemToolsState(
         setHooksLoading(false);
       }
     }
-  }, [commitHooksSnapshot, controller]);
+  }, [commitHooksSnapshot, controller, t]);
 
   const runSystemToolsMutation = useCallback(async (
     input: SystemToolSettingsMutationInput,
@@ -175,9 +177,9 @@ export function useSystemToolsState(
       if (requireConfirmation) {
         const persisted = systemToolsSnapshotRef.current?.capabilities.adapter === 'tauri';
         const confirmed = await confirmPortRef.current.confirm(
-          persisted
-            ? '恢复系统工具默认权限？此操作只更新已保存的权限配置，不会执行工具。'
-            : '恢复系统工具默认权限？此操作只更新当前会话中的 Mock 策略，不会执行工具或写入配置。',
+          t(persisted
+            ? 'systemTools.confirm.permissionsReset.persisted'
+            : 'systemTools.confirm.permissionsReset.mock'),
         );
         if (!confirmed || systemToolsMutationTokenRef.current !== token
           || projectionEpochRef.current !== epoch || !activeRef.current
@@ -193,7 +195,9 @@ export function useSystemToolsState(
         return false;
       }
       commitSystemToolsSnapshot(next);
-      setFeedback(input.action === 'reset' ? '系统工具权限已恢复默认值' : '系统工具权限已更新');
+      setFeedback(t(input.action === 'reset'
+        ? 'systemTools.feedback.permissionsReset'
+        : 'systemTools.feedback.permissionsUpdated'));
       return true;
     } catch (cause) {
       if (systemToolsMutationTokenRef.current === token
@@ -203,7 +207,7 @@ export function useSystemToolsState(
           : null;
         systemToolsRetryRef.current = retry;
         setSystemToolsMutationRetryAvailable(retry !== null);
-        setSystemToolsMutationError(safeErrorMessage(cause, '无法保存系统工具权限'));
+        setSystemToolsMutationError(t('systemTools.error.permissionsSave'));
       }
       return false;
     } finally {
@@ -212,7 +216,7 @@ export function useSystemToolsState(
         setSystemToolsMutationPending(false);
       }
     }
-  }, [commitSystemToolsSnapshot, controller]);
+  }, [commitSystemToolsSnapshot, controller, t]);
 
   const runHooksMutation = useCallback(async (
     input: HookSettingsMutationInput,
@@ -235,9 +239,9 @@ export function useSystemToolsState(
       if (requireConfirmation) {
         const persisted = hooksSnapshotRef.current?.capabilities.adapter === 'tauri';
         const confirmed = await confirmPortRef.current.confirm(
-          persisted
-            ? '恢复 Hooks 默认配置？此操作只更新已保存的 Hook 开关，不会注册或运行 Hook。'
-            : '恢复 Hooks 默认配置？此操作只更新当前会话中的 Mock 开关，不会注册或运行 Hook。',
+          t(persisted
+            ? 'systemTools.confirm.hooksReset.persisted'
+            : 'systemTools.confirm.hooksReset.mock'),
         );
         if (!confirmed || hooksMutationTokenRef.current !== token
           || projectionEpochRef.current !== epoch || !activeRef.current
@@ -253,7 +257,9 @@ export function useSystemToolsState(
         return false;
       }
       commitHooksSnapshot(next);
-      setFeedback(input.action === 'reset' ? 'Hooks 已恢复默认值' : 'Hook 开关已更新');
+      setFeedback(t(input.action === 'reset'
+        ? 'systemTools.feedback.hooksReset'
+        : 'systemTools.feedback.hooksUpdated'));
       return true;
     } catch (cause) {
       if (hooksMutationTokenRef.current === token
@@ -261,7 +267,7 @@ export function useSystemToolsState(
         const retry = isRetryableFailure(cause) ? cloneHookMutation(input) : null;
         hooksRetryRef.current = retry;
         setHooksMutationRetryAvailable(retry !== null);
-        setHooksMutationError(safeErrorMessage(cause, '无法保存 Hooks 配置'));
+        setHooksMutationError(t('systemTools.error.hooksSave'));
       }
       return false;
     } finally {
@@ -270,7 +276,7 @@ export function useSystemToolsState(
         setHooksMutationPending(false);
       }
     }
-  }, [commitHooksSnapshot, controller]);
+  }, [commitHooksSnapshot, controller, t]);
 
   const setPermission = useCallback((toolId: SystemToolId, permission: SystemToolPermission) => {
     const current = systemToolsSnapshotRef.current;

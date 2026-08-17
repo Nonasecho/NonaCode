@@ -12,6 +12,7 @@ import {
   type ChatContextCheckpoint,
 } from '../../domain/chatContext';
 import { ChatContextCheckpointMarker } from '../chat-context/ChatContextCheckpointMarker';
+import { useI18n } from '../../i18n';
 
 export interface ChatTranscriptPanelProps {
   controller: ChatTranscriptController;
@@ -42,6 +43,7 @@ export function ChatTranscriptPanel({
   onRetryAssistant,
   onToolDecision,
 }: ChatTranscriptPanelProps) {
+  const { t, locale } = useI18n();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
@@ -82,11 +84,11 @@ export function ChatTranscriptPanel({
           scroll.scrollTop = scroll.scrollHeight;
         }
       });
-    } catch (cause) {
-      setError(String(cause));
+    } catch {
+      setError(t('chat.transcript.loadFailed'));
       setLoading(false);
     }
-  }, [controller, conversationId, workspacePath]);
+  }, [controller, conversationId, t, workspacePath]);
 
   useEffect(() => {
     controller.setActiveScope(workspacePath, conversationId);
@@ -178,29 +180,29 @@ export function ChatTranscriptPanel({
           scroll.scrollTop += scroll.scrollHeight - previousHeight;
         }
       });
-    } catch (cause) {
-      setOlderError(String(cause));
+    } catch {
+      setOlderError(t('chat.transcript.loadEarlierFailed'));
       setLoadingOlder(false);
     }
-  }, [controller, conversationId, loadingOlder, olderCursor, workspacePath]);
+  }, [controller, conversationId, loadingOlder, olderCursor, t, workspacePath]);
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label="对话记录">
+    <section className="flex min-h-0 flex-1 flex-col" aria-label={t('chat.transcript.aria')}>
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-100 px-6">
         <div className="min-w-0">
           <h2 className="truncate text-[13px] font-semibold text-slate-900" title={conversationTitle}>
             {conversationTitle}
           </h2>
           <p className="mt-0.5 text-[10px] text-slate-400">
-            {loading ? '正在读取消息' : `${displayMessages.length} / ${displayTotal} 条消息`}
+            {loading ? t('chat.transcript.loadingCount') : t('chat.transcript.count', { visible: displayMessages.length, total: displayTotal })}
           </p>
         </div>
         <button
           className="icon-button shrink-0"
           onClick={() => void loadLatest()}
           disabled={loading || loadingOlder}
-          aria-label="刷新对话记录"
-          title="刷新"
+          aria-label={t('chat.transcript.refreshAria')}
+          title={t('chat.transcript.refresh')}
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
         </button>
@@ -220,11 +222,11 @@ export function ChatTranscriptPanel({
 
         {!loading && error ? (
           <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center" role="alert">
-            <p className="text-[13px] font-medium text-rose-700">对话记录加载失败</p>
+            <p className="text-[13px] font-medium text-rose-700">{t('chat.transcript.loadFailed')}</p>
             <p className="mt-1 max-w-lg break-words text-[11px] text-slate-500">{error}</p>
             <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-slate-200 px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50" onClick={() => void loadLatest()}>
               <RefreshCw size={13} />
-              重试
+              {t('chat.transcript.retry')}
             </button>
           </div>
         ) : null}
@@ -234,8 +236,8 @@ export function ChatTranscriptPanel({
             <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-slate-100 text-slate-500">
               <MessageSquareText size={18} />
             </span>
-            <p className="mt-3 text-[13px] font-medium text-slate-700">还没有消息</p>
-            <p className="mt-1 text-[11px] text-slate-400">这个会话会从第一条消息开始记录</p>
+            <p className="mt-3 text-[13px] font-medium text-slate-700">{t('chat.transcript.empty')}</p>
+            <p className="mt-1 text-[11px] text-slate-400">{t('chat.transcript.emptyDescription')}</p>
           </div>
         ) : null}
 
@@ -249,10 +251,10 @@ export function ChatTranscriptPanel({
                   disabled={loadingOlder}
                 >
                   {loadingOlder ? <LoaderCircle size={13} className="animate-spin" /> : <ChevronUp size={13} />}
-                  {loadingOlder ? '正在加载' : olderError ? '重试加载更早消息' : '加载更早消息'}
+                  {loadingOlder ? t('chat.transcript.loadingEarlier') : olderError ? t('chat.transcript.retryEarlier') : t('chat.transcript.loadEarlier')}
                 </button>
               ) : (
-                <span className="text-[10px] text-slate-400">已到达对话开头</span>
+                <span className="text-[10px] text-slate-400">{t('chat.transcript.startReached')}</span>
               )}
               {olderError ? <p className="mt-2 max-w-lg break-words text-center text-[10px] text-rose-600" role="alert">{olderError}</p> : null}
             </div>
@@ -276,8 +278,8 @@ export function ChatTranscriptPanel({
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-semibold text-slate-600">{user ? '用户' : 'NonaCode'}</span>
-                        <time className="shrink-0 text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt)}</time>
+                        <span className="text-[11px] font-semibold text-slate-600">{user ? t('chat.role.user') : t('chat.transcript.product')}</span>
+                        <time className="shrink-0 text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt, locale)}</time>
                       </div>
                       <ChatAssistantResponsePanel
                         message={message}
@@ -327,8 +329,9 @@ function mergeTranscriptMessages(older: readonly ChatMessage[], current: readonl
 }
 
 function TranscriptLoading() {
+  const { t } = useI18n();
   return (
-    <div className="mx-auto w-full max-w-[820px] space-y-4" aria-label="正在加载对话记录" aria-busy="true">
+    <div className="mx-auto w-full max-w-[820px] space-y-4" aria-label={t('chat.transcript.loadingAria')} aria-busy="true">
       {[0, 1, 2].map((item) => (
         <div key={item} className="flex h-24 animate-pulse gap-3 border-b border-slate-100 px-3 py-4">
           <span className="h-8 w-8 shrink-0 rounded-[7px] bg-slate-100" />

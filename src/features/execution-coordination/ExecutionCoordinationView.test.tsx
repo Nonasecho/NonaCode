@@ -144,7 +144,7 @@ describe('ExecutionCoordinationView', () => {
     fireEvent.change(outputPaths, { target: { value: '' } });
     fireEvent.submit(form);
     const policyError = await within(form).findByRole('alert');
-    expect(policyError).toHaveTextContent('requires at least one');
+    expect(policyError).toHaveTextContent('至少需要一个允许输出路径');
     expect(policyError).toHaveAttribute('id', 'execution-policy-form-error');
     expect(within(form).getByRole('group', { name: '隔离模式' }))
       .toHaveAttribute('aria-invalid', 'true');
@@ -186,7 +186,7 @@ describe('ExecutionCoordinationView', () => {
 
     fireEvent.submit(form);
     const messageError = await within(form).findByRole('alert');
-    expect(messageError).toHaveTextContent('non-empty');
+    expect(messageError).toHaveTextContent('请输入消息内容');
     expect(messageError).toHaveAttribute('id', 'execution-message-form-error');
     expect(body).toHaveAttribute('aria-invalid', 'true');
     expect(body).toHaveAttribute(
@@ -243,7 +243,7 @@ describe('ExecutionCoordinationView', () => {
 
     fireEvent.submit(createForm);
     const todoError = await within(createForm).findByRole('alert');
-    expect(todoError).toHaveTextContent('non-empty');
+    expect(todoError).toHaveTextContent('请输入 Todo 标题');
     expect(todoError).toHaveAttribute('id', 'execution-todo-form-error');
     expect(title).toHaveAttribute('aria-invalid', 'true');
     expect(title).toHaveAttribute(

@@ -111,36 +111,6 @@ export interface SkillPackageArtifact {
   createdAt: string;
 }
 
-export interface SkillPackageArtifactPresentation {
-  artifactLabel: string;
-  storageLabel: string;
-  detail: string;
-  successLabel: string;
-}
-
-export function skillPackageArtifactPresentation(
-  format: SkillPackageFormat,
-): SkillPackageArtifactPresentation {
-  switch (format) {
-    case 'mock-skill-package':
-      return {
-        artifactLabel: '模拟 artifact',
-        storageLabel: '仅当前会话',
-        detail: '未写入文件，也没有触发下载、网络或包执行。',
-        successLabel: '模拟包 artifact',
-      };
-    case 'local-skill-directory':
-      return {
-        artifactLabel: '本地 artifact',
-        storageLabel: '已持久化',
-        detail: '已在应用自有位置持久化；未公开其位置，也没有触发下载、网络或包执行。',
-        successLabel: '持久化本地包 artifact',
-      };
-    default:
-      return assertNever(format);
-  }
-}
-
 export interface SkillLibraryDeleteInput {
   action: 'delete';
   skillId: string;

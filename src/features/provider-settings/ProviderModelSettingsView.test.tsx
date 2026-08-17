@@ -6,6 +6,7 @@ import type {
   ProviderModelMutationInput,
 } from '../../domain/providerModelSettings';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
+import { I18nProvider } from '../../i18n';
 import { ProviderModelSettingsView, type ProviderModelSettingsViewProps } from './ProviderModelSettingsView';
 
 describe('ProviderModelSettingsView', () => {
@@ -83,7 +84,7 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.change(within(providerForm).getByLabelText('Base URL'), { target: { value: 'not-a-url' } });
     fireEvent.submit(providerForm);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Base URL');
+    expect(await screen.findByRole('alert')).toHaveTextContent('请检查 Provider 字段');
     expect(onMutate).not.toHaveBeenCalled();
   });
 
@@ -162,6 +163,20 @@ describe('ProviderModelSettingsView', () => {
       onRetryMutation,
     })} />);
     expect(screen.queryByRole('button', { name: '重试变更' })).not.toBeInTheDocument();
+  });
+
+  it('renders the settings surface in en-US', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <ProviderModelSettingsView {...props()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'Provider and model settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Providers & models' })).toBeInTheDocument();
+    expect(screen.getByText(/Manage providers, models/)).toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Provider settings form' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import config' })).toBeInTheDocument();
   });
 });
 

@@ -6,6 +6,7 @@ import type {
   GitChangeStatus,
   GitCommit,
   GitHistorySnapshot,
+  GitRemoteOpResult,
   GitRepositoryState,
   ScmWorkspaceSnapshot,
 } from '../../../domain/workspaceGit';
@@ -30,6 +31,7 @@ import {
 const SCM_REPOSITORY_STATES = ['ready', 'clean', 'no-repository'] as const satisfies readonly GitRepositoryState[];
 const SCM_WORKING_TREE_AREAS = ['staged', 'unstaged', 'untracked', 'conflicted'] as const satisfies readonly GitChangeArea[];
 const SCM_CHANGE_STATUSES = ['added', 'modified', 'deleted', 'renamed', 'untracked', 'conflicted'] as const satisfies readonly GitChangeStatus[];
+const SCM_BRANCH_KINDS = ['local', 'remote'] as const satisfies readonly GitBranch['kind'][];
 
 export function mapScmWorkspaceSnapshotIpc(value: unknown): ScmWorkspaceSnapshot {
   return cloneScmWorkspaceSnapshot(mapScmWorkspaceSnapshotRaw(value));
@@ -89,6 +91,7 @@ function mapGitBranch(value: unknown, context: string): GitBranch {
   const dto = expectRecord(value, context);
   return {
     name: expectString(dto, 'name', context),
+    kind: expectEnum(dto, 'kind', SCM_BRANCH_KINDS, context),
     current: expectBoolean(dto, 'current', context),
     upstream: expectNullableString(dto, 'upstream', context),
     ahead: expectNumber(dto, 'ahead', context),
@@ -172,4 +175,14 @@ function expectStringElement(value: unknown, context: string): string {
 
 function invalidDomain(context: string, detail: string): AppError {
   return new AppError('IPC_ERROR', `Invalid ${context} payload`, { context, detail });
+}
+
+/** Map the IPC result of a remote git op (`pull` / `push`). */
+export function mapGitRemoteOpResultIpc(value: unknown): GitRemoteOpResult {
+  const context = 'Git remote op result';
+  const dto = expectRecord(value, context);
+  return {
+    success: expectBoolean(dto, 'success', context),
+    message: expectString(dto, 'message', context),
+  };
 }

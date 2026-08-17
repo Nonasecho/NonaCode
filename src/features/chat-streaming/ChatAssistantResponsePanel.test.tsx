@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatAssistantResponseStatus } from '../../domain/chatStreaming';
 import type { ChatMessage } from '../../domain/chatTranscript';
+import { I18nProvider } from '../../i18n';
 import { ChatAssistantResponsePanel } from './ChatAssistantResponsePanel';
 
 function message(status: ChatAssistantResponseStatus): ChatMessage {
@@ -54,7 +55,7 @@ describe('ChatAssistantResponsePanel', () => {
     expect(screen.getByText('Checked the typed response contract.')).toBeInTheDocument();
     expect(screen.getByLabelText('响应正在生成')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('正在生成');
-    expect(screen.getByLabelText('响应用量')).toHaveTextContent('20 输入 · 8 输出 · 28 tokens · 1.3 s');
+    expect(screen.getByLabelText('响应用量')).toHaveTextContent('20 输入 · 8 输出 · 共 28 Token · 1.3 s');
   });
 
   it('collapses terminal thinking by default and allows explicit expansion', () => {
@@ -86,5 +87,20 @@ describe('ChatAssistantResponsePanel', () => {
     expect(screen.getByRole('button', { name: '重试响应' })).toBeDisabled();
     expect(screen.getByText('正在重试')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('已停止');
+  });
+
+  it('renders usage and streaming status in en-US', () => {
+    const value = message('streaming');
+    render(
+      <I18nProvider initialLocale="en-US">
+        <ChatAssistantResponsePanel message={value} actionPending={false}>
+          <p>{value.content}</p>
+        </ChatAssistantResponsePanel>
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Thinking' })).toBeDisabled();
+    expect(screen.getByLabelText('Response usage')).toHaveTextContent('20 input · 8 output · 28 tokens · 1.3 s');
+    expect(screen.getByRole('status')).toHaveTextContent('Generating');
   });
 });

@@ -70,8 +70,6 @@ export interface RetriableExecutionPolicyOperation {
 
 export interface ExecutionPolicyOption<T extends string> {
   value: T;
-  label: string;
-  description: string;
 }
 
 export const MAX_EXECUTION_POLICY_WORKSPACE_PATH_LENGTH = 4_096;
@@ -81,34 +79,14 @@ export const MAX_ALLOWED_OUTPUT_PATHS = 24;
 export const MAX_ALLOWED_OUTPUT_PATH_LENGTH = 512;
 
 export const EXECUTION_ISOLATION_MODE_OPTIONS: readonly ExecutionPolicyOption<ExecutionIsolationMode>[] = [
-  {
-    value: 'readonly',
-    label: '只读',
-    description: '仅描述只读隔离偏好，不创建工作树。',
-  },
-  {
-    value: 'worktree',
-    label: '工作树',
-    description: '记录未来工作树隔离偏好，本次不会创建工作树。',
-  },
+  { value: 'readonly' },
+  { value: 'worktree' },
 ];
 
 export const EXECUTION_APPLY_POLICY_OPTIONS: readonly ExecutionPolicyOption<ExecutionApplyPolicy>[] = [
-  {
-    value: 'none',
-    label: '不应用',
-    description: '不记录允许输出路径，也不会应用文件。',
-  },
-  {
-    value: 'explicit',
-    label: '显式确认',
-    description: '记录未来需要显式确认的应用偏好。',
-  },
-  {
-    value: 'auto',
-    label: '自动策略',
-    description: '仅记录未来自动策略偏好，不会自动应用任何内容。',
-  },
+  { value: 'none' },
+  { value: 'explicit' },
+  { value: 'auto' },
 ];
 
 const EXECUTION_POLICY_CAPABILITIES: ExecutionPolicyCapabilities = {
@@ -358,14 +336,6 @@ export function executionPolicySnapshotValidationError(value: unknown): string |
   return null;
 }
 
-export function executionIsolationModeLabel(mode: ExecutionIsolationMode): string {
-  return optionLabel(EXECUTION_ISOLATION_MODE_OPTIONS, mode);
-}
-
-export function executionApplyPolicyLabel(policy: ExecutionApplyPolicy): string {
-  return optionLabel(EXECUTION_APPLY_POLICY_OPTIONS, policy);
-}
-
 export function stageExecutionPolicyPreferencesEqual(
   left: StageExecutionPolicyPreference,
   right: StageExecutionPolicyPreference | undefined,
@@ -455,13 +425,6 @@ function isExecutionIsolationMode(value: unknown): value is ExecutionIsolationMo
 
 function isExecutionApplyPolicy(value: unknown): value is ExecutionApplyPolicy {
   return value === 'none' || value === 'explicit' || value === 'auto';
-}
-
-function optionLabel<T extends string>(
-  options: readonly ExecutionPolicyOption<T>[],
-  value: T,
-): string {
-  return options.find((option) => option.value === value)?.label ?? value;
 }
 
 function positiveInteger(value: unknown): value is number {

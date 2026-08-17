@@ -21,6 +21,7 @@ import { TunnelDockSurface } from '../features/tunnel/TunnelDockSurface';
 import type { TunnelState } from '../features/tunnel/useTunnelState';
 import { ToolDockView } from '../features/tool-dock/ToolDockView';
 import { createToolDockBadges } from '../shared/toolDockBadges';
+import { useI18n } from '../i18n';
 
 export function RightSidebar({
   dockCatalog,
@@ -85,6 +86,7 @@ export function RightSidebar({
   onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
   onRetryLifecycleMutation: () => void;
 }) {
+  const { t } = useI18n();
   function renderSurface(surfaceId: ToolDockSurfaceId) {
     switch (surfaceId) {
       case 'pipelines':
@@ -135,7 +137,7 @@ export function RightSidebar({
   if (!dockCatalog || dockSnapshot.catalogRevision === 0) {
     return (
       <aside
-        aria-label="工具 Dock"
+        aria-label={t('dock.aria')}
         data-tool-dock-version="t03"
         className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-200 bg-white"
       >
@@ -192,11 +194,14 @@ function PipelineDockSurface({
   | 'terminalJobsState'
   | 'tunnelState'
 >) {
+  const { t } = useI18n();
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5">
         <p className="min-w-0 truncate text-[12px] text-slate-500" title={activeWorkspace?.path}>
-          {activeWorkspace ? `${activeWorkspace.name} 的进行中任务` : '正在加载工作空间'}
+          {activeWorkspace
+            ? t('pipeline.workspaceTasks', { name: activeWorkspace.name })
+            : t('pipeline.workspaceLoading')}
         </p>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -204,8 +209,8 @@ function PipelineDockSurface({
             className="icon-button"
             onClick={onRefresh}
             disabled={!activeWorkspace || loading}
-            aria-label="刷新任务流水线"
-            title="刷新任务流水线"
+            aria-label={t('pipeline.refreshAria')}
+            title={t('pipeline.refreshAria')}
           >
             <RefreshCw size={18} />
           </button>
@@ -214,8 +219,8 @@ function PipelineDockSurface({
             className="icon-button"
             onClick={onCreatePipeline}
             disabled={creatingPipeline || creationDisabled}
-            aria-label="创建任务流水线"
-            title="创建任务流水线"
+            aria-label={t('pipeline.createAria')}
+            title={t('pipeline.createAria')}
           >
             {creatingPipeline ? <Loader2 className="animate-spin" size={18} /> : <Plus size={20} />}
           </button>

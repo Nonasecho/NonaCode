@@ -40,7 +40,7 @@ describe('useSkillLibraryState', () => {
 
     runtime.injectError('skillLibrary.load', new Error('refresh failed'));
     fireEvent.click(screen.getByTestId('refresh'));
-    expect(await screen.findByTestId('load-error')).toHaveTextContent('refresh failed');
+    expect(await screen.findByTestId('load-error')).toHaveTextContent('Skill 库暂时无法读取');
     expect(screen.getByTestId('retained-load')).toHaveTextContent('true');
     expect(screen.getByTestId('snapshot-count')).toHaveTextContent('7');
     runtime.clearError('skillLibrary.load');
@@ -49,7 +49,7 @@ describe('useSkillLibraryState', () => {
     await screen.findByText('Release Notes');
     runtime.injectError('skillLibrary.enable', new Error('enable failed'));
     fireEvent.click(screen.getByTestId('enable-release-notes'));
-    expect(await screen.findByTestId('target-error')).toHaveTextContent('enable failed');
+    expect(await screen.findByTestId('target-error')).toHaveTextContent('无法更改 Skill 启用状态');
     runtime.clearError('skillLibrary.enable');
     fireEvent.click(screen.getByTestId('retry-release-notes'));
     await waitFor(() => expect(screen.getByTestId('selected-enabled')).toHaveTextContent('true'));
@@ -76,7 +76,7 @@ describe('useSkillLibraryState', () => {
     render(<Harness service={service} directory={directory(privatePath)} active />);
     await screen.findByTestId('snapshot-count');
     fireEvent.click(screen.getByTestId('import'));
-    expect(await screen.findByTestId('import-error')).toHaveTextContent('Skill import did not complete');
+    expect(await screen.findByTestId('import-error')).toHaveTextContent('无法导入 Skill');
     expect(document.body.textContent).not.toContain(privatePath);
     expect(screen.getByTestId('import-retry')).toHaveTextContent('true');
 
@@ -153,7 +153,7 @@ describe('useSkillLibraryState', () => {
 
     runtime.injectError('skillLibrary.preview', new Error('new revision preview failed'));
     fireEvent.click(screen.getByTestId('enable-release-notes'));
-    expect(await screen.findByTestId('preview-error')).toHaveTextContent('new revision preview failed');
+    expect(await screen.findByTestId('preview-error')).toHaveTextContent('Skill 预览暂时无法读取');
     expect(screen.queryByTestId('preview-name')).not.toBeInTheDocument();
   });
 

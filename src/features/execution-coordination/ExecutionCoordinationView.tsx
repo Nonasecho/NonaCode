@@ -41,8 +41,6 @@ import {
   EXECUTION_ISOLATION_MODE_OPTIONS,
   MAX_ALLOWED_OUTPUT_PATH_LENGTH,
   MAX_ALLOWED_OUTPUT_PATHS,
-  executionApplyPolicyLabel,
-  executionIsolationModeLabel,
   restoreExecutionPolicyDefaultsInput,
   updateStageExecutionPolicyInput,
   updateStageExecutionPolicyInputValidationError,
@@ -63,10 +61,10 @@ import {
   removeTodoMutationInput,
   setTodoStatusMutationInput,
   todoMutationInputValidationError,
-  todoStatusLabel,
   todoStatusTone,
   updateTodoMutationInput,
 } from '../../domain/todo';
+import { formatI18nDateTime, useI18n, type Translate } from '../../i18n';
 
 const MAX_ALLOWED_OUTPUT_PATH_TEXT_LENGTH = (
   MAX_ALLOWED_OUTPUT_PATHS * MAX_ALLOWED_OUTPUT_PATH_LENGTH
@@ -104,6 +102,7 @@ export interface ExecutionCoordinationViewProps {
 }
 
 export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<ExecutionCoordinationTab>('policy');
   const busy = props.policyLoading
     || props.policyMutationPending
@@ -117,25 +116,25 @@ export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps)
   return (
     <section
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/60"
-      aria-label="执行与协作设置"
+      aria-label={t('components.coordination.aria')}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[16px] font-semibold text-slate-900">执行与协作</h1>
-            <StatusChip tone="warning">Mock 协作</StatusChip>
-            <StatusChip>仅当前会话</StatusChip>
-            <StatusChip tone="muted">不执行</StatusChip>
+            <h1 className="text-[16px] font-semibold text-slate-900">{t('components.coordination.title')}</h1>
+            <StatusChip tone="warning">{t('components.coordination.mock')}</StatusChip>
+            <StatusChip>{t('components.coordination.sessionOnly')}</StatusChip>
+            <StatusChip tone="muted">{t('components.coordination.disabled')}</StatusChip>
           </div>
-          <p className="mt-1 break-all text-[12px] text-slate-500">工作空间：{props.workspacePath}</p>
-          <p className="mt-1 text-[11px] text-slate-400">策略、消息和 Todo 仅记录模拟状态，不创建工作树、不应用文件，也不运行 Agent。</p>
+          <p className="mt-1 break-all text-[12px] text-slate-500">{t('components.coordination.workspace', { path: props.workspacePath })}</p>
+          <p className="mt-1 text-[11px] text-slate-400">{t('components.coordination.description')}</p>
         </div>
         <button
           type="button"
           className="icon-button"
-          aria-label="刷新执行与协作"
+          aria-label={t('components.coordination.refresh')}
           aria-busy={busy}
-          title="刷新执行与协作"
+          title={t('components.coordination.refresh')}
           onClick={props.onRefreshAll}
           disabled={busy}
         >
@@ -197,6 +196,7 @@ function ExecutionLocalTabs({
   activeTab: ExecutionCoordinationTab;
   onChange: (tab: ExecutionCoordinationTab) => void;
 }) {
+  const { t } = useI18n();
   const tabListRef = useRef<HTMLDivElement>(null);
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, tab: ExecutionCoordinationTab) {
@@ -220,7 +220,7 @@ function ExecutionLocalTabs({
 
   return (
     <div className="flex h-11 shrink-0 items-center border-b border-slate-200 bg-white px-6">
-      <div ref={tabListRef} className="flex items-center gap-1" role="tablist" aria-label="执行与协作视图">
+      <div ref={tabListRef} className="flex items-center gap-1" role="tablist" aria-label={t('components.coordination.views')}>
         {EXECUTION_COORDINATION_TAB_OPTIONS.map((tab) => (
           <button
             key={tab.id}
@@ -240,7 +240,7 @@ function ExecutionLocalTabs({
             {tab.id === 'policy' ? <ShieldCheck size={14} /> : null}
             {tab.id === 'messages' ? <MessagesSquare size={14} /> : null}
             {tab.id === 'todos' ? <ListTodo size={14} /> : null}
-            {tab.label}
+            {coordinationTabLabel(tab.id, t)}
           </button>
         ))}
       </div>
@@ -273,6 +273,7 @@ function PolicyPanel({
   onRestore: (input: RestoreExecutionPolicyDefaultsInput) => Promise<boolean>;
   onRetry: () => void;
 }) {
+  const { t } = useI18n();
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
   const [mode, setMode] = useState<ExecutionIsolationMode>('readonly');
   const [applyPolicy, setApplyPolicy] = useState<ExecutionApplyPolicy>('none');
@@ -315,7 +316,7 @@ function PolicyPanel({
       pathText,
     );
     const validationError = updateStageExecutionPolicyInputValidationError(input);
-    setFormError(validationError);
+    setFormError(validationError ? localizedPolicyValidationError(validationError, t) : null);
     if (!validationError) await onUpdate(input);
   }
 
@@ -357,8 +358,11 @@ function PolicyPanel({
       }}
     >
       <PanelToolbar
-        title="Stage 执行策略"
-        detail={snapshot ? `policy revision ${snapshot.revision} · Stage revision ${snapshot.stageWorkflowRevision}` : null}
+        title={t('components.coordination.policy.title')}
+        detail={snapshot ? t('components.coordination.policy.revision', {
+          policyRevision: snapshot.revision,
+          stageRevision: snapshot.stageWorkflowRevision,
+        }) : null}
       >
         <button
           type="button"
@@ -369,22 +373,24 @@ function PolicyPanel({
           onClick={handleRestore}
           disabled={busy || !snapshot}
         >
-          <RotateCcw size={14} />{confirmRestore ? '确认恢复默认' : '恢复默认'}
+          <RotateCcw size={14} />{t(confirmRestore
+            ? 'components.coordination.policy.confirmRestore'
+            : 'components.coordination.policy.restore')}
         </button>
         {confirmRestore ? (
-          <button type="button" className="icon-button" aria-label="取消恢复默认" title="取消" onClick={() => setConfirmRestore(false)} disabled={busy}><X size={15} /></button>
+          <button type="button" className="icon-button" aria-label={t('components.coordination.policy.cancelRestore')} title={t('components.coordination.common.cancel')} onClick={() => setConfirmRestore(false)} disabled={busy}><X size={15} /></button>
         ) : null}
-        <RefreshButton label="刷新 Stage 执行策略" loading={loading} disabled={busy} onClick={onRefresh} />
+        <RefreshButton label={t('components.coordination.policy.refresh')} loading={loading} disabled={busy} onClick={onRefresh} />
       </PanelToolbar>
-      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
-      {mutationError ? <ErrorBanner message={mutationError} actionLabel={retryAvailable ? '重试恢复' : null} onAction={retryAvailable ? onRetry : undefined} disabled={busy} /> : null}
-      {loading && !snapshot ? <LoadingState label="正在读取执行策略" /> : null}
-      {!loading && !snapshot && !error ? <UnavailableState label="执行策略暂不可用" onRefresh={onRefresh} /> : null}
+      {error ? <ErrorBanner message={error} actionLabel={t('components.coordination.common.retry')} onAction={onRefresh} disabled={loading} /> : null}
+      {mutationError ? <ErrorBanner message={mutationError} actionLabel={retryAvailable ? t('components.coordination.policy.retryRestore') : null} onAction={retryAvailable ? onRetry : undefined} disabled={busy} /> : null}
+      {loading && !snapshot ? <LoadingState label={t('components.coordination.policy.loading')} /> : null}
+      {!loading && !snapshot && !error ? <UnavailableState label={t('components.coordination.policy.unavailable')} onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
-          <aside className="w-[220px] shrink-0 overflow-y-auto rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[260px]" aria-label="Stage 策略列表">
+          <aside className="w-[220px] shrink-0 overflow-y-auto rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[260px]" aria-label={t('components.coordination.policy.listAria')}>
             {snapshot.stages.length === 0 ? (
-              <EmptyInline icon={<CircleOff size={22} />} label="当前工作流没有 Stage。" />
+              <EmptyInline icon={<CircleOff size={22} />} label={t('components.coordination.policy.empty')} />
             ) : snapshot.stages.map((stage) => (
               <button
                 key={stage.stageId}
@@ -400,21 +406,21 @@ function PolicyPanel({
                 <span className="block break-all text-[12px] font-semibold text-slate-800">{stage.stageLabel}</span>
                 <span className="mt-1 block break-all font-mono text-[9px] text-slate-400">{stage.stageId}</span>
                 <span className="mt-2 flex flex-wrap gap-1">
-                  <StatusChip tone={stage.mode === 'worktree' ? 'warning' : 'muted'}>{executionIsolationModeLabel(stage.mode)}</StatusChip>
-                  <StatusChip>{executionApplyPolicyLabel(stage.applyPolicy)}</StatusChip>
-                  {!stage.stageEnabled ? <StatusChip tone="muted">已停用</StatusChip> : null}
+                  <StatusChip tone={stage.mode === 'worktree' ? 'warning' : 'muted'}>{executionIsolationModeLabel(stage.mode, t)}</StatusChip>
+                  <StatusChip>{executionApplyPolicyLabel(stage.applyPolicy, t)}</StatusChip>
+                  {!stage.stageEnabled ? <StatusChip tone="muted">{t('components.coordination.policy.stageDisabled')}</StatusChip> : null}
                 </span>
               </button>
             ))}
           </aside>
           <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
             {selectedStage ? (
-              <form className="mx-auto max-w-[760px] space-y-5 p-6" aria-label="Stage 执行策略表单" onSubmit={handleSubmit}>
+              <form className="mx-auto max-w-[760px] space-y-5 p-6" aria-label={t('components.coordination.policy.formAria')} onSubmit={handleSubmit}>
                 <div className="flex min-w-0 items-start gap-3 border-b border-slate-100 pb-5">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitBranch size={17} /></span>
                   <div className="min-w-0"><h2 className="break-all text-[14px] font-semibold text-slate-900">{selectedStage.stageLabel}</h2><p className="mt-1 break-all font-mono text-[10px] text-slate-400">{selectedStage.stageId}</p></div>
                 </div>
-                <Field label="隔离模式" labelId="execution-policy-mode-label">
+                <Field label={t('components.coordination.policy.isolation')} labelId="execution-policy-mode-label">
                   <div
                     className="grid grid-cols-2 gap-2"
                     role="group"
@@ -431,12 +437,12 @@ function PolicyPanel({
                         onClick={() => selectMode(option.value)}
                         disabled={busy}
                       >
-                        {option.label}
+                        {executionIsolationModeLabel(option.value, t)}
                       </button>
                     ))}
                   </div>
                 </Field>
-                <Field label="应用策略" htmlFor="execution-policy-apply-policy">
+                <Field label={t('components.coordination.policy.apply')} htmlFor="execution-policy-apply-policy">
                   <select
                     id="execution-policy-apply-policy"
                     className="settings-input"
@@ -446,10 +452,10 @@ function PolicyPanel({
                     aria-invalid={formError !== null}
                     aria-describedby={formError ? 'execution-policy-form-error' : undefined}
                   >
-                    {EXECUTION_APPLY_POLICY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    {EXECUTION_APPLY_POLICY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{executionApplyPolicyLabel(option.value, t)}</option>)}
                   </select>
                 </Field>
-                <Field label="允许输出路径（每行一个）" htmlFor="execution-policy-output-paths">
+                <Field label={t('components.coordination.policy.paths')} htmlFor="execution-policy-output-paths">
                   <textarea
                     id="execution-policy-output-paths"
                     className="settings-input min-h-[132px] resize-y font-mono"
@@ -462,14 +468,14 @@ function PolicyPanel({
                   />
                 </Field>
                 <div className="rounded-[7px] border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800" role="status">
-                  `auto` 仅保存未来策略；本次不会匹配路径、应用文件或创建工作树。
+                  {t('components.coordination.policy.autoNote')}
                 </div>
                 {formError ? <p id="execution-policy-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
                 <div className="flex justify-end border-t border-slate-100 pt-5">
-                  <button type="submit" className="settings-primary-button" disabled={busy}><Save size={14} />保存策略</button>
+                  <button type="submit" className="settings-primary-button" disabled={busy}><Save size={14} />{t('components.coordination.policy.save')}</button>
                 </div>
               </form>
-            ) : <EmptyInline icon={<ShieldCheck size={28} />} label="选择一个 Stage 配置策略。" />}
+            ) : <EmptyInline icon={<ShieldCheck size={28} />} label={t('components.coordination.policy.selectStage')} />}
           </div>
         </div>
       ) : null}
@@ -496,6 +502,7 @@ function MessagesPanel({
   onRefresh: () => void;
   onSend: (input: SendMessageInput) => Promise<boolean>;
 }) {
+  const { t, locale } = useI18n();
   const [sourceAgentId, setSourceAgentId] = useState('');
   const [targetAgentId, setTargetAgentId] = useState('');
   const [body, setBody] = useState('');
@@ -523,7 +530,7 @@ function MessagesPanel({
     if (!snapshot) return;
     const input = sendMessageInput(snapshot, sourceAgentId, targetAgentId, body);
     const validationError = sendMessageInputValidationError(input);
-    setFormError(validationError);
+    setFormError(validationError ? localizedMessageValidationError(validationError, t) : null);
     if (!validationError && await onSend(input)) setBody('');
   }
   function changeSource(next: string) {
@@ -536,36 +543,39 @@ function MessagesPanel({
 
   return (
     <div id="execution-panel-messages" role="tabpanel" aria-labelledby="execution-tab-messages" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <PanelToolbar title="模拟 Message Bus" detail={snapshot ? `bus revision ${snapshot.revision} · Agent revision ${snapshot.agentCatalogRevision}` : null}>
-        <RefreshButton label="刷新模拟消息" loading={loading} disabled={busy} onClick={onRefresh} />
+      <PanelToolbar title={t('components.coordination.messages.title')} detail={snapshot ? t('components.coordination.messages.revision', {
+        busRevision: snapshot.revision,
+        agentRevision: snapshot.agentCatalogRevision,
+      }) : null}>
+        <RefreshButton label={t('components.coordination.messages.refresh')} loading={loading} disabled={busy} onClick={onRefresh} />
       </PanelToolbar>
-      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
+      {error ? <ErrorBanner message={error} actionLabel={t('components.coordination.common.retry')} onAction={onRefresh} disabled={loading} /> : null}
       {sendError ? <ErrorBanner message={sendError} actionLabel={null} disabled={busy} /> : null}
-      {loading && !snapshot ? <LoadingState label="正在读取模拟消息" /> : null}
-      {!loading && !snapshot && !error ? <UnavailableState label="模拟消息暂不可用" onRefresh={onRefresh} /> : null}
+      {loading && !snapshot ? <LoadingState label={t('components.coordination.messages.loading')} /> : null}
+      {!loading && !snapshot && !error ? <UnavailableState label={t('components.coordination.messages.unavailable')} onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-h-0 min-w-0 overflow-y-auto border-r border-slate-200 bg-white" aria-label="模拟消息历史">
-            {snapshot.messages.length === 0 ? <EmptyInline icon={<MessagesSquare size={28} />} label="当前工作空间还没有模拟消息。" /> : snapshot.messages.map((message) => (
+          <div className="min-h-0 min-w-0 overflow-y-auto border-r border-slate-200 bg-white" aria-label={t('components.coordination.messages.history')}>
+            {snapshot.messages.length === 0 ? <EmptyInline icon={<MessagesSquare size={28} />} label={t('components.coordination.messages.empty')} /> : snapshot.messages.map((message) => (
               <article key={message.id} className="min-w-0 border-b border-slate-100 px-6 py-4">
                 <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px]">
                   <strong className="break-all text-slate-800">{message.source.displayName}</strong>
                   <span className="text-slate-300">→</span>
                   <strong className="break-all text-slate-800">{message.target.displayName}</strong>
-                  <StatusChip>模拟发送</StatusChip>
+                  <StatusChip>{t('components.coordination.messages.outcome')}</StatusChip>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-5 text-slate-700">{message.body}</p>
                 <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400">
-                  <span className="break-all">{message.id}</span><span className="break-all">{message.sentAt}</span>
+                  <span className="break-all">{message.id}</span><span className="break-all">{formatI18nDateTime(message.sentAt, locale)}</span>
                 </div>
                 <p className="mt-2 break-words text-[10px] text-slate-400">{message.source.role} · {message.target.role}</p>
               </article>
             ))}
           </div>
-          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label="发送模拟 Agent 消息" onSubmit={handleSubmit}>
-            <div className="flex items-center gap-2"><Send size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">发送模拟消息</h2></div>
+          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label={t('components.coordination.messages.formAria')} onSubmit={handleSubmit}>
+            <div className="flex items-center gap-2"><Send size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">{t('components.coordination.messages.send')}</h2></div>
             <div className="mt-5 space-y-4">
-              <Field label="发送 Agent" htmlFor="execution-message-source">
+              <Field label={t('components.coordination.messages.source')} htmlFor="execution-message-source">
                 <select
                   id="execution-message-source"
                   className="settings-input"
@@ -578,7 +588,7 @@ function MessagesPanel({
                   {snapshot.participants.map((participant) => <option key={participant.id} value={participant.id}>{participant.displayName}</option>)}
                 </select>
               </Field>
-              <Field label="接收 Agent" htmlFor="execution-message-target">
+              <Field label={t('components.coordination.messages.target')} htmlFor="execution-message-target">
                 <select
                   id="execution-message-target"
                   className="settings-input"
@@ -591,7 +601,7 @@ function MessagesPanel({
                   {snapshot.participants.filter((participant) => participant.id !== sourceAgentId).map((participant) => <option key={participant.id} value={participant.id}>{participant.displayName}</option>)}
                 </select>
               </Field>
-              <Field label="消息内容" htmlFor="execution-message-body">
+              <Field label={t('components.coordination.messages.body')} htmlFor="execution-message-body">
                 <textarea
                   id="execution-message-body"
                   className="settings-input min-h-[180px] resize-y"
@@ -604,9 +614,9 @@ function MessagesPanel({
                 />
               </Field>
               <div id="execution-message-body-count" className="text-right text-[10px] text-slate-400" aria-live="polite" aria-atomic="true">{body.length} / {MAX_MESSAGE_BUS_BODY_LENGTH}</div>
-              {snapshot.participants.length < 2 ? <p className="text-[11px] leading-5 text-amber-700" role="status">至少需要两个当前启用的 Agent 才能模拟发送。</p> : null}
+              {snapshot.participants.length < 2 ? <p className="text-[11px] leading-5 text-amber-700" role="status">{t('components.coordination.messages.participantsRequired')}</p> : null}
               {formError ? <p id="execution-message-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
-              <button type="submit" className="settings-primary-button w-full" disabled={busy || snapshot.participants.length < 2}><Send size={14} />{sendPending ? '发送中' : '发送模拟消息'}</button>
+              <button type="submit" className="settings-primary-button w-full" disabled={busy || snapshot.participants.length < 2}><Send size={14} />{t(sendPending ? 'components.coordination.messages.sending' : 'components.coordination.messages.send')}</button>
             </div>
           </form>
         </div>
@@ -638,6 +648,7 @@ function TodoPanel({
   onMutate: (input: TodoMutationInput) => Promise<boolean>;
   onRetry: () => void;
 }) {
+  const { t, locale } = useI18n();
   const [filter, setFilter] = useState<'all' | TodoStatus>('all');
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -685,7 +696,7 @@ function TodoPanel({
       ? updateTodoMutationInput(snapshot, editingTodoId, title, description)
       : createTodoMutationInput(snapshot, title, description);
     const validationError = todoMutationInputValidationError(input);
-    setFormError(validationError);
+    setFormError(validationError ? localizedTodoValidationError(validationError, t) : null);
     if (!validationError && await onMutate(input)) beginCreate();
   }
   async function changeStatus(todoId: string, status: TodoStatus) {
@@ -715,42 +726,42 @@ function TodoPanel({
         event.preventDefault();
       }}
     >
-      <PanelToolbar title="模拟执行 Todo" detail={snapshot ? `todo revision ${snapshot.revision} · ${snapshot.items.length} 项` : null}>
-        <button type="button" className="settings-secondary-button" onClick={beginCreate} disabled={busy || !snapshot}><Plus size={14} />新建 Todo</button>
-        <RefreshButton label="刷新模拟 Todo" loading={loading} disabled={busy} onClick={onRefresh} />
+      <PanelToolbar title={t('components.coordination.todos.title')} detail={snapshot ? t('components.coordination.todos.revision', { revision: snapshot.revision, count: snapshot.items.length }) : null}>
+        <button type="button" className="settings-secondary-button" onClick={beginCreate} disabled={busy || !snapshot}><Plus size={14} />{t('components.coordination.todos.new')}</button>
+        <RefreshButton label={t('components.coordination.todos.refresh')} loading={loading} disabled={busy} onClick={onRefresh} />
       </PanelToolbar>
-      {error ? <ErrorBanner message={error} actionLabel="重试" onAction={onRefresh} disabled={loading} /> : null}
-      {mutationError ? <ErrorBanner message={mutationError} actionLabel={retryAvailable ? '重试变更' : null} onAction={retryAvailable ? onRetry : undefined} disabled={busy} /> : null}
-      {loading && !snapshot ? <LoadingState label="正在读取模拟 Todo" /> : null}
-      {!loading && !snapshot && !error ? <UnavailableState label="模拟 Todo 暂不可用" onRefresh={onRefresh} /> : null}
+      {error ? <ErrorBanner message={error} actionLabel={t('components.coordination.common.retry')} onAction={onRefresh} disabled={loading} /> : null}
+      {mutationError ? <ErrorBanner message={mutationError} actionLabel={retryAvailable ? t('components.coordination.todos.retryChange') : null} onAction={retryAvailable ? onRetry : undefined} disabled={busy} /> : null}
+      {loading && !snapshot ? <LoadingState label={t('components.coordination.todos.loading')} /> : null}
+      {!loading && !snapshot && !error ? <UnavailableState label={t('components.coordination.todos.unavailable')} onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
-            <div className="flex shrink-0 flex-wrap gap-1 border-b border-slate-100 px-5 py-3" aria-label="Todo 状态筛选">
+            <div className="flex shrink-0 flex-wrap gap-1 border-b border-slate-100 px-5 py-3" aria-label={t('components.coordination.todos.filterAria')}>
               {(['all', ...TODO_STATUS_OPTIONS.map((option) => option.value)] as const).map((status) => (
-                <button key={status} type="button" className={filterClass(filter === status)} aria-pressed={filter === status} onClick={() => setFilter(status)} disabled={busy}>{status === 'all' ? '全部' : todoStatusLabel(status)}</button>
+                <button key={status} type="button" className={filterClass(filter === status)} aria-pressed={filter === status} onClick={() => setFilter(status)} disabled={busy}>{status === 'all' ? t('components.coordination.todos.all') : todoStatusLabel(status, t)}</button>
               ))}
             </div>
             <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-              {visibleItems.length === 0 ? <EmptyInline icon={<ListTodo size={28} />} label={snapshot.items.length === 0 ? '当前工作空间还没有 Todo。' : '当前筛选没有 Todo。'} /> : visibleItems.map((item) => (
+              {visibleItems.length === 0 ? <EmptyInline icon={<ListTodo size={28} />} label={t(snapshot.items.length === 0 ? 'components.coordination.todos.empty' : 'components.coordination.todos.filteredEmpty')} /> : visibleItems.map((item) => (
                 <article key={item.id} className="min-w-0 border-b border-slate-100 px-5 py-4">
                   <div className="flex min-w-0 items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2"><h3 className="break-words text-[12px] font-semibold text-slate-800">{item.title}</h3><StatusChip tone={todoStatusTone(item.status)}>{todoStatusLabel(item.status)}</StatusChip></div>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2"><h3 className="break-words text-[12px] font-semibold text-slate-800">{item.title}</h3><StatusChip tone={todoStatusTone(item.status)}>{todoStatusLabel(item.status, t)}</StatusChip></div>
                       {item.description ? <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-slate-600">{item.description}</p> : null}
-                      <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400"><span className="break-all">{item.id}</span><span className="break-all">创建 {item.createdAt}</span><span className="break-all">更新 {item.updatedAt}</span></div>
+                      <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400"><span className="break-all">{item.id}</span><span className="break-all">{t('components.coordination.todos.createdAt', { date: formatI18nDateTime(item.createdAt, locale) })}</span><span className="break-all">{t('components.coordination.todos.updatedAt', { date: formatI18nDateTime(item.updatedAt, locale) })}</span></div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" className="icon-button h-8 w-8" aria-label={`编辑 Todo ${item.title}`} title="编辑" onClick={() => beginEdit(item.id)} disabled={busy}><Pencil size={14} /></button>
-                      <button type="button" className={['icon-button h-8 w-8', confirmRemoveId === item.id ? 'bg-rose-50 text-rose-600' : ''].join(' ')} aria-label={`${confirmRemoveId === item.id ? '确认删除' : '删除'} Todo ${item.title}`} title={confirmRemoveId === item.id ? '确认删除' : '删除'} onClick={() => removeTodo(item.id)} disabled={busy}><Trash2 size={14} /></button>
-                      {confirmRemoveId === item.id ? <button type="button" className="icon-button h-8 w-8" aria-label={`取消删除 Todo ${item.title}`} title="取消" onClick={() => setConfirmRemoveId(null)} disabled={busy}><X size={14} /></button> : null}
+                      <button type="button" className="icon-button h-8 w-8" aria-label={t('components.coordination.todos.editAria', { title: item.title })} title={t('components.coordination.todos.edit')} onClick={() => beginEdit(item.id)} disabled={busy}><Pencil size={14} /></button>
+                      <button type="button" className={['icon-button h-8 w-8', confirmRemoveId === item.id ? 'bg-rose-50 text-rose-600' : ''].join(' ')} aria-label={t(confirmRemoveId === item.id ? 'components.coordination.todos.confirmDeleteAria' : 'components.coordination.todos.deleteAria', { title: item.title })} title={t(confirmRemoveId === item.id ? 'components.coordination.todos.confirmDelete' : 'components.coordination.todos.delete')} onClick={() => removeTodo(item.id)} disabled={busy}><Trash2 size={14} /></button>
+                      {confirmRemoveId === item.id ? <button type="button" className="icon-button h-8 w-8" aria-label={t('components.coordination.todos.cancelDeleteAria', { title: item.title })} title={t('components.coordination.common.cancel')} onClick={() => setConfirmRemoveId(null)} disabled={busy}><X size={14} /></button> : null}
                     </div>
                   </div>
                   <div className="mt-3 max-w-[220px]">
-                    <label className="text-[10px] font-semibold text-slate-500">状态
-                      <select className="settings-input mt-1 py-1.5" value={item.status} onChange={(event) => changeStatus(item.id, event.target.value as TodoStatus)} disabled={busy} aria-label={`Todo ${item.title} 状态`}>
-                        <option value={item.status}>{todoStatusLabel(item.status)}</option>
-                        {availableTodoStatusTransitions(item.status).map((status) => <option key={status} value={status}>{todoStatusLabel(status)}</option>)}
+                    <label className="text-[10px] font-semibold text-slate-500">{t('components.coordination.todos.status')}
+                      <select className="settings-input mt-1 py-1.5" value={item.status} onChange={(event) => changeStatus(item.id, event.target.value as TodoStatus)} disabled={busy} aria-label={t('components.coordination.todos.statusAria', { title: item.title })}>
+                        <option value={item.status}>{todoStatusLabel(item.status, t)}</option>
+                        {availableTodoStatusTransitions(item.status).map((status) => <option key={status} value={status}>{todoStatusLabel(status, t)}</option>)}
                       </select>
                     </label>
                   </div>
@@ -758,10 +769,10 @@ function TodoPanel({
               ))}
             </div>
           </div>
-          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label={editingTodoId ? '编辑 Todo 表单' : '新建 Todo 表单'} onSubmit={handleSubmit}>
-            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><ListTodo size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">{editingTodoId ? '编辑 Todo' : '新建 Todo'}</h2></div>{editingTodoId ? <button type="button" className="icon-button h-8 w-8" aria-label="取消编辑 Todo" title="取消" onClick={beginCreate} disabled={busy}><X size={14} /></button> : null}</div>
+          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label={t(editingTodoId ? 'components.coordination.todos.editFormAria' : 'components.coordination.todos.createFormAria')} onSubmit={handleSubmit}>
+            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><ListTodo size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">{t(editingTodoId ? 'components.coordination.todos.edit' : 'components.coordination.todos.new')}</h2></div>{editingTodoId ? <button type="button" className="icon-button h-8 w-8" aria-label={t('components.coordination.todos.cancelEdit')} title={t('components.coordination.common.cancel')} onClick={beginCreate} disabled={busy}><X size={14} /></button> : null}</div>
             <div className="mt-5 space-y-4">
-              <Field label="标题" htmlFor="execution-todo-title">
+              <Field label={t('components.coordination.todos.fieldTitle')} htmlFor="execution-todo-title">
                 <input
                   id="execution-todo-title"
                   className="settings-input"
@@ -773,7 +784,7 @@ function TodoPanel({
                   aria-describedby={`execution-todo-title-count${formError ? ' execution-todo-form-error' : ''}`}
                 />
               </Field>
-              <Field label="描述" htmlFor="execution-todo-description">
+              <Field label={t('components.coordination.todos.description')} htmlFor="execution-todo-description">
                 <textarea
                   id="execution-todo-description"
                   className="settings-input min-h-[180px] resize-y"
@@ -791,7 +802,7 @@ function TodoPanel({
                 <span id="execution-todo-description-count">{description.length} / {MAX_TODO_DESCRIPTION_LENGTH}</span>
               </div>
               {formError ? <p id="execution-todo-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
-              <button type="submit" className="settings-primary-button w-full" disabled={busy}><Save size={14} />{editingTodoId ? '保存 Todo' : '创建 Todo'}</button>
+              <button type="submit" className="settings-primary-button w-full" disabled={busy}><Save size={14} />{t(editingTodoId ? 'components.coordination.todos.save' : 'components.coordination.todos.create')}</button>
             </div>
           </form>
         </div>
@@ -845,7 +856,8 @@ function LoadingState({ label }: { label: string }) {
 }
 
 function UnavailableState({ label, onRefresh }: { label: string; onRefresh: () => void }) {
-  return <div className="flex min-h-0 flex-1 items-center justify-center px-8" role="status"><div className="text-center"><AlertTriangle size={28} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">{label}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>重新加载</button></div></div>;
+  const { t } = useI18n();
+  return <div className="flex min-h-0 flex-1 items-center justify-center px-8" role="status"><div className="text-center"><AlertTriangle size={28} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">{label}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('components.coordination.common.reload')}</button></div></div>;
 }
 
 function EmptyInline({ icon, label }: { icon: ReactNode; label: string }) {
@@ -858,4 +870,44 @@ function segmentClass(active: boolean): string {
 
 function filterClass(active: boolean): string {
   return ['h-7 rounded-[6px] px-2.5 text-[10px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-500 hover:text-slate-800'].join(' ');
+}
+
+function coordinationTabLabel(tab: ExecutionCoordinationTab, t: Translate): string {
+  return t(`components.coordination.tabs.${tab}`);
+}
+
+function executionIsolationModeLabel(mode: ExecutionIsolationMode, t: Translate): string {
+  return t(`components.coordination.policy.isolation.${mode}`);
+}
+
+function executionApplyPolicyLabel(policy: ExecutionApplyPolicy, t: Translate): string {
+  return t(`components.coordination.policy.apply.${policy}`);
+}
+
+function todoStatusLabel(status: TodoStatus, t: Translate): string {
+  return t(`components.coordination.todos.status.${status}`);
+}
+
+function localizedPolicyValidationError(message: string, t: Translate): string {
+  if (message.includes('requires at least one allowed output path')) {
+    return t('components.coordination.policy.validation.pathsRequired');
+  }
+  return t('components.coordination.policy.validation.invalid');
+}
+
+function localizedMessageValidationError(message: string, t: Translate): string {
+  if (message.includes('source and target Agents must be distinct')) {
+    return t('components.coordination.messages.validation.agentsDistinct');
+  }
+  if (message.includes('body must be non-empty')) {
+    return t('components.coordination.messages.validation.bodyRequired');
+  }
+  return t('components.coordination.messages.validation.invalid');
+}
+
+function localizedTodoValidationError(message: string, t: Translate): string {
+  if (message.includes('title must be non-empty')) {
+    return t('components.coordination.todos.validation.titleRequired');
+  }
+  return t('components.coordination.todos.validation.invalid');
 }

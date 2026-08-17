@@ -71,7 +71,6 @@ export type RetriableTodoMutationInput = SetTodoStatusMutationInput | RemoveTodo
 
 export interface TodoStatusOption {
   value: TodoStatus;
-  label: string;
   tone: TodoStatusTone;
 }
 
@@ -84,10 +83,10 @@ export const MAX_TODO_DESCRIPTION_LENGTH = 2_000;
 export const MAX_TODO_ITEMS = 200;
 
 export const TODO_STATUS_OPTIONS: readonly TodoStatusOption[] = [
-  { value: 'pending', label: '待处理', tone: 'default' },
-  { value: 'in-progress', label: '进行中', tone: 'warning' },
-  { value: 'completed', label: '已完成', tone: 'success' },
-  { value: 'cancelled', label: '已取消', tone: 'muted' },
+  { value: 'pending', tone: 'default' },
+  { value: 'in-progress', tone: 'warning' },
+  { value: 'completed', tone: 'success' },
+  { value: 'cancelled', tone: 'muted' },
 ];
 
 const TODO_CAPABILITIES: TodoCapabilities = {
@@ -292,10 +291,6 @@ export function todoStatusTransitionAllowed(current: TodoStatus, next: TodoStatu
 
 export function availableTodoStatusTransitions(status: TodoStatus): TodoStatus[] {
   return [...(TODO_TRANSITIONS[status] ?? [])];
-}
-
-export function todoStatusLabel(status: TodoStatus): string {
-  return TODO_STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status;
 }
 
 export function todoStatusTone(status: TodoStatus): TodoStatusTone {

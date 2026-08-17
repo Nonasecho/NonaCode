@@ -40,6 +40,8 @@ function createScmService(overrides: Partial<ScmService> = {}): ScmService {
     load: vi.fn().mockResolvedValue(repository),
     history: vi.fn().mockResolvedValue(history),
     discardChange: vi.fn().mockResolvedValue(undefined),
+    pullRemote: vi.fn().mockResolvedValue({ success: true, message: 'pulled' }),
+    pushRemote: vi.fn().mockResolvedValue({ success: true, message: 'pushed' }),
     ...overrides,
   };
 }

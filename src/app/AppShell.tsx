@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Code2 } from 'lucide-react';
 import type { AppServices } from './createAppServices';
 import type { HealthStatus } from '../domain/health';
 import {
@@ -81,6 +80,7 @@ import {
   gitDiffInput,
   gitHistoryInput,
   gitReviewScopeInput,
+  mergeGitHistorySnapshots,
   scmScopeInput,
   setGitChangeViewedInput,
   discardGitChangeInput,
@@ -125,6 +125,8 @@ import type {
 } from '../domain/todo';
 import type { SettingsSection } from '../domain/settingsNavigation';
 import { safeErrorMessage } from '../shared/safeErrorMessage';
+import { localizeGitRemoteMessage } from '../shared/gitMessage';
+import { useI18n } from '../i18n';
 import { Sidebar } from '../components/Sidebar';
 import { AppHeader } from '../components/AppHeader';
 import { WorkspaceWelcome } from '../components/WorkspaceWelcome';
@@ -205,6 +207,26 @@ interface WorkspaceDocumentDraft {
   baseRevision: number;
 }
 
+const GIT_REMOTE_OP_TIMEOUT_MS = 30_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function AppShell({
   services,
   chatRuntimeAvailable = true,
@@ -212,6 +234,7 @@ export function AppShell({
   services: AppServices;
   chatRuntimeAvailable?: boolean;
 }) {
+  const { t, setLocale } = useI18n();
   const [activeView, setActiveView] = useState<AppView>('workbench');
   const [activeMcpSection, setActiveMcpSection] = useState<McpWorkspaceSection>('hub');
   const [activeSkillsSection, setActiveSkillsSection] = useState<SkillsWorkspaceSection>('library');
@@ -264,6 +287,12 @@ export function AppShell({
   const [gitReviewLoading, setGitReviewLoading] = useState(false);
   const [gitViewedMutationPending, setGitViewedMutationPending] = useState(false);
   const [gitDiscardPending, setGitDiscardPending] = useState(false);
+  const [gitRemoteOpPending, setGitRemoteOpPending] = useState<'refresh' | 'pull' | 'push' | null>(null);
+  const [gitRemoteNotice, setGitRemoteNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+  const [gitRemoteConfirm, setGitRemoteConfirm] = useState<{
+    message: string;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
   const [gitRepositoryError, setGitRepositoryError] = useState<string | null>(null);
   const [gitHistoryError, setGitHistoryError] = useState<string | null>(null);
   const [gitDiffError, setGitDiffError] = useState<string | null>(null);
@@ -358,6 +387,10 @@ export function AppShell({
   const gitHistoryRequestRef = useRef(0);
   const gitDiffRequestRef = useRef(0);
   const gitReviewRequestRef = useRef(0);
+  const gitReviewRef = useRef<GitReviewState | null>(null);
+  useEffect(() => {
+    if (gitReview) gitReviewRef.current = gitReview;
+  }, [gitReview]);
   const providerSettingsReadTokenRef = useRef<symbol | null>(null);
   const providerSettingsMutationTokenRef = useRef<symbol | null>(null);
   const providerSettingsImportTokenRef = useRef<symbol | null>(null);
@@ -538,9 +571,12 @@ export function AppShell({
       root.style.colorScheme = '';
     }
     root.lang = language ?? 'en';
+    // 应用语言设置驱动 i18n 语言（AppLanguage 与 Locale 同为 'zh-CN' | 'en-US'）。
+    if (language) setLocale(language);
   }, [
     appSettingsState.settingsSnapshot?.effectiveTheme,
     appSettingsState.settingsSnapshot?.language,
+    setLocale,
   ]);
 
   const applyProviderSettingsSnapshot = useCallback((snapshot: ProviderModelSettingsSnapshot) => {
@@ -561,7 +597,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (providerSettingsReadTokenRef.current === token) {
-        setProviderSettingsError(safeErrorMessage(cause, '无法读取 Provider 设置', []));
+        setProviderSettingsError(safeErrorMessage(cause, t('shell.error.providerSettingsLoad'), []));
       }
       return false;
     } finally {
@@ -570,7 +606,7 @@ export function AppShell({
         setProviderSettingsLoading(false);
       }
     }
-  }, [applyProviderSettingsSnapshot, providerModelSettingsController]);
+  }, [applyProviderSettingsSnapshot, providerModelSettingsController, t]);
 
   const mutateProviderSettings = useCallback(async (
     input: ProviderModelMutationInput,
@@ -592,7 +628,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (providerSettingsMutationTokenRef.current === token) {
-        setProviderSettingsMutationError(safeErrorMessage(cause, '无法保存 Provider 设置', []));
+        setProviderSettingsMutationError(safeErrorMessage(cause, t('shell.error.providerSettingsSave'), []));
         setProviderSettingsMutationRetryInput(cloneRetriableProviderModelMutation(input));
       }
       return false;
@@ -602,7 +638,7 @@ export function AppShell({
         setProviderSettingsMutationPending(false);
       }
     }
-  }, [applyProviderSettingsSnapshot, providerModelSettingsController]);
+  }, [applyProviderSettingsSnapshot, providerModelSettingsController, t]);
 
   const retryProviderSettingsMutation = useCallback(() => {
     if (providerSettingsMutationRetryInput) {
@@ -629,7 +665,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (providerSettingsImportTokenRef.current === token) {
-        setProviderSettingsImportError(safeErrorMessage(cause, '无法预览 Provider 导入', []));
+        setProviderSettingsImportError(safeErrorMessage(cause, t('shell.error.providerImportPreview'), []));
       }
       return false;
     } finally {
@@ -638,7 +674,7 @@ export function AppShell({
         setProviderSettingsImportPending(null);
       }
     }
-  }, [providerModelSettingsController, providerSettingsSnapshot]);
+  }, [providerModelSettingsController, providerSettingsSnapshot, t]);
 
   const applyProviderSettingsImport = useCallback(async (previewId: string): Promise<boolean> => {
     if (
@@ -663,7 +699,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (providerSettingsImportTokenRef.current === token) {
-        setProviderSettingsImportError(safeErrorMessage(cause, '无法应用 Provider 导入', []));
+        setProviderSettingsImportError(safeErrorMessage(cause, t('shell.error.providerImportApply'), []));
       }
       return false;
     } finally {
@@ -672,7 +708,7 @@ export function AppShell({
         setProviderSettingsImportPending(null);
       }
     }
-  }, [applyProviderSettingsSnapshot, providerModelSettingsController, providerSettingsSnapshot]);
+  }, [applyProviderSettingsSnapshot, providerModelSettingsController, providerSettingsSnapshot, t]);
 
   const clearProviderSettingsImport = useCallback(() => {
     setProviderSettingsImportPreview(null);
@@ -715,7 +751,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (agentSettingsReadTokenRef.current === token) {
-        setAgentSettingsError(safeErrorMessage(cause, '无法读取 Agent 设置', []));
+        setAgentSettingsError(safeErrorMessage(cause, t('shell.error.agentSettingsLoad'), []));
       }
       return false;
     } finally {
@@ -724,7 +760,7 @@ export function AppShell({
         setAgentSettingsLoading(false);
       }
     }
-  }, [agentSettingsController, applyAgentSettingsSnapshot]);
+  }, [agentSettingsController, applyAgentSettingsSnapshot, t]);
 
   const mutateAgentSettings = useCallback(async (
     input: AgentSettingsMutationInput,
@@ -744,7 +780,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (agentSettingsMutationTokenRef.current === token) {
-        setAgentSettingsMutationError(safeErrorMessage(cause, '无法保存 Agent 设置', []));
+        setAgentSettingsMutationError(safeErrorMessage(cause, t('shell.error.agentSettingsSave'), []));
         setAgentSettingsMutationRetryInput(cloneRetriableAgentSettingsMutation(input));
       }
       return false;
@@ -754,7 +790,7 @@ export function AppShell({
         setAgentSettingsMutationPending(false);
       }
     }
-  }, [agentSettingsController, applyAgentSettingsSnapshot]);
+  }, [agentSettingsController, applyAgentSettingsSnapshot, t]);
 
   const retryAgentSettingsMutation = useCallback(() => {
     if (agentSettingsMutationRetryInput) {
@@ -778,7 +814,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (agentDelegationTokenRef.current === token) {
-        setAgentDelegationError(safeErrorMessage(cause, '无法测试 Agent 委派', []));
+        setAgentDelegationError(safeErrorMessage(cause, t('shell.error.agentDelegationTest'), []));
       }
       return false;
     } finally {
@@ -787,7 +823,7 @@ export function AppShell({
         setAgentDelegationPending(false);
       }
     }
-  }, [agentSettingsController]);
+  }, [agentSettingsController, t]);
 
   const clearAgentDelegation = useCallback(() => {
     setAgentDelegationError(null);
@@ -837,7 +873,7 @@ export function AppShell({
         stageWorkflowReadTokenRef.current === token
         && stageWorkflowWorkspacePathRef.current === workspacePath
       ) {
-        setStageWorkflowError(String(cause));
+        setStageWorkflowError(t('shell.error.stageWorkflowLoad'));
       }
       return false;
     } finally {
@@ -846,7 +882,7 @@ export function AppShell({
         setStageWorkflowLoading(false);
       }
     }
-  }, [applyStageWorkflowSnapshot, stageWorkflowController]);
+  }, [applyStageWorkflowSnapshot, stageWorkflowController, t]);
 
   const mutateStageWorkflow = useCallback(async (
     input: StageWorkflowMutationInput,
@@ -874,7 +910,7 @@ export function AppShell({
         stageWorkflowMutationTokenRef.current === token
         && stageWorkflowWorkspacePathRef.current === input.workspacePath
       ) {
-        setStageWorkflowMutationError(String(cause));
+        setStageWorkflowMutationError(t('shell.error.stageWorkflowSave'));
         setStageWorkflowRetryOperation(stageWorkflowController.retriableMutation(input));
       }
       return false;
@@ -884,7 +920,7 @@ export function AppShell({
         setStageWorkflowMutationPending(false);
       }
     }
-  }, [applyStageWorkflowSnapshot, stageWorkflowController]);
+  }, [applyStageWorkflowSnapshot, stageWorkflowController, t]);
 
   const restoreStageWorkflowDefaults = useCallback(async (
     input: RestoreStageWorkflowDefaultsInput,
@@ -912,7 +948,7 @@ export function AppShell({
         stageWorkflowMutationTokenRef.current === token
         && stageWorkflowWorkspacePathRef.current === input.workspacePath
       ) {
-        setStageWorkflowMutationError(String(cause));
+        setStageWorkflowMutationError(t('shell.error.stageWorkflowSave'));
         setStageWorkflowRetryOperation(stageWorkflowController.retriableRestore(input));
       }
       return false;
@@ -922,7 +958,7 @@ export function AppShell({
         setStageWorkflowMutationPending(false);
       }
     }
-  }, [applyStageWorkflowSnapshot, stageWorkflowController]);
+  }, [applyStageWorkflowSnapshot, stageWorkflowController, t]);
 
   const retryStageWorkflowMutation = useCallback(() => {
     if (stageWorkflowRetryOperation?.operation === 'mutation') {
@@ -972,7 +1008,7 @@ export function AppShell({
         executionPolicyReadTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === workspacePath
       ) {
-        setExecutionPolicyError(String(cause));
+        setExecutionPolicyError(t('components.coordination.error.policyLoad'));
       }
       return false;
     } finally {
@@ -981,7 +1017,7 @@ export function AppShell({
         setExecutionPolicyLoading(false);
       }
     }
-  }, [applyExecutionPolicySnapshot, executionCoordinationController]);
+  }, [applyExecutionPolicySnapshot, executionCoordinationController, t]);
 
   const updateExecutionPolicy = useCallback(async (
     input: UpdateStageExecutionPolicyInput,
@@ -1009,7 +1045,7 @@ export function AppShell({
         executionPolicyMutationTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === input.workspacePath
       ) {
-        setExecutionPolicyMutationError(String(cause));
+        setExecutionPolicyMutationError(t('components.coordination.error.policyMutation'));
       }
       return false;
     } finally {
@@ -1018,7 +1054,7 @@ export function AppShell({
         setExecutionPolicyMutationPending(false);
       }
     }
-  }, [applyExecutionPolicySnapshot, executionCoordinationController]);
+  }, [applyExecutionPolicySnapshot, executionCoordinationController, t]);
 
   const restoreExecutionPolicyDefaults = useCallback(async (
     input: RestoreExecutionPolicyDefaultsInput,
@@ -1046,7 +1082,7 @@ export function AppShell({
         executionPolicyMutationTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === input.workspacePath
       ) {
-        setExecutionPolicyMutationError(String(cause));
+        setExecutionPolicyMutationError(t('components.coordination.error.policyMutation'));
         setExecutionPolicyRetryOperation(
           executionCoordinationController.retriablePolicyRestore(input),
         );
@@ -1058,7 +1094,7 @@ export function AppShell({
         setExecutionPolicyMutationPending(false);
       }
     }
-  }, [applyExecutionPolicySnapshot, executionCoordinationController]);
+  }, [applyExecutionPolicySnapshot, executionCoordinationController, t]);
 
   const retryExecutionPolicy = useCallback(() => {
     if (executionPolicyRetryOperation?.action === 'restore-defaults') {
@@ -1093,7 +1129,7 @@ export function AppShell({
         messageBusReadTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === workspacePath
       ) {
-        setMessageBusError(String(cause));
+        setMessageBusError(t('components.coordination.error.messagesLoad'));
       }
       return false;
     } finally {
@@ -1102,7 +1138,7 @@ export function AppShell({
         setMessageBusLoading(false);
       }
     }
-  }, [applyMessageBusSnapshot, executionCoordinationController]);
+  }, [applyMessageBusSnapshot, executionCoordinationController, t]);
 
   const sendMessageBusMessage = useCallback(async (input: SendMessageInput): Promise<boolean> => {
     if (
@@ -1127,7 +1163,7 @@ export function AppShell({
         messageBusSendTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === input.workspacePath
       ) {
-        setMessageBusSendError(String(cause));
+        setMessageBusSendError(t('components.coordination.error.messagesSend'));
       }
       return false;
     } finally {
@@ -1136,7 +1172,7 @@ export function AppShell({
         setMessageBusSendPending(false);
       }
     }
-  }, [applyMessageBusSnapshot, executionCoordinationController]);
+  }, [applyMessageBusSnapshot, executionCoordinationController, t]);
 
   const applyTodoSnapshot = useCallback((snapshot: TodoSnapshot) => {
     setTodoSnapshot(snapshot);
@@ -1166,7 +1202,7 @@ export function AppShell({
         todoReadTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === workspacePath
       ) {
-        setTodoError(String(cause));
+        setTodoError(t('components.coordination.error.todosLoad'));
       }
       return false;
     } finally {
@@ -1175,7 +1211,7 @@ export function AppShell({
         setTodoLoading(false);
       }
     }
-  }, [applyTodoSnapshot, executionCoordinationController]);
+  }, [applyTodoSnapshot, executionCoordinationController, t]);
 
   const mutateTodo = useCallback(async (input: TodoMutationInput): Promise<boolean> => {
     if (
@@ -1201,7 +1237,7 @@ export function AppShell({
         todoMutationTokenRef.current === token
         && executionCoordinationWorkspacePathRef.current === input.workspacePath
       ) {
-        setTodoMutationError(String(cause));
+        setTodoMutationError(t('components.coordination.error.todosMutation'));
         setTodoRetryInput(executionCoordinationController.retriableTodoMutation(input));
       }
       return false;
@@ -1211,7 +1247,7 @@ export function AppShell({
         setTodoMutationPending(false);
       }
     }
-  }, [applyTodoSnapshot, executionCoordinationController]);
+  }, [applyTodoSnapshot, executionCoordinationController, t]);
 
   const retryTodoMutation = useCallback(() => {
     if (todoRetryInput) void mutateTodo(todoRetryInput);
@@ -1396,6 +1432,7 @@ export function AppShell({
     setGitSelectedChangeId(null);
     setGitDiff(null);
     setGitReview(null);
+    gitReviewRef.current = null;
     setGitRepositoryLoading(false);
     setGitHistoryLoading(false);
     setGitDiffLoading(false);
@@ -1431,12 +1468,12 @@ export function AppShell({
     } catch (cause) {
       if (request === gitDiffRequestRef.current) {
         setGitDiff(null);
-        setGitDiffError(String(cause));
+        setGitDiffError(t('shell.error.gitDiffLoad'));
       }
     } finally {
       if (request === gitDiffRequestRef.current) setGitDiffLoading(false);
     }
-  }, [workspaceGitController]);
+  }, [t, workspaceGitController]);
 
   const applyGitCommitChanges = useCallback((
     workspacePath: string,
@@ -1497,18 +1534,24 @@ export function AppShell({
         target.id,
       ));
       if (result === null || request !== gitReviewRequestRef.current) return;
+      const latestReview = gitReviewRef.current;
+      const sameTarget = latestReview !== null
+        && latestReview.targetKind === result.targetKind
+        && latestReview.targetId === result.targetId;
+      if (sameTarget && result.revision < latestReview.revision) return;
+      gitReviewRef.current = result;
       setGitReview(result);
       setGitReviewError(null);
       applyGitCommitChanges(workspacePath, branchName, target, result);
     } catch (cause) {
       if (request === gitReviewRequestRef.current) {
         setGitReview(null);
-        setGitReviewError(String(cause));
+        setGitReviewError(t('shell.error.gitReviewLoad'));
       }
     } finally {
       if (request === gitReviewRequestRef.current) setGitReviewLoading(false);
     }
-  }, [applyGitCommitChanges, workspaceGitController]);
+  }, [applyGitCommitChanges, t, workspaceGitController]);
 
   const activateGitTarget = useCallback(async (
     workspacePath: string,
@@ -1554,17 +1597,20 @@ export function AppShell({
     try {
       const result = await workspaceGitController.loadHistory(gitHistoryInput(workspacePath, branchName));
       if (result === null || request !== gitHistoryRequestRef.current) return;
-      setGitHistory(result);
+      // Preserve commit file lists the review projection already enriched:
+      // backend history is light (`changes: []`) and a reload must not blank
+      // the file list of the commit the user is inspecting.
+      setGitHistory((current) => mergeGitHistorySnapshots(current, result));
       setGitHistoryError(null);
     } catch (cause) {
       if (request === gitHistoryRequestRef.current) {
         setGitHistory(null);
-        setGitHistoryError(String(cause));
+        setGitHistoryError(t('shell.error.gitHistoryLoad'));
       }
     } finally {
       if (request === gitHistoryRequestRef.current) setGitHistoryLoading(false);
     }
-  }, [workspaceGitController]);
+  }, [t, workspaceGitController]);
 
   const loadGitRepository = useCallback(async (
     workspacePath: string,
@@ -1588,6 +1634,7 @@ export function AppShell({
     setGitSelectedChangeId(null);
     setGitDiff(null);
     setGitReview(null);
+    gitReviewRef.current = null;
     setGitRepositoryLoading(true);
     setGitHistoryLoading(false);
     setGitDiffLoading(false);
@@ -1600,7 +1647,7 @@ export function AppShell({
 
     try {
       const result = await workspaceGitController.loadRepository(scmScopeInput(workspacePath, branchName));
-      if (result === null || request !== gitRepositoryRequestRef.current) return;
+      if (result === null || request !== gitRepositoryRequestRef.current) return false;
       setGitRepository(result);
       setGitRepositoryError(null);
 
@@ -1622,18 +1669,73 @@ export function AppShell({
     } catch (cause) {
       if (request === gitRepositoryRequestRef.current) {
         setGitRepository(null);
-        setGitRepositoryError(String(cause));
+        setGitRepositoryError(t('shell.error.gitRepositoryLoad'));
       }
     } finally {
       if (request === gitRepositoryRequestRef.current) setGitRepositoryLoading(false);
     }
-  }, [activateGitTarget, loadGitHistory, workspaceGitController]);
+  }, [activateGitTarget, loadGitHistory, t, workspaceGitController]);
 
   const refreshGitRepository = useCallback(() => {
     const workspacePath = activeWorkspacePathRef.current;
     if (!workspacePath) return;
     void loadGitRepository(workspacePath, gitInspectedBranchRef.current);
   }, [loadGitRepository]);
+
+  // Silent refresh used by pull / push / refresh: refetch the repository
+  // snapshot and history WITHOUT clearing existing state or flashing a loading
+  // state, so the UI keeps its content and only the branch/list data updates.
+  const silentlyRefreshGit = useCallback(async (workspacePath: string, branchName: string | null): Promise<boolean> => {
+    const request = ++gitRepositoryRequestRef.current;
+    try {
+      const result = await workspaceGitController.loadRepository(scmScopeInput(workspacePath, branchName));
+      if (result === null || request !== gitRepositoryRequestRef.current) return false;
+      setGitRepository(result);
+      setGitRepositoryError(null);
+      if (result.repositoryState === 'no-repository' || result.inspectedBranch === null) return false;
+      const inspected = result.inspectedBranch;
+      gitInspectedBranchRef.current = inspected;
+      workspaceGitController.setInspectionBranch(inspected);
+      const histRequest = ++gitHistoryRequestRef.current;
+      try {
+        const history = await workspaceGitController.loadHistory(gitHistoryInput(workspacePath, inspected));
+        if (history !== null && histRequest === gitHistoryRequestRef.current) {
+          setGitHistory((current) => mergeGitHistorySnapshots(current, history));
+          setGitHistoryError(null);
+        }
+      } catch (error) {
+        if (histRequest === gitHistoryRequestRef.current) setGitHistoryError(t('shell.error.gitHistoryLoad'));
+      }
+      // Re-resolve the review target against the fresh snapshot. A
+      // working-tree target is re-activated with the fresh generation and the
+      // preserved selection: pull/refresh may have changed file contents and
+      // the generation, so the review and diff must reload. A commit target
+      // is immutable; keep it as-is.
+      const target = gitTargetRef.current;
+      if (!target || target.kind === 'working-tree') {
+        await activateGitTarget(
+          workspacePath,
+          inspected,
+          { kind: 'working-tree', id: String(result.generation) },
+          result.changes,
+          target?.kind === 'working-tree' ? gitSelectedChangeIdRef.current : null,
+        );
+      }
+      return true;
+    } catch (error) {
+      if (request === gitRepositoryRequestRef.current) setGitRepositoryError(t('shell.error.gitRepositoryLoad'));
+      return false;
+    }
+  }, [activateGitTarget, t, workspaceGitController]);
+
+  const retryGitReview = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const target = gitTargetRef.current;
+    if (workspacePath && branchName && target) {
+      void loadGitReview(workspacePath, branchName, { ...target });
+    }
+  }, [loadGitReview]);
 
   const retryGitHistory = useCallback(() => {
     const workspacePath = activeWorkspacePathRef.current;
@@ -1737,13 +1839,54 @@ export function AppShell({
       changeId,
       !viewed,
     )).then((result) => {
-      if (result && request === gitReviewRequestRef.current) setGitReview(result);
+      if (result && request === gitReviewRequestRef.current) {
+        gitReviewRef.current = result;
+        setGitReview(result);
+      }
     }).catch((cause) => {
-      if (request === gitReviewRequestRef.current) setGitReviewError(String(cause));
+      if (request === gitReviewRequestRef.current) setGitReviewError(t('shell.error.gitReviewUpdate'));
     }).finally(() => {
       if (request === gitReviewRequestRef.current) setGitViewedMutationPending(false);
     });
-  }, [gitReview, gitViewedMutationPending, workspaceGitController]);
+  }, [gitReview, gitViewedMutationPending, t, workspaceGitController]);
+
+  const autoMarkGitChangeViewed = useCallback((changeId: string) => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    const target = gitTargetRef.current;
+    if (!workspacePath || !branchName || !target) return;
+    if (gitReviewRef.current?.viewedChangeIds.includes(changeId)) return;
+    void workspaceGitController.setViewed(setGitChangeViewedInput(
+      workspacePath,
+      branchName,
+      target.kind,
+      target.id,
+      changeId,
+      true,
+    )).then((result) => {
+      const latestReview = gitReviewRef.current;
+      const sameTarget = latestReview !== null
+        && result !== null
+        && latestReview.targetKind === result.targetKind
+        && latestReview.targetId === result.targetId;
+      if (
+        result
+        && workspacePath === activeWorkspacePathRef.current
+        && branchName === gitInspectedBranchRef.current
+        && target.kind === gitTargetRef.current?.kind
+        && target.id === gitTargetRef.current?.id
+        && (!latestReview || !sameTarget || result.revision >= latestReview.revision)
+      ) {
+        gitReviewRef.current = result;
+        setGitReview(result);
+        setGitReviewError(null);
+      }
+    }).catch((cause) => {
+      if (workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+        setGitReviewError(t('shell.error.gitReviewUpdate'));
+      }
+    });
+  }, [t, workspaceGitController]);
 
   const discardGitChange = useCallback(() => {
     const workspacePath = activeWorkspacePathRef.current;
@@ -1756,13 +1899,97 @@ export function AppShell({
     void workspaceGitController.discardChange(
       discardGitChangeInput(workspacePath, branchName, changeId),
     ).then(() => {
-      if (target === gitTargetRef.current) refreshGitRepository();
+      // Silent refresh keeps the pane stable and re-activates the working
+      // tree against the fresh snapshot (the discarded entry is gone).
+      if (target === gitTargetRef.current) void silentlyRefreshGit(workspacePath, branchName);
     }).catch((cause) => {
-      if (target === gitTargetRef.current) setGitReviewError(String(cause));
+      if (target === gitTargetRef.current) setGitReviewError(t('shell.error.gitDiscard'));
     }).finally(() => {
       if (target === gitTargetRef.current) setGitDiscardPending(false);
     });
-  }, [refreshGitRepository, workspaceGitController]);
+  }, [silentlyRefreshGit, t, workspaceGitController]);
+
+  const requestGitRemoteConfirm = useCallback((message: string): Promise<boolean> => {
+    return new Promise<boolean>((resolve) => {
+      setGitRemoteConfirm({ message, resolve });
+    });
+  }, []);
+
+  // --- Remote operations (pull / push / refresh) ---
+
+  const runGitRemote = useCallback((
+    key: 'pull' | 'push',
+    confirmMessage: string | null,
+  ) => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    if (!workspacePath || !branchName) return;
+    void (async () => {
+      if (confirmMessage) {
+        const ok = await requestGitRemoteConfirm(confirmMessage);
+        if (!ok) return;
+      }
+      setGitRemoteOpPending(key);
+      setGitRemoteNotice(null);
+      try {
+        const result = await withTimeout((async () => {
+          if (key === 'pull') {
+            return workspaceGitController.pullRemote(workspacePath, branchName);
+          }
+          return workspaceGitController.pushRemote(workspacePath, branchName);
+        })(), GIT_REMOTE_OP_TIMEOUT_MS, t('git.notice.timeout'));
+        if (workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+          // Silent refresh: update data without flickering a loading state.
+          await silentlyRefreshGit(workspacePath, branchName);
+          if (result.success) {
+            const text = key === 'pull'
+              ? (localizeGitRemoteMessage(result.message, 'pull', t) || t('git.notice.pullDone'))
+              : (localizeGitRemoteMessage(result.message, 'push', t) || t('git.notice.pushDone'));
+            setGitRemoteNotice({ message: text, tone: 'success' });
+          } else {
+            setGitRemoteNotice({ message: t('shell.error.gitRemote'), tone: 'error' });
+          }
+        }
+      } catch (cause) {
+        if (workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+          const message = cause instanceof Error && cause.message === t('git.notice.timeout')
+            ? cause.message
+            : t('shell.error.gitRemote');
+          setGitRemoteNotice({ message, tone: 'error' });
+        }
+      } finally {
+        if (workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+          setGitRemoteOpPending(null);
+        }
+      }
+    })();
+  }, [requestGitRemoteConfirm, silentlyRefreshGit, t, workspaceGitController]);
+
+  const refreshGitStatus = useCallback(() => {
+    const workspacePath = activeWorkspacePathRef.current;
+    const branchName = gitInspectedBranchRef.current;
+    if (!workspacePath || !branchName) return;
+    setGitRemoteOpPending('refresh');
+    void withTimeout(silentlyRefreshGit(workspacePath, branchName), GIT_REMOTE_OP_TIMEOUT_MS, t('git.notice.refreshTimeout'))
+      .then((ok) => {
+        if (ok && workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+          setGitRemoteNotice({ message: t('git.notice.refreshed'), tone: 'success' });
+        }
+      })
+      .catch((cause) => {
+        if (workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+          const message = cause instanceof Error && cause.message === t('git.notice.refreshTimeout')
+            ? cause.message
+            : t('shell.error.gitRefresh');
+          setGitRemoteNotice({ message, tone: 'error' });
+        }
+      })
+      .finally(() => {
+        if (workspacePath === activeWorkspacePathRef.current && branchName === gitInspectedBranchRef.current) {
+          setGitRemoteOpPending(null);
+        }
+      });
+  }, [silentlyRefreshGit, t]);
 
   const openGitChangeInFiles = useCallback((relativePath: string) => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') return;
@@ -1844,7 +2071,7 @@ export function AppShell({
         }
         return result?.state ?? null;
       } catch (cause) {
-        if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+        if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(t('shell.error.chatContext'));
         return null;
       } finally {
         if (isCurrentChatScope(workspacePath, conversationId)) setChatContextActionPending(false);
@@ -1857,7 +2084,7 @@ export function AppShell({
       }
     });
     return flight;
-  }, [chatContextController, isCurrentChatScope]);
+  }, [chatContextController, isCurrentChatScope, t]);
 
   const ensureChatContextReady = useCallback(async (
     workspacePath: string,
@@ -1877,10 +2104,10 @@ export function AppShell({
       }
       return Boolean(state && chatContextStateIsReady(state));
     } catch (cause) {
-      if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+      if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(t('shell.error.chatContext'));
       return false;
     }
-  }, [followChatContextScope, isCurrentChatScope, loadChatContextScope, runChatContextCompaction]);
+  }, [followChatContextScope, isCurrentChatScope, loadChatContextScope, runChatContextCompaction, t]);
 
   useEffect(() => {
     let current = true;
@@ -1894,10 +2121,10 @@ export function AppShell({
         setError(null);
       })
       .catch((cause) => {
-        if (current) setError(safeErrorMessage(cause, '无法检查本地服务', []));
+        if (current) setError(safeErrorMessage(cause, t('shell.error.healthCheck'), []));
       });
     return () => { current = false; };
-  }, [services.health]);
+  }, [services.health, t]);
 
   useEffect(() => {
     let current = true;
@@ -2007,7 +2234,7 @@ export function AppShell({
       })
       .catch((err) => {
         if (epoch === catalogRequestEpoch.current) {
-          setWorkspaceError(String(err));
+          setWorkspaceError(t('shell.error.workspaceLoad'));
         }
       })
       .finally(() => {
@@ -2015,7 +2242,7 @@ export function AppShell({
           setWorkspaceLoading(false);
         }
       });
-  }, [applyWorkspaceCatalog, services.workspace]);
+  }, [applyWorkspaceCatalog, services.workspace, t]);
 
   useEffect(() => {
     activeWorkspacePathRef.current = activeWorkspace?.path ?? null;
@@ -2059,7 +2286,7 @@ export function AppShell({
       }
     }).catch((cause) => {
       if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
-        setChatStreamingError(String(cause));
+        setChatStreamingError(t('shell.error.chatContext'));
       }
     });
     void chatTurnQueueController.list(scope).then((snapshot) => {
@@ -2068,7 +2295,7 @@ export function AppShell({
       }
     }).catch((cause) => {
       if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
-        setChatStreamingError(String(cause));
+        setChatStreamingError(t('shell.error.chatQueue'));
       }
     });
     void chatToolApprovalController.getScopeState(chatToolScopeInput(workspacePath, conversationId)).then((state) => {
@@ -2100,7 +2327,7 @@ export function AppShell({
           }
         }).catch((cause) => {
           if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
-            setChatStreamingError(String(cause));
+            setChatStreamingError(t('shell.error.chatResponseStart'));
             setResponseActive(false);
           }
         });
@@ -2109,10 +2336,10 @@ export function AppShell({
       }
     }).catch((cause) => {
       if (isCurrentChatScopeRef(activeWorkspacePathRef, activeConversationIdRef, workspacePath, conversationId)) {
-        setChatStreamingError(String(cause));
+        setChatStreamingError(t('shell.error.chatToolState'));
       }
     });
-  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatContextController, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, ensureChatContextReady, followChatContextScope, loadChatContextScope]);
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, chatContextController, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, ensureChatContextReady, followChatContextScope, loadChatContextScope, t]);
 
   const refreshConversations = useCallback(async (workspacePath: string, cursor?: string | null) => {
     const loadingMore = cursor !== undefined && cursor !== null;
@@ -2141,7 +2368,7 @@ export function AppShell({
         setConversationTotal(0);
         setConversationNextCursor(null);
       }
-      setConversationError(String(err));
+      setConversationError(t('shell.error.conversationLoad'));
     } finally {
       if (completedCurrentRequest && activeWorkspacePathRef.current === workspacePath) {
         if (loadingMore) {
@@ -2151,7 +2378,7 @@ export function AppShell({
         }
       }
     }
-  }, [conversationController]);
+  }, [conversationController, t]);
 
   useEffect(() => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') {
@@ -2196,7 +2423,7 @@ export function AppShell({
     } catch (err) {
       completedCurrentRequest = true;
       setPipelineLifecycle(null);
-      setPipelineLifecycleError(String(err));
+      setPipelineLifecycleError(t('shell.error.pipelineLifecycleLoad'));
     } finally {
       if (
         completedCurrentRequest
@@ -2206,7 +2433,7 @@ export function AppShell({
         setPipelineLifecycleLoading(false);
       }
     }
-  }, [pipelineCapabilities.lifecycleMutations, pipelineController]);
+  }, [pipelineCapabilities.lifecycleMutations, pipelineController, t]);
 
   const loadPipelineDetail = useCallback(async (pipelineId: string) => {
     const replacingSelection = selectedPipelineIdRef.current !== pipelineId;
@@ -2230,13 +2457,13 @@ export function AppShell({
     } catch (err) {
       completedCurrentRequest = true;
       setPipelineDetail(null);
-      setPipelineDetailError(String(err));
+      setPipelineDetailError(t('shell.error.pipelineDetailLoad'));
     } finally {
       if (completedCurrentRequest && selectedPipelineIdRef.current === pipelineId) {
         setPipelineDetailLoading(false);
       }
     }
-  }, [clearPipelineLifecycleProjection, pipelineController]);
+  }, [clearPipelineLifecycleProjection, pipelineController, t]);
 
   const selectPipeline = useCallback((pipelineId: string) => {
     // 单击已选中的任务且详情已展开时，再次单击折叠详情。
@@ -2302,7 +2529,7 @@ export function AppShell({
     try {
       if (input.action === 'apply-result') {
         const confirmed = await services.platform.confirm.confirm(
-          '记录 Mock Apply 回执？此操作只更新当前会话中的 Pipeline 状态，不会写入工作空间文件、Git 或真实 worktree。',
+          t('shell.confirm.pipelineApply'),
         );
         if (pipelineLifecycleMutationTokenRef.current !== token || !confirmed) return;
       }
@@ -2316,7 +2543,7 @@ export function AppShell({
         && activeWorkspacePathRef.current === input.workspacePath
         && selectedPipelineIdRef.current === input.pipelineId
       ) {
-        setPipelineLifecycleMutationError(String(err));
+        setPipelineLifecycleMutationError(t('shell.error.pipelineLifecycleMutation'));
         setPipelineLifecycleRetryInput({ ...input });
       }
     } finally {
@@ -2325,7 +2552,7 @@ export function AppShell({
         setPipelineLifecycleMutationPending(null);
       }
     }
-  }, [applyPipelineLifecycleMutationResult, pipelineController, services.platform.confirm]);
+  }, [applyPipelineLifecycleMutationResult, pipelineController, services.platform.confirm, t]);
 
   const mutatePipelineLifecycle = useCallback((
     action: PipelineLifecycleAction,
@@ -2374,14 +2601,14 @@ export function AppShell({
     } catch (err) {
       completedCurrentRequest = true;
       setPipelines([]);
-      setPipelineError(String(err));
+      setPipelineError(t('shell.error.pipelineLoad'));
       clearPipelineSelection();
     } finally {
       if (completedCurrentRequest && activeWorkspacePathRef.current === cwd) {
         setPipelinesLoading(false);
       }
     }
-  }, [clearPipelineSelection, pipelineController]);
+  }, [clearPipelineSelection, pipelineController, t]);
 
   useEffect(() => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') {
@@ -2425,14 +2652,14 @@ export function AppShell({
     } catch (cause) {
       completedCurrentRequest = true;
       if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
-        setFileTreeError(String(cause));
+        setFileTreeError(t('shell.error.fileTreeLoad'));
       }
     } finally {
       if (completedCurrentRequest && fileTreeController.getActiveWorkspacePath() === workspacePath) {
         setFileTreeLoading(false);
       }
     }
-  }, [fileTreeController]);
+  }, [fileTreeController, t]);
 
   useEffect(() => {
     if (activeView !== 'files') return;
@@ -2456,7 +2683,10 @@ export function AppShell({
       return;
     }
     void loadGitRepository(activeWorkspace.path, gitInspectedBranchRef.current);
-  }, [activeView, activeWorkspace, clearGitProjection, loadGitRepository]);
+    // Depend on the workspace identity (path/status), not the catalog object:
+    // unrelated catalog refreshes must not reset the whole Git projection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView, activeWorkspace?.path, activeWorkspace?.status, clearGitProjection, loadGitRepository]);
 
   const loadWorkspaceDocument = useCallback(async (
     workspacePath: string,
@@ -2490,7 +2720,7 @@ export function AppShell({
     } catch (cause) {
       completedCurrentRequest = true;
       if (workspaceDocumentController.isActiveSelection(workspacePath, nodeId, path)) {
-        setWorkspaceDocumentLoadError(String(cause));
+        setWorkspaceDocumentLoadError(t('shell.error.documentLoad'));
       }
     } finally {
       if (
@@ -2500,7 +2730,7 @@ export function AppShell({
         setWorkspaceDocumentLoading(false);
       }
     }
-  }, [workspaceDocumentController]);
+  }, [t, workspaceDocumentController]);
 
   useEffect(() => {
     if (activeView !== 'files') return;
@@ -2613,7 +2843,7 @@ export function AppShell({
         workspaceDocument.nodeId,
         workspaceDocument.path,
       )) {
-        setWorkspaceDocumentSaveError(String(cause));
+        setWorkspaceDocumentSaveError(t('shell.error.documentSave'));
       }
     } finally {
       if (workspaceDocumentSaveTokenRef.current === token) {
@@ -2624,6 +2854,7 @@ export function AppShell({
   }, [
     selectedDocumentDraft,
     selectedDocumentDraftKey,
+    t,
     workspaceDocument,
     workspaceDocumentController,
   ]);
@@ -2661,7 +2892,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
-        setFileTreeError(String(cause));
+        setFileTreeError(t('shell.error.fileTreeMutation'));
       }
       return false;
     } finally {
@@ -2670,7 +2901,7 @@ export function AppShell({
         setFileTreeMutation(null);
       }
     }
-  }, [applyFileTreeMutationResult, fileTreeController]);
+  }, [applyFileTreeMutationResult, fileTreeController, t]);
 
   const createFileTreeNode = useCallback((
     parentPath: string,
@@ -2714,7 +2945,7 @@ export function AppShell({
     setFileTreeError(null);
     try {
       const confirmed = await services.platform.confirm.confirm(
-        `递归删除“${node.name}”？\n\n此 Mock 操作会移除该节点及其全部子节点。`,
+        t('shell.confirm.deleteNode', { name: node.name }),
       );
       if (!confirmed) return false;
       const result = await fileTreeController.delete(deleteFileTreeNodeInput(workspacePath, node.path));
@@ -2723,7 +2954,7 @@ export function AppShell({
       return true;
     } catch (cause) {
       if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
-        setFileTreeError(String(cause));
+        setFileTreeError(t('shell.error.fileTreeMutation'));
       }
       return false;
     } finally {
@@ -2732,7 +2963,7 @@ export function AppShell({
         setFileTreeMutation(null);
       }
     }
-  }, [applyFileTreeMutationResult, fileTreeController, services.platform.confirm]);
+  }, [applyFileTreeMutationResult, fileTreeController, services.platform.confirm, t]);
 
   const addWorkspace = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -2744,7 +2975,7 @@ export function AppShell({
     setWorkspaceMutation('__add__');
     setWorkspaceError(null);
     try {
-      const selectedPath = await services.platform.directory.pickDirectory('添加工作空间');
+      const selectedPath = await services.platform.directory.pickDirectory(t('shell.workspace.addTitle'));
       if (!selectedPath) {
         return;
       }
@@ -2752,7 +2983,7 @@ export function AppShell({
       applyWorkspaceCatalog(catalog, epoch);
     } catch (err) {
       if (epoch === catalogRequestEpoch.current) {
-        setWorkspaceError(String(err));
+        setWorkspaceError(t('shell.error.workspaceAdd'));
       }
     } finally {
       workspaceOperationRef.current = false;
@@ -2760,7 +2991,7 @@ export function AppShell({
         setWorkspaceMutation(null);
       }
     }
-  }, [applyWorkspaceCatalog, services.platform.directory, services.workspace, workspaceLoading]);
+  }, [applyWorkspaceCatalog, services.platform.directory, services.workspace, workspaceLoading, t]);
 
   const refreshWorkspaces = useCallback(async () => {
     if (workspaceOperationRef.current || pipelineCreationRef.current || workspaceLoading) {
@@ -2776,7 +3007,7 @@ export function AppShell({
       applyWorkspaceCatalog(catalog, epoch);
     } catch (err) {
       if (epoch === catalogRequestEpoch.current) {
-        setWorkspaceError(String(err));
+        setWorkspaceError(t('shell.error.workspaceRefresh'));
       }
     } finally {
       workspaceOperationRef.current = false;
@@ -2784,7 +3015,7 @@ export function AppShell({
         setWorkspaceMutation(null);
       }
     }
-  }, [applyWorkspaceCatalog, services.workspace, workspaceLoading]);
+  }, [applyWorkspaceCatalog, services.workspace, t, workspaceLoading]);
 
   const selectWorkspace = useCallback(
     async (workspace: Workspace) => {
@@ -2807,7 +3038,7 @@ export function AppShell({
         applyWorkspaceCatalog(catalog, epoch);
       } catch (err) {
         if (epoch === catalogRequestEpoch.current) {
-          setWorkspaceError(String(err));
+          setWorkspaceError(t('shell.error.workspaceSelect'));
         }
       } finally {
         workspaceOperationRef.current = false;
@@ -2816,7 +3047,7 @@ export function AppShell({
         }
       }
     },
-    [applyWorkspaceCatalog, services.workspace, workspaceCatalog?.activePath, workspaceLoading],
+    [applyWorkspaceCatalog, services.workspace, t, workspaceCatalog?.activePath, workspaceLoading],
   );
 
   const removeWorkspace = useCallback(
@@ -2830,7 +3061,7 @@ export function AppShell({
         return;
       }
       const confirmed = await services.platform.confirm.confirm(
-        `从列表移除"${workspace.name}"？\n\n不会删除磁盘目录、历史对话或任务记录。`,
+        t('shell.confirm.removeWorkspace', { name: workspace.name }),
       );
       if (!confirmed) {
         return;
@@ -2845,7 +3076,7 @@ export function AppShell({
         applyWorkspaceCatalog(catalog, epoch);
       } catch (err) {
         if (epoch === catalogRequestEpoch.current) {
-          setWorkspaceError(String(err));
+          setWorkspaceError(t('shell.error.workspaceRemove'));
         }
       } finally {
         workspaceOperationRef.current = false;
@@ -2854,7 +3085,7 @@ export function AppShell({
         }
       }
     },
-    [applyWorkspaceCatalog, services.platform.confirm, services.workspace, workspaceLoading],
+    [applyWorkspaceCatalog, services.platform.confirm, services.workspace, t, workspaceLoading],
   );
 
   const runConversationMutation = useCallback(
@@ -2877,7 +3108,7 @@ export function AppShell({
         }
       } catch (err) {
         if (activeWorkspacePathRef.current === workspacePath) {
-          setConversationError(String(err));
+          setConversationError(t('shell.error.conversationMutation'));
         }
       } finally {
         if (activeWorkspacePathRef.current === workspacePath) {
@@ -2885,7 +3116,7 @@ export function AppShell({
         }
       }
     },
-    [activeWorkspace?.path, conversationController, conversationMutation],
+    [activeWorkspace?.path, conversationController, conversationMutation, t],
   );
 
   const createConversation = useCallback(() => {
@@ -2953,7 +3184,7 @@ export function AppShell({
   }, [conversationController, refreshConversations, runConversationMutation]);
 
   const deleteConversation = useCallback(async (conversation: ConversationSummary) => {
-    const confirmed = await services.platform.confirm.confirm(`删除会话“${conversation.title}”？`);
+    const confirmed = await services.platform.confirm.confirm(t('shell.confirm.deleteConversation', { title: conversation.title }));
     if (!confirmed) {
       return;
     }
@@ -2966,7 +3197,7 @@ export function AppShell({
         await refreshConversations(workspacePath);
       },
     );
-  }, [conversationController, refreshConversations, runConversationMutation, services.platform.confirm]);
+  }, [conversationController, refreshConversations, runConversationMutation, services.platform.confirm, t]);
 
   const loadMoreConversations = useCallback(() => {
     const workspacePath = activeWorkspace?.path;
@@ -3012,7 +3243,7 @@ export function AppShell({
           await refreshPipelines(workspacePath);
         }
       } catch (err) {
-        const failure = String(err);
+        const failure = t('shell.error.pipelineCreate');
         const epoch = ++catalogRequestEpoch.current;
         try {
           const catalog = await services.workspace.refresh();
@@ -3022,7 +3253,7 @@ export function AppShell({
           }
         } catch (catalogErr) {
           if (epoch === catalogRequestEpoch.current) {
-            setWorkspaceError(String(catalogErr));
+            setWorkspaceError(t('shell.error.workspaceRefresh'));
             if (activeWorkspacePathRef.current === workspacePath) {
               setPipelineError(failure);
             }
@@ -3040,6 +3271,7 @@ export function AppShell({
       pipelineController,
       refreshPipelines,
       services.workspace,
+      t,
       toolDock.dispatch,
     ],
   );
@@ -3083,6 +3315,7 @@ export function AppShell({
               void loadChatContextScope(workspacePath, conversationId);
               if (update.streaming) applyStreamingUpdate(workspacePath, conversationId, update.streaming);
             },
+            t('chat.queue.sendFailed'),
           );
           if (!result || !isCurrentChatScope(workspacePath, conversationId)) return;
           setQueueSnapshot(result.queue);
@@ -3105,7 +3338,7 @@ export function AppShell({
         }
       } catch (cause) {
         if (isCurrentChatScope(workspacePath, conversationId)) {
-          setChatStreamingError(String(cause));
+          setChatStreamingError(t('shell.error.chatQueue'));
           setResponseActive(false);
         }
       } finally {
@@ -3117,7 +3350,7 @@ export function AppShell({
         }
       }
     })();
-  }, [applyStreamingUpdate, chatTurnQueueController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope]);
+  }, [applyStreamingUpdate, chatTurnQueueController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope, t]);
 
   const startAssistantResponse = useCallback((result: SendChatMessageResult) => {
     if (!isCurrentChatScope(result.workspacePath, result.conversationId)) {
@@ -3153,7 +3386,7 @@ export function AppShell({
         }
       } catch (cause) {
         if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
-          setChatStreamingError(String(cause));
+          setChatStreamingError(t('shell.error.chatResponseStart'));
         }
       } finally {
         if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
@@ -3163,7 +3396,7 @@ export function AppShell({
         }
       }
     })();
-  }, [applyStreamingUpdate, chatStreamingController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope]);
+  }, [applyStreamingUpdate, chatStreamingController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope, t]);
 
   const stopAssistantResponse = useCallback(() => {
     const message = liveAssistantMessage;
@@ -3201,7 +3434,7 @@ export function AppShell({
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) setResponseActive(false);
       } catch (cause) {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
-          setChatStreamingError(String(cause));
+          setChatStreamingError(t('shell.error.chatResponseStop'));
         }
       } finally {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
@@ -3210,7 +3443,7 @@ export function AppShell({
         }
       }
     })();
-  }, [chatStreamingController, chatTurnQueueController, isCurrentChatScope, liveAssistantMessage, loadChatContextScope, responseStopping]);
+  }, [chatStreamingController, chatTurnQueueController, isCurrentChatScope, liveAssistantMessage, loadChatContextScope, responseStopping, t]);
 
   const retryAssistantResponse = useCallback((message: ChatMessage) => {
     const assistant = message.assistant;
@@ -3248,7 +3481,7 @@ export function AppShell({
         }
       } catch (cause) {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
-          setChatStreamingError(String(cause));
+          setChatStreamingError(t('shell.error.chatResponseRetry'));
         }
       } finally {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
@@ -3258,7 +3491,7 @@ export function AppShell({
         }
       }
     })();
-  }, [applyStreamingUpdate, assistantActionMessageId, chatStreamingController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope, responseActive]);
+  }, [applyStreamingUpdate, assistantActionMessageId, chatStreamingController, ensureChatContextReady, isCurrentChatScope, loadChatContextScope, responseActive, t]);
 
   const decideToolCall = useCallback((
     message: ChatMessage,
@@ -3290,12 +3523,12 @@ export function AppShell({
       }
     }).catch((cause) => {
       if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
-        setChatStreamingError(String(cause));
+        setChatStreamingError(t('shell.error.chatToolDecision'));
       }
     }).finally(() => {
       if (isCurrentChatScope(input.workspacePath, input.conversationId)) setToolActionCallId(null);
     });
-  }, [chatToolApprovalController, isCurrentChatScope, toolActionCallId]);
+  }, [chatToolApprovalController, isCurrentChatScope, t, toolActionCallId]);
 
   const handleQueued = useCallback((result: ChatTurnQueueEnqueueResult) => {
     if (!isCurrentChatScope(result.workspacePath, result.conversationId)) return;
@@ -3320,11 +3553,11 @@ export function AppShell({
         void loadChatContextScope(workspacePath, conversationId);
       }
     }).catch((cause) => {
-      if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+      if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(t('shell.error.chatQueueRemove'));
     }).finally(() => {
       if (isCurrentChatScope(workspacePath, conversationId)) setQueueActionItemId(null);
     });
-  }, [chatTurnQueueController, isCurrentChatScope, loadChatContextScope, queueActionItemId]);
+  }, [chatTurnQueueController, isCurrentChatScope, loadChatContextScope, queueActionItemId, t]);
 
   const resumeQueue = useCallback(() => {
     const workspacePath = activeWorkspacePathRef.current;
@@ -3339,12 +3572,12 @@ export function AppShell({
         await ensureChatContextReady(workspacePath, conversationId, true);
         if (isCurrentChatScope(workspacePath, conversationId)) setQueueSnapshot(snapshot);
       } catch (cause) {
-        if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(String(cause));
+        if (isCurrentChatScope(workspacePath, conversationId)) setChatStreamingError(t('shell.error.chatQueueResume'));
       } finally {
         if (isCurrentChatScope(workspacePath, conversationId)) setQueueResumePending(false);
       }
     })();
-  }, [chatTurnQueueController, ensureChatContextReady, isCurrentChatScope, queueResumePending]);
+  }, [chatTurnQueueController, ensureChatContextReady, isCurrentChatScope, queueResumePending, t]);
 
   const compactChatContext = useCallback(() => {
     const workspacePath = activeWorkspacePathRef.current;
@@ -3383,13 +3616,13 @@ export function AppShell({
 
   const statusText = useMemo(() => {
     if (error) {
-      return '本地服务异常';
+      return t('shell.health.error');
     }
     if (!health) {
-      return '正在连接本地服务';
+      return t('shell.health.connecting');
     }
     return `Record v${health.chatHistoryUserVersion} · Config v${health.configUserVersion} · Memory v${health.memoryIndexUserVersion}`;
-  }, [error, health]);
+  }, [error, health, t]);
 
   const navigateToView = useCallback((view: AppView) => {
     if (activeView === 'settings' && view !== 'settings') {
@@ -3515,7 +3748,7 @@ export function AppShell({
           conversationMutation={conversationMutation}
           conversationError={conversationError}
           conversationHasMore={conversationNextCursor !== null}
-          conversationStatusMessage={conversationMutation ? '正在更新会话' : conversationError ?? ''}
+          conversationStatusMessage={conversationMutation ? t('shell.conversation.updating') : conversationError ?? ''}
           onConversationCreate={createConversation}
           onConversationRefresh={() => activeWorkspace && void refreshConversations(activeWorkspace.path)}
           onConversationLoadMore={loadMoreConversations}
@@ -3543,7 +3776,7 @@ export function AppShell({
               <button
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] hover:bg-rose-100"
                 onClick={onDismissNotification}
-                aria-label="关闭通知"
+                aria-label={t('shell.notice.closeAria')}
               >
                 ✕
               </button>
@@ -3735,7 +3968,7 @@ export function AppShell({
                   className="flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
                   <StageWorkflowView
-                    workspacePath={activeWorkspace?.path ?? '未选择工作空间'}
+                    workspacePath={activeWorkspace?.path ?? t('shell.workspace.none')}
                     snapshot={stageWorkflowSnapshot}
                     loading={stageWorkflowLoading}
                     error={stageWorkflowError}
@@ -3756,7 +3989,7 @@ export function AppShell({
                   className="flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
                   <ExecutionCoordinationView
-                    workspacePath={activeWorkspace?.path ?? '未选择工作空间'}
+                    workspacePath={activeWorkspace?.path ?? t('shell.workspace.none')}
                     policySnapshot={executionPolicySnapshot}
                     policyLoading={executionPolicyLoading}
                     policyError={executionPolicyError}
@@ -3866,15 +4099,22 @@ export function AppShell({
               historyError={gitHistoryError}
               diffError={gitDiffError}
               reviewError={gitReviewError}
-              onRefresh={refreshGitRepository}
+              onRefresh={refreshGitStatus}
+              onPullRemote={() => runGitRemote('pull', t('git.confirm.pullMessage'))}
+              onPushRemote={() => runGitRemote('push', t('git.confirm.pushMessage'))}
+              remoteOpPending={gitRemoteOpPending}
+              remoteNotice={gitRemoteNotice}
+              onDismissRemoteNotice={() => setGitRemoteNotice(null)}
               onRetryRepository={refreshGitRepository}
               onRetryHistory={retryGitHistory}
               onRetryDiff={retryGitDiff}
+              onRetryReview={retryGitReview}
               onSelectBranch={selectGitBranch}
               onSelectWorkingTree={selectGitWorkingTree}
               onSelectCommit={selectGitCommit}
               onSelectChange={selectGitChange}
               onToggleViewed={toggleGitViewed}
+              onAutoMarkViewed={autoMarkGitChangeViewed}
               onDiscardChange={discardGitChange}
               discardPending={gitDiscardPending}
               onShowInFiles={openGitChangeInFiles}
@@ -3919,6 +4159,58 @@ export function AppShell({
           />
         ) : null}
       </div>
+
+      {gitRemoteConfirm ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('git.confirm.dialogAria')}
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+              <h2 className="text-[15px] font-semibold text-slate-900">{t('git.confirm.title')}</h2>
+              <button
+                type="button"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                onClick={() => {
+                  gitRemoteConfirm.resolve(false);
+                  setGitRemoteConfirm(null);
+                }}
+                aria-label={t('git.confirm.cancelAria')}
+                title={t('git.confirm.cancel')}
+              >
+                ×
+              </button>
+            </div>
+            <div className="px-5 py-4 text-[12px] leading-5 text-slate-600">
+              {gitRemoteConfirm.message}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
+              <button
+                type="button"
+                className="settings-secondary-button"
+                onClick={() => {
+                  gitRemoteConfirm.resolve(false);
+                  setGitRemoteConfirm(null);
+                }}
+              >
+                {t('git.confirm.cancel')}
+              </button>
+              <button
+                type="button"
+                className="settings-primary-button"
+                onClick={() => {
+                  gitRemoteConfirm.resolve(true);
+                  setGitRemoteConfirm(null);
+                }}
+              >
+                {t('git.confirm.ok')}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

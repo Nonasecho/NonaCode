@@ -55,14 +55,14 @@ describe('AppSettingsController', () => {
       },
     );
 
-    await expect(controller.loadSettings()).rejects.toThrow('解析');
+    await expect(controller.loadSettings()).rejects.toThrow('appSettings.error.settingsLoad');
     await expect(controller.mutateSettings({
       action: 'set-theme',
       theme: 'dark',
       expectedRevision: 1,
-    })).rejects.toThrow('版本');
-    await expect(controller.loadUpdate()).rejects.toThrow('进度');
-    await expect(controller.checkForUpdates({ expectedRevision: 1 })).rejects.toThrow('版本');
+    })).rejects.toThrow('appSettings.error.revision');
+    await expect(controller.loadUpdate()).rejects.toThrow('appSettings.error.updateLoad');
+    await expect(controller.checkForUpdates({ expectedRevision: 1 })).rejects.toThrow('appSettings.error.updateRevision');
   });
 
   it('suppresses replaced settings success and failure independently', async () => {

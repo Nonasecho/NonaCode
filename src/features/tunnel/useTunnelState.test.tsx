@@ -73,14 +73,14 @@ describe('useTunnelState', () => {
     runtime.injectError('tunnel.load', new Error('load failed'));
     const service = new MockTunnelService(runtime, new MockTunnelStore(() => ({ revision: 1, tunnel: null })));
     render(<Harness service={service} workspacePath="/one" />);
-    expect(await screen.findByTestId('tunnel-error')).toHaveTextContent('load failed');
+    expect(await screen.findByTestId('tunnel-error')).toHaveTextContent('无法读取 Local Tunnel 状态');
     runtime.clearError('tunnel.load');
     fireEvent.click(screen.getByTestId('refresh-tunnel'));
     expect(await screen.findByTestId('tunnel-empty')).toBeInTheDocument();
 
     runtime.injectError('tunnel.create', new Error('create failed'));
     fireEvent.click(screen.getByTestId('create-tunnel'));
-    expect(await screen.findByTestId('tunnel-mutation-error')).toHaveTextContent('create failed');
+    expect(await screen.findByTestId('tunnel-mutation-error')).toHaveTextContent('无法更新 Local Tunnel');
     runtime.clearError('tunnel.create');
     fireEvent.click(screen.getByTestId('create-tunnel'));
     expect(await screen.findByTestId('tunnel-active-8080')).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe('useTunnelState', () => {
 
     runtime.injectError('tunnel.stop', new Error('stop failed'));
     fireEvent.click(screen.getByTestId('stop-tunnel'));
-    expect(await screen.findByTestId('tunnel-mutation-error')).toHaveTextContent('stop failed');
+    expect(await screen.findByTestId('tunnel-mutation-error')).toHaveTextContent('无法更新 Local Tunnel');
     runtime.clearError('tunnel.stop');
     fireEvent.click(screen.getByTestId('stop-tunnel'));
     expect(await screen.findByTestId('tunnel-stopped-4173')).toBeInTheDocument();

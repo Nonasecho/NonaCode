@@ -71,14 +71,15 @@ describe('scmMapper', () => {
     );
   });
 
-  it('rejects a history whose commits are not newest-first', () => {
+  it('accepts commits whose author dates are not monotonic (rebases reorder them)', () => {
+    // The backend walks newest-first by COMMIT time while authoredAt carries
+    // the AUTHOR time; rebases and cherry-picks legitimately reorder author
+    // dates, so the mapper must not reject such histories.
     const payload = createGitHistorySnapshotPayload();
     const [newer, older] = payload.commits;
-    const reversed = { ...payload, commits: [older, newer] };
-    expectIpcMapperError(
-      () => mapGitHistorySnapshotIpc(reversed),
-      { context: { context: 'Git history snapshot' } },
-    );
+    const reordered = { ...payload, commits: [older, newer] };
+    const history = mapGitHistorySnapshotIpc(reordered);
+    expect(history.commits.map((commit) => commit.hash)).toEqual([older.hash, newer.hash]);
   });
 
   it.each([

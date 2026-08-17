@@ -135,7 +135,7 @@ describe('ChatTurnQueueController', () => {
     controller.setActiveScope(scope.workspacePath, scope.conversationId);
     const result = await controller.consumeNext(scope, (update) => {
       updates.push(update.streaming?.kind ?? `queue:${update.queue.items.length}`);
-    });
+    }, 'Queued message failed');
 
     expect(result).toMatchObject({ sent: { message: { id: 'user-1' } }, terminal: { message: { id: 'assistant-1' } } });
     expect(queue.claimNext).toHaveBeenCalledWith(scope);
@@ -153,13 +153,13 @@ describe('ChatTurnQueueController', () => {
     });
     const controller = new ChatTurnQueueController(queue, composer, streamingService());
     controller.setActiveScope(scope.workspacePath, scope.conversationId);
-    const pending = controller.consumeNext(scope, vi.fn());
+    const pending = controller.consumeNext(scope, vi.fn(), 'Queued message failed');
     await vi.waitFor(() => expect(composer.sendMessage).toHaveBeenCalled());
     controller.setActiveScope('/other', 'conversation-2');
     rejectSend(new Error('send failed'));
 
     await expect(pending).resolves.toBeNull();
-    await vi.waitFor(() => expect(queue.block).toHaveBeenCalledWith({ ...scope, queueItemId: 'queue-1', error: 'send failed' }));
+    await vi.waitFor(() => expect(queue.block).toHaveBeenCalledWith({ ...scope, queueItemId: 'queue-1', error: 'Queued message failed' }));
   });
 
   it('projects canonical streaming updates after the owning scope becomes active again', async () => {
@@ -177,7 +177,7 @@ describe('ChatTurnQueueController', () => {
     controller.setActiveScope(scope.workspacePath, scope.conversationId);
     const pending = controller.consumeNext(scope, (update) => {
       updates.push(update.streaming?.kind ?? `queue:${update.queue.items.length}`);
-    });
+    }, 'Queued message failed');
     await vi.waitFor(() => expect(streaming.startResponse).toHaveBeenCalled());
     updates.length = 0;
 

@@ -8,6 +8,7 @@ import {
   projectMcpHubEntryInstallation,
 } from '../../domain/mcpHub';
 import { McpHubController } from './McpHubController';
+import { useI18n } from '../../i18n';
 
 export interface McpHubState {
   draftQuery: string;
@@ -31,6 +32,7 @@ export interface McpHubState {
 }
 
 export function useMcpHubState(service: McpHubService, active: boolean): McpHubState {
+  const { t } = useI18n();
   const controller = useMemo(() => new McpHubController(service), [service]);
   const [draftQuery, setDraftQueryState] = useState('');
   const [committedQuery, setCommittedQuery] = useState('');
@@ -83,11 +85,11 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
         || !activeRef.current) return false;
       applyResult(next);
       return true;
-    } catch (cause) {
+    } catch {
       if (readTokenRef.current === token
         && serviceEpochRef.current === serviceEpoch
         && activeRef.current) {
-        setError(String(cause));
+        setError(t('mcp.error.hubBrowse'));
         setShowingRetainedData(resultRef.current !== null);
       }
       return false;
@@ -97,7 +99,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
         setLoading(false);
       }
     }
-  }, [applyResult, controller]);
+  }, [applyResult, controller, t]);
 
   const refresh = useCallback(() => runBrowse(
     committedQueryRef.current,
@@ -147,9 +149,9 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
         || installTokenRef.current !== token
         || serviceEpochRef.current !== serviceEpoch) return false;
       if (resultRef.current) applyResult(mergeMcpHubInstallResult(resultRef.current, installed));
-      setSuccessMessage(`已安装 ${installed.entry.name}`);
+      setSuccessMessage(t('mcp.feedback.installed', { name: installed.entry.name }));
       return true;
-    } catch (cause) {
+    } catch {
       if (installTokenRef.current === token && serviceEpochRef.current === serviceEpoch) {
         const visible = resultRef.current?.entries.some((candidate) => candidate.id === entryId);
         if (visible && resultRef.current) {
@@ -157,7 +159,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
         }
         installRetryEntryIdRef.current = entryId;
         setInstallRetryEntryId(entryId);
-        setInstallError(String(cause));
+        setInstallError(t('mcp.error.hubInstall'));
       }
       return false;
     } finally {
@@ -166,7 +168,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
         setInstallingEntryId(null);
       }
     }
-  }, [applyResult, controller]);
+  }, [applyResult, controller, t]);
 
   const retryInstall = useCallback(() => {
     const entryId = installRetryEntryIdRef.current;

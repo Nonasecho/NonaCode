@@ -14,6 +14,14 @@ pub enum ServiceError {
         resource: &'static str,
         detail: String,
     },
+    /// An external dependency (e.g. the `git` binary) is unavailable or a
+    /// shelled-out operation returned a non-zero status. Kept distinct so the
+    /// frontend can distinguish "operation failed" from "request invalid".
+    #[error("{detail}")]
+    Unavailable {
+        resource: &'static str,
+        detail: String,
+    },
 }
 
 impl ServiceError {
@@ -33,6 +41,13 @@ impl ServiceError {
 
     pub fn conflict(resource: &'static str, detail: impl Into<String>) -> Self {
         Self::Conflict {
+            resource,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn unavailable(resource: &'static str, detail: impl Into<String>) -> Self {
+        Self::Unavailable {
             resource,
             detail: detail.into(),
         }

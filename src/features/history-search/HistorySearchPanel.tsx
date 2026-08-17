@@ -9,6 +9,7 @@ import {
   type HistorySearchResult,
 } from '../../domain/historySearch';
 import type { HistorySearchController } from './HistorySearchController';
+import { useI18n } from '../../i18n';
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -27,6 +28,7 @@ export function HistorySearchPanel({
   onClose,
   onLocated,
 }: HistorySearchPanelProps) {
+  const { t, locale } = useI18n();
   const [query, setQuery] = useState('');
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [page, setPage] = useState<HistorySearchPage | null>(null);
@@ -68,9 +70,9 @@ export function HistorySearchPanel({
       setPage((current) => appending && current
         ? appendHistorySearchPage(current, result)
         : result);
-    } catch (searchError) {
+    } catch {
       completedCurrentRequest = true;
-      setError(String(searchError));
+      setError(t('chat.history.searchFailed'));
     } finally {
       if (completedCurrentRequest) {
         if (appending) {
@@ -80,7 +82,7 @@ export function HistorySearchPanel({
         }
       }
     }
-  }, [controller, conversationId, query, workspacePath]);
+  }, [controller, conversationId, query, t, workspacePath]);
 
   useEffect(() => {
     controller.cancelSearch();
@@ -119,8 +121,8 @@ export function HistorySearchPanel({
       if (segment !== null) {
         onLocated(segment);
       }
-    } catch (locatorError) {
-      setError(String(locatorError));
+    } catch {
+      setError(t('chat.history.locateFailed'));
     } finally {
       setLocatingMessageId(null);
     }
@@ -132,13 +134,13 @@ export function HistorySearchPanel({
   };
 
   return (
-    <aside className="absolute bottom-0 right-0 top-[84px] z-30 flex w-full max-w-[380px] flex-col border-l border-t border-slate-200 bg-white shadow-[-12px_0_32px_rgba(15,23,42,0.08)]" aria-label="历史搜索">
+    <aside className="absolute bottom-0 right-0 top-[84px] z-30 flex w-full max-w-[380px] flex-col border-l border-t border-slate-200 bg-white shadow-[-12px_0_32px_rgba(15,23,42,0.08)]" aria-label={t('chat.history.title')}>
       <header className="flex h-[72px] shrink-0 items-center justify-between border-b border-slate-200 px-4">
         <div className="min-w-0">
-          <h2 className="truncate text-[14px] font-semibold text-slate-900">历史搜索</h2>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">仅用户消息</p>
+          <h2 className="truncate text-[14px] font-semibold text-slate-900">{t('chat.history.title')}</h2>
+          <p className="mt-0.5 truncate text-[11px] text-slate-500">{t('chat.history.userOnly')}</p>
         </div>
-        <button className="icon-button" onClick={close} aria-label="关闭历史搜索" title="关闭">
+        <button className="icon-button" onClick={close} aria-label={t('chat.history.closeAria')} title={t('chat.history.close')}>
           <X size={17} />
         </button>
       </header>
@@ -152,16 +154,16 @@ export function HistorySearchPanel({
             role="searchbox"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索用户消息"
-            aria-label="搜索用户消息"
+            placeholder={t('chat.history.searchAria')}
+            aria-label={t('chat.history.searchAria')}
             autoFocus
           />
           {query ? (
             <button
               className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[5px] text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               onClick={() => setQuery('')}
-              aria-label="清空搜索"
-              title="清空"
+              aria-label={t('chat.history.clearAria')}
+              title={t('chat.history.clear')}
             >
               <X size={14} />
             </button>
@@ -171,9 +173,9 @@ export function HistorySearchPanel({
           className="h-9 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 text-[12px] text-slate-700 outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-100"
           value={conversationId ?? ''}
           onChange={(event) => setConversationId(event.target.value || null)}
-          aria-label="筛选会话"
+          aria-label={t('chat.history.filterConversation')}
         >
-          <option value="">全部会话</option>
+          <option value="">{t('chat.history.allConversations')}</option>
           {conversations.map((conversation) => (
             <option key={conversation.id} value={conversation.id}>{conversation.title}</option>
           ))}
@@ -184,18 +186,18 @@ export function HistorySearchPanel({
         <div className="mx-4 mt-3 flex items-center gap-2 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
           <span className="min-w-0 flex-1">{error}</span>
           <button className="shrink-0 font-medium hover:text-rose-900" onClick={() => void runSearch()}>
-            重试
+            {t('chat.history.retry')}
           </button>
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto" role="list" aria-label="历史搜索结果">
+      <div className="min-h-0 flex-1 overflow-y-auto" role="list" aria-label={t('chat.history.resultsAria')}>
         {loading && !page ? (
-          <div className="flex h-28 items-center justify-center text-slate-400" role="status" aria-label="正在搜索历史">
+          <div className="flex h-28 items-center justify-center text-slate-400" role="status" aria-label={t('chat.history.searching')}>
             <Loader2 className="animate-spin" size={18} />
           </div>
         ) : !query.trim() ? null : page && page.items.length === 0 ? (
-          <div className="px-5 py-8 text-center text-[12px] text-slate-500">未找到用户消息</div>
+          <div className="px-5 py-8 text-center text-[12px] text-slate-500">{t('chat.history.empty')}</div>
         ) : page ? (
           <>
             <div className="divide-y divide-slate-100">
@@ -205,7 +207,7 @@ export function HistorySearchPanel({
                     className="flex min-h-[92px] w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-slate-50 focus:outline-none focus-visible:bg-sky-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 disabled:cursor-wait"
                     onClick={() => void locate(result)}
                     disabled={locatingMessageId !== null}
-                    aria-label={`定位到 ${result.conversationTitle} 中的消息`}
+                    aria-label={t('chat.history.locateAria', { title: result.conversationTitle })}
                   >
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] bg-sky-50 text-sky-600">
                       {locatingMessageId === result.messageId ? <Loader2 className="animate-spin" size={14} /> : <Search size={14} />}
@@ -215,7 +217,7 @@ export function HistorySearchPanel({
                         <span className="truncate text-[12px] font-medium text-slate-800" title={result.conversationTitle}>
                           {result.conversationTitle}
                         </span>
-                        <time className="shrink-0 text-[10px] text-slate-400">{formatSearchTime(result.createdAt)}</time>
+                        <time className="shrink-0 text-[10px] text-slate-400">{formatSearchTime(result.createdAt, locale)}</time>
                       </span>
                       <span className="mt-1.5 block max-h-10 overflow-hidden text-[12px] leading-5 text-slate-600">
                         <HighlightedSnippet result={result} />
@@ -232,7 +234,7 @@ export function HistorySearchPanel({
                 disabled={loadingMore || locatingMessageId !== null}
               >
                 {loadingMore ? <Loader2 className="animate-spin" size={13} /> : null}
-                {loadingMore ? '正在加载' : '加载更多'}
+                {loadingMore ? t('chat.history.loadingMore') : t('chat.history.loadMore')}
               </button>
             ) : null}
           </>
@@ -240,8 +242,8 @@ export function HistorySearchPanel({
       </div>
 
       <footer className="flex h-10 shrink-0 items-center justify-between border-t border-slate-200 px-4 text-[10px] text-slate-400">
-        <span>{page ? `${page.total} 条结果` : ''}</span>
-        <span>{conversationId ? '当前筛选' : '当前工作空间'}</span>
+        <span>{page ? t('chat.history.resultCount', { count: page.total }) : ''}</span>
+        <span>{conversationId ? t('chat.history.currentFilter') : t('chat.history.currentWorkspace')}</span>
       </footer>
     </aside>
   );
@@ -265,10 +267,10 @@ function HighlightedSnippet({ result }: { result: HistorySearchResult }) {
   );
 }
 
-function formatSearchTime(value: string): string {
+function formatSearchTime(value: string, locale: 'zh-CN' | 'en-US' = 'zh-CN'): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+  return date.toLocaleDateString(locale, { month: 'numeric', day: 'numeric' });
 }

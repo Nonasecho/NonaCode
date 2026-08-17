@@ -174,38 +174,12 @@ export type HookSettingsMutationInput = SetHookEnabledInput | ResetHooksInput;
 export type HookMutationInput = HookSettingsMutationInput;
 export type RetriableHookMutationInput = HookSettingsMutationInput;
 
-export const SYSTEM_TOOL_PRESENTATIONS: ReadonlyArray<{
-  id: SystemToolId;
-  label: string;
-  category: SystemToolCategory;
-}> = [
-  { id: 'workspace.inspect', label: '工作空间检查', category: 'workspace' },
-  { id: 'filesystem.read', label: '文件读取', category: 'filesystem' },
-  { id: 'filesystem.write', label: '文件写入', category: 'filesystem' },
-  { id: 'terminal.exec', label: '终端执行', category: 'terminal' },
-  { id: 'network.request', label: '网络请求', category: 'network' },
-  { id: 'mcp.call', label: 'MCP 调用', category: 'mcp' },
-];
-
 export const SYSTEM_TOOL_PERMISSION_PRESENTATIONS: ReadonlyArray<{
   value: SystemToolPermission;
-  label: string;
-  description: string;
 }> = [
-  { value: 'ask', label: '每次询问', description: '未来请求需要逐次确认。' },
-  { value: 'allow-always', label: '始终允许', description: '未来请求会被策略标记为始终允许。' },
-  { value: 'deny', label: '拒绝', description: '未来请求会被策略标记为拒绝。' },
-];
-
-export const HOOK_PRESENTATIONS: ReadonlyArray<{
-  id: HookId;
-  label: string;
-  event: HookEvent;
-}> = [
-  { id: 'before-user-message', label: '用户消息前', event: 'before-user-message' },
-  { id: 'before-tool-call', label: '工具调用前', event: 'before-tool-call' },
-  { id: 'after-tool-call', label: '工具调用后', event: 'after-tool-call' },
-  { id: 'after-assistant-response', label: '助手响应后', event: 'after-assistant-response' },
+  { value: 'ask' },
+  { value: 'allow-always' },
+  { value: 'deny' },
 ];
 
 export function createSystemToolPermissionInput(
@@ -290,41 +264,6 @@ export function cloneSystemToolSettingsMutation<T extends SystemToolSettingsMuta
 
 export function cloneHookMutation<T extends HookSettingsMutationInput>(input: T): T {
   return { ...input };
-}
-
-export function systemToolPermissionLabel(permission: SystemToolPermission): string {
-  switch (permission) {
-    case 'ask': return '每次询问';
-    case 'allow-always': return '始终允许';
-    case 'deny': return '拒绝';
-  }
-}
-
-export function systemToolPermissionDescription(permission: SystemToolPermission): string {
-  switch (permission) {
-    case 'ask': return '未来请求需要逐次确认。';
-    case 'allow-always': return '未来请求会被策略标记为始终允许。';
-    case 'deny': return '未来请求会被策略标记为拒绝。';
-  }
-}
-
-export function systemToolCategoryLabel(category: SystemToolCategory): string {
-  switch (category) {
-    case 'workspace': return '工作空间';
-    case 'filesystem': return '文件系统';
-    case 'terminal': return '终端';
-    case 'network': return '网络';
-    case 'mcp': return 'MCP';
-  }
-}
-
-export function hookEventLabel(event: HookEvent): string {
-  switch (event) {
-    case 'before-user-message': return '用户消息前';
-    case 'before-tool-call': return '工具调用前';
-    case 'after-tool-call': return '工具调用后';
-    case 'after-assistant-response': return '助手响应后';
-  }
 }
 
 export function systemToolSettingsMutationValidationError(value: unknown): string | null {

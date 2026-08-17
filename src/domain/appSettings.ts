@@ -158,42 +158,25 @@ export interface AppUpdateCommandInput {
 
 export const APP_THEME_PRESENTATIONS: ReadonlyArray<{
   value: AppTheme;
-  label: string;
-  description: string;
 }> = [
-  { value: 'system', label: '跟随系统', description: 'Mock 系统主题当前解析为浅色' },
-  { value: 'light', label: '浅色', description: '适合明亮工作环境' },
-  { value: 'dark', label: '深色', description: '降低夜间界面亮度' },
+  { value: 'system' },
+  { value: 'light' },
+  { value: 'dark' },
 ];
 
 export const APP_LANGUAGE_PRESENTATIONS: ReadonlyArray<{
   value: AppLanguage;
-  label: string;
 }> = [
-  { value: 'zh-CN', label: '简体中文' },
-  { value: 'en-US', label: 'English' },
+  { value: 'zh-CN' },
+  { value: 'en-US' },
 ];
 
 export const APP_GENERAL_PRESENTATIONS: ReadonlyArray<{
   key: keyof AppGeneralSettings;
-  label: string;
-  description: string;
 }> = [
-  {
-    key: 'restoreLastSession',
-    label: '启动时恢复上次会话',
-    description: '仅记录 Mock 偏好，不会改变桌面启动行为。',
-  },
-  {
-    key: 'desktopNotifications',
-    label: '显示桌面通知',
-    description: '仅记录通知偏好，不会调用系统通知 API。',
-  },
-  {
-    key: 'confirmBeforeQuit',
-    label: '退出前确认',
-    description: '仅记录确认偏好，不会拦截窗口关闭。',
-  },
+  { key: 'restoreLastSession' },
+  { key: 'desktopNotifications' },
+  { key: 'confirmBeforeQuit' },
 ];
 
 export function resolveAppTheme(theme: AppTheme, systemTheme: AppEffectiveTheme = 'light'): AppEffectiveTheme {
@@ -467,10 +450,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function assertAppSettingsSnapshot(value: unknown): asserts value is AppSettingsSnapshot {
   const error = appSettingsSnapshotValidationError(value);
-  if (error) throw new AppError('IPC_ERROR', error);
+  if (error) throw new AppError('IPC_ERROR', 'appSettings.error.settingsLoad');
 }
 
 export function assertAppUpdateSnapshot(value: unknown): asserts value is AppUpdateSnapshot {
   const error = appUpdateSnapshotValidationError(value);
-  if (error) throw new AppError('IPC_ERROR', error);
+  if (error) throw new AppError('IPC_ERROR', 'appSettings.error.updateLoad');
 }

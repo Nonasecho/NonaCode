@@ -95,6 +95,7 @@ export class ChatTurnQueueController {
   async consumeNext(
     input: ChatComposerScopeInput,
     onUpdate: ChatTurnQueueListener,
+    blockedError: string,
   ): Promise<ChatTurnQueueConsumeResult | null> {
     this.assertActiveScope(input);
     const epoch = ++this.consumeEpoch;
@@ -149,7 +150,7 @@ export class ChatTurnQueueController {
             input.workspacePath,
             input.conversationId,
             claimed.id,
-            error instanceof Error ? error.message : String(error),
+            blockedError,
           ));
           validateQueueSnapshot(blocked, input);
           this.forwardQueueUpdate(projectionEpoch, input, onUpdate, blocked);

@@ -19,6 +19,7 @@ import {
   gitReviewTargetPresentation,
   gitReviewStateValidationError,
   gitRepositoryStatePresentation,
+  mergeGitHistorySnapshots,
   scmScopeInput,
   scmWorkspaceSnapshotValidationError,
   setGitChangeViewedInput,
@@ -66,6 +67,7 @@ function snapshot(): ScmWorkspaceSnapshot {
     inspectedBranch: branchName,
     branches: [{
       name: branchName,
+      kind: 'local',
       current: true,
       upstream: 'origin/feature/review',
       ahead: 2,
@@ -91,11 +93,11 @@ describe('workspaceGit domain', () => {
     });
     expect(gitDiffInput(workspacePath, branchName, 'working-tree', '2', staged.id).changeId).toBe(staged.id);
     expect(setGitChangeViewedInput(workspacePath, branchName, 'working-tree', '2', staged.id, true).viewed).toBe(true);
-    expect(gitChangePresentation('renamed')).toMatchObject({ label: '重命名', code: 'R' });
-    expect(gitChangeAreaPresentation('conflicted')).toMatchObject({ label: '冲突', code: 'C' });
+    expect(gitChangePresentation('renamed')).toMatchObject({ labelKey: 'git.status.renamed', code: 'R' });
+    expect(gitChangeAreaPresentation('conflicted')).toMatchObject({ labelKey: 'git.area.conflicted', code: 'C' });
     expect(gitWorkingTreeAreas()).toEqual(['staged', 'unstaged', 'untracked', 'conflicted']);
-    expect(gitRepositoryStatePresentation('clean')).toMatchObject({ label: '工作树干净', tone: 'emerald' });
-    expect(gitReviewTargetPresentation('commit')).toMatchObject({ label: '提交变更', tone: 'amber' });
+    expect(gitRepositoryStatePresentation('clean')).toMatchObject({ labelKey: 'git.repoState.cleanLabel', tone: 'emerald' });
+    expect(gitReviewTargetPresentation('commit')).toMatchObject({ labelKey: 'git.target.commitLabel', tone: 'amber' });
   });
 
   it('orders and counts staged, unstaged, untracked, conflicted, and commit changes deterministically', () => {
@@ -278,5 +280,76 @@ describe('workspaceGit domain', () => {
       basename: 'file.ts',
       relativeDir: 'a/b/c',
     });
+  });
+
+  it('merges a light history reload with previously enriched commit changes', () => {
+    const commitChange: GitChange = {
+      id: 'commit:src/main.rs',
+      nodeId: 'src/main.rs',
+      area: 'commit',
+      status: 'modified',
+      oldPath: null,
+      path: 'src/main.rs',
+      binary: false,
+      additions: 3,
+      deletions: 1,
+    };
+    const enriched: GitHistorySnapshot = {
+      workspacePath,
+      branchName,
+      generation: 2,
+      commits: [
+        {
+          hash: 'aaa1111',
+          shortHash: 'aaa1111',
+          parentHashes: [],
+          branchName,
+          authorName: 'Tester',
+          authoredAt: '2026-01-02T00:00:00Z',
+          subject: 'enriched commit',
+          additions: 3,
+          deletions: 1,
+          changes: [commitChange],
+        },
+      ],
+    };
+    const light: GitHistorySnapshot = {
+      ...enriched,
+      generation: 3,
+      commits: [
+        { ...enriched.commits[0], additions: 0, deletions: 0, changes: [] },
+        {
+          hash: 'bbb2222',
+          shortHash: 'bbb2222',
+          parentHashes: [],
+          branchName,
+          authorName: 'Tester',
+          authoredAt: '2026-01-01T00:00:00Z',
+          subject: 'new light commit',
+          additions: 0,
+          deletions: 0,
+          changes: [],
+        },
+      ],
+    };
+
+    const merged = mergeGitHistorySnapshots(enriched, light);
+    expect(merged.generation).toBe(3);
+    expect(merged.commits).toHaveLength(2);
+    // The previously enriched commit keeps its file list and counts...
+    expect(merged.commits[0].changes).toHaveLength(1);
+    expect(merged.commits[0].changes[0]).not.toBe(commitChange);
+    expect(merged.commits[0].additions).toBe(3);
+    // ...while unknown commits stay light.
+    expect(merged.commits[1].changes).toHaveLength(0);
+
+    // A different scope ignores the previous snapshot entirely.
+    const otherScope = mergeGitHistorySnapshots(
+      { ...enriched, branchName: 'other' },
+      light,
+    );
+    expect(otherScope).toBe(light);
+    // No previous snapshot passes the fresh one through.
+    expect(mergeGitHistorySnapshots(null, light)).toBe(light);
   });
 });

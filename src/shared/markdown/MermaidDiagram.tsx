@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useI18n } from '../../i18n';
 
 export type DiagramState =
   | { status: 'loading'; svg: null }
@@ -8,6 +9,7 @@ export type DiagramState =
 let mermaidConfigured = false;
 
 export function MermaidDiagram({ source }: { source: string }) {
+  const { t } = useI18n();
   const reactId = useId();
   const diagramId = `mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const renderVersion = useRef(0);
@@ -39,7 +41,7 @@ export function MermaidDiagram({ source }: { source: string }) {
   if (state.status === 'error') {
     return (
       <div className="my-3 overflow-hidden rounded-[7px] border border-rose-200 bg-rose-50" role="alert">
-        <p className="px-3 py-2 text-[11px] font-medium text-rose-700">图表暂时无法渲染</p>
+        <p className="px-3 py-2 text-[11px] font-medium text-rose-700">{t('components.markdown.mermaidError')}</p>
         <pre className="max-h-48 overflow-auto border-t border-rose-100 px-3 py-2 text-[11px] leading-5 text-rose-900">
           {source}
         </pre>
@@ -51,10 +53,10 @@ export function MermaidDiagram({ source }: { source: string }) {
     return (
       <div
         className="my-3 flex min-h-32 items-center justify-center rounded-[7px] border border-slate-200 bg-slate-50 text-[11px] text-slate-500"
-        aria-label="正在渲染图表"
+        aria-label={t('components.markdown.mermaidLoading')}
         aria-busy="true"
       >
-        正在渲染图表
+        {t('components.markdown.mermaidLoading')}
       </div>
     );
   }
@@ -62,7 +64,7 @@ export function MermaidDiagram({ source }: { source: string }) {
   return (
     <div
       className="mermaid-diagram my-3 overflow-x-auto rounded-[7px] border border-slate-200 bg-white p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:min-w-[520px] [&_svg]:max-w-none"
-      aria-label="Mermaid 图表"
+      aria-label={t('components.markdown.mermaidAria')}
       dangerouslySetInnerHTML={{ __html: state.svg }}
     />
   );

@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { ChevronDown, FolderPlus, Loader2, RefreshCw } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export function SidebarButton({
   icon: Icon,
@@ -69,6 +70,7 @@ export function SectionTitle({
   onAdd?: () => void;
   onRefresh?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex h-7 items-center justify-between px-4 text-[12px] font-medium text-slate-500">
       <div className="flex min-w-0 items-center gap-2">
@@ -81,8 +83,8 @@ export function SectionTitle({
             className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={onRefresh}
             disabled={disabled}
-            title="刷新工作空间"
-            aria-label="刷新工作空间"
+            title={t('shell.workspace.refreshTitle')}
+            aria-label={t('shell.workspace.refreshTitle')}
             aria-busy={refreshPending}
           >
             {refreshPending ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
@@ -93,8 +95,8 @@ export function SectionTitle({
             className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={onAdd}
             disabled={disabled}
-            title="添加工作空间"
-            aria-label="添加工作空间"
+            title={t('shell.workspace.addTitle')}
+            aria-label={t('shell.workspace.addTitle')}
             aria-busy={addPending}
           >
             {addPending ? <Loader2 className="animate-spin" size={14} /> : <FolderPlus size={15} />}

@@ -22,12 +22,14 @@ import {
 } from '../../shared/cronTaskState';
 import { AppError } from '../../shared/types';
 import { CronTaskController } from './CronTaskController';
+import { useI18n, type Translate } from '../../i18n';
 
 export function useCronTaskState(
   service: CronTaskService,
   confirmPort: ConfirmPort,
   active: boolean,
 ): CronTaskState {
+  const { t } = useI18n();
   const controller = useMemo(() => new CronTaskController(service), [service]);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -99,7 +101,7 @@ export function useCronTaskState(
       return true;
     } catch (cause) {
       if (loadTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
-        setLoadError(cronTaskDisplayError(cause, 'load'));
+        setLoadError(cronTaskDisplayError(cause, 'load', t));
         setShowingRetainedData(snapshotRef.current !== null);
       }
       return false;
@@ -109,7 +111,7 @@ export function useCronTaskState(
         setLoading(false);
       }
     }
-  }, [commitSnapshot, controller]);
+  }, [commitSnapshot, controller, t]);
 
   const selectTask = useCallback((taskId: string) => {
     if (!snapshotRef.current?.tasks.some((task) => task.id === taskId)) return;
@@ -134,7 +136,7 @@ export function useCronTaskState(
     try {
       input = createCronTaskCreateInput(current.catalogRevision, draft, enabled);
     } catch (cause) {
-      setCreateError(cronTaskDisplayError(cause, 'create'));
+      setCreateError(cronTaskDisplayError(cause, 'create', t));
       return false;
     }
     const token = Symbol('cron-task-create');
@@ -150,11 +152,11 @@ export function useCronTaskState(
         return false;
       }
       commitSnapshot(result.snapshot, result.taskId);
-      setFeedback('Cron 任务已创建');
+      setFeedback(t('cron.feedback.created'));
       return true;
     } catch (cause) {
       if (createTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
-        setCreateError(cronTaskDisplayError(cause, 'create'));
+        setCreateError(cronTaskDisplayError(cause, 'create', t));
       }
       return false;
     } finally {
@@ -164,7 +166,7 @@ export function useCronTaskState(
         setCreatePending(false);
       }
     }
-  }, [commitSnapshot, controller]);
+  }, [commitSnapshot, controller, t]);
 
   const runTargetOperation = useCallback(async (
     input: Exclude<CronTaskMutationInput, { action: 'create' }>,
@@ -191,7 +193,7 @@ export function useCronTaskState(
         return false;
       }
       commitSnapshot(result.snapshot, input.action === 'delete' ? null : task.id);
-      setFeedback(targetSuccessMessage(action));
+      setFeedback(targetSuccessMessage(action, t));
       return true;
     } catch (cause) {
       if (targetTokensRef.current.get(task.id) === token
@@ -205,7 +207,7 @@ export function useCronTaskState(
           [task.id]: createCronTaskTargetOperationState(
             null,
             action,
-            cronTaskDisplayError(cause, action),
+            cronTaskDisplayError(cause, action, t),
             retry !== null,
           ),
         }));
@@ -230,7 +232,7 @@ export function useCronTaskState(
         });
       }
     }
-  }, [commitSnapshot, controller]);
+  }, [commitSnapshot, controller, t]);
 
   const updateTask = useCallback(async (taskId: string, draft: CronTaskDraft): Promise<boolean> => {
     const current = snapshotRef.current;
@@ -241,11 +243,11 @@ export function useCronTaskState(
     } catch (cause) {
       setTargetOperations((operations) => ({
         ...operations,
-        [taskId]: createCronTaskTargetOperationState(null, 'update', cronTaskDisplayError(cause, 'update'), false),
+        [taskId]: createCronTaskTargetOperationState(null, 'update', cronTaskDisplayError(cause, 'update', t), false),
       }));
       return false;
     }
-  }, [runTargetOperation]);
+  }, [runTargetOperation, t]);
 
   const setTaskEnabled = useCallback(async (taskId: string, enabled: boolean): Promise<boolean> => {
     const current = snapshotRef.current;
@@ -265,8 +267,8 @@ export function useCronTaskState(
     confirmationTokenRef.current = token;
     const confirmed = await confirmPort.confirm(
       snapshotRef.current?.capabilities.persistence === 'config'
-        ? '确认删除该 Cron 任务？此操作将持久化删除该配置。'
-        : '确认删除该 Cron 任务？此操作仅影响当前 Mock 会话。',
+        ? t('cron.confirm.deletePersisted')
+        : t('cron.confirm.deleteMock'),
     );
     if (!confirmed || confirmationTokenRef.current !== token
       || projectionEpochRef.current !== epoch || !activeRef.current) {
@@ -280,7 +282,7 @@ export function useCronTaskState(
       || latest.catalogRevision !== current.catalogRevision
       || latestTask.revision !== task.revision) return false;
     return runTargetOperation(createCronTaskTargetInput('delete', latestTask, latest.catalogRevision));
-  }, [confirmPort, runTargetOperation]);
+  }, [confirmPort, runTargetOperation, t]);
 
   const retryTaskOperation = useCallback(async (taskId: string): Promise<boolean> => {
     const retry = retryInputsRef.current.get(taskId);
@@ -404,21 +406,21 @@ function retryableCronTaskFailure(cause: unknown): boolean {
     || cause.code === 'UNKNOWN_ERROR';
 }
 
-function cronTaskDisplayError(cause: unknown, action: CronTaskMutationActionForDisplay): string {
-  if (cause instanceof AppError && cause.code === 'NOT_FOUND') return 'Cron 任务已不存在，请刷新列表';
+function cronTaskDisplayError(cause: unknown, action: CronTaskMutationActionForDisplay, t: Translate): string {
+  if (cause instanceof AppError && cause.code === 'NOT_FOUND') return t('cron.error.notFound');
   if (cause instanceof AppError && cause.code === 'VALIDATION_ERROR') {
-    return action === 'load' ? 'Cron 任务目录暂时无法读取' : 'Cron 任务操作未被接受，请刷新后重试';
+    return action === 'load' ? t('cron.error.loadUnavailable') : t('cron.error.rejected');
   }
-  return action === 'load' ? 'Cron 任务目录暂时无法读取' : 'Cron 任务服务暂时不可用，请重试';
+  return action === 'load' ? t('cron.error.loadUnavailable') : t('cron.error.service');
 }
 
 type CronTaskMutationActionForDisplay = 'load' | 'create' | CronTaskTargetAction;
 
-function targetSuccessMessage(action: CronTaskTargetAction): string {
+function targetSuccessMessage(action: CronTaskTargetAction, t: Translate): string {
   switch (action) {
-    case 'update': return 'Cron 任务已更新';
-    case 'delete': return 'Cron 任务已删除';
-    case 'enable': return 'Cron 任务已启用';
-    case 'disable': return 'Cron 任务已停用';
+    case 'update': return t('cron.feedback.updated');
+    case 'delete': return t('cron.feedback.deleted');
+    case 'enable': return t('cron.feedback.enabled');
+    case 'disable': return t('cron.feedback.disabled');
   }
 }

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '../../domain/workspace';
 import { cloneFileTreeSnapshot, findFileTreeNode } from '../../domain/fileTree';
 import { initialFileTreeFixtures, mockFileTreeCapabilities } from '../../mocks/fixtures/fileTreeFixtures';
+import { I18nProvider } from '../../i18n';
 import { WorkspaceFilesView } from './WorkspaceFilesView';
 
 const workspace: Workspace = {
@@ -229,5 +230,35 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByText(longPath)).toHaveClass('break-all');
     expect(screen.getByTestId('file-tree-scroll-pane')).toHaveClass('overflow-auto');
     expect(screen.getByTestId('file-details-scroll-pane')).toHaveClass('overflow-auto');
+  });
+
+  it('renders the file surface in en-US while preserving workspace data', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <WorkspaceFilesView
+          workspace={workspace}
+          snapshot={cloneFileTreeSnapshot(defaultSnapshot)}
+          capabilities={mockFileTreeCapabilities}
+          selectedPath={workspace.path}
+          loading={false}
+          mutation={null}
+          error={null}
+          {...emptyDocumentProps()}
+          onRefresh={vi.fn()}
+          onRetry={vi.fn()}
+          onSelect={vi.fn()}
+          onCreate={vi.fn().mockResolvedValue(true)}
+          onRename={vi.fn().mockResolvedValue(true)}
+          onDelete={vi.fn().mockResolvedValue(true)}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Files' })).toBeInTheDocument();
+    expect(screen.getByRole('tree', { name: 'Mock Project file tree' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh file tree' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New file' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New folder' })).toBeInTheDocument();
+    expect(screen.getAllByText('/mock/workspace').length).toBeGreaterThan(0);
   });
 });

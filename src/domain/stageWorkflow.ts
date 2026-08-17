@@ -419,24 +419,6 @@ export function stageWorkflowSnapshotValidationError(value: unknown): string | n
   return null;
 }
 
-export function stageRequirementLabel(required: boolean): string {
-  return required ? '必经阶段' : '可选阶段';
-}
-
-export function stageAvailabilityLabel(enabled: boolean): string {
-  return enabled ? '已启用' : '已停用';
-}
-
-export function stageModelBindingStatusLabel(status: StageModelBindingStatus): string {
-  switch (status) {
-    case 'available':
-      return '首选 Model 可用';
-    case 'fallback':
-      return '使用默认 Model 回退';
-    default:
-      return assertNever(status);
-  }
-}
 
 export function stageWorkflowConfigurationNotice(
   stages: readonly StageDefinition[],

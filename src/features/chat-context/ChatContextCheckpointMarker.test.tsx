@@ -25,7 +25,7 @@ describe('ChatContextCheckpointMarker', () => {
   it('renders bounded summary/facts and omits failed checkpoint attempts', () => {
     const checkpoint = completedCheckpoint();
     const { rerender } = render(<ChatContextCheckpointMarker checkpoint={checkpoint} />);
-    expect(screen.getByLabelText('Context checkpoint generation 2')).toHaveAttribute('data-context-checkpoint-id', 'checkpoint-2');
+    expect(screen.getByLabelText('Context checkpoint Generation 2')).toHaveAttribute('data-context-checkpoint-id', 'checkpoint-2');
     expect(screen.getByText('Compacted summary')).toBeInTheDocument();
     expect(screen.getByText('Canonical history remains complete')).toBeInTheDocument();
 

@@ -6,10 +6,10 @@ import {
   TUNNEL_PORT_MIN,
   parseTunnelPortDraft,
   tunnelIsActive,
-  tunnelStatusLabel,
   type TunnelStatus,
 } from '../../domain/tunnel';
 import type { TunnelState } from './useTunnelState';
+import { formatI18nDateTime, useI18n, type Translate } from '../../i18n';
 
 export function TunnelDockSurface({
   workspace,
@@ -18,6 +18,7 @@ export function TunnelDockSurface({
   workspace: Workspace | null;
   state: TunnelState;
 }) {
+  const { t, locale } = useI18n();
   const [portDraft, setPortDraft] = useState('');
   const [portError, setPortError] = useState<string | null>(null);
   const available = Boolean(state.workspacePath && workspace?.status === 'available');
@@ -40,7 +41,12 @@ export function TunnelDockSurface({
       localPort = parseTunnelPortDraft(portDraft);
       setPortError(null);
     } catch (cause) {
-      setPortError(String(cause));
+      setPortError(t(/^\d+$/.test(portDraft.trim())
+        ? 'dock.tunnel.validation.portRange'
+        : 'dock.tunnel.validation.wholeNumber', {
+        min: TUNNEL_PORT_MIN,
+        max: TUNNEL_PORT_MAX,
+      }));
       return;
     }
     const accepted = await state.createTunnel(localPort);
@@ -62,17 +68,17 @@ export function TunnelDockSurface({
         <div className="flex min-w-0 items-center gap-2">
           <RadioTower size={17} className="shrink-0 text-slate-600" />
           <div className="min-w-0">
-            <h2 className="truncate text-[14px] font-semibold text-slate-900">Local Tunnel</h2>
+            <h2 className="truncate text-[14px] font-semibold text-slate-900">{t('dock.tunnel.title')}</h2>
             <p className="truncate text-[10px] text-slate-500">
-              {realBackend ? '本地后端 · 持久化 · 无主机或网络暴露' : 'Mock · session-only · no host or network exposure'}
+              {t(realBackend ? 'dock.tunnel.description.persisted' : 'dock.tunnel.description.mock')}
             </p>
           </div>
         </div>
         <button
           type="button"
           className="icon-button shrink-0"
-          aria-label="刷新 Local Tunnel"
-          title="刷新 Local Tunnel"
+          aria-label={t('dock.tunnel.refresh')}
+          title={t('dock.tunnel.refresh')}
           disabled={!available || state.loading || state.mutationPending !== null}
           onClick={() => void state.refresh()}
         >
@@ -83,7 +89,7 @@ export function TunnelDockSurface({
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4">
         {!available ? (
           <div className="rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-3 text-[12px] text-amber-800" role="status">
-            当前工作空间不可用。Local Tunnel 不会连接主机或暴露网络端口。
+            {t('dock.tunnel.unavailable')}
           </div>
         ) : null}
 
@@ -91,7 +97,7 @@ export function TunnelDockSurface({
           <div className="mb-4 flex items-center justify-between gap-3 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" role="alert">
             <span className="min-w-0 break-words">{state.error}</span>
             <button type="button" className="shrink-0 text-[11px] font-semibold underline" onClick={() => void state.refresh()}>
-              重试
+              {t('dock.retry')}
             </button>
           </div>
         ) : null}
@@ -106,7 +112,7 @@ export function TunnelDockSurface({
                 disabled={!canMutate}
                 onClick={() => void state.stopTunnel(tunnel.id)}
               >
-                重试停止
+                {t('dock.tunnel.retryStop')}
               </button>
             ) : portDraft.trim() ? (
               <button
@@ -115,7 +121,7 @@ export function TunnelDockSurface({
                 disabled={!canMutate}
                 onClick={() => void createTunnel()}
               >
-                重新创建
+                {t('dock.tunnel.recreate')}
               </button>
             ) : null}
           </div>
@@ -124,65 +130,65 @@ export function TunnelDockSurface({
         {available && state.mutationPending ? (
           <p className="mb-4 text-[11px] text-slate-500" role="status" aria-live="polite" data-testid="tunnel-mutation-pending">
             {state.mutationPending === 'create'
-              ? (realBackend ? '正在创建 Local Tunnel…' : '正在创建模拟 Local Tunnel…')
-              : (realBackend ? '正在停止 Local Tunnel…' : '正在停止模拟 Local Tunnel…')}
+              ? t(realBackend ? 'dock.tunnel.creating' : 'dock.tunnel.creatingMock')
+              : t(realBackend ? 'dock.tunnel.stopping' : 'dock.tunnel.stoppingMock')}
           </p>
         ) : null}
 
         {available && state.loading && !state.snapshot ? (
           <div className="flex min-h-40 items-center justify-center text-[12px] text-slate-500" role="status">
-            正在加载 Local Tunnel…
+            {t('dock.tunnel.loading')}
           </div>
         ) : null}
 
         {available && state.snapshot && tunnel ? (
-          <section className="min-w-0" aria-label="Local Tunnel 状态">
+          <section className="min-w-0" aria-label={t('dock.tunnel.statusAria')}>
             <div className="flex min-w-0 items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase text-slate-400">当前 Tunnel</p>
+                <p className="text-[10px] font-semibold uppercase text-slate-400">{t('dock.tunnel.current')}</p>
                 <h3 className="mt-1 break-all font-mono text-[12px] font-semibold text-slate-800">{tunnel.id}</h3>
               </div>
-              <TunnelStatusBadge status={tunnel.status} />
+              <TunnelStatusBadge status={tunnel.status} t={t} />
             </div>
 
             <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
               <div className="min-w-0">
-                <dt className="text-slate-400">本地端口</dt>
+                <dt className="text-slate-400">{t('dock.tunnel.localPort')}</dt>
                 <dd className="mt-1 font-mono text-slate-700">{tunnel.localPort}</dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-slate-400">状态</dt>
-                <dd className="mt-1 text-slate-700">{tunnelStatusLabel(tunnel.status)}</dd>
+                <dt className="text-slate-400">{t('dock.tunnel.status')}</dt>
+                <dd className="mt-1 text-slate-700">{localizedTunnelStatus(tunnel.status, t)}</dd>
               </div>
               <div className="col-span-2 min-w-0">
-                <dt className="text-slate-400">创建时间</dt>
-                <dd className="mt-1 break-all text-slate-700">{tunnel.createdAt}</dd>
+                <dt className="text-slate-400">{t('dock.tunnel.createdAt')}</dt>
+                <dd className="mt-1 break-all text-slate-700">{formatI18nDateTime(tunnel.createdAt, locale)}</dd>
               </div>
               <div className="col-span-2 min-w-0">
-                <dt className="text-slate-400">更新时间</dt>
-                <dd className="mt-1 break-all text-slate-700">{tunnel.updatedAt}</dd>
+                <dt className="text-slate-400">{t('dock.tunnel.updatedAt')}</dt>
+                <dd className="mt-1 break-all text-slate-700">{formatI18nDateTime(tunnel.updatedAt, locale)}</dd>
               </div>
               {tunnel.stoppedAt ? (
                 <div className="col-span-2 min-w-0">
-                  <dt className="text-slate-400">停止时间</dt>
-                  <dd className="mt-1 break-all text-slate-700">{tunnel.stoppedAt}</dd>
+                  <dt className="text-slate-400">{t('dock.tunnel.stoppedAt')}</dt>
+                  <dd className="mt-1 break-all text-slate-700">{formatI18nDateTime(tunnel.stoppedAt, locale)}</dd>
                 </div>
               ) : null}
             </dl>
 
             {tunnel.publicUrl ? (
               <div className="mt-4 min-w-0 border-t border-slate-100 pt-4">
-                <p className="text-[10px] font-semibold text-slate-500">{realBackend ? '公开 URL' : '模拟公开 URL'}</p>
-                <code className="mt-2 block min-w-0 break-all rounded-[7px] bg-slate-100 px-2.5 py-2 text-[11px] text-slate-700" aria-label="Local Tunnel 公开 URL">
+                <p className="text-[10px] font-semibold text-slate-500">{t(realBackend ? 'dock.tunnel.publicUrl' : 'dock.tunnel.mockPublicUrl')}</p>
+                <code className="mt-2 block min-w-0 break-all rounded-[7px] bg-slate-100 px-2.5 py-2 text-[11px] text-slate-700" aria-label={t('dock.tunnel.urlAria')}>
                   {tunnel.publicUrl}
                 </code>
-                <p className="mt-2 text-[10px] leading-4 text-slate-400">仅用于状态检视，不代表可访问的网络地址。</p>
+                <p className="mt-2 text-[10px] leading-4 text-slate-400">{t('dock.tunnel.urlNote')}</p>
               </div>
             ) : null}
 
             {tunnel.failureMessage ? (
               <div className="mt-4 min-w-0 border-t border-slate-100 pt-4">
-                <p className="text-[10px] font-semibold text-rose-600">失败详情</p>
+                <p className="text-[10px] font-semibold text-rose-600">{t('dock.tunnel.failure')}</p>
                 <p className="mt-2 break-words text-[11px] leading-5 text-rose-700">{tunnel.failureMessage}</p>
               </div>
             ) : null}
@@ -192,8 +198,8 @@ export function TunnelDockSurface({
                 <button
                   type="button"
                   className="icon-button text-rose-600"
-                  aria-label="停止 Local Tunnel"
-                  title="停止 Local Tunnel"
+                  aria-label={t('dock.tunnel.stop')}
+                  title={t('dock.tunnel.stop')}
                   disabled={!canMutate}
                   onClick={() => void state.stopTunnel(tunnel.id)}
                 >
@@ -218,12 +224,12 @@ export function TunnelDockSurface({
             {!tunnel ? (
               <div className="mb-5 flex min-h-28 flex-col items-center justify-center gap-2 text-center text-slate-500">
                 <RadioTower size={24} className="text-slate-300" />
-                <p className="text-[12px]">{realBackend ? '还没有 Tunnel' : '还没有模拟 Tunnel'}</p>
+                <p className="text-[12px]">{t(realBackend ? 'dock.tunnel.empty' : 'dock.tunnel.emptyMock')}</p>
               </div>
             ) : null}
             <div className="flex min-w-0 items-end gap-2">
               <label className="min-w-0 flex-1 text-[10px] text-slate-500">
-                本地端口
+                {t('dock.tunnel.localPort')}
                 <input
                   type="number"
                   inputMode="numeric"
@@ -243,8 +249,8 @@ export function TunnelDockSurface({
               <button
                 type="submit"
                 className="icon-button h-9 w-9 shrink-0"
-                aria-label="创建 Local Tunnel"
-                title="创建 Local Tunnel"
+                aria-label={t('dock.tunnel.create')}
+                title={t('dock.tunnel.create')}
                 disabled={!canMutate}
               >
                 {state.mutationPending === 'create'
@@ -260,7 +266,7 @@ export function TunnelDockSurface({
   );
 }
 
-function TunnelStatusBadge({ status }: { status: TunnelStatus }) {
+function TunnelStatusBadge({ status, t }: { status: TunnelStatus; t: Translate }) {
   const tone = {
     active: 'bg-emerald-50 text-emerald-700',
     stopped: 'bg-slate-100 text-slate-600',
@@ -268,7 +274,11 @@ function TunnelStatusBadge({ status }: { status: TunnelStatus }) {
   }[status];
   return (
     <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-semibold ${tone}`}>
-      {tunnelStatusLabel(status)}
+      {localizedTunnelStatus(status, t)}
     </span>
   );
+}
+
+function localizedTunnelStatus(status: TunnelStatus, t: Translate): string {
+  return t(status === 'active' ? 'dock.status.running' : `dock.status.${status}`);
 }

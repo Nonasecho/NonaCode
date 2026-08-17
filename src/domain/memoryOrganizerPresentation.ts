@@ -7,7 +7,6 @@ import type {
   MemoryOrganizerRisk,
   MemoryOrganizerRunStatus,
   MemoryOrganizerRunSummary,
-  MemoryOrganizerRunTrigger,
   MemoryOrganizerTargetScope,
   MemoryQuotaLevel,
 } from './memoryOrganizer';
@@ -21,18 +20,12 @@ export interface MemoryOrganizerPresentation {
 
 export interface MemoryOrganizerWeekdayOption {
   value: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  label: string;
 }
 
 const RUN_STATUS_CATALOG: Readonly<Record<MemoryOrganizerRunStatus, MemoryOrganizerPresentation>> = {
   running: { label: '运行中', tone: 'amber' },
   completed: { label: '已完成', tone: 'cyan' },
   failed: { label: '失败', tone: 'rose' },
-};
-
-const RUN_TRIGGER_LABELS: Readonly<Record<MemoryOrganizerRunTrigger, string>> = {
-  manual: '手动',
-  scheduled: '计划',
 };
 
 const HISTORY_FILTER_LABELS: Readonly<Record<MemoryOrganizerHistoryFilter, string>> = {
@@ -92,23 +85,19 @@ const QUOTA_LEVEL_CATALOG: Readonly<Record<MemoryQuotaLevel, MemoryOrganizerPres
 };
 
 export const MEMORY_ORGANIZER_WEEKDAY_OPTIONS: readonly MemoryOrganizerWeekdayOption[] = [
-  { value: 1, label: '周一' },
-  { value: 2, label: '周二' },
-  { value: 3, label: '周三' },
-  { value: 4, label: '周四' },
-  { value: 5, label: '周五' },
-  { value: 6, label: '周六' },
-  { value: 0, label: '周日' },
+  { value: 1 },
+  { value: 2 },
+  { value: 3 },
+  { value: 4 },
+  { value: 5 },
+  { value: 6 },
+  { value: 0 },
 ];
 
 export function memoryOrganizerRunStatusPresentation(
   status: MemoryOrganizerRunStatus,
 ): MemoryOrganizerPresentation {
   return RUN_STATUS_CATALOG[status];
-}
-
-export function memoryOrganizerRunTriggerLabel(trigger: MemoryOrganizerRunTrigger): string {
-  return RUN_TRIGGER_LABELS[trigger];
 }
 
 export function memoryOrganizerHistoryFilterLabel(filter: MemoryOrganizerHistoryFilter): string {

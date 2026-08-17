@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mcpHubCapabilities, type McpHubBrowseResult } from '../../domain/mcpHub';
 import { createMcpHubFixture } from '../../mocks/fixtures/mcpHubFixtures';
 import { createMcpServerFixture } from '../../mocks/fixtures/mcpServerFixtures';
+import { I18nProvider } from '../../i18n';
 import type { McpHubState } from '../mcp-hub/useMcpHubState';
 import type { McpServerState } from '../mcp-management/useMcpServerState';
 import { McpWorkspaceView, type McpWorkspaceSection } from './McpWorkspaceView';
@@ -40,6 +41,19 @@ describe('McpWorkspaceView', () => {
     fireEvent.keyDown(hubTab, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'Servers' })).toHaveFocus();
     expect(screen.getByRole('tab', { name: 'Servers' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('renders the MCP workspace shell in en-US', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <Harness hubState={hubState()} serverState={serverState()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'MCP Workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('tablist', { name: 'MCP sections' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Hub' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Servers' })).toBeInTheDocument();
   });
 });
 

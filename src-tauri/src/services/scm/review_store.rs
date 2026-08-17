@@ -32,7 +32,7 @@ impl super::GitReviewStore {
             ServiceError::not_found("repository", "workspace is not a git repository")
         })?;
 
-        git_ops::read_file_diff(&repo, &workspace, workspace_generation, input)
+        git_ops::read_file_diff(&repo, workspace_generation, input)
     }
 
     /// Project the review state (changes + viewed/total/revision) for a target.
@@ -144,7 +144,7 @@ impl super::GitReviewStore {
                     )
                     .into());
                 }
-                let projection = git_ops::project_working_tree(&repo, Some(&input.branch_name))?;
+                let projection = git_ops::project_working_tree(&repo)?;
                 Ok(projection.changes)
             }
             GitReviewTargetKindDto::Commit => git_ops::read_commit_changes(&repo, &input.target_id),
@@ -514,7 +514,7 @@ mod tests {
         let workspace = workspace_path(&dir);
         let repo = super::git_ops::open_repo(std::path::Path::new(&workspace))?
             .expect("workspace must be a git repository");
-        let projection = super::git_ops::project_working_tree(&repo, Some("main"))?;
+        let projection = super::git_ops::project_working_tree(&repo)?;
 
         let committed = projection
             .changes
@@ -641,6 +641,107 @@ mod tests {
         );
         assert_eq!(diff.additions, 2);
         assert_eq!(diff.deletions, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn staged_and_unstaged_diffs_use_their_own_bases() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "f.txt", "one\n");
+        run_git(dir.path(), &["add", "f.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        // Stage one edit, then edit the worktree again without staging.
+        write_file(dir.path(), "f.txt", "one\ntwo\n");
+        run_git(dir.path(), &["add", "f.txt"]);
+        write_file(dir.path(), "f.txt", "one\ntwo\nthree\n");
+
+        let workspace = workspace_path(&dir);
+        let store = GitReviewStore::new();
+
+        // Staged diff = HEAD → index: only the staged "two" line.
+        let staged = store.diff(
+            1,
+            &workspace,
+            &GitDiffRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::WorkingTree,
+                target_id: "1".into(),
+                change_id: "staged:f.txt".into(),
+            },
+        )?;
+        assert_eq!(
+            (staged.additions, staged.deletions),
+            (1, 0),
+            "staged diff must compare HEAD to the index"
+        );
+
+        // Unstaged diff = index → worktree: only the unstaged "three" line.
+        let unstaged = store.diff(
+            1,
+            &workspace,
+            &GitDiffRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::WorkingTree,
+                target_id: "1".into(),
+                change_id: "unstaged:f.txt".into(),
+            },
+        )?;
+        assert_eq!(
+            (unstaged.additions, unstaged.deletions),
+            (1, 0),
+            "unstaged diff must compare the index to the worktree"
+        );
+
+        // The change-list line counts follow the same bases.
+        let repo = super::git_ops::open_repo(std::path::Path::new(&workspace))?.expect("repo");
+        let projection = super::git_ops::project_working_tree(&repo)?;
+        let staged_change = projection
+            .changes
+            .iter()
+            .find(|change| change.id == "staged:f.txt")
+            .expect("staged change listed");
+        assert_eq!((staged_change.additions, staged_change.deletions), (1, 0));
+        let unstaged_change = projection
+            .changes
+            .iter()
+            .find(|change| change.id == "unstaged:f.txt")
+            .expect("unstaged change listed");
+        assert_eq!(
+            (unstaged_change.additions, unstaged_change.deletions),
+            (1, 0)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn unstaged_deleted_file_reports_deleted_status() -> Result<()> {
+        let dir = fresh_repo();
+        write_file(dir.path(), "gone.txt", "a\nb\n");
+        run_git(dir.path(), &["add", "gone.txt"]);
+        run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
+        std::fs::remove_file(dir.path().join("gone.txt"))?;
+
+        let workspace = workspace_path(&dir);
+        let store = GitReviewStore::new();
+        let diff = store.diff(
+            1,
+            &workspace,
+            &GitDiffRequest {
+                workspace_path: workspace.clone(),
+                branch_name: "main".into(),
+                target_kind: GitReviewTargetKindDto::WorkingTree,
+                target_id: "1".into(),
+                change_id: "unstaged:gone.txt".into(),
+            },
+        )?;
+        assert_eq!(
+            diff.status,
+            crate::services::scm::GitChangeStatusDto::Deleted,
+            "a missing worktree file is a deletion, not a modification"
+        );
+        assert!(diff.deletions > 0);
         Ok(())
     }
 

@@ -25,7 +25,7 @@ describe('useMcpServerState', () => {
     await act(async () => {
       expect(await box.current?.refresh()).toBe(false);
     });
-    expect(box.current?.loadError).toContain('server refresh failed');
+    expect(box.current?.loadError).toContain('MCP Server 列表暂时无法读取，请重试。');
     expect(box.current?.showingRetainedData).toBe(true);
     expect(box.current?.snapshot?.servers).toHaveLength(3);
   });
@@ -40,7 +40,7 @@ describe('useMcpServerState', () => {
       active
       box={box}
     />);
-    await waitFor(() => expect(box.current?.loadError).toContain('initial server load failed'));
+    await waitFor(() => expect(box.current?.loadError).toContain('MCP Server 列表暂时无法读取，请重试。'));
     expect(box.current?.snapshot).toBeNull();
     expect(box.current?.showingRetainedData).toBe(false);
 
@@ -241,7 +241,7 @@ describe('useMcpServerState', () => {
     await act(async () => {
       expect(await box.current?.listTools('knowledge-stream')).toBe(false);
     });
-    expect(box.current?.tools.error).toContain('tools failed');
+    expect(box.current?.tools.error).toContain('Tool 定义暂时无法读取，请重试。');
     expect(box.current?.tools.result?.total).toBe(2);
     expect(box.current?.tools.stale).toBe(true);
 

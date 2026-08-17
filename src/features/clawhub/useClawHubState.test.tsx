@@ -23,7 +23,7 @@ describe('useClawHubState', () => {
 
     runtime.injectError('clawHub.browse', new Error('refresh failed'));
     fireEvent.click(screen.getByTestId('refresh'));
-    expect(await screen.findByTestId('browse-error')).toHaveTextContent('refresh failed');
+    expect(await screen.findByTestId('browse-error')).toHaveTextContent('ClawHub 目录暂时无法读取');
     expect(screen.getByTestId('retained-browse')).toHaveTextContent('true');
     expect(screen.getByTestId('entry-ids')).toHaveTextContent('clawhub.context-lens');
     runtime.clearError('clawHub.browse');
@@ -64,7 +64,7 @@ describe('useClawHubState', () => {
     await waitFor(() => expect(screen.getByTestId('selected-id')).toHaveTextContent('clawhub.context-lens'));
     await waitFor(() => expect(screen.getByTestId('detail-entry')).toHaveTextContent('clawhub.context-lens'));
     fireEvent.click(screen.getByTestId('mutate'));
-    expect(await screen.findByTestId('operation-error')).toHaveTextContent('install failed');
+    expect(await screen.findByTestId('operation-error')).toHaveTextContent('ClawHub 操作未完成');
     expect(screen.getByTestId('selected-status')).toHaveTextContent('not-installed');
     runtime.clearError('clawHub.install');
     fireEvent.click(screen.getByTestId('retry-mutation'));

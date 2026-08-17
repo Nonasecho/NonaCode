@@ -21,13 +21,13 @@ import {
   APP_GENERAL_PRESENTATIONS,
   APP_LANGUAGE_PRESENTATIONS,
   APP_THEME_PRESENTATIONS,
-  appUpdateStatusDescription,
-  appUpdateStatusLabel,
   type AppTheme,
 } from '../../domain/appSettings';
 import type { AppSettingsState } from '../../shared/appSettingsState';
+import { useI18n } from '../../i18n';
 
 export function AppSettingsView({ state }: { state: AppSettingsState }) {
+  const { t } = useI18n();
   const settings = state.settingsSnapshot;
   const update = state.updateSnapshot;
   const busy = state.settingsMutationPending || state.settingsLoading;
@@ -39,7 +39,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50"
       role="region"
-      aria-label="应用设置"
+      aria-label={t('appSettings.aria')}
       data-testid="app-settings-view"
       data-app-settings-version="s02"
     >
@@ -47,18 +47,18 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <Settings2 size={16} className="text-sky-600" />
-            应用设置
+            {t('appSettings.title')}
           </div>
           <p className="mt-0.5 text-[11px] text-slate-500">
             {persistedUpdate
-              ? '主题、语言、通用偏好、版本信息与确定性更新状态'
-              : '主题、语言、通用偏好、版本信息与确定性 Mock 更新'}
+              ? t('appSettings.description.persisted')
+              : t('appSettings.description.mock')}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {settings ? (
             <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
-              revision {settings.revision}
+              {t('appSettings.revision', { revision: settings.revision })}
             </span>
           ) : null}
           <button
@@ -66,10 +66,10 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
             className="settings-secondary-button"
             onClick={() => void state.refreshSettings()}
             disabled={state.settingsLoading || busy}
-            aria-label="刷新应用设置"
+            aria-label={t('appSettings.refreshAria')}
           >
             <RefreshCw size={13} className={state.settingsLoading ? 'animate-spin' : ''} />
-            刷新
+            {t('appSettings.refresh')}
           </button>
         </div>
       </header>
@@ -77,7 +77,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4">
         {state.settingsLoading && !settings ? (
           <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">
-            正在读取应用设置
+            {t('appSettings.loading')}
           </StatusRow>
         ) : null}
 
@@ -96,13 +96,15 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               <SectionHeading
                 id="app-theme-heading"
                 icon={Monitor}
-                title="外观"
-                description={'当前生效：' + (settings.effectiveTheme === 'dark' ? '深色' : '浅色')}
+                title={t('appSettings.theme.section')}
+                description={t('appSettings.theme.effective', {
+                  theme: t(settings.effectiveTheme === 'dark' ? 'appSettings.theme.dark' : 'appSettings.theme.light'),
+                })}
               />
               <div
                 className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3"
                 role="radiogroup"
-                aria-label="应用主题"
+                aria-label={t('appSettings.theme.aria')}
               >
                 {APP_THEME_PRESENTATIONS.map((option) => {
                   const Icon = themeIcon(option.value);
@@ -124,10 +126,10 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                     >
                       <span className="flex items-center gap-2 text-[11px] font-semibold">
                         <Icon size={14} />
-                        {option.label}
+                        {t(themeLabelKey(option.value))}
                       </span>
                       <span className="mt-1 block break-words text-[10px] leading-4 text-slate-500">
-                        {option.description}
+                        {t(themeDescriptionKey(option.value))}
                       </span>
                     </button>
                   );
@@ -139,13 +141,13 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               <SectionHeading
                 id="app-language-heading"
                 icon={Languages}
-                title="界面语言"
+                title={t('appSettings.language.section')}
                 description={persistedSettings
-                  ? '偏好已保存到应用配置；完整产品翻译不属于 S01。'
-                  : 'session-only 偏好；完整产品翻译不属于 S01。'}
+                  ? t('appSettings.language.persistedDescription')
+                  : t('appSettings.language.mockDescription')}
               />
               <label className="mt-3 block text-[11px] font-semibold text-slate-600">
-                语言
+                {t('appSettings.language.label')}
                 <select
                   className="settings-input mt-1.5"
                   value={settings.language}
@@ -153,14 +155,14 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   disabled={busy}
                 >
                   {APP_LANGUAGE_PRESENTATIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
+                    <option key={option.value} value={option.value}>{t(languageLabelKey(option.value))}</option>
                   ))}
                 </select>
               </label>
               <p className="mt-2 text-[10px] leading-4 text-slate-500">
                 {persistedSettings
-                  ? '该选择已保存到应用配置数据库，不读取或修改系统区域设置。'
-                  : '该选择由 typed Mock store 保存至当前会话，不读取或修改系统区域设置。'}
+                  ? t('appSettings.language.persistedHint')
+                  : t('appSettings.language.mockHint')}
               </p>
             </section>
 
@@ -168,10 +170,10 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               <SectionHeading
                 id="app-general-heading"
                 icon={Bell}
-                title="通用"
+                title={t('appSettings.general.section')}
                 description={persistedSettings
-                  ? '这些开关已保存为应用偏好，不调用宿主平台能力。'
-                  : '这些开关只模拟设置状态，不调用宿主平台能力。'}
+                  ? t('appSettings.general.persistedDescription')
+                  : t('appSettings.general.mockDescription')}
               />
               <div className="mt-3 divide-y divide-slate-100">
                 {APP_GENERAL_PRESENTATIONS.map((option) => (
@@ -189,9 +191,9 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                       }}
                     />
                     <span className="min-w-0">
-                      <span className="block text-[11px] font-semibold text-slate-700">{option.label}</span>
+                      <span className="block text-[11px] font-semibold text-slate-700">{t(generalLabelKey(option.key))}</span>
                       <span className="mt-0.5 block break-words text-[10px] leading-4 text-slate-500">
-                        {option.description}
+                        {t(generalDescriptionKey(option.key))}
                       </span>
                     </span>
                   </label>
@@ -203,15 +205,15 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               <SectionHeading
                 id="app-about-heading"
                 icon={Info}
-                title="关于 NonaCode"
-                description={persistedSettings ? '应用与版本信息' : '只读的 Mock 构建与版本信息'}
+                title={t('appSettings.about.title')}
+                description={persistedSettings ? t('appSettings.about.persistedDescription') : t('appSettings.about.mockDescription')}
               />
               <dl className="mt-3 grid min-w-0 grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[11px]">
-                <Metadata label="产品" value={settings.about.productName} />
-                <Metadata label="版本" value={settings.about.version} mono />
-                <Metadata label="通道" value={settings.about.channel} />
-                <Metadata label="构建" value={settings.about.build} mono />
-                <Metadata label="许可" value={settings.about.license} />
+                <Metadata label={t('appSettings.about.product')} value={settings.about.productName} />
+                <Metadata label={t('appSettings.about.version')} value={settings.about.version} mono />
+                <Metadata label={t('appSettings.about.channel')} value={settings.about.channel} />
+                <Metadata label={t('appSettings.about.build')} value={settings.about.build} mono />
+                <Metadata label={t('appSettings.about.license')} value={settings.about.license} />
               </dl>
               <p className="mt-3 break-words border-t border-slate-100 pt-3 text-[10px] leading-4 text-slate-500">
                 {settings.about.boundary}
@@ -226,27 +228,27 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                 <SectionHeading
                   id="app-update-heading"
                   icon={Download}
-                  title="应用更新"
+                  title={t('appSettings.update.title')}
                   description={persistedUpdate
-                    ? '检查与下载为 config DB 中的确定性流程；不会联网、安装或重启。'
-                    : '检查与下载均为确定性 Mock；不会联网、安装或重启。'}
+                    ? t('appSettings.update.persistedDescription')
+                    : t('appSettings.update.mockDescription')}
                 />
                 <button
                   type="button"
                   className="settings-secondary-button"
-                  aria-label="刷新更新状态"
+                  aria-label={t('appSettings.update.refreshAria')}
                   disabled={updateBusy}
                   onClick={() => void state.refreshUpdate()}
                 >
                   <RefreshCw size={13} className={state.updateLoading ? 'animate-spin' : ''} />
-                  刷新状态
+                  {t('appSettings.update.refresh')}
                 </button>
               </div>
 
               {state.updateLoading && !update ? (
                 <div className="mt-3">
                   <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">
-                    正在读取更新状态
+                    {t('appSettings.update.loading')}
                   </StatusRow>
                 </div>
               ) : null}
@@ -267,14 +269,18 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className={updateStatusClass(update.status)}>
                       {update.status === 'ready' ? <CheckCircle2 size={12} /> : <Download size={12} />}
-                      {appUpdateStatusLabel(update.status, update.capabilities.adapter)}
+                      {t(updateStatusLabelKey(update.status, update.capabilities.adapter))}
                     </span>
                     <span className="break-all text-[10px] text-slate-500">
-                      当前 {update.currentVersion} · 最新 {update.latestVersion} · revision {update.revision}
+                      {t('appSettings.update.currentLatest', {
+                        current: update.currentVersion,
+                        latest: update.latestVersion,
+                        revision: update.revision,
+                      })}
                     </span>
                   </div>
                   <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">
-                    {appUpdateStatusDescription(update.status, update.capabilities.adapter)}
+                    {t(updateStatusDescriptionKey(update.status, update.capabilities.adapter))}
                   </p>
 
                   {update.release ? (
@@ -306,7 +312,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                       {state.updatePendingAction === 'check'
                         ? <LoaderCircle size={13} className="animate-spin" />
                         : <RefreshCw size={13} />}
-                      检查更新
+                      {t('appSettings.update.check')}
                     </button>
                     {update.status === 'available' ? (
                       <button
@@ -318,17 +324,17 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                         {state.updatePendingAction === 'download'
                           ? <LoaderCircle size={13} className="animate-spin" />
                           : <Download size={13} />}
-                        {persistedUpdate ? '下载更新' : '下载 Mock 更新'}
+                        {persistedUpdate ? t('appSettings.update.download') : t('appSettings.update.downloadMock')}
                       </button>
                     ) : null}
                     {update.checkedAt ? (
                       <span className="break-all text-[10px] text-slate-400">
-                        上次检查 {update.checkedAt}
+                        {t('appSettings.update.lastChecked', { value: update.checkedAt })}
                       </span>
                     ) : null}
                     {update.downloadedAt ? (
                       <span className="break-all text-[10px] text-slate-400">
-                        下载完成 {update.downloadedAt}
+                        {t('appSettings.update.downloadedAt', { value: update.downloadedAt })}
                       </span>
                     ) : null}
                   </div>
@@ -344,7 +350,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   {state.updateRetryAvailable ? (
                     <button type="button" className="settings-mini-button" onClick={state.retryUpdateAction}>
                       <RotateCcw size={12} />
-                      重试
+                      {t('appSettings.retry')}
                     </button>
                   ) : null}
                 </div>
@@ -354,19 +360,19 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
         ) : null}
 
         {!settings && (state.updateLoading || state.updateError || update) ? (
-          <section className="mt-3 min-w-0 border border-slate-200 bg-white p-4" aria-label="应用更新">
+          <section className="mt-3 min-w-0 border border-slate-200 bg-white p-4" aria-label={t('appSettings.update.title')}>
             <SectionHeading
               id="app-update-fallback-heading"
               icon={Download}
-              title="应用更新"
+              title={t('appSettings.update.title')}
               description={persistedUpdate
-                ? '更新状态独立于应用设置读取；状态已持久化到应用配置。'
-                : '更新状态独立于应用设置读取；所有操作仍为 session-only Mock。'}
+                ? t('appSettings.update.fallbackPersisted')
+                : t('appSettings.update.fallbackMock')}
             />
             {state.updateLoading && !update ? (
               <div className="mt-3">
                 <StatusRow icon={LoaderCircle} iconClass="animate-spin text-sky-600">
-                  正在读取更新状态
+                  {t('appSettings.update.loading')}
                 </StatusRow>
               </div>
             ) : null}
@@ -384,10 +390,14 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
                 <span className={updateStatusClass(update.status)}>
                   {update.status === 'ready' ? <CheckCircle2 size={12} /> : <Download size={12} />}
-                  {appUpdateStatusLabel(update.status, update.capabilities.adapter)}
+                  {t(updateStatusLabelKey(update.status, update.capabilities.adapter))}
                 </span>
                 <span className="break-all text-[10px] text-slate-500">
-                  当前 {update.currentVersion} · 最新 {update.latestVersion} · revision {update.revision}
+                  {t('appSettings.update.currentLatest', {
+                    current: update.currentVersion,
+                    latest: update.latestVersion,
+                    revision: update.revision,
+                  })}
                 </span>
                 <button
                   type="button"
@@ -396,7 +406,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   onClick={() => void state.checkForUpdates()}
                 >
                   <RefreshCw size={13} />
-                  检查更新
+                  {t('appSettings.update.check')}
                 </button>
                 {update.status === 'available' ? (
                   <button
@@ -406,7 +416,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                     onClick={() => void state.downloadUpdate()}
                   >
                     <Download size={13} />
-                    {persistedUpdate ? '下载更新' : '下载 Mock 更新'}
+                    {persistedUpdate ? t('appSettings.update.download') : t('appSettings.update.downloadMock')}
                   </button>
                 ) : null}
               </div>
@@ -423,7 +433,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
             {state.settingsMutationRetryAvailable ? (
               <button type="button" className="settings-mini-button" onClick={state.retrySettingsMutation}>
                 <RotateCcw size={12} />
-                重试变更
+                {t('appSettings.update.retryChange')}
               </button>
             ) : null}
           </div>
@@ -436,8 +446,8 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
             <button
               type="button"
               className="icon-button h-7 w-7"
-              aria-label="关闭应用设置反馈"
-              title="关闭"
+              aria-label={t('appSettings.update.feedback.closeAria')}
+              title={t('appSettings.update.feedback.close')}
               onClick={state.clearFeedback}
             >
               <X size={13} />
@@ -510,15 +520,16 @@ function ErrorNotice({
   disabled: boolean;
   onRetry: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 border border-rose-200 bg-rose-50 px-3 py-2" role="alert">
       <AlertTriangle size={14} className="shrink-0 text-rose-500" />
       <span className="min-w-0 flex-1 break-words text-[11px] text-rose-700">
-        {message}{retained ? '（保留上次结果）' : ''}
+        {message}{retained ? t('appSettings.retained') : ''}
       </span>
       <button type="button" className="settings-mini-button" onClick={onRetry} disabled={disabled}>
         <RotateCcw size={12} />
-        重试
+        {t('appSettings.retry')}
       </button>
     </div>
   );
@@ -533,6 +544,42 @@ function themeIcon(theme: AppTheme): LucideIcon {
     case 'dark':
       return Moon;
   }
+}
+
+function themeLabelKey(theme: AppTheme): string {
+  return `appSettings.theme.${theme}`;
+}
+
+function themeDescriptionKey(theme: AppTheme): string {
+  return `appSettings.theme.${theme}Description`;
+}
+
+function languageLabelKey(language: 'zh-CN' | 'en-US'): string {
+  return language === 'zh-CN' ? 'appSettings.language.zh' : 'appSettings.language.en';
+}
+
+function generalLabelKey(key: 'restoreLastSession' | 'desktopNotifications' | 'confirmBeforeQuit'): string {
+  return `appSettings.general.${key}`;
+}
+
+function generalDescriptionKey(key: 'restoreLastSession' | 'desktopNotifications' | 'confirmBeforeQuit'): string {
+  return `appSettings.general.${key}Description`;
+}
+
+function updateStatusLabelKey(status: 'available' | 'up-to-date' | 'ready', adapter: 'mock-scenario' | 'tauri'): string {
+  if (status === 'available') return adapter === 'tauri' ? 'appSettings.status.available' : 'appSettings.status.availableMock';
+  return status === 'up-to-date' ? 'appSettings.status.upToDate' : 'appSettings.status.ready';
+}
+
+function updateStatusDescriptionKey(status: 'available' | 'up-to-date' | 'ready', adapter: 'mock-scenario' | 'tauri'): string {
+  const mock = adapter !== 'tauri';
+  if (status === 'available') {
+    return mock ? 'appSettings.status.availableMockDescription' : 'appSettings.status.availableDescription';
+  }
+  if (status === 'up-to-date') {
+    return mock ? 'appSettings.status.upToDateMockDescription' : 'appSettings.status.upToDateDescription';
+  }
+  return mock ? 'appSettings.status.readyMockDescription' : 'appSettings.status.readyDescription';
 }
 
 function updateStatusClass(status: 'available' | 'up-to-date' | 'ready'): string {

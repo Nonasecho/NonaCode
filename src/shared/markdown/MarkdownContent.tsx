@@ -5,6 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import 'katex/dist/katex.min.css';
+import { useI18n } from '../../i18n';
 import { MermaidDiagram } from './MermaidDiagram';
 
 export function StrictMarkdownContent({ content }: { content: string }) {
@@ -122,6 +123,7 @@ function MarkdownCodeBlock({ children }: { children: ReactNode }) {
 }
 
 function MarkdownImage({ src, alt, title }: { src: string; alt: string; title?: string }) {
+  const { t } = useI18n();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -133,10 +135,10 @@ function MarkdownImage({ src, alt, title }: { src: string; alt: string; title?: 
       <span
         className="my-3 flex min-h-24 items-center justify-center gap-2 rounded-[7px] border border-dashed border-slate-300 bg-slate-50 px-4 text-[11px] text-slate-500"
         role="img"
-        aria-label={alt || '图片无法加载'}
+        aria-label={alt || t('components.markdown.imageFailed')}
       >
         <ImageOff size={16} aria-hidden="true" />
-        {alt || '图片无法加载'}
+        {alt || t('components.markdown.imageFailed')}
       </span>
     );
   }

@@ -6,6 +6,7 @@ import {
   createSystemToolSettingsFixture,
 } from '../../mocks/fixtures/systemToolsFixtures';
 import type { SystemToolsState } from '../../shared/systemToolsState';
+import { I18nProvider } from '../../i18n';
 import { SystemToolsView } from './SystemToolsView';
 
 describe('SystemToolsView', () => {
@@ -19,7 +20,7 @@ describe('SystemToolsView', () => {
     fireEvent.click(within(view).getByRole('tab', { name: 'Hooks' }));
     expect(within(view).getByText('after-assistant-response')).toBeInTheDocument();
     expect(within(view).getAllByText('助手响应后')).toHaveLength(2);
-    expect(within(view).getByText(/session-only Mock 配置/)).toBeInTheDocument();
+    expect(within(view).getByText(/会话内 Mock 配置/)).toBeInTheDocument();
   });
 
   it('switches the header, boundary notice, and Hook status copy when the route is persisted', () => {
@@ -31,7 +32,7 @@ describe('SystemToolsView', () => {
     })} />);
     expect(screen.getByText('权限策略与生命周期开关的持久化配置记录')).toBeInTheDocument();
     expect(screen.getByText(/这是已保存的配置记录/)).toBeInTheDocument();
-    expect(screen.queryByText(/session-only Mock 配置/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/会话内 Mock 配置/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Hooks' }));
     expect(screen.getAllByText('已启用配置').length).toBeGreaterThan(0);
     expect(screen.queryByText(/已启用 Mock 投影/)).not.toBeInTheDocument();
@@ -97,6 +98,24 @@ describe('SystemToolsView', () => {
 
     view.rerender(<SystemToolsView state={createState({ viewResetVersion: 1 })} />);
     expect(screen.getByRole('tab', { name: '工具权限' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('renders the system tools surface in en-US', () => {
+    render(
+      <I18nProvider initialLocale="en-US">
+        <SystemToolsView state={createState()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('region', { name: 'System tools and Hooks settings' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tool permissions' })).toBeInTheDocument();
+    expect(screen.getByText('System tool permissions')).toBeInTheDocument();
+    expect(screen.getByText(/session-only mock configuration/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Hooks' }));
+    expect(screen.getByText('After assistant response')).toBeInTheDocument();
+    // The fixture's authored hook label remains localized source data; only the
+    // closed event enum is translated into the active locale.
+    expect(screen.getByText('助手响应后')).toBeInTheDocument();
   });
 });
 
