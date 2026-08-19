@@ -983,9 +983,12 @@ fn validate_credential(credential: &ProviderCredentialState) -> Result<()> {
     match credential.status.as_str() {
         "missing" if credential.source.is_none() && credential.updated_at.is_none() => Ok(()),
         "configured" | "needs-attention" => {
+            // 'keystore' is the production source written by services::keystore
+            // (migration 009 allow-list extension); the mock/fixture sources
+            // cover seeded and test-imported credentials.
             if !matches!(
                 credential.source.as_deref(),
-                Some("fixture" | "mock-entry" | "mock-import")
+                Some("fixture" | "mock-entry" | "mock-import" | "keystore")
             ) || credential
                 .updated_at
                 .as_deref()

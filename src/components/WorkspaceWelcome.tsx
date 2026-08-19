@@ -1,6 +1,24 @@
 import type { QuickAction } from '../domain/capability';
 import { CircleHelp, Code2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n';
+
+function greetingKeyFor(date: Date): string {
+  const hour = date.getHours();
+  if (hour < 5) return 'components.welcome.greeting.lateNight';
+  if (hour < 12) return 'components.welcome.greeting.morning';
+  if (hour < 18) return 'components.welcome.greeting.afternoon';
+  return 'components.welcome.greeting.evening';
+}
+
+function useGreetingKey(): string {
+  const [key, setKey] = useState(() => greetingKeyFor(new Date()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setKey(greetingKeyFor(new Date())), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return key;
+}
 
 export function WorkspaceWelcome({
   rightCollapsed,
@@ -12,6 +30,7 @@ export function WorkspaceWelcome({
   onQuickAction: (prompt: string) => void;
 }) {
   const { t } = useI18n();
+  const greetingKey = useGreetingKey();
   return (
     <section
       className={[
@@ -23,7 +42,7 @@ export function WorkspaceWelcome({
         <div className="hero-mark">
           <Code2 size={34} strokeWidth={2.2} />
         </div>
-        <h1 className="mt-7 text-[28px] font-semibold tracking-normal text-slate-900">{t('components.welcome.greeting')}</h1>
+        <h1 className="mt-7 text-[28px] font-semibold tracking-normal text-slate-900">{t(greetingKey)}</h1>
         <p className="mt-3 flex items-center gap-2 text-[14px] text-slate-500">
           <CircleHelp size={16} className="text-amber-500" />
           {t('components.welcome.prompt')}

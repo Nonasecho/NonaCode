@@ -34,6 +34,7 @@ import type {
 } from '../adapters/tauri/ipc/gitReview';
 import type {
   ChatComposerConfigurationIpcDto,
+  CreateAndSendMessageResultIpcDto,
   SendMessageResultIpcDto,
 } from '../adapters/tauri/ipc/chatComposer';
 import type {
@@ -716,6 +717,7 @@ export function createChatComposerConfigurationPayload(): ChatComposerConfigurat
         providerId: 'openai',
         label: 'GPT-5 Codex',
         description: 'Frontier coding model',
+        credentialReady: true,
       },
     ],
     defaultModelId: 'gpt-5-codex',
@@ -756,6 +758,13 @@ export function createSendMessageResultPayload(): SendMessageResultIpcDto {
       modeId: 'agent',
       attachments: [],
     },
+  };
+}
+
+export function createAndSendMessageResultPayload(): CreateAndSendMessageResultIpcDto {
+  return {
+    conversation: createConversationSummaryPayload(),
+    sendResult: createSendMessageResultPayload(),
   };
 }
 
@@ -1188,4 +1197,3 @@ export function createTodoSnapshotPayload(
     ...overrides,
   };
 }
-

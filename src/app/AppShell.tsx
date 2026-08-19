@@ -25,8 +25,11 @@ import {
 } from '../domain/conversation';
 import type { HistoryMessageSegment } from '../domain/historySearch';
 import {
+  PENDING_CONVERSATION_ID,
   chatComposerScopeInput,
   chatComposerScopeKey,
+  createAndSendChatMessageInput,
+  type ChatComposerContext,
   type SendChatMessageResult,
 } from '../domain/chatComposer';
 import {
@@ -339,6 +342,7 @@ export function AppShell({
   const [todoMutationError, setTodoMutationError] = useState<string | null>(null);
   const [todoRetryInput, setTodoRetryInput] = useState<RetriableTodoMutationInput | null>(null);
   const [composerDrafts, setComposerDrafts] = useState(() => new Map<string, string>());
+  const [composerFocusVersion, setComposerFocusVersion] = useState(0);
   const [composerConfigurationVersion, setComposerConfigurationVersion] = useState(0);
   const [transcriptRefreshVersion, setTranscriptRefreshVersion] = useState(0);
   const [liveAssistantMessage, setLiveAssistantMessage] = useState<ChatMessage | null>(null);
@@ -362,6 +366,7 @@ export function AppShell({
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [conversationNextCursor, setConversationNextCursor] = useState<string | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationCatalogReady, setConversationCatalogReady] = useState(false);
   const [conversationLoadingMore, setConversationLoadingMore] = useState(false);
   const [conversationMutation, setConversationMutation] = useState<string | null>(null);
   const [conversationError, setConversationError] = useState<string | null>(null);
@@ -409,6 +414,7 @@ export function AppShell({
   const todoMutationTokenRef = useRef<symbol | null>(null);
   const queueDrainScopesRef = useRef(new Set<string>());
   const contextCompactionScopesRef = useRef(new Map<string, Promise<ChatContextScopeState | null>>());
+  const pendingConversationSubmissionsRef = useRef(new Map<string, symbol>());
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
   const pipelineCapabilities = useMemo(() => pipelineController.getCapabilities(), [pipelineController]);
   const fileTreeController = useMemo(() => new FileTreeController(services.fileTree), [services.fileTree]);
@@ -1323,6 +1329,12 @@ export function AppShell({
     }
   }, [activeView, refreshAgentSettings, refreshProviderSettings, settingsSection]);
 
+  // Chat composer 的“未配置模型”引导入口：跳转到设置的模型供应商分区。
+  const openProviderSettings = useCallback(() => {
+    changeSettingsSection('providers');
+    setActiveView('settings');
+  }, [changeSettingsSection]);
+
   useEffect(() => {
     const stageSurfaceActive = (activeView === 'settings' && settingsSection === 'stages')
       || (activeView === 'skills' && activeSkillsSection === 'library');
@@ -1390,7 +1402,14 @@ export function AppShell({
   const activeComposerScopeKey = activeWorkspace && activeConversation
     ? chatComposerScopeKey(activeWorkspace.path, activeConversation.id)
     : null;
-  const composerDraft = activeComposerScopeKey ? composerDrafts.get(activeComposerScopeKey) ?? '' : '';
+  // 待发模式草稿按 workspace 维度暂存，会话建立后自然切换到会话 scope key。
+  const pendingComposerScopeKey = activeWorkspace && chatRuntimeAvailable
+    && conversationCatalogReady && conversationTotal === 0
+    ? chatComposerScopeKey(activeWorkspace.path, PENDING_CONVERSATION_ID)
+    : null;
+  const pendingConversationEnabled = pendingComposerScopeKey !== null;
+  const composerDraftScopeKey = activeComposerScopeKey ?? pendingComposerScopeKey;
+  const composerDraft = composerDraftScopeKey ? composerDrafts.get(composerDraftScopeKey) ?? '' : '';
   const workspaceReady = activeWorkspace?.status === 'available';
   const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || creatingPipeline || conversationMutation !== null || workspaceDocumentSaving;
   const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null || conversationMutation !== null;
@@ -2003,19 +2022,19 @@ export function AppShell({
   }, [activeWorkspace, fileTreeSnapshot?.separator]);
 
   const updateComposerDraft = useCallback((value: string) => {
-    if (!activeComposerScopeKey) {
+    if (!composerDraftScopeKey) {
       return;
     }
     setComposerDrafts((current) => {
       const next = new Map(current);
       if (value) {
-        next.set(activeComposerScopeKey, value);
+        next.set(composerDraftScopeKey, value);
       } else {
-        next.delete(activeComposerScopeKey);
+        next.delete(composerDraftScopeKey);
       }
       return next;
     });
-  }, [activeComposerScopeKey]);
+  }, [composerDraftScopeKey]);
 
   const isCurrentChatScope = useCallback((workspacePath: string, conversationId: string) => (
     workspacePath === activeWorkspacePathRef.current &&
@@ -2178,6 +2197,7 @@ export function AppShell({
     clearGitProjection(nextActive?.status === 'available' ? nextActive.path : null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     activeConversationIdRef.current = null;
+    pendingConversationSubmissionsRef.current.clear();
     setPipelines([]);
     setPipelineError(null);
     setPipelinesLoading(nextActive?.status === 'available');
@@ -2203,6 +2223,7 @@ export function AppShell({
     setWorkspaceDocumentSaveError(null);
     setConversations([]);
     setConversationTotal(0);
+    setConversationCatalogReady(false);
     setActiveConversationId(null);
     setConversationNextCursor(null);
     setConversationError(null);
@@ -2361,6 +2382,7 @@ export function AppShell({
       setConversationTotal(page.total);
       setActiveConversationId(page.activeConversationId);
       setConversationError(null);
+      if (!loadingMore) setConversationCatalogReady(true);
     } catch (err) {
       completedCurrentRequest = true;
       if (!loadingMore) {
@@ -2387,6 +2409,7 @@ export function AppShell({
       setConversationTotal(0);
       setActiveConversationId(null);
       setConversationNextCursor(null);
+      setConversationCatalogReady(false);
       setConversationError(null);
       setConversationLoading(false);
       setConversationLoadingMore(false);
@@ -3131,6 +3154,56 @@ export function AppShell({
     );
   }, [conversationController, refreshConversations, runConversationMutation]);
 
+  // 首条消息由服务端原子创建会话并写入。成功后同步提升全部聊天 scope，
+  // 让随后的响应流守卫立即看到真实会话；失败时目录保持不变。
+  const submitPendingConversation = useCallback(async (
+    content: string,
+    context: ChatComposerContext,
+  ): Promise<SendChatMessageResult | null> => {
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath) {
+      return null;
+    }
+    const scopeKey = chatComposerScopeKey(workspacePath, PENDING_CONVERSATION_ID);
+    if (pendingConversationSubmissionsRef.current.has(scopeKey)) {
+      return null;
+    }
+    const token = Symbol(scopeKey);
+    pendingConversationSubmissionsRef.current.set(scopeKey, token);
+    try {
+      const result = await chatComposerController.createAndSendMessage(createAndSendChatMessageInput(
+        workspacePath,
+        content,
+        context,
+      ));
+      if (!result || activeWorkspacePathRef.current !== workspacePath) return null;
+      const { conversation, sendResult } = result;
+      const conversationId = conversation.id;
+      activeConversationIdRef.current = conversationId;
+      chatTranscriptController.setActiveScope(workspacePath, conversationId);
+      chatComposerController.setActiveScope(workspacePath, conversationId);
+      chatStreamingController.setActiveScope(workspacePath, conversationId);
+      chatToolApprovalController.setActiveScope(workspacePath, conversationId);
+      chatTurnQueueController.setActiveScope(workspacePath, conversationId);
+      chatContextController.setActiveScope(workspacePath, conversationId);
+      setLocatedHistorySegment(null);
+      setConversations((current) => [
+        conversation,
+        ...current.filter((item) => item.id !== conversationId),
+      ]);
+      setConversationTotal((current) => current + 1);
+      setActiveConversationId(conversationId);
+      void refreshConversations(workspacePath);
+      return sendResult;
+    } catch {
+      return null;
+    } finally {
+      if (pendingConversationSubmissionsRef.current.get(scopeKey) === token) {
+        pendingConversationSubmissionsRef.current.delete(scopeKey);
+      }
+    }
+  }, [chatComposerController, chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, refreshConversations]);
+
   const activateConversationById = useCallback((conversationId: string) => {
     void runConversationMutation(
       `__select__:${conversationId}`,
@@ -3865,7 +3938,14 @@ export function AppShell({
                   onToolDecision={chatRuntimeAvailable ? decideToolCall : undefined}
                 />
               ) : (
-                <WorkspaceWelcome rightCollapsed={toolDock.snapshot.collapsed} quickActions={quickActions} onQuickAction={updateComposerDraft} />
+                <WorkspaceWelcome
+                  rightCollapsed={toolDock.snapshot.collapsed}
+                  quickActions={quickActions}
+                  onQuickAction={(prompt) => {
+                    updateComposerDraft(prompt);
+                    setComposerFocusVersion((current) => current + 1);
+                  }}
+                />
               )}
               <ChatComposer
                 controller={chatComposerController}
@@ -3906,6 +3986,9 @@ export function AppShell({
                 onRemoveQueued={removeQueuedTurn}
                 onResumeQueue={resumeQueue}
                 onCompactContext={compactChatContext}
+                onConfigureModels={openProviderSettings}
+                onPendingSubmit={pendingConversationEnabled ? submitPendingConversation : undefined}
+                focusVersion={composerFocusVersion}
               />
             </>
           ) : activeView === 'settings' ? (

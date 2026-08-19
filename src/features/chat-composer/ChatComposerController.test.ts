@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatComposerService } from '../../contracts/ChatComposerService';
 import {
+  PENDING_CONVERSATION_ID,
   chatComposerScopeInput,
+  createAndSendChatMessageInput,
   sendChatMessageInput,
   type ChatComposerConfiguration,
   type SendChatMessageResult,
@@ -11,7 +13,7 @@ import { ChatComposerController } from './ChatComposerController';
 const configuration: ChatComposerConfiguration = {
   workspacePath: '/mock/workspace',
   conversationId: 'conversation-1',
-  models: [{ id: 'model-1', providerId: 'provider-1', label: 'Model', description: 'Model' }],
+  models: [{ id: 'model-1', providerId: 'provider-1', label: 'Model', description: 'Model', credentialReady: true }],
   modes: [{ id: 'agent', label: 'Agent', description: 'Agent' }],
   workingDirectories: [{ path: '/mock/workspace', label: 'Root' }],
   attachmentCandidates: [],
@@ -41,6 +43,7 @@ const sendResult: SendChatMessageResult = {
 function createService(overrides: Partial<ChatComposerService> = {}): ChatComposerService {
   return {
     loadConfiguration: vi.fn().mockResolvedValue(configuration),
+    createAndSendMessage: vi.fn(async () => { throw new Error('Unexpected atomic send'); }),
     sendMessage: vi.fn().mockResolvedValue(sendResult),
     ...overrides,
   };
@@ -63,6 +66,41 @@ describe('ChatComposerController', () => {
       '/mock/workspace',
       'conversation-2',
     ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('delegates and validates an atomic first-message send from pending scope', async () => {
+    const atomicResult = {
+      conversation: {
+        id: 'conversation-created',
+        workspacePath: '/mock/workspace',
+        title: '新建会话',
+        preview: '从这里开始新的工作记录',
+        createdAt: '2026-07-18T00:00:00.000Z',
+        updatedAt: '2026-07-18T00:00:00.000Z',
+        pinned: false,
+        unreadCount: 0,
+        shareState: 'private' as const,
+      },
+      sendResult: {
+        ...sendResult,
+        conversationId: 'conversation-created',
+        message: { ...sendResult.message, conversationId: 'conversation-created' },
+      },
+    };
+    const service = createService({
+      createAndSendMessage: vi.fn().mockResolvedValue(atomicResult),
+    });
+    const controller = new ChatComposerController(service);
+    controller.setActiveScope('/mock/workspace', PENDING_CONVERSATION_ID);
+    const input = createAndSendChatMessageInput(
+      '/mock/workspace',
+      'Hello',
+      configuration.defaultContext,
+    );
+
+    await expect(controller.createAndSendMessage(input)).resolves.toEqual(atomicResult);
+    expect(service.createAndSendMessage).toHaveBeenCalledWith(input);
+    expect(service.sendMessage).not.toHaveBeenCalled();
   });
 
   it('drops stale configuration success and failure after scope/replacement changes', async () => {
@@ -143,6 +181,35 @@ describe('ChatComposerController', () => {
       'conversation-1',
       'Hello',
       configuration.defaultContext,
+    ))).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('accepts a default model without a ready credential but rejects an unknown default', async () => {
+    const noCredentialModels = configuration.models.map((model) => ({ ...model, credentialReady: false }));
+    const noCredentialConfiguration: ChatComposerConfiguration = {
+      ...configuration,
+      models: noCredentialModels,
+    };
+    const acceptController = new ChatComposerController(createService({
+      loadConfiguration: vi.fn().mockResolvedValue(noCredentialConfiguration),
+    }));
+    acceptController.setActiveScope('/mock/workspace', 'conversation-1');
+    await expect(acceptController.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-1',
+    ))).resolves.toEqual(noCredentialConfiguration);
+
+    const unknownDefaultConfiguration: ChatComposerConfiguration = {
+      ...configuration,
+      defaultContext: { ...configuration.defaultContext, modelId: 'model-missing' },
+    };
+    const rejectController = new ChatComposerController(createService({
+      loadConfiguration: vi.fn().mockResolvedValue(unknownDefaultConfiguration),
+    }));
+    rejectController.setActiveScope('/mock/workspace', 'conversation-1');
+    await expect(rejectController.loadConfiguration(chatComposerScopeInput(
+      '/mock/workspace',
+      'conversation-1',
     ))).rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 });

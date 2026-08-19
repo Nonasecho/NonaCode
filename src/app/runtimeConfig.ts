@@ -144,14 +144,23 @@ export function resolveEffectiveDataSource(requested: DataSource): DataSource {
 }
 
 /**
- * Task 5.1.1 交付真实消息写入前，聊天 mutation 只能用于共享同一消息聚合的 Mock 读取路由。
+ * 聊天链路可用性守卫。
+ *
+ * 聊天读取（会话目录/转录/历史搜索）与写入（Composer/Streaming/Queue/Context）
+ * 必须路由到同一个消息聚合：全部解析为 'mock' 或全部解析为 'tauri' 才可用，
+ * 混合路由会导致发送的消息在读取侧不可见。
  */
 export function isChatRuntimeAvailable(config: RuntimeConfig): boolean {
-  return [
+  const sources = [
     config.features.conversationCatalog,
     config.features.chatTranscript,
     config.features.historySearch,
-  ].every((source) => resolveEffectiveDataSource(source) === 'mock');
+    config.features.chatComposer,
+    config.features.chatStreaming,
+    config.features.chatTurnQueue,
+    config.features.chatContext,
+  ].map((source) => resolveEffectiveDataSource(source));
+  return sources.every((source) => source === sources[0]);
 }
 
 /**

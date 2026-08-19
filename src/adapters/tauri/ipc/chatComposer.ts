@@ -4,8 +4,10 @@ import type {
   ChatComposerModeId,
   ChatComposerModelOption,
   ChatComposerScopeInput,
+  CreateAndSendChatMessageInput,
   SendChatMessageInput,
 } from '../../../domain/chatComposer';
+import type { ConversationSummaryIpcDto } from './conversation';
 
 export type ChatComposerModeIdIpcDto = ChatComposerModeId;
 
@@ -14,6 +16,7 @@ export interface ChatComposerModelOptionIpcDto {
   providerId: string;
   label: string;
   description: string;
+  credentialReady: boolean;
 }
 
 export interface ChatComposerModeOptionIpcDto {
@@ -65,12 +68,21 @@ export interface SendMessageResultIpcDto {
   acceptedContext: ChatComposerContextIpcDto;
 }
 
+export interface CreateAndSendMessageResultIpcDto {
+  conversation: ConversationSummaryIpcDto;
+  sendResult: SendMessageResultIpcDto;
+}
+
 export interface ChatComposerScopeIpcArgs extends Record<string, unknown> {
   input: ChatComposerScopeInput;
 }
 
 export interface SendMessageIpcArgs extends Record<string, unknown> {
   input: SendChatMessageInput;
+}
+
+export interface CreateAndSendMessageIpcArgs extends Record<string, unknown> {
+  input: CreateAndSendChatMessageInput;
 }
 
 export type { ChatComposerContext, ChatComposerModelOption };

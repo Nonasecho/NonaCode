@@ -1,9 +1,12 @@
 import type { ChatComposerService } from '../../contracts/ChatComposerService';
-import type {
-  ChatComposerConfiguration,
-  ChatComposerScopeInput,
-  SendChatMessageInput,
-  SendChatMessageResult,
+import {
+  PENDING_CONVERSATION_ID,
+  type ChatComposerConfiguration,
+  type ChatComposerScopeInput,
+  type CreateAndSendChatMessageInput,
+  type CreateAndSendChatMessageResult,
+  type SendChatMessageInput,
+  type SendChatMessageResult,
 } from '../../domain/chatComposer';
 import { AppError } from '../../shared/types';
 
@@ -66,6 +69,27 @@ export class ChatComposerController {
     }
   }
 
+  async createAndSendMessage(
+    input: CreateAndSendChatMessageInput,
+  ): Promise<CreateAndSendChatMessageResult | null> {
+    if (
+      input.workspacePath !== this.activeWorkspacePath ||
+      this.activeConversationId !== PENDING_CONVERSATION_ID
+    ) {
+      throw new AppError('VALIDATION_ERROR', 'Chat composer request is outside the pending scope');
+    }
+    const epoch = ++this.sendEpoch;
+    try {
+      const result = await this.service.createAndSendMessage(input);
+      if (!this.isCurrentPending(epoch, input.workspacePath)) return null;
+      validateCreateAndSendResult(result, input);
+      return result;
+    } catch (error) {
+      if (!this.isCurrentPending(epoch, input.workspacePath)) return null;
+      throw error;
+    }
+  }
+
   private assertActiveScope(input: ChatComposerScopeInput): void {
     if (
       input.workspacePath !== this.activeWorkspacePath ||
@@ -85,6 +109,12 @@ export class ChatComposerController {
       input.workspacePath === this.activeWorkspacePath &&
       input.conversationId === this.activeConversationId;
   }
+
+  private isCurrentPending(epoch: number, workspacePath: string): boolean {
+    return epoch === this.sendEpoch &&
+      workspacePath === this.activeWorkspacePath &&
+      this.activeConversationId === PENDING_CONVERSATION_ID;
+  }
 }
 
 function validateConfiguration(
@@ -92,9 +122,13 @@ function validateConfiguration(
   input: ChatComposerScopeInput,
 ): void {
   const defaultContext = configuration.defaultContext;
+  // The default model must exist in the catalog; credential readiness is
+  // deliberately not required here (the composer guides the user to provider
+  // settings when no model with a stored credential is available).
+  const modelValid = configuration.models.some((model) => model.id === defaultContext.modelId);
   const valid = configuration.workspacePath === input.workspacePath &&
     configuration.conversationId === input.conversationId &&
-    configuration.models.some((model) => model.id === defaultContext.modelId) &&
+    modelValid &&
     configuration.modes.some((mode) => mode.id === defaultContext.modeId) &&
     configuration.workingDirectories.some((directory) => directory.path === defaultContext.workingDirectory) &&
     defaultContext.attachments.length === 0;
@@ -115,4 +149,24 @@ function validateSendResult(result: SendChatMessageResult, input: SendChatMessag
   if (!valid) {
     throw new AppError('IPC_ERROR', 'Chat composer service returned an invalid send result');
   }
+}
+
+function validateCreateAndSendResult(
+  result: CreateAndSendChatMessageResult,
+  input: CreateAndSendChatMessageInput,
+): void {
+  const conversation = result.conversation;
+  if (
+    !conversation.id ||
+    conversation.workspacePath !== input.workspacePath ||
+    result.sendResult.conversationId !== conversation.id
+  ) {
+    throw new AppError('IPC_ERROR', 'Chat composer service returned an invalid atomic send result');
+  }
+  validateSendResult(result.sendResult, {
+    workspacePath: input.workspacePath,
+    conversationId: conversation.id,
+    content: input.content,
+    context: input.context,
+  });
 }

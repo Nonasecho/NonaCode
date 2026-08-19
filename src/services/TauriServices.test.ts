@@ -15,6 +15,7 @@ import { pipelineLifecycleMutationInput, pipelineLifecycleScopeInput } from '../
 import { chatTranscriptInput } from '../domain/chatTranscript';
 import {
   chatComposerScopeInput,
+  createAndSendChatMessageInput,
   sendChatMessageInput,
 } from '../domain/chatComposer';
 import {
@@ -77,6 +78,7 @@ import {
   createGitFileDiffPayload,
   createGitReviewStatePayload,
   createChatComposerConfigurationPayload,
+  createAndSendMessageResultPayload,
   createSendMessageResultPayload,
   createChatTurnQueueSnapshotPayload,
   createChatTurnQueueEnqueueResultPayload,
@@ -1998,6 +2000,29 @@ describe('Tauri ChatComposer transport', () => {
         conversationId: CHAT_COMPOSER_FIXTURE_CONVERSATION,
         content: 'How does the composer persist a message?',
         context: createChatComposerConfigurationPayload().defaultContext,
+      },
+    });
+  });
+
+  it('maps the atomic first-message response and locks the pending command payload', async () => {
+    invokeMock.mockResolvedValueOnce(createAndSendMessageResultPayload());
+    const context = createChatComposerConfigurationPayload().defaultContext;
+
+    const result = await new TauriChatComposerService().createAndSendMessage(
+      createAndSendChatMessageInput(
+        CHAT_COMPOSER_FIXTURE_WORKSPACE,
+        'How does the composer persist a message?',
+        context,
+      ),
+    );
+
+    expect(result.conversation.id).toBe(CHAT_COMPOSER_FIXTURE_CONVERSATION);
+    expect(result.sendResult.message.id).toBe('composer-message-1');
+    expect(invokeMock).toHaveBeenCalledWith('chat_composer_create_and_send_message', {
+      input: {
+        workspacePath: CHAT_COMPOSER_FIXTURE_WORKSPACE,
+        content: 'How does the composer persist a message?',
+        context,
       },
     });
   });

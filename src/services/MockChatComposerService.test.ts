@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_CHAT_MESSAGE_LENGTH,
   chatComposerScopeInput,
+  createAndSendChatMessageInput,
   sendChatMessageInput,
   type ChatComposerContext,
 } from '../domain/chatComposer';
@@ -9,6 +10,10 @@ import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockChatComposerService } from './MockChatComposerService';
+import {
+  MockConversationCatalogService,
+  MockConversationCatalogState,
+} from './MockConversationCatalogService';
 
 async function settle<T>(pending: Promise<T>, ms: number): Promise<T> {
   await vi.advanceTimersByTimeAsync(ms);
@@ -19,6 +24,8 @@ describe('MockChatComposerService', () => {
   let runtime: ScenarioRuntime;
   let store: MockChatMessageStore;
   let modelStore: MockProviderModelStore;
+  let conversationState: MockConversationCatalogState;
+  let conversationCatalog: MockConversationCatalogService;
   let service: MockChatComposerService;
 
   beforeEach(() => {
@@ -26,7 +33,9 @@ describe('MockChatComposerService', () => {
     runtime = new ScenarioRuntime();
     store = new MockChatMessageStore();
     modelStore = new MockProviderModelStore(runtime);
-    service = new MockChatComposerService(runtime, store, modelStore);
+    conversationState = new MockConversationCatalogState();
+    conversationCatalog = new MockConversationCatalogService(runtime, undefined, conversationState);
+    service = new MockChatComposerService(runtime, store, modelStore, conversationState);
   });
 
   afterEach(() => {
@@ -89,6 +98,62 @@ describe('MockChatComposerService', () => {
     result.message.content = 'mutated';
     expect(store.listMessages().at(-1)?.content).toBe('Review the composer contract');
     expect(runtime.getEvents()).toEqual(['chatComposer.loadConfiguration', 'chatComposer.sendMessage']);
+  });
+
+  it('atomically creates a conversation and its sequence-one user message', async () => {
+    const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
+      'D:\\code\\WindowsProject',
+      '__pending__',
+    )), 45);
+    const result = await settle(service.createAndSendMessage(createAndSendChatMessageInput(
+      'D:\\code\\WindowsProject',
+      '  First atomic message  ',
+      configuration.defaultContext,
+    )), 70);
+
+    expect(result.conversation).toMatchObject({
+      id: 'mock-conversation-1',
+      workspacePath: 'D:\\code\\WindowsProject',
+      title: '新建会话',
+    });
+    expect(result.sendResult).toMatchObject({
+      conversationId: result.conversation.id,
+      message: {
+        conversationId: result.conversation.id,
+        content: 'First atomic message',
+        sequence: 1,
+      },
+    });
+    const page = await settle(conversationCatalog.list({
+      workspacePath: 'D:\\code\\WindowsProject',
+    }), 50);
+    expect(page.items.map((item) => item.id)).toEqual([result.conversation.id]);
+    expect(page.activeConversationId).toBe(result.conversation.id);
+
+    service.reset();
+    const resetPage = await settle(conversationCatalog.list({
+      workspacePath: 'D:\\code\\WindowsProject',
+    }), 50);
+    expect(resetPage).toMatchObject({ items: [], activeConversationId: null, total: 0 });
+  });
+
+  it('leaves the conversation catalog unchanged when atomic validation fails', async () => {
+    const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
+      'D:\\code\\WindowsProject',
+      '__pending__',
+    )), 45);
+    const rejected = expect(service.createAndSendMessage(createAndSendChatMessageInput(
+      'D:\\code\\WindowsProject',
+      'First invalid message',
+      { ...configuration.defaultContext, modelId: 'missing-model' },
+    ))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await vi.advanceTimersByTimeAsync(70);
+    await rejected;
+
+    const page = await settle(conversationCatalog.list({
+      workspacePath: 'D:\\code\\WindowsProject',
+    }), 50);
+    expect(page).toMatchObject({ items: [], activeConversationId: null, total: 0 });
   });
 
   it('does not append when the runtime injects a send failure and reset restores fixtures', async () => {

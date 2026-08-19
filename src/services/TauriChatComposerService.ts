@@ -3,15 +3,19 @@ import type { ChatComposerService } from '../contracts/ChatComposerService';
 import type {
   ChatComposerConfiguration,
   ChatComposerScopeInput,
+  CreateAndSendChatMessageInput,
+  CreateAndSendChatMessageResult,
   SendChatMessageInput,
   SendChatMessageResult,
 } from '../domain/chatComposer';
 import type {
   ChatComposerScopeIpcArgs,
+  CreateAndSendMessageIpcArgs,
   SendMessageIpcArgs,
 } from '../adapters/tauri/ipc/chatComposer';
 import {
   mapChatComposerConfigurationIpc,
+  mapCreateAndSendMessageResultIpc,
   mapSendMessageResultIpc,
 } from '../adapters/tauri/mappers/chatComposerMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
@@ -55,6 +59,19 @@ export class TauriChatComposerService implements ChatComposerService {
     try {
       const response: unknown = await invoke('chat_composer_send_message', args);
       return mapSendMessageResultIpc(response, input);
+    } catch (cause) {
+      throw normalizeChatComposerError(cause);
+    }
+  }
+
+  async createAndSendMessage(
+    input: CreateAndSendChatMessageInput,
+  ): Promise<CreateAndSendChatMessageResult> {
+    requireScope(input.workspacePath);
+    const args: CreateAndSendMessageIpcArgs = { input };
+    try {
+      const response: unknown = await invoke('chat_composer_create_and_send_message', args);
+      return mapCreateAndSendMessageResultIpc(response, input);
     } catch (cause) {
       throw normalizeChatComposerError(cause);
     }

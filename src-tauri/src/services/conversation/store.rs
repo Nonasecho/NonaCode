@@ -175,51 +175,13 @@ impl ConversationCatalogStore {
         workspace_path: &str,
         title: Option<&str>,
     ) -> Result<ConversationSummaryDto> {
-        let workspace_path = require_workspace_path(workspace_path)?;
-        let title = match title {
-            None => DEFAULT_CONVERSATION_TITLE.to_string(),
-            Some(value) => {
-                let value = value.trim();
-                if value.is_empty() {
-                    return Err(ServiceError::validation(
-                        "title",
-                        "conversation title is required",
-                    )
-                    .into());
-                }
-                value.to_string()
-            }
-        };
-        let cwd_key = workspace_path_key(workspace_path)?;
-        let conversation_id = Uuid::new_v4().to_string();
-        let now = now_iso();
-
         let tx = conn
             .transaction()
             .context("failed to start conversation create transaction")?;
-        // provider_id/model are NOT NULL in the v1 schema but a catalog-created
-        // conversation has no first message yet, so both are recorded as empty
-        // placeholders until the first chat turn assigns real values.
-        tx.execute(
-            "INSERT INTO chatHistory (
-                id, title, provider_id, model, cwd, cwd_key, preview,
-                unread_count, is_pinned, created_at, updated_at
-            ) VALUES (?1, ?2, '', '', ?3, ?4, ?5, 0, 0, ?6, ?6)",
-            params![
-                conversation_id,
-                title,
-                workspace_path,
-                cwd_key,
-                DEFAULT_CONVERSATION_PREVIEW,
-                now
-            ],
-        )
-        .context("failed to insert conversation row")?;
-        upsert_active_conversation(&tx, &cwd_key, &conversation_id)?;
-        let summary = load_conversation_summary(&tx, &conversation_id)?;
+        let summary = create_conversation_in_transaction(&tx, workspace_path, title)?;
         tx.commit()
             .context("failed to commit conversation create transaction")?;
-        Ok(project_conversation_summary(summary, workspace_path))
+        Ok(summary)
     }
 
     pub fn rename(
@@ -392,6 +354,63 @@ impl ConversationCatalogStore {
             active_conversation_id,
         })
     }
+}
+
+/// Inserts a conversation and selects it using the caller's transaction.
+/// Chat Composer uses this to keep lazy conversation creation and the first
+/// message in one SQLite commit; catalog creation wraps the same helper in its
+/// own transaction.
+pub(crate) fn create_conversation_in_transaction(
+    conn: &Connection,
+    workspace_path: &str,
+    title: Option<&str>,
+) -> Result<ConversationSummaryDto> {
+    let workspace_path = require_workspace_path(workspace_path)?;
+    let title = match title {
+        None => DEFAULT_CONVERSATION_TITLE.to_string(),
+        Some(value) => {
+            let value = value.trim();
+            if value.is_empty() {
+                return Err(
+                    ServiceError::validation("title", "conversation title is required").into(),
+                );
+            }
+            value.to_string()
+        }
+    };
+    let cwd_key = workspace_path_key(workspace_path)?;
+    let conversation_id = Uuid::new_v4().to_string();
+    let now = now_iso();
+
+    // provider_id/model are NOT NULL in the v1 schema but a catalog-created
+    // conversation has no first message yet, so both are recorded as empty
+    // placeholders until the first chat turn assigns real values.
+    conn.execute(
+        "INSERT INTO chatHistory (
+            id, title, provider_id, model, cwd, cwd_key, preview,
+            unread_count, is_pinned, created_at, updated_at
+        ) VALUES (?1, ?2, '', '', ?3, ?4, ?5, 0, 0, ?6, ?6)",
+        params![
+            conversation_id,
+            title,
+            workspace_path,
+            cwd_key,
+            DEFAULT_CONVERSATION_PREVIEW,
+            now
+        ],
+    )
+    .context("failed to insert conversation row")?;
+    upsert_active_conversation(conn, &cwd_key, &conversation_id)?;
+    load_projected_conversation_summary(conn, &conversation_id, workspace_path)
+}
+
+pub(crate) fn load_projected_conversation_summary(
+    conn: &Connection,
+    conversation_id: &str,
+    workspace_path: &str,
+) -> Result<ConversationSummaryDto> {
+    load_conversation_summary(conn, conversation_id)
+        .map(|summary| project_conversation_summary(summary, workspace_path))
 }
 
 fn now_iso() -> String {

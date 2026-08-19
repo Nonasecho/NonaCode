@@ -9,8 +9,8 @@ use tauri::State;
 use super::error::{CommandError, CommandResult};
 use crate::{
     services::chat_composer::{
-        ChatComposerConfigurationDto, ChatComposerScopeRequest, SendMessageRequest,
-        SendMessageResultDto,
+        ChatComposerConfigurationDto, ChatComposerScopeRequest, CreateAndSendMessageRequest,
+        CreateAndSendMessageResultDto, SendMessageRequest, SendMessageResultDto,
     },
     AppState,
 };
@@ -35,4 +35,15 @@ pub fn chat_composer_send_message(
         .chat_composer_store
         .send_message(&state.db, input.workspace_path.as_str(), &input)
         .map_err(|error| CommandError::from_anyhow("chat_composer_send_message", error))
+}
+
+#[tauri::command]
+pub fn chat_composer_create_and_send_message(
+    input: CreateAndSendMessageRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<CreateAndSendMessageResultDto> {
+    state
+        .chat_composer_store
+        .create_and_send_message(&state.db, input.workspace_path.as_str(), &input)
+        .map_err(|error| CommandError::from_anyhow("chat_composer_create_and_send_message", error))
 }

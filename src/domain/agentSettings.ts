@@ -218,7 +218,15 @@ export function delegationTriggerPolicyLabel(policy: DelegationTriggerPolicy): s
 }
 
 export function cloneAgentModelOption(model: AgentModelOption): AgentModelOption {
-  return { ...model };
+  // Composer catalog models carry a credentialReady flag that belongs to the
+  // Chat Composer slice; the Agent catalog DTO does not include it, so the
+  // clone narrows to the AgentModelOption fields to keep Mock/Tauri parity.
+  return {
+    id: model.id,
+    providerId: model.providerId,
+    label: model.label,
+    description: model.description,
+  };
 }
 
 export function cloneStoredAgentTemplate(template: StoredAgentTemplate): StoredAgentTemplate {

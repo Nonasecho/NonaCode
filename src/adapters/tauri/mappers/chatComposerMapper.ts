@@ -6,6 +6,8 @@ import type {
   ChatComposerModeOption,
   ChatComposerModelOption,
   ChatComposerWorkingDirectoryOption,
+  CreateAndSendChatMessageInput,
+  CreateAndSendChatMessageResult,
   SendChatMessageInput,
   SendChatMessageResult,
 } from '../../../domain/chatComposer';
@@ -16,6 +18,7 @@ import { cloneChatMessage } from '../../../domain/chatTranscript';
 import { AppError } from '../../../shared/types';
 import {
   expectArray,
+  expectBoolean,
   expectEnum,
   expectNumber,
   expectRecord,
@@ -23,6 +26,7 @@ import {
   type WireRecord,
 } from './validation';
 import { mapChatMessageIpc } from './chatTranscriptMapper';
+import { mapConversationSummaryIpc } from './conversationMapper';
 
 const CHAT_COMPOSER_MODE_IDS = ['agent', 'plan', 'ask'] as const satisfies readonly ChatComposerModeId[];
 
@@ -76,6 +80,28 @@ export function mapSendMessageResultIpc(
   return result;
 }
 
+export function mapCreateAndSendMessageResultIpc(
+  value: unknown,
+  input: CreateAndSendChatMessageInput,
+): CreateAndSendChatMessageResult {
+  const context = 'CreateAndSendMessage result';
+  const dto = expectRecord(value, context);
+  const conversation = mapConversationSummaryIpc(expectRecordField(dto, 'conversation', context));
+  if (conversation.workspacePath !== input.workspacePath) {
+    throw invalidDomain(context, 'conversation workspace mismatch');
+  }
+  const sendResult = mapSendMessageResultIpc(
+    expectRecordField(dto, 'sendResult', context),
+    {
+      workspacePath: input.workspacePath,
+      conversationId: conversation.id,
+      content: input.content,
+      context: input.context,
+    },
+  );
+  return { conversation, sendResult };
+}
+
 function mapChatComposerContext(value: unknown, context: string): ChatComposerContext {
   const dto = expectRecord(value, context);
   const mapped: ChatComposerContext = {
@@ -96,6 +122,7 @@ function mapModelOption(value: unknown, context: string): ChatComposerModelOptio
     providerId: expectString(dto, 'providerId', context),
     label: expectString(dto, 'label', context),
     description: expectString(dto, 'description', context),
+    credentialReady: expectBoolean(dto, 'credentialReady', context),
   };
 }
 

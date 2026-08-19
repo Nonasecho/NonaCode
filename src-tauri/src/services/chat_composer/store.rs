@@ -16,10 +16,15 @@ use crate::{
             ChatComposerAttachmentDto, ChatComposerConfigurationDto, ChatComposerContextDto,
             ChatComposerModeOptionDto, ChatComposerModelCatalogDto, ChatComposerModelOptionDto,
             ChatComposerScopeRequest, ChatComposerWorkingDirectoryOptionDto, ChatMessageDto,
-            SendMessageRequest, SendMessageResultDto, MAX_CHAT_MESSAGE_LENGTH,
-            MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_ATTACHMENT_BYTES,
+            CreateAndSendMessageRequest, CreateAndSendMessageResultDto, SendMessageRequest,
+            SendMessageResultDto, MAX_CHAT_MESSAGE_LENGTH, MAX_COMPOSER_ATTACHMENTS,
+            MAX_COMPOSER_ATTACHMENT_BYTES,
+        },
+        conversation::store::{
+            create_conversation_in_transaction, load_projected_conversation_summary,
         },
         error::ServiceError,
+        keystore::Keystore,
         provider_model_settings::store::{
             ProviderDefinition, ProviderModelDefinition, ProviderModelSettingsSnapshot,
         },
@@ -66,7 +71,7 @@ impl ChatComposerStore {
         }
 
         let snapshot = db.with_config(load_provider_snapshot)?;
-        let catalog = project_composer_catalog(&snapshot)?;
+        let catalog = project_composer_catalog(&snapshot, db)?;
 
         let working_directories = vec![ChatComposerWorkingDirectoryOptionDto {
             path: workspace_path.to_string(),
@@ -112,17 +117,7 @@ impl ChatComposerStore {
             .into());
         }
 
-        let content = input.content.trim();
-        if content.is_empty() {
-            return Err(ServiceError::validation("content", "message content is required").into());
-        }
-        if content.chars().count() > MAX_CHAT_MESSAGE_LENGTH {
-            return Err(ServiceError::validation(
-                "content",
-                format!("Message content cannot exceed {MAX_CHAT_MESSAGE_LENGTH} characters"),
-            )
-            .into());
-        }
+        let content = validate_content(&input.content)?;
 
         let snapshot = db.with_config(load_provider_snapshot)?;
         let configuration = build_validation_configuration(&snapshot, workspace_path)?;
@@ -146,6 +141,76 @@ impl ChatComposerStore {
             accepted_context,
         })
     }
+
+    /// Atomically creates the default conversation, makes it active, and
+    /// persists its first user message. No catalog row becomes visible unless
+    /// the segment write and final commit both succeed.
+    pub fn create_and_send_message(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        input: &CreateAndSendMessageRequest,
+    ) -> Result<CreateAndSendMessageResultDto> {
+        let workspace_path =
+            require_text(&input.workspace_path, "workspace_path", "workspace path")?;
+        if workspace_path != authorized_workspace_path {
+            return Err(ServiceError::validation(
+                "workspace_path",
+                "Composer configuration does not match the authorized workspace",
+            )
+            .into());
+        }
+        let content = validate_content(&input.content)?;
+        let snapshot = db.with_config(load_provider_snapshot)?;
+        let configuration = build_validation_configuration(&snapshot, workspace_path)?;
+        let accepted_context = validate_context(&input.context, &configuration)?;
+        let workspace_key = workspace_path_key(workspace_path)?;
+
+        db.with_chat_history_mut(|conn| {
+            let tx = conn
+                .transaction()
+                .context("failed to start atomic first-message transaction")?;
+            let created = create_conversation_in_transaction(&tx, workspace_path, None)?;
+            let message = append_user_message_in_transaction(
+                &tx,
+                &workspace_key,
+                workspace_path,
+                &created.id,
+                content,
+                &accepted_context,
+                &snapshot,
+            )?;
+            let conversation =
+                load_projected_conversation_summary(&tx, &created.id, workspace_path)?;
+            let send_result = SendMessageResultDto {
+                workspace_path: workspace_path.to_string(),
+                conversation_id: created.id,
+                message,
+                accepted_context,
+            };
+            tx.commit()
+                .context("failed to commit atomic first-message transaction")?;
+            Ok(CreateAndSendMessageResultDto {
+                conversation,
+                send_result,
+            })
+        })
+    }
+}
+
+fn validate_content(content: &str) -> Result<&str> {
+    let content = content.trim();
+    if content.is_empty() {
+        return Err(ServiceError::validation("content", "message content is required").into());
+    }
+    if content.chars().count() > MAX_CHAT_MESSAGE_LENGTH {
+        return Err(ServiceError::validation(
+            "content",
+            format!("Message content cannot exceed {MAX_CHAT_MESSAGE_LENGTH} characters"),
+        )
+        .into());
+    }
+    Ok(content)
 }
 
 /// Internal projection of the bits of the configuration that `validate_context`
@@ -161,10 +226,27 @@ fn build_validation_configuration(
     snapshot: &ProviderModelSettingsSnapshot,
     workspace_path: &str,
 ) -> Result<ValidationConfiguration> {
-    let catalog = project_composer_catalog(snapshot)?;
+    let mut model_ids: Vec<String> = Vec::new();
+    for provider in &snapshot.providers {
+        if !provider.enabled {
+            continue;
+        }
+        for model in &provider.models {
+            if model.enabled {
+                model_ids.push(model.id.clone());
+            }
+        }
+    }
+    if !model_ids.contains(&snapshot.default_model_id) {
+        return Err(ServiceError::validation(
+            "defaultModelId",
+            "Provider settings have no available default Model",
+        )
+        .into());
+    }
     Ok(ValidationConfiguration {
         working_directories: vec![workspace_path.to_string()],
-        model_ids: catalog.models.into_iter().map(|model| model.id).collect(),
+        model_ids,
         mode_ids: composer_modes().into_iter().map(|mode| mode.id).collect(),
     })
 }
@@ -262,51 +344,74 @@ fn append_user_message(
         let tx = conn
             .transaction()
             .context("failed to start chat composer append transaction")?;
+        let message = append_user_message_in_transaction(
+            &tx,
+            workspace_key,
+            workspace_path,
+            conversation_id,
+            content,
+            context,
+            snapshot,
+        )?;
+        tx.commit()
+            .context("failed to commit chat composer append transaction")?;
+        Ok(message)
+    })
+}
 
-        // 1. Conversation must exist and belong to the workspace.
-        let row: Option<(String,)> = tx
-            .query_row(
-                "SELECT cwd_key FROM chatHistory WHERE id = ?1",
-                params![conversation_id],
-                |row| Ok((row.get::<_, String>(0)?,)),
-            )
-            .optional()
-            .context("failed to query conversation scope")?;
-        let stored_cwd_key = match row {
-            Some((cwd_key,)) => cwd_key,
-            None => {
-                return Err(conversation_not_found(conversation_id).into());
-            }
-        };
-        if stored_cwd_key != workspace_key {
+fn append_user_message_in_transaction(
+    tx: &rusqlite::Transaction<'_>,
+    workspace_key: &str,
+    workspace_path: &str,
+    conversation_id: &str,
+    content: &str,
+    context: &ChatComposerContextDto,
+    snapshot: &ProviderModelSettingsSnapshot,
+) -> Result<ChatMessageDto> {
+    // 1. Conversation must exist and belong to the workspace.
+    let row: Option<(String,)> = tx
+        .query_row(
+            "SELECT cwd_key FROM chatHistory WHERE id = ?1",
+            params![conversation_id],
+            |row| Ok((row.get::<_, String>(0)?,)),
+        )
+        .optional()
+        .context("failed to query conversation scope")?;
+    let stored_cwd_key = match row {
+        Some((cwd_key,)) => cwd_key,
+        None => {
             return Err(conversation_not_found(conversation_id).into());
         }
+    };
+    if stored_cwd_key != workspace_key {
+        return Err(conversation_not_found(conversation_id).into());
+    }
 
-        // 2. Next sequence from segment 0 (single-segment-0 strategy).
-        let next_sequence = next_sequence_for_segment_zero(&tx, conversation_id)?;
+    // 2. Next sequence from segment 0 (single-segment-0 strategy).
+    let next_sequence = next_sequence_for_segment_zero(&tx, conversation_id)?;
 
-        // 3. New message identity + timestamp.
-        let message_id = Uuid::new_v4().to_string();
-        let created_at = Utc::now().to_rfc3339();
+    // 3. New message identity + timestamp.
+    let message_id = Uuid::new_v4().to_string();
+    let created_at = Utc::now().to_rfc3339();
 
-        // 4. Build the persisted JSON array. Reuses the transcript store's
-        //    PersistedChatMessage so the byte shape matches the read contract.
-        let messages_json = serialize_segment_messages(&tx, conversation_id, |messages| {
-            messages.push(PersistedChatMessage {
-                id: message_id.clone(),
-                role: PersistedChatRole::User,
-                content: content.to_string(),
-                created_at: created_at.clone(),
-                sequence: next_sequence,
-                assistant: None,
-            });
-        })?;
+    // 4. Build the persisted JSON array. Reuses the transcript store's
+    //    PersistedChatMessage so the byte shape matches the read contract.
+    let messages_json = serialize_segment_messages(&tx, conversation_id, |messages| {
+        messages.push(PersistedChatMessage {
+            id: message_id.clone(),
+            role: PersistedChatRole::User,
+            content: content.to_string(),
+            created_at: created_at.clone(),
+            sequence: next_sequence,
+            assistant: None,
+        });
+    })?;
 
-        // 5. UPSERT segment 0.
-        let now = Utc::now().to_rfc3339();
-        let segment_id = format!("segment-0-{conversation_id}");
-        tx.execute(
-            "INSERT INTO chatHistorySegment (
+    // 5. UPSERT segment 0.
+    let now = Utc::now().to_rfc3339();
+    let segment_id = format!("segment-0-{conversation_id}");
+    tx.execute(
+        "INSERT INTO chatHistorySegment (
                 conversation_id, segment_index, segment_id, summary_json,
                 messages_json, message_count, created_at, updated_at
              ) VALUES (?1, 0, ?2, '[]', ?3, ?4, ?5, ?5)
@@ -314,41 +419,37 @@ fn append_user_message(
                 messages_json = excluded.messages_json,
                 message_count = excluded.message_count,
                 updated_at = excluded.updated_at",
-            params![
-                conversation_id,
-                segment_id,
-                messages_json,
-                next_sequence,
-                now
-            ],
-        )
-        .context("failed to upsert chat history segment")?;
+        params![
+            conversation_id,
+            segment_id,
+            messages_json,
+            next_sequence,
+            now
+        ],
+    )
+    .context("failed to upsert chat history segment")?;
 
-        // 6. Back-fill provider_id/model only when they are empty placeholders.
-        let (provider_id, model_id) = provider_model_for_context(context, snapshot)?;
-        let backfilled = tx
-            .execute(
-                "UPDATE chatHistory
+    // 6. Back-fill provider_id/model only when they are empty placeholders.
+    let (provider_id, model_id) = provider_model_for_context(context, snapshot)?;
+    let backfilled = tx
+        .execute(
+            "UPDATE chatHistory
                  SET provider_id = ?3, model = ?4, updated_at = ?5
                  WHERE id = ?1 AND (provider_id = '' OR provider_id IS NULL)",
-                params![conversation_id, workspace_key, provider_id, model_id, now],
-            )
-            .context("failed to back-fill conversation provider and model")?;
-        let _ = backfilled;
+            params![conversation_id, workspace_key, provider_id, model_id, now],
+        )
+        .context("failed to back-fill conversation provider and model")?;
+    let _ = backfilled;
 
-        tx.commit()
-            .context("failed to commit chat composer append transaction")?;
-
-        Ok(ChatMessageDto {
-            id: message_id,
-            workspace_path: workspace_path.to_string(),
-            conversation_id: conversation_id.to_string(),
-            role: PersistedChatRole::User,
-            content: content.to_string(),
-            created_at,
-            sequence: next_sequence,
-            assistant: None,
-        })
+    Ok(ChatMessageDto {
+        id: message_id,
+        workspace_path: workspace_path.to_string(),
+        conversation_id: conversation_id.to_string(),
+        role: PersistedChatRole::User,
+        content: content.to_string(),
+        created_at,
+        sequence: next_sequence,
+        assistant: None,
     })
 }
 
@@ -428,45 +529,51 @@ fn load_provider_snapshot(
 /// Mirrors TS `projectProviderModelComposerCatalog`: enabled providers only,
 /// their enabled models only, default model id echoed back. Errors if the
 /// default is not in the projected set (parity with the TS helper).
+/// Load-path catalog projection: enabled models of enabled providers, each
+/// flagged with keystore credential availability. The default prefers the
+/// configured default when it is usable and falls back to the first ready
+/// model; when no model has a credential the aggregate default is echoed so
+/// downstream senders (e.g. cron handoff) keep working — readiness is
+/// surfaced only through the per-model flag.
 fn project_composer_catalog(
     snapshot: &ProviderModelSettingsSnapshot,
+    db: &AppDatabase,
 ) -> Result<ChatComposerModelCatalogDto> {
     let mut models: Vec<ChatComposerModelOptionDto> = Vec::new();
     for provider in &snapshot.providers {
         if !provider.enabled {
             continue;
         }
+        let credential_ready = Keystore::load_credential(db, &provider.id)?.is_some();
         for model in &provider.models {
             if model.enabled {
-                models.push(model_option(provider, model));
+                models.push(model_option(provider, model, credential_ready));
             }
         }
     }
-    if !models
+    let default_model_id = models
         .iter()
-        .any(|model| model.id == snapshot.default_model_id)
-    {
-        return Err(ServiceError::validation(
-            "defaultModelId",
-            "Provider settings have no available default Model",
-        )
-        .into());
-    }
+        .find(|model| model.credential_ready && model.id == snapshot.default_model_id)
+        .or_else(|| models.iter().find(|model| model.credential_ready))
+        .map(|model| model.id.clone())
+        .unwrap_or_else(|| snapshot.default_model_id.clone());
     Ok(ChatComposerModelCatalogDto {
         models,
-        default_model_id: snapshot.default_model_id.clone(),
+        default_model_id,
     })
 }
 
 fn model_option(
     provider: &ProviderDefinition,
     model: &ProviderModelDefinition,
+    credential_ready: bool,
 ) -> ChatComposerModelOptionDto {
     ChatComposerModelOptionDto {
         id: model.id.clone(),
         provider_id: provider.id.clone(),
         label: model.label.clone(),
         description: model.description.clone(),
+        credential_ready,
     }
 }
 
@@ -515,7 +622,9 @@ mod tests {
     use crate::{
         db::AppDatabase,
         services::{
-            chat_composer::{ChatComposerScopeRequest, SendMessageRequest},
+            chat_composer::{
+                ChatComposerScopeRequest, CreateAndSendMessageRequest, SendMessageRequest,
+            },
             conversation::store::ConversationCatalogStore,
             error::ServiceError,
         },
@@ -580,6 +689,19 @@ mod tests {
                 context,
             }
         }
+
+        fn atomic_request(
+            &self,
+            workspace: &str,
+            content: &str,
+            context: ChatComposerContextDto,
+        ) -> CreateAndSendMessageRequest {
+            CreateAndSendMessageRequest {
+                workspace_path: workspace.to_string(),
+                content: content.to_string(),
+                context,
+            }
+        }
     }
 
     #[test]
@@ -602,6 +724,12 @@ mod tests {
         // gemini-pro (google). claude-opus + local-code are filtered out.
         let model_ids: Vec<&str> = configuration.models.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(model_ids, ["claude-sonnet", "gpt-5-codex", "gemini-pro"]);
+        // No keystore credentials in a fresh fixture: every model is listed but
+        // none is usable, so the aggregate default is echoed unchanged.
+        assert!(configuration
+            .models
+            .iter()
+            .all(|model| !model.credential_ready));
         assert_eq!(configuration.default_model_id, "claude-sonnet");
         assert_eq!(configuration.modes.len(), 3);
         assert_eq!(configuration.modes[0].id, "agent");
@@ -617,6 +745,56 @@ mod tests {
         assert_eq!(configuration.default_context.mode_id, "agent");
         assert_eq!(configuration.default_context.working_directory, workspace);
         assert!(configuration.default_context.attachments.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn load_configuration_defaults_to_first_model_with_credential() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        // Credential for google only: the configured default (claude-sonnet,
+        // anthropic) is not usable, so the projection falls back to gemini-pro.
+        Keystore::store_credential(&fixture.db, "google", "gemini-key")?;
+        let input = ChatComposerScopeRequest {
+            workspace_path: workspace.clone(),
+            conversation_id: conversation_id.clone(),
+        };
+
+        let configuration = fixture
+            .store
+            .load_configuration(&fixture.db, &workspace, &input)?;
+
+        let ready: Vec<&str> = configuration
+            .models
+            .iter()
+            .filter(|model| model.credential_ready)
+            .map(|model| model.id.as_str())
+            .collect();
+        assert_eq!(ready, ["gemini-pro"]);
+        assert_eq!(configuration.default_model_id, "gemini-pro");
+        assert_eq!(configuration.default_context.model_id, "gemini-pro");
+        Ok(())
+    }
+
+    #[test]
+    fn load_configuration_prefers_default_model_when_credential_ready() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        Keystore::store_credential(&fixture.db, "anthropic", "anthropic-key")?;
+        Keystore::store_credential(&fixture.db, "google", "gemini-key")?;
+        let input = ChatComposerScopeRequest {
+            workspace_path: workspace.clone(),
+            conversation_id,
+        };
+
+        let configuration = fixture
+            .store
+            .load_configuration(&fixture.db, &workspace, &input)?;
+
+        assert_eq!(configuration.default_model_id, "claude-sonnet");
+        assert_eq!(configuration.default_context.model_id, "claude-sonnet");
         Ok(())
     }
 
@@ -660,6 +838,137 @@ mod tests {
         assert_eq!(result.message.sequence, 1);
         assert!(result.message.assistant.is_none());
         assert_eq!(result.accepted_context.model_id, "claude-sonnet");
+        Ok(())
+    }
+
+    #[test]
+    fn create_and_send_message_atomically_persists_conversation_and_first_message() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let request = fixture.atomic_request(
+            &workspace,
+            "  atomic first turn  ",
+            fixture.default_context(&workspace),
+        );
+
+        let result = fixture
+            .store
+            .create_and_send_message(&fixture.db, &workspace, &request)?;
+
+        assert_eq!(result.conversation.workspace_path, workspace);
+        assert_eq!(result.conversation.title, "新建会话");
+        assert_eq!(result.send_result.conversation_id, result.conversation.id);
+        assert_eq!(
+            result.send_result.message.conversation_id,
+            result.conversation.id
+        );
+        assert_eq!(result.send_result.message.content, "atomic first turn");
+        assert_eq!(result.send_result.message.sequence, 1);
+
+        fixture.db.with_chat_history(|conn| {
+            let conversation_count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM chatHistory WHERE id = ?1",
+                params![result.conversation.id],
+                |row| row.get(0),
+            )?;
+            let segment_count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM chatHistorySegment
+                 WHERE conversation_id = ?1 AND segment_index = 0",
+                params![result.conversation.id],
+                |row| row.get(0),
+            )?;
+            let active: String = conn.query_row(
+                "SELECT conversation_id FROM chatHistoryActiveConversation
+                 WHERE cwd_key = ?1",
+                params![workspace_path_key(&workspace)?],
+                |row| row.get(0),
+            )?;
+            assert_eq!(conversation_count, 1);
+            assert_eq!(segment_count, 1);
+            assert_eq!(active, result.conversation.id);
+            Ok::<_, anyhow::Error>(())
+        })?;
+        Ok(())
+    }
+
+    #[test]
+    fn create_and_send_message_validation_failures_leave_catalog_empty() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let bad_model = ChatComposerContextDto {
+            model_id: "missing-model".to_string(),
+            ..fixture.default_context(&workspace)
+        };
+        let request = fixture.atomic_request(&workspace, "first turn", bad_model);
+
+        fixture
+            .store
+            .create_and_send_message(&fixture.db, &workspace, &request)
+            .expect_err("invalid model must fail before conversation creation");
+        fixture
+            .store
+            .create_and_send_message(&fixture.db, "other-workspace", &request)
+            .expect_err("unauthorized workspace must fail before conversation creation");
+
+        fixture.db.with_chat_history(|conn| {
+            let conversations: i64 =
+                conn.query_row("SELECT COUNT(*) FROM chatHistory", [], |row| row.get(0))?;
+            let segments: i64 =
+                conn.query_row("SELECT COUNT(*) FROM chatHistorySegment", [], |row| {
+                    row.get(0)
+                })?;
+            assert_eq!(conversations, 0);
+            assert_eq!(segments, 0);
+            Ok::<_, anyhow::Error>(())
+        })?;
+        Ok(())
+    }
+
+    #[test]
+    fn create_and_send_message_rolls_back_conversation_when_segment_write_fails() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let previous_conversation_id = fixture.create_conversation()?;
+        fixture.db.with_chat_history_mut(|conn| {
+            conn.execute_batch(
+                "CREATE TRIGGER fail_atomic_first_message
+                 BEFORE INSERT ON chatHistorySegment
+                 BEGIN
+                   SELECT RAISE(ABORT, 'injected segment failure');
+                 END;",
+            )?;
+            Ok::<_, anyhow::Error>(())
+        })?;
+        let request = fixture.atomic_request(
+            &workspace,
+            "first turn must roll back",
+            fixture.default_context(&workspace),
+        );
+
+        let error = fixture
+            .store
+            .create_and_send_message(&fixture.db, &workspace, &request)
+            .expect_err("injected segment write must fail");
+        assert!(format!("{error:#}").contains("injected segment failure"));
+
+        fixture.db.with_chat_history(|conn| {
+            let conversations: i64 =
+                conn.query_row("SELECT COUNT(*) FROM chatHistory", [], |row| row.get(0))?;
+            let segments: i64 =
+                conn.query_row("SELECT COUNT(*) FROM chatHistorySegment", [], |row| {
+                    row.get(0)
+                })?;
+            let active: String = conn.query_row(
+                "SELECT conversation_id FROM chatHistoryActiveConversation
+                 WHERE cwd_key = ?1",
+                params![workspace_path_key(&workspace)?],
+                |row| row.get(0),
+            )?;
+            assert_eq!(conversations, 1);
+            assert_eq!(segments, 0);
+            assert_eq!(active, previous_conversation_id);
+            Ok::<_, anyhow::Error>(())
+        })?;
         Ok(())
     }
 

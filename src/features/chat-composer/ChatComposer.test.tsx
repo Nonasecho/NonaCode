@@ -6,6 +6,7 @@ import type { ChatStreamingService } from '../../contracts/ChatStreamingService'
 import type { ChatTurnQueueService } from '../../contracts/ChatTurnQueueService';
 import type {
   ChatComposerConfiguration,
+  ChatComposerContext,
   SendChatMessageInput,
   SendChatMessageResult,
 } from '../../domain/chatComposer';
@@ -21,8 +22,8 @@ function configuration(conversationId: string): ChatComposerConfiguration {
     workspacePath,
     conversationId,
     models: [
-      { id: 'model-claude', providerId: 'anthropic', label: 'Claude Sonnet', description: 'Claude' },
-      { id: 'model-codex', providerId: 'openai', label: 'GPT-5 Codex', description: 'Codex' },
+      { id: 'model-claude', providerId: 'anthropic', label: 'Claude Sonnet', description: 'Claude', credentialReady: true },
+      { id: 'model-codex', providerId: 'openai', label: 'GPT-5 Codex', description: 'Codex', credentialReady: true },
     ],
     modes: [
       { id: 'agent', label: 'Agent', description: 'Agent mode' },
@@ -80,6 +81,7 @@ function sendResult(input: SendChatMessageInput): SendChatMessageResult {
 function createService(overrides: Partial<ChatComposerService> = {}): ChatComposerService {
   return {
     loadConfiguration: vi.fn(async (input) => configuration(input.conversationId)),
+    createAndSendMessage: vi.fn(async () => { throw new Error('Unexpected atomic send'); }),
     sendMessage: vi.fn(async (input) => sendResult(input)),
     ...overrides,
   };
@@ -98,6 +100,9 @@ function ComposerHarness({
   onQueued,
   configurationVersion = 0,
   runtimeAvailable = true,
+  onConfigureModels,
+  onPendingSubmit,
+  focusVersion,
 }: {
   controller: ChatComposerController;
   conversationId: string | null;
@@ -111,6 +116,9 @@ function ComposerHarness({
   onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
   configurationVersion?: number;
   runtimeAvailable?: boolean;
+  onConfigureModels?: () => void;
+  onPendingSubmit?: (content: string, context: ChatComposerContext) => Promise<SendChatMessageResult | null>;
+  focusVersion?: number;
 }) {
   const [draft, setDraft] = useState('');
   return (
@@ -131,6 +139,9 @@ function ComposerHarness({
       onSent={onSent}
       onQueued={onQueued}
       onStopResponse={onStopResponse}
+      onConfigureModels={onConfigureModels}
+      onPendingSubmit={onPendingSubmit}
+      focusVersion={focusVersion}
     />
   );
 }
@@ -186,10 +197,6 @@ describe('ChatComposer', () => {
       <ComposerHarness controller={controller} conversationId="conversation-1" />,
     );
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息内容' })).toBeEnabled());
-
-    fireEvent.click(screen.getByRole('button', { name: /选择工作目录/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'src' }));
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 src/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /选择模型/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: /GPT-5 Codex/ }));
@@ -273,6 +280,171 @@ describe('ChatComposer', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter', isComposing: true });
     expect(service.sendMessage).toHaveBeenCalledTimes(1);
     expect(textarea).toHaveValue('Keep newline');
+  });
+
+  it('submits through the pending flow when no conversation exists yet', async () => {
+    const service = createService();
+    const controller = new ChatComposerController(service);
+    const pendingResult: SendChatMessageResult = {
+      workspacePath,
+      conversationId: 'conversation-1',
+      message: {
+        id: 'message-user-pending',
+        workspacePath,
+        conversationId: 'conversation-1',
+        role: 'user',
+        content: '第一条消息',
+        createdAt: '2026-07-18T00:00:00.000Z',
+        sequence: 1,
+      },
+      acceptedContext: configuration('conversation-1').defaultContext,
+    };
+    const onPendingSubmit = vi.fn(async (): Promise<SendChatMessageResult | null> => pendingResult);
+    const onSent = vi.fn();
+    render(
+      <ComposerHarness
+        controller={controller}
+        conversationId={null}
+        onPendingSubmit={onPendingSubmit}
+        onSent={onSent}
+      />,
+    );
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    expect(textarea).toHaveAttribute('placeholder', '输入消息，@ 引用文件，$ 引用 Skills');
+    // 编辑器配置以合成 pending 会话 id 加载
+    expect(service.loadConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+      workspacePath,
+      conversationId: '__pending__',
+    }));
+
+    fireEvent.change(textarea, { target: { value: '第一条消息' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(onPendingSubmit).toHaveBeenCalledTimes(1));
+    expect(onPendingSubmit).toHaveBeenCalledWith('第一条消息', expect.objectContaining({
+      modelId: 'model-claude',
+      modeId: 'agent',
+    }));
+    // 直发服务未被调用：发送由宿主（创建会话后）编排
+    expect(service.sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSent).toHaveBeenCalledWith(pendingResult));
+    await waitFor(() => expect(textarea).toHaveValue(''));
+  });
+
+  it('promotes the accepted pending context into the newly created conversation scope', async () => {
+    const service = createService();
+    const controller = new ChatComposerController(service);
+    const pendingResult: SendChatMessageResult = {
+      ...sendResult({
+        workspacePath,
+        conversationId: 'conversation-1',
+        content: 'promote context',
+        context: {
+          workingDirectory: workspacePath,
+          modelId: 'model-codex',
+          modeId: 'plan',
+          attachments: [],
+        },
+      }),
+      acceptedContext: {
+        workingDirectory: workspacePath,
+        modelId: 'model-codex',
+        modeId: 'plan',
+        attachments: [],
+      },
+    };
+    const onPendingSubmit = vi.fn(async (): Promise<SendChatMessageResult | null> => pendingResult);
+    const { rerender } = render(
+      <ComposerHarness
+        controller={controller}
+        conversationId={null}
+        onPendingSubmit={onPendingSubmit}
+      />,
+    );
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: 'promote context' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await waitFor(() => expect(onPendingSubmit).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <ComposerHarness
+        controller={controller}
+        conversationId="conversation-1"
+        onPendingSubmit={onPendingSubmit}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: /选择模型，当前 GPT-5 Codex/ })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the pending draft when the pending submit fails', async () => {
+    const service = createService();
+    const controller = new ChatComposerController(service);
+    const onPendingSubmit = vi.fn(async (): Promise<SendChatMessageResult | null> => null);
+    const onSent = vi.fn();
+    render(
+      <ComposerHarness
+        controller={controller}
+        conversationId={null}
+        onPendingSubmit={onPendingSubmit}
+        onSent={onSent}
+      />,
+    );
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: '失败也要保住草稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('消息发送失败');
+    expect(textarea).toHaveValue('失败也要保住草稿');
+    expect(onSent).not.toHaveBeenCalled();
+  });
+
+  it('renders normally without a usable model and guides to provider settings', async () => {
+    const base = configuration('conversation-1');
+    const noCredentialConfiguration: ChatComposerConfiguration = {
+      ...base,
+      models: base.models.map((model) => ({ ...model, credentialReady: false })),
+    };
+    const service = createService({
+      loadConfiguration: vi.fn(async () => noCredentialConfiguration),
+    });
+    const controller = new ChatComposerController(service);
+    const onConfigureModels = vi.fn();
+    render(
+      <ComposerHarness
+        controller={controller}
+        conversationId="conversation-1"
+        onConfigureModels={onConfigureModels}
+      />,
+    );
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    expect(textarea).toHaveAttribute('placeholder', '输入消息，@ 引用文件，$ 引用 Skills');
+    expect(screen.getByText('尚未配置可用模型，点击去配置')).toBeInTheDocument();
+
+    // 模型按钮显示“未配置模型”，点击打开引导弹窗而不是空菜单
+    fireEvent.click(screen.getByRole('button', { name: '未配置模型' }));
+    expect(screen.getByRole('dialog', { name: '模型未配置提示' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // 发送拦截并弹窗，不调用后端
+    fireEvent.change(textarea, { target: { value: '需要先配置模型' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByRole('dialog', { name: '模型未配置提示' })).toBeInTheDocument();
+    expect(service.sendMessage).not.toHaveBeenCalled();
+
+    // 弹窗提供跳转模型设置入口
+    fireEvent.click(screen.getByRole('button', { name: '去配置模型' }));
+    expect(onConfigureModels).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(textarea).toHaveValue('需要先配置模型');
   });
 
   it('locks duplicate sends, retains a failed draft/context, and clears only after success', async () => {

@@ -302,15 +302,27 @@ describe('runtimeConfig', () => {
   });
 
   describe('isChatRuntimeAvailable', () => {
-    it('allows chat mutations only when all chat-history readers use the shared Mock aggregate', () => {
+    it('allows chat mutations when the whole chat chain shares one aggregate source', () => {
       vi.stubGlobal('isTauri', true);
       const mockConfig = createDefaultRuntimeConfig({ dataSource: 'mock' });
+      const tauriConfig = createDefaultRuntimeConfig({ dataSource: 'tauri' });
       const mixedConfig = createDefaultRuntimeConfig({
         dataSource: 'mock',
         features: { chatTranscript: 'tauri' },
       });
 
       expect(isChatRuntimeAvailable(mockConfig)).toBe(true);
+      expect(isChatRuntimeAvailable(tauriConfig)).toBe(true);
+      expect(isChatRuntimeAvailable(mixedConfig)).toBe(false);
+    });
+
+    it('rejects a chat write feature routed away from the shared aggregate', () => {
+      vi.stubGlobal('isTauri', true);
+      const mixedConfig = createDefaultRuntimeConfig({
+        dataSource: 'tauri',
+        features: { chatComposer: 'mock' },
+      });
+
       expect(isChatRuntimeAvailable(mixedConfig)).toBe(false);
     });
 

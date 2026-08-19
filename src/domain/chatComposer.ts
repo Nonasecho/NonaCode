@@ -1,3 +1,4 @@
+import type { ConversationSummary } from './conversation';
 import type { ChatMessage } from './chatTranscript';
 
 export type ChatComposerModeId = 'agent' | 'plan' | 'ask';
@@ -7,6 +8,8 @@ export interface ChatComposerModelOption {
   providerId: string;
   label: string;
   description: string;
+  /** Whether the provider credential is available so the model can serve a response. */
+  credentialReady: boolean;
 }
 
 export interface ChatComposerModelCatalog {
@@ -63,9 +66,28 @@ export interface SendChatMessageResult extends ChatComposerScopeInput {
   acceptedContext: ChatComposerContext;
 }
 
+export interface CreateAndSendChatMessageInput {
+  workspacePath: string;
+  content: string;
+  context: ChatComposerContext;
+}
+
+export interface CreateAndSendChatMessageResult {
+  conversation: ConversationSummary;
+  sendResult: SendChatMessageResult;
+}
+
 export const MAX_CHAT_MESSAGE_LENGTH = 12_000;
 export const MAX_COMPOSER_ATTACHMENTS = 4;
 export const MAX_COMPOSER_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+/**
+ * 待发模式（工作空间已就绪、尚无会话）使用的合成会话 id。
+ * 配置加载只做非空校验、不校验会话存在，因此合成 id 可用于加载编辑器配置；
+ * 真正发送由 onPendingSubmit 编排原子创建与首条消息写入。
+ * 真实会话 id 为 uuid，不会与该值冲突。
+ */
+export const PENDING_CONVERSATION_ID = '__pending__';
 
 export function chatComposerScopeInput(
   workspacePath: string,
@@ -87,6 +109,18 @@ export function sendChatMessageInput(
   return {
     workspacePath,
     conversationId,
+    content,
+    context: cloneChatComposerContext(context),
+  };
+}
+
+export function createAndSendChatMessageInput(
+  workspacePath: string,
+  content: string,
+  context: ChatComposerContext,
+): CreateAndSendChatMessageInput {
+  return {
+    workspacePath,
     content,
     context: cloneChatComposerContext(context),
   };

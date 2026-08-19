@@ -51,7 +51,7 @@ import type { TodoSnapshot } from '../domain/todo';
 import type { CronTaskSnapshot } from '../domain/cronTask';
 import { tunnelCapabilities, type TunnelWorkspaceSnapshot } from '../domain/tunnel';
 import type { TunnelService } from '../contracts/TunnelService';
-import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
+import { quickActionFixture, toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 import { createCronTaskFixture } from '../mocks/fixtures/cronTaskFixtures';
 import type { HookSnapshot, SystemToolSettingsSnapshot } from '../domain/systemTools';
 import { AppError } from '../shared/types';
@@ -3035,6 +3035,86 @@ describe('AppShell', () => {
     expect(
       screen.getAllByRole('button', { name: '新建会话' }).some((button) => button.getAttribute('aria-pressed') === 'true'),
     ).toBe(true);
+    expect(await screen.findByText('还没有消息')).toBeInTheDocument();
+  });
+
+  it('keeps an empty workspace pending, focuses all quick prompts, and atomically creates on first send', async () => {
+    const { services } = renderAppShellWithServices();
+    const createConversation = vi.spyOn(services.conversationCatalog, 'create');
+    const createAndSendMessage = vi.spyOn(services.chatComposer, 'createAndSendMessage');
+    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'WindowsProject：D:\\code\\WindowsProject',
+    }));
+
+    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
+    expect(screen.getByText('今天想从哪里开始？')).toBeInTheDocument();
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    expect(createConversation).not.toHaveBeenCalled();
+    expect(createAndSendMessage).not.toHaveBeenCalled();
+
+    for (const action of quickActionFixture) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${action.title}`) }));
+      expect(textarea).toHaveValue(action.prompt);
+      expect(textarea).toHaveFocus();
+    }
+
+    expect(screen.getByText('暂无会话')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(createAndSendMessage).toHaveBeenCalledTimes(1));
+    expect(createAndSendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      workspacePath: 'D:\\code\\WindowsProject',
+      content: quickActionFixture[2].prompt,
+    }));
+    expect(createConversation).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: '新建会话' }).some(
+        (button) => button.getAttribute('aria-pressed') === 'true',
+      )).toBe(true);
+    });
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+  });
+
+  it('keeps the pending draft and empty catalog when atomic first send fails', async () => {
+    const { services } = renderAppShellWithServices();
+    const createConversation = vi.spyOn(services.conversationCatalog, 'create');
+    const createAndSendMessage = vi.spyOn(services.chatComposer, 'createAndSendMessage')
+      .mockRejectedValue(new AppError('IO_ERROR', 'atomic send failed'));
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'WindowsProject：D:\\code\\WindowsProject',
+    }));
+    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: '失败后仍保留的首条消息' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('消息发送失败');
+    expect(textarea).toHaveValue('失败后仍保留的首条消息');
+    expect(screen.getByText('暂无会话')).toBeInTheDocument();
+    expect(createAndSendMessage).toHaveBeenCalledTimes(1);
+    expect(createConversation).not.toHaveBeenCalled();
+  });
+
+  it('still creates an empty conversation immediately from the explicit sidebar action', async () => {
+    const { services } = renderAppShellWithServices();
+    const createConversation = vi.spyOn(services.conversationCatalog, 'create');
+    const createAndSendMessage = vi.spyOn(services.chatComposer, 'createAndSendMessage');
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'WindowsProject：D:\\code\\WindowsProject',
+    }));
+    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
+
+    await waitFor(() => expect(createConversation).toHaveBeenCalledTimes(1));
+    expect(createAndSendMessage).not.toHaveBeenCalled();
+    expect((await screen.findAllByText('新建会话')).length).toBeGreaterThanOrEqual(2);
     expect(await screen.findByText('还没有消息')).toBeInTheDocument();
   });
 

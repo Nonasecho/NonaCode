@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { sendChatMessageInput } from '../../../domain/chatComposer';
+import { createAndSendChatMessageInput, sendChatMessageInput } from '../../../domain/chatComposer';
 import { expectIpcMapperError } from '../../../test/tauriMapperTestUtils';
 import {
   createChatComposerConfigurationPayload,
+  createAndSendMessageResultPayload,
   createSendMessageResultPayload,
 } from '../../../test/tauriPayloadFixtures';
 import {
   mapChatComposerConfigurationIpc,
+  mapCreateAndSendMessageResultIpc,
   mapSendMessageResultIpc,
 } from './chatComposerMapper';
 
@@ -26,6 +28,7 @@ describe('chatComposerMapper', () => {
       providerId: 'openai',
       label: 'GPT-5 Codex',
       description: 'Frontier coding model',
+      credentialReady: true,
     });
     expect(configuration.modes).toHaveLength(3);
     expect(configuration.modes[0].id).toBe('agent');
@@ -61,6 +64,38 @@ describe('chatComposerMapper', () => {
     expect(result.acceptedContext).toEqual(payload.acceptedContext);
     expect(result.acceptedContext).not.toBe(payload.acceptedContext);
     expect(result.message).not.toBe(payload.message);
+  });
+
+  it('maps an atomic create-and-send payload with one consistent real scope', () => {
+    const payload = createAndSendMessageResultPayload();
+    const input = createAndSendChatMessageInput(
+      payload.conversation.workspacePath,
+      payload.sendResult.message.content,
+      payload.sendResult.acceptedContext,
+    );
+
+    const result = mapCreateAndSendMessageResultIpc(payload, input);
+
+    expect(result.conversation.id).toBe(CONVERSATION);
+    expect(result.sendResult.conversationId).toBe(CONVERSATION);
+    expect(result.sendResult.message.sequence).toBe(1);
+    expect(result.conversation).not.toBe(payload.conversation);
+  });
+
+  it('rejects an atomic result whose conversation and message scopes diverge', () => {
+    const payload = createAndSendMessageResultPayload();
+    payload.sendResult = {
+      ...payload.sendResult,
+      conversationId: 'conversation-other',
+      message: { ...payload.sendResult.message, conversationId: 'conversation-other' },
+    };
+    const input = createAndSendChatMessageInput(
+      payload.conversation.workspacePath,
+      payload.sendResult.message.content,
+      payload.sendResult.acceptedContext,
+    );
+
+    expectIpcMapperError(() => mapCreateAndSendMessageResultIpc(payload, input));
   });
 
   it('rejects a SendMessage result whose scope does not match the request', () => {

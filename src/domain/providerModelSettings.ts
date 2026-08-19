@@ -219,6 +219,9 @@ export function projectProviderModelComposerCatalog(
           providerId: provider.id,
           label: model.label,
           description: model.description,
+          // Mock parity with the backend keystore check: a 'configured'
+          // credential is the closest analog of a stored API key.
+          credentialReady: provider.credential.status === 'configured',
         }))
       : []
   ));

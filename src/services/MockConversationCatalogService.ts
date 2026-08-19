@@ -28,22 +28,14 @@ const DEFAULT_PAGE_SIZE = 4;
 const MAX_PAGE_SIZE = 50;
 
 export class MockConversationCatalogService implements ConversationCatalogService {
-  private stores = new Map<string, ConversationStoreFixture>();
-
   constructor(
     private readonly runtime: ScenarioRuntimeLike,
     private readonly fixtures: readonly ConversationWorkspaceFixture[] = initialConversationCatalogFixture,
-  ) {
-    this.reset();
-  }
+    private readonly state: MockConversationCatalogState = new MockConversationCatalogState(fixtures),
+  ) {}
 
   reset(): void {
-    this.stores = new Map(
-      this.fixtures.map((fixture) => [
-        fixture.workspacePath,
-        createConversationStoreFixture(fixture.activeConversationId, fixture.conversations),
-      ]),
-    );
+    this.state.reset(this.fixtures);
   }
 
   async list(input: ConversationListInput): Promise<ConversationPage> {
@@ -54,7 +46,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
       throw new AppError('VALIDATION_ERROR', `Conversation page limit must be between 1 and ${MAX_PAGE_SIZE}`);
     }
     const offset = parseCursor(input.cursor);
-    const store = this.ensureStore(workspacePath);
+    const store = this.state.ensureStore(workspacePath);
     const sorted = sortConversationSummaries(store.conversations);
     if (offset > sorted.length) {
       throw new AppError('VALIDATION_ERROR', 'Conversation cursor is outside the current catalog');
@@ -72,7 +64,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
 
   async select(input: ConversationScopedInput): Promise<ConversationSummary> {
     await this.prepare('conversation.select', 35);
-    const { store, conversation } = this.findConversation(input);
+    const { store, conversation } = this.state.findConversation(input);
     store.activeConversationId = conversation.id;
     conversation.unreadCount = 0;
     return cloneConversation(conversation);
@@ -84,15 +76,13 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     const title = input.title === undefined ? DEFAULT_CONVERSATION_TITLE : requireText(input.title, 'conversation title');
     const now = this.runtime.isoNow();
     const created = createConversationFixture(this.runtime.nextId('mock-conversation'), workspacePath, title, now);
-    const store = this.ensureStore(workspacePath);
-    store.conversations.unshift(created);
-    store.activeConversationId = created.id;
+    this.state.insert(created);
     return cloneConversation(created);
   }
 
   async rename(input: RenameConversationInput): Promise<ConversationSummary> {
     await this.prepare('conversation.rename', 45);
-    const { conversation } = this.findConversation(input);
+    const { conversation } = this.state.findConversation(input);
     conversation.title = requireText(input.title, 'conversation title');
     conversation.updatedAt = this.runtime.isoNow();
     return cloneConversation(conversation);
@@ -100,7 +90,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
 
   async delete(input: ConversationScopedInput): Promise<ConversationDeleteResult> {
     await this.prepare('conversation.delete', 45);
-    const { store, conversation } = this.findConversation(input);
+    const { store, conversation } = this.state.findConversation(input);
     store.conversations = store.conversations.filter((item) => item.id !== conversation.id);
     if (store.activeConversationId === conversation.id) {
       store.activeConversationId = sortConversationSummaries(store.conversations)[0]?.id ?? null;
@@ -113,7 +103,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
 
   async setPinned(input: SetConversationPinnedInput): Promise<ConversationSummary> {
     await this.prepare('conversation.pin', 40);
-    const { conversation } = this.findConversation(input);
+    const { conversation } = this.state.findConversation(input);
     conversation.pinned = input.pinned;
     conversation.updatedAt = this.runtime.isoNow();
     return cloneConversation(conversation);
@@ -121,7 +111,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
 
   async setShared(input: SetConversationSharedInput): Promise<ConversationSummary> {
     await this.prepare('conversation.share', 40);
-    const { conversation } = this.findConversation(input);
+    const { conversation } = this.state.findConversation(input);
     conversation.shareState = input.shared ? 'shared' : 'private';
     conversation.updatedAt = this.runtime.isoNow();
     return cloneConversation(conversation);
@@ -133,7 +123,25 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     await this.runtime.delay(delayMs);
   }
 
-  private ensureStore(workspacePath: string): ConversationStoreFixture {
+}
+
+export class MockConversationCatalogState {
+  private stores = new Map<string, ConversationStoreFixture>();
+
+  constructor(fixtures: readonly ConversationWorkspaceFixture[] = initialConversationCatalogFixture) {
+    this.reset(fixtures);
+  }
+
+  reset(fixtures: readonly ConversationWorkspaceFixture[] = initialConversationCatalogFixture): void {
+    this.stores = new Map(
+      fixtures.map((fixture) => [
+        fixture.workspacePath,
+        createConversationStoreFixture(fixture.activeConversationId, fixture.conversations),
+      ]),
+    );
+  }
+
+  ensureStore(workspacePath: string): ConversationStoreFixture {
     const existing = this.stores.get(workspacePath);
     if (existing) {
       return existing;
@@ -143,7 +151,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     return created;
   }
 
-  private findConversation(input: ConversationScopedInput): {
+  findConversation(input: ConversationScopedInput): {
     store: ConversationStoreFixture;
     conversation: ConversationSummary;
   } {
@@ -155,6 +163,25 @@ export class MockConversationCatalogService implements ConversationCatalogServic
       throw new AppError('NOT_FOUND', `Conversation not found: ${conversationId}`);
     }
     return { store, conversation };
+  }
+
+  insert(conversation: ConversationSummary): void {
+    const store = this.ensureStore(conversation.workspacePath);
+    store.conversations.unshift(conversation);
+    store.activeConversationId = conversation.id;
+  }
+
+  createAtomically<T>(conversation: ConversationSummary, operation: () => T): T {
+    const store = this.ensureStore(conversation.workspacePath);
+    const previousActiveConversationId = store.activeConversationId;
+    this.insert(conversation);
+    try {
+      return operation();
+    } catch (error) {
+      store.conversations = store.conversations.filter((item) => item.id !== conversation.id);
+      store.activeConversationId = previousActiveConversationId;
+      throw error;
+    }
   }
 }
 

@@ -1,8 +1,11 @@
 import type { ChatComposerService } from '../contracts/ChatComposerService';
 import {
   cloneChatComposerContext,
+  PENDING_CONVERSATION_ID,
   type ChatComposerConfiguration,
   type ChatComposerScopeInput,
+  type CreateAndSendChatMessageInput,
+  type CreateAndSendChatMessageResult,
   type SendChatMessageInput,
   type SendChatMessageResult,
 } from '../domain/chatComposer';
@@ -15,12 +18,15 @@ import {
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { canonicalizeChatSubmission, requireChatText } from '../mocks/chatComposerValidation';
 import { MockProviderModelStore, type ProviderModelCatalogSource } from '../mocks/MockProviderModelStore';
+import { createConversationFixture, DEFAULT_CONVERSATION_TITLE } from '../mocks/fixtures/conversationFixtures';
+import { MockConversationCatalogState } from './MockConversationCatalogService';
 
 export class MockChatComposerService implements ChatComposerService {
   constructor(
     private readonly runtime: ScenarioRuntimeLike,
     private readonly messageStore: ChatMessageStore = new MockChatMessageStore(),
     private readonly modelCatalog: ProviderModelCatalogSource = new MockProviderModelStore(runtime),
+    private readonly conversationCatalog: MockConversationCatalogState = new MockConversationCatalogState(),
   ) {}
 
   async loadConfiguration(input: ChatComposerScopeInput): Promise<ChatComposerConfiguration> {
@@ -62,8 +68,54 @@ export class MockChatComposerService implements ChatComposerService {
     };
   }
 
+  async createAndSendMessage(
+    input: CreateAndSendChatMessageInput,
+  ): Promise<CreateAndSendChatMessageResult> {
+    await this.prepare('chatComposer.createAndSendMessage', 70);
+    const workspacePath = requireChatText(input.workspacePath, 'workspace path');
+    const configuration = createChatComposerConfigurationFixture(
+      workspacePath,
+      PENDING_CONVERSATION_ID,
+      this.modelCatalog.getComposerCatalog(),
+    );
+    const submission = canonicalizeChatSubmission({
+      ...input,
+      workspacePath,
+      conversationId: PENDING_CONVERSATION_ID,
+    }, configuration);
+    const now = this.runtime.isoNow();
+    const conversation = createConversationFixture(
+      this.runtime.nextId('mock-conversation'),
+      workspacePath,
+      DEFAULT_CONVERSATION_TITLE,
+      now,
+    );
+
+    return this.conversationCatalog.createAtomically(conversation, () => {
+      const message = createComposerUserMessageFixture(
+        this.runtime.nextId('message-user'),
+        workspacePath,
+        conversation.id,
+        submission.content,
+        now,
+        this.messageStore.nextSequence(workspacePath, conversation.id),
+      );
+      const stored = this.messageStore.append(message);
+      return {
+        conversation: { ...conversation },
+        sendResult: {
+          workspacePath,
+          conversationId: conversation.id,
+          message: { ...stored },
+          acceptedContext: cloneChatComposerContext(submission.acceptedContext),
+        },
+      };
+    });
+  }
+
   reset(): void {
     this.messageStore.reset();
+    this.conversationCatalog.reset();
   }
 
   private async prepare(operation: string, delayMs: number): Promise<void> {

@@ -14,6 +14,7 @@ pub use store::ChatComposerStore;
 
 use serde::{Deserialize, Serialize};
 
+use crate::services::conversation::store::ConversationSummaryDto;
 use crate::services::transcript::store::{PersistedAssistantSnapshot, PersistedChatRole};
 
 /// Mock/domain parity limits (`src/domain/chatComposer.ts`).
@@ -29,6 +30,10 @@ pub struct ChatComposerModelOptionDto {
     pub provider_id: String,
     pub label: String,
     pub description: String,
+    /// Whether the provider has a keystore credential so the model can
+    /// actually serve a response. Models without one are listed but the
+    /// composer guides the user to provider settings.
+    pub credential_ready: bool,
 }
 
 /// Wire DTO mirroring `ChatComposerModelCatalog` in `chatComposer.ts`.
@@ -135,4 +140,23 @@ pub struct SendMessageResultDto {
     pub conversation_id: String,
     pub message: ChatMessageDto,
     pub accepted_context: ChatComposerContextDto,
+}
+
+/// Wire DTO for the lazy first-turn operation. The conversation summary and
+/// persisted user message are returned together so the UI never has to guess
+/// the newly allocated conversation id.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAndSendMessageResultDto {
+    pub conversation: ConversationSummaryDto,
+    pub send_result: SendMessageResultDto,
+}
+
+/// Wire DTO mirroring `CreateAndSendChatMessageInput`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAndSendMessageRequest {
+    pub workspace_path: String,
+    pub content: String,
+    pub context: ChatComposerContextDto,
 }

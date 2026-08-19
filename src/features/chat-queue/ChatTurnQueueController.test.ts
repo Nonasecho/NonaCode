@@ -94,6 +94,7 @@ function queueService(overrides: Partial<ChatTurnQueueService> = {}): ChatTurnQu
 function composerService(overrides: Partial<ChatComposerService> = {}): ChatComposerService {
   return {
     loadConfiguration: vi.fn(),
+    createAndSendMessage: vi.fn(async () => { throw new Error('Unexpected atomic send'); }),
     sendMessage: vi.fn(async () => ({ ...scope, message: userMessage(), acceptedContext: context })),
     ...overrides,
   };

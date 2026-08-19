@@ -48,7 +48,7 @@ import { TauriPipelineService } from '../services/TauriPipelineService';
 import { MockCapabilityService } from '../services/MockCapabilityService';
 import { MockPlatformPort } from '../services/MockPlatformPort';
 import { TauriPlatformPort } from '../services/TauriPlatformPort';
-import { MockConversationCatalogService } from '../services/MockConversationCatalogService';
+import { MockConversationCatalogService, MockConversationCatalogState } from '../services/MockConversationCatalogService';
 import { TauriConversationCatalogService } from '../services/TauriConversationCatalogService';
 import { MockHistorySearchService } from '../services/MockHistorySearchService';
 import { TauriHistorySearchService } from '../services/TauriHistorySearchService';
@@ -183,6 +183,7 @@ export function createAppServices(
   const agentCatalogSource = resolveEffectiveDataSource(config.features.agentCatalog);
   const delegationSource = resolveEffectiveDataSource(config.features.delegation);
   const chatMessageStore = new MockChatMessageStore();
+  const conversationCatalogState = new MockConversationCatalogState();
   const workspaceFileStore = new MockWorkspaceFileStore();
   const gitRepositoryStore = new MockGitRepositoryStore(workspaceFileStore);
   const providerModelStore = new MockProviderModelStore(runtime);
@@ -206,7 +207,7 @@ export function createAppServices(
 
   const capabilityService: CapabilityService = new MockCapabilityService(runtime);
   const conversationCatalogService: ConversationCatalogService = isMock(config.features.conversationCatalog)
-    ? new MockConversationCatalogService(runtime)
+    ? new MockConversationCatalogService(runtime, undefined, conversationCatalogState)
     : new TauriConversationCatalogService();
   const historySearchService: HistorySearchService = isMock(config.features.historySearch)
     ? new MockHistorySearchService(runtime, chatMessageStore)
@@ -219,6 +220,7 @@ export function createAppServices(
       runtime,
       chatMessageStore,
       providerModelStore,
+      conversationCatalogState,
     )
     : new TauriChatComposerService();
   // The Mock streaming service also implements tool approval (one shared

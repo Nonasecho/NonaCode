@@ -287,6 +287,7 @@ pub fn run() {
             scm::git_review_discard_change,
             chat_composer::chat_composer_load_configuration,
             chat_composer::chat_composer_send_message,
+            chat_composer::chat_composer_create_and_send_message,
             chat_streaming::chat_streaming_start,
             chat_streaming::chat_streaming_stop,
             chat_streaming::chat_streaming_retry,
