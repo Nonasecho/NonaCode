@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderModelSettingsService } from '../../contracts/ProviderModelSettingsService';
 import type {
+  ProviderModelDiscoveryResult,
   ProviderModelImportPreview,
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
@@ -69,6 +70,48 @@ describe('ProviderModelSettingsController', () => {
       expectedRevision: 1,
       providerId: 'google',
     })).rejects.toMatchObject({ code: 'IPC_ERROR' });
+  });
+
+  it('validates discovery input, detaches results, and drops stale completions', async () => {
+    const first = deferred<ProviderModelDiscoveryResult>();
+    const second = deferred<ProviderModelDiscoveryResult>();
+    const service = serviceStub({
+      discoverModels: vi.fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise),
+    });
+    const controller = new ProviderModelSettingsController(service);
+
+    await expect(controller.discoverModels({ providerId: '', baseUrl: 'https://example.test' }))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(service.discoverModels).toHaveBeenCalledTimes(0);
+
+    const stale = controller.discoverModels({
+      providerId: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      credential: 'temporary-secret',
+    });
+    const current = controller.discoverModels({
+      providerId: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+    });
+    second.resolve({ models: [{ id: 'new-model', label: 'New model', contextWindow: 128_000, maxTokens: 8_192 }] });
+    const result = await current;
+    expect(result).toEqual({
+      models: [{ id: 'new-model', label: 'New model', contextWindow: 128_000, maxTokens: 8_192 }],
+    });
+    result!.models[0].id = 'mutated';
+    first.resolve({ models: [{ id: 'stale-model', label: null }] });
+    await expect(stale).resolves.toBeNull();
+    expect(service.discoverModels).toHaveBeenNthCalledWith(1, {
+      providerId: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      credential: 'temporary-secret',
+    });
+    expect(service.discoverModels).toHaveBeenNthCalledWith(2, {
+      providerId: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+    });
   });
 
   it('validates previews, drops replacements, and invalidates apply work', async () => {

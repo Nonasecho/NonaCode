@@ -1918,6 +1918,8 @@ mod tests {
                     provider_id: "test-provider".to_owned(),
                     label: "Other Model".to_owned(),
                     description: String::new(),
+                    context_window: None,
+                    max_tokens: None,
                     enabled: true,
                 }],
             }],

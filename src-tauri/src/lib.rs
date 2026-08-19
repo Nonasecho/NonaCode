@@ -202,6 +202,7 @@ pub fn run() {
             keystore::provider_clear_credential,
             provider_model_settings::provider_model_settings_load,
             provider_model_settings::provider_model_settings_mutate,
+            provider_model_settings::provider_model_settings_discover_models,
             provider_model_settings::provider_model_settings_preview_import,
             provider_model_settings::provider_model_settings_apply_import,
             app_settings::app_settings_load,

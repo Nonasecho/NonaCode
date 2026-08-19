@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
+  Check,
+  ChevronDown,
   ChevronRight,
   CircleOff,
   Download,
@@ -10,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   ServerCog,
   ShieldAlert,
   Trash2,
@@ -19,6 +22,9 @@ import type {
   ProviderDefinition,
   ProviderModelImportPending,
   ProviderModelImportPreview,
+  ProviderModelDiscoveryCandidate,
+  ProviderModelDiscoveryInput,
+  ProviderModelDiscoveryResult,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
@@ -42,6 +48,8 @@ import {
   type ModelDraft,
   type NewProviderDraft,
   type ProviderDraft,
+  formatModelCapacity,
+  modelDraftFromDiscoveryCandidate,
 } from '../../domain/providerModelSettingsForm';
 import { formatI18nDateTime, useI18n } from '../../i18n';
 
@@ -61,6 +69,7 @@ export interface ProviderModelSettingsViewProps {
   onPreviewImport: (sourceText: string) => Promise<boolean>;
   onApplyImport: (previewId: string) => Promise<boolean>;
   onClearImport: () => void;
+  onDiscoverModels?: (input: ProviderModelDiscoveryInput) => Promise<ProviderModelDiscoveryResult>;
 }
 
 export function ProviderModelSettingsView({
@@ -79,9 +88,11 @@ export function ProviderModelSettingsView({
   onPreviewImport,
   onApplyImport,
   onClearImport,
+  onDiscoverModels,
 }: ProviderModelSettingsViewProps) {
   const { locale, t } = useI18n();
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState<string | null>(null);
   const [providerDraft, setProviderDraft] = useState<ProviderDraft | null>(null);
   const [providerFormError, setProviderFormError] = useState<string | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
@@ -95,6 +106,11 @@ export function ProviderModelSettingsView({
   const [credentialError, setCredentialError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importSource, setImportSource] = useState('');
+  const [discoveryPending, setDiscoveryPending] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [discoveryCandidates, setDiscoveryCandidates] = useState<ProviderModelDiscoveryCandidate[] | null>(null);
+  const [discoveryPicked, setDiscoveryPicked] = useState<Set<string>>(new Set());
+  const discoveryEpochRef = useRef(0);
 
   const selectedProvider = useMemo(() => (
     snapshot?.providers.find((provider) => provider.id === selectedProviderId)
@@ -115,14 +131,19 @@ export function ProviderModelSettingsView({
   }, [selectedProvider?.baseUrl, selectedProvider?.displayName, selectedProvider?.enabled, selectedProvider?.id]);
 
   useEffect(() => {
+    discoveryEpochRef.current += 1;
+    setDiscoveryPending(false);
     setEditingModelId(null);
     setModelDraft(createEmptyModelDraft());
     setModelFormError(null);
     setCredential('');
     setCredentialError(null);
+    setDiscoveryCandidates(null);
+    setDiscoveryPicked(new Set());
+    setDiscoveryError(null);
   }, [selectedProvider?.id]);
 
-  const busy = mutationPending || importPending !== null;
+  const busy = mutationPending || importPending !== null || discoveryPending;
 
   async function submitMutation(input: ProviderModelMutationInput): Promise<boolean> {
     const validationError = providerModelMutationValidationError(input);
@@ -216,6 +237,48 @@ export function ProviderModelSettingsView({
     }
   }
 
+  async function handleDiscoverModels() {
+    if (!selectedProvider) return;
+    const epoch = ++discoveryEpochRef.current;
+    setDiscoveryPending(true);
+    setDiscoveryError(null);
+    try {
+      const result = onDiscoverModels ? await onDiscoverModels({
+        providerId: selectedProvider.id,
+        baseUrl: providerDraft?.baseUrl.trim() || selectedProvider.baseUrl,
+        ...(credential.trim() ? { credential: credential.trim() } : {}),
+      }) : { models: [] };
+      if (epoch !== discoveryEpochRef.current) return;
+      const known = new Set(selectedProvider.models.map((model) => model.id));
+      const candidates = result.models.filter((candidate) => candidate.id.trim() && candidate.id.length <= 96);
+      setDiscoveryCandidates(candidates);
+      setDiscoveryPicked(new Set(candidates.filter((candidate) => !known.has(candidate.id)).map((candidate) => candidate.id)));
+      if (candidates.length === 0) setDiscoveryError(t('settings.providers.models.discovery.empty'));
+    } catch (cause) {
+      if (epoch !== discoveryEpochRef.current) return;
+      setDiscoveryError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (epoch === discoveryEpochRef.current) setDiscoveryPending(false);
+    }
+  }
+
+  async function adoptDiscoveredModels() {
+    if (!snapshot || !selectedProvider || !discoveryCandidates) return;
+    let expectedRevision = snapshot.revision;
+    for (const candidate of discoveryCandidates) {
+      if (!discoveryPicked.has(candidate.id) || selectedProvider.models.some((model) => model.id === candidate.id)) continue;
+      const input = upsertModelMutation(
+        expectedRevision,
+        selectedProvider.id,
+        modelDraftFromDiscoveryCandidate(candidate),
+      );
+      if (!(await onMutate(input))) break;
+      expectedRevision += 1;
+    }
+    setDiscoveryCandidates(null);
+    setDiscoveryPicked(new Set());
+  }
+
   async function handleImportPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!importSource.trim()) return;
@@ -271,8 +334,8 @@ export function ProviderModelSettingsView({
       {snapshot && snapshot.providers.length === 0 ? <EmptyState onRefresh={onRefresh} /> : null}
 
       {snapshot && selectedProvider ? (
-        <div className="flex min-h-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
-          <aside className="flex w-[220px] shrink-0 flex-col overflow-hidden rounded-l-2xl border border-r-0 border-slate-200 bg-white xl:w-[260px]" aria-label={t('settings.providers.list.aria')}>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
+          <div className="mx-auto max-w-[980px] overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-label={t('settings.providers.list.aria')}>
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div><div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{t('settings.providers.list.title')}</div><div className="mt-0.5 text-[11px] text-slate-500">{t('settings.providers.revision', { revision: snapshot.revision })}</div></div>
               <button type="button" className="icon-button h-8 w-8" aria-label={t('settings.providers.add.aria')} onClick={() => setAddingProvider((current) => !current)} disabled={busy}>{addingProvider ? <X size={15} /> : <Plus size={15} />}</button>
@@ -286,18 +349,18 @@ export function ProviderModelSettingsView({
                 <button type="submit" className="settings-primary-button w-full" disabled={busy}>{t('settings.providers.create')}</button>
               </form>
             ) : null}
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div className="p-2">
               {snapshot.providers.map((provider) => (
-                <button key={provider.id} type="button" className={['mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition', provider.id === selectedProvider.id ? 'bg-sky-50 text-sky-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'].join(' ')} aria-pressed={provider.id === selectedProvider.id} onClick={() => setSelectedProviderId(provider.id)}>
+                <button key={provider.id} type="button" className={['mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition', provider.id === selectedProvider.id && editorOpen === provider.id ? 'bg-sky-50 text-sky-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'].join(' ')} aria-expanded={editorOpen === provider.id} onClick={() => { setSelectedProviderId(provider.id); setEditorOpen((current) => current === provider.id ? null : provider.id); }}>
                   <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', provider.enabled ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-400'].join(' ')}><ServerCog size={16} /></span>
                   <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-semibold">{provider.displayName}</span><span className="mt-0.5 block truncate text-[10px] text-slate-400">{t(`settings.providers.credential.${provider.credential.status}`)} · {t('settings.providers.modelCount', { count: provider.models.length })}</span></span>
-                  <ChevronRight size={14} className="shrink-0 text-slate-300" />
+                  <ChevronRight size={14} className={['shrink-0 text-slate-300 transition-transform', editorOpen === provider.id ? 'rotate-90' : ''].join(' ')} />
                 </button>
               ))}
             </div>
-          </aside>
+          </div>
 
-          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-2xl border border-slate-200 bg-white">
+          {editorOpen === selectedProvider.id ? <div className="mx-auto mt-3 max-w-[980px] rounded-2xl border border-slate-200 bg-white">
             <div className="mx-auto max-w-[980px] space-y-5 p-5 lg:p-6">
               <section className="rounded-2xl border border-slate-200 p-5" aria-label={t('settings.providers.basic.aria')}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -329,11 +392,12 @@ export function ProviderModelSettingsView({
               </section>
 
               <section className="rounded-2xl border border-slate-200 p-5" aria-label={t('settings.providers.models.aria')}>
-                <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">{t('settings.providers.models.title')}</h2><p className="mt-1 text-[11px] text-slate-500">{t('settings.providers.models.description')}</p></div><button type="button" className="settings-secondary-button" onClick={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); }} disabled={busy}><Plus size={14} />{t('settings.providers.models.add')}</button></div>
+                <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">{t('settings.providers.models.title')}</h2><p className="mt-1 text-[11px] text-slate-500">{t('settings.providers.models.description')}</p></div><div className="flex items-center gap-2"><button type="button" className="settings-secondary-button" onClick={handleDiscoverModels} disabled={busy}><Search size={14} />{discoveryPending ? t('settings.providers.models.discovery.loading') : t('settings.providers.models.discovery.action')}</button><button type="button" className="settings-secondary-button" onClick={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); }} disabled={busy}><Plus size={14} />{t('settings.providers.models.add')}</button></div></div>
+                {discoveryError ? <p className="mt-3 text-[11px] text-rose-600" role="alert">{discoveryError}</p> : null}
                 {selectedProvider.models.length === 0 ? <div className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-[12px] text-slate-400">{t('settings.providers.models.empty')}</div> : (
                   <div className="mt-4 space-y-2">{selectedProvider.models.map((model) => {
                     const isDefault = snapshot.defaultModelId === model.id;
-                    return <div key={model.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 px-4 py-3"><div className="min-w-[180px] flex-1"><div className="flex flex-wrap items-center gap-2"><span className="break-all text-[12px] font-semibold text-slate-800">{model.label}</span>{isDefault ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">{t('settings.providers.models.default')}</span> : null}{!model.enabled ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">{t('settings.providers.models.disabled')}</span> : null}</div><p className="mt-1 break-all font-mono text-[10px] text-slate-400">{model.id}</p><p className="mt-1 break-words text-[11px] text-slate-500">{model.description || t('settings.providers.models.noDescription')}</p></div><div className="flex flex-wrap items-center gap-1.5">{!isDefault && selectedProvider.enabled && model.enabled ? <button type="button" className="settings-mini-button" onClick={() => setDefaultModel(model.id)} disabled={busy}>{t('settings.providers.models.setDefault')}</button> : null}<button type="button" className="settings-mini-button" onClick={() => toggleModel(model)} disabled={busy}>{t(model.enabled ? 'settings.providers.models.disable' : 'settings.providers.models.enable')}</button><button type="button" className="settings-mini-button" onClick={() => editModel(model)} disabled={busy}>{t('settings.providers.models.edit')}</button><button type="button" className="settings-mini-button text-rose-600" onClick={() => removeModel(model.id)} disabled={busy} aria-label={t('settings.providers.models.deleteAria', { label: model.label })}>{t('settings.providers.models.delete')}</button></div></div>;
+                    return <div key={model.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 px-4 py-3"><div className="min-w-[180px] flex-1"><div className="flex flex-wrap items-center gap-2"><span className="break-all text-[12px] font-semibold text-slate-800">{model.label}</span>{isDefault ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">{t('settings.providers.models.default')}</span> : null}{!model.enabled ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">{t('settings.providers.models.disabled')}</span> : null}</div><p className="mt-1 break-all font-mono text-[10px] text-slate-400">{model.id}</p><div className="mt-1 flex flex-wrap gap-2 text-[10px] text-slate-500">{model.contextWindow ? <span>{t('settings.providers.models.contextWindow')}: {formatModelCapacity(model.contextWindow)}</span> : null}{model.maxTokens ? <span>{t('settings.providers.models.maxTokens')}: {formatModelCapacity(model.maxTokens)}</span> : null}</div><p className="mt-1 break-words text-[11px] text-slate-500">{model.description || t('settings.providers.models.noDescription')}</p></div><div className="flex flex-wrap items-center gap-1.5">{!isDefault && selectedProvider.enabled && model.enabled ? <button type="button" className="settings-mini-button" onClick={() => setDefaultModel(model.id)} disabled={busy}>{t('settings.providers.models.setDefault')}</button> : null}<button type="button" className="settings-mini-button" onClick={() => toggleModel(model)} disabled={busy}>{t(model.enabled ? 'settings.providers.models.disable' : 'settings.providers.models.enable')}</button><button type="button" className="settings-mini-button" onClick={() => editModel(model)} disabled={busy}>{t('settings.providers.models.edit')}</button><button type="button" className="settings-mini-button text-rose-600" onClick={() => removeModel(model.id)} disabled={busy} aria-label={t('settings.providers.models.deleteAria', { label: model.label })}>{t('settings.providers.models.delete')}</button></div></div>;
                   })}</div>
                 )}
                 {editingModelId !== null ? (
@@ -341,6 +405,13 @@ export function ProviderModelSettingsView({
                     <Field label={t('settings.providers.field.modelId')}><input className="settings-input" value={modelDraft.id} onChange={(event) => setModelDraft((current) => ({ ...current, id: event.target.value }))} disabled={busy || Boolean(editingModelId)} /></Field>
                     <Field label={t('settings.providers.field.displayName')}><input className="settings-input" value={modelDraft.label} onChange={(event) => setModelDraft((current) => ({ ...current, label: event.target.value }))} disabled={busy} /></Field>
                     <Field label={t('settings.providers.field.description')} className="lg:col-span-2"><textarea className="settings-input min-h-[72px] resize-y" value={modelDraft.description} onChange={(event) => setModelDraft((current) => ({ ...current, description: event.target.value }))} disabled={busy} /></Field>
+                    <details className="lg:col-span-2 rounded-lg border border-slate-200 bg-white p-3">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 text-[11px] font-semibold text-slate-600"><ChevronDown size={14} />{t('settings.providers.models.advanced')}</summary>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <Field label={t('settings.providers.models.contextWindow')}><input className="settings-input" inputMode="decimal" value={modelDraft.contextWindow} placeholder="128K" onChange={(event) => setModelDraft((current) => ({ ...current, contextWindow: event.target.value }))} disabled={busy} /></Field>
+                        <Field label={t('settings.providers.models.maxTokens')}><input className="settings-input" inputMode="decimal" value={modelDraft.maxTokens} placeholder="16K" onChange={(event) => setModelDraft((current) => ({ ...current, maxTokens: event.target.value }))} disabled={busy} /></Field>
+                      </div>
+                    </details>
                     <label className="flex items-center gap-2 text-[12px] text-slate-600"><input type="checkbox" checked={modelDraft.enabled} onChange={(event) => setModelDraft((current) => ({ ...current, enabled: event.target.checked }))} disabled={busy} />{t('settings.providers.models.enableModel')}</label>
                     <div className="flex justify-end gap-2"><button type="button" className="settings-secondary-button" onClick={() => setEditingModelId(null)} disabled={busy}>{t('settings.providers.cancel')}</button><button type="submit" className="settings-primary-button" disabled={busy}>{t('settings.providers.models.save')}</button></div>
                     {modelFormError ? <p className="lg:col-span-2 text-[11px] text-rose-600" role="alert">{modelFormError}</p> : null}
@@ -348,7 +419,7 @@ export function ProviderModelSettingsView({
                 ) : null}
               </section>
             </div>
-          </div>
+          </div> : null}
         </div>
       ) : null}
 
@@ -372,6 +443,17 @@ export function ProviderModelSettingsView({
                   <div className="mt-4 flex justify-end gap-2"><button type="button" className="settings-secondary-button" onClick={closeImport} disabled={importPending !== null}>{t('settings.providers.cancel')}</button><button type="button" className="settings-primary-button" onClick={() => onApplyImport(importPreview.id)} disabled={!importPreview.canApply || importPending !== null}>{importPending === 'apply' ? <LoaderCircle size={14} className="animate-spin" /> : <BadgeCheck size={14} />}{importPreview.hasChanges ? t('settings.providers.import.apply') : t('settings.providers.import.confirmNoChanges')}</button></div>
                 </section>
               ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {discoveryCandidates ? (
+        <div className="absolute inset-4 z-20 flex min-h-0 items-center justify-center rounded-2xl bg-slate-950/25 p-4" role="dialog" aria-modal="true" aria-label={t('settings.providers.models.discovery.dialogAria')}>
+          <div className="flex max-h-full w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4"><div><h2 className="text-[15px] font-semibold text-slate-900">{t('settings.providers.models.discovery.title')}</h2><p className="mt-1 text-[11px] text-slate-500">{t('settings.providers.models.discovery.description')}</p></div><button type="button" className="icon-button" aria-label={t('settings.providers.models.discovery.close')} onClick={() => setDiscoveryCandidates(null)}><X size={17} /></button></div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              <div className="space-y-2">{discoveryCandidates.map((candidate) => <label key={candidate.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 hover:bg-slate-50"><input type="checkbox" checked={discoveryPicked.has(candidate.id)} onChange={() => setDiscoveryPicked((current) => { const next = new Set(current); if (next.has(candidate.id)) next.delete(candidate.id); else next.add(candidate.id); return next; })} /><span className="min-w-0 flex-1"><span className="block break-all font-mono text-[12px] font-semibold text-slate-800">{candidate.id}</span>{candidate.label && candidate.label !== candidate.id ? <span className="mt-0.5 block text-[11px] text-slate-500">{candidate.label}</span> : null}</span><span className="shrink-0 text-[10px] text-slate-400">{candidate.contextWindow ? formatModelCapacity(candidate.contextWindow) : ''}</span></label>)}</div>
+              <div className="mt-5 flex justify-end gap-2"><button type="button" className="settings-secondary-button" onClick={() => setDiscoveryCandidates(null)}>{t('settings.providers.cancel')}</button><button type="button" className="settings-primary-button" onClick={() => void adoptDiscoveredModels()} disabled={discoveryPicked.size === 0}><Check size={14} />{t('settings.providers.models.discovery.addSelected')}</button></div>
             </div>
           </div>
         </div>

@@ -32,6 +32,8 @@ interface ImportedModel {
   id: string;
   label: string;
   description: string;
+  contextWindow: number | null;
+  maxTokens: number | null;
   enabled: boolean;
 }
 
@@ -219,6 +221,8 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
         let modelChanged = false;
         modelChanged = assignIfChanged(existingModel, 'label', importedModel.label) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'description', importedModel.description) || modelChanged;
+        modelChanged = assignIfChanged(existingModel, 'contextWindow', importedModel.contextWindow) || modelChanged;
+        modelChanged = assignIfChanged(existingModel, 'maxTokens', importedModel.maxTokens) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'enabled', importedModel.enabled) || modelChanged;
         if (modelChanged) {
           counts.modelsUpdated += 1;
@@ -351,6 +355,8 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     if (model) {
       model.label = input.label;
       model.description = input.description;
+      model.contextWindow = input.contextWindow;
+      model.maxTokens = input.maxTokens;
       model.enabled = input.enabled;
       return;
     }
@@ -484,7 +490,16 @@ function parseImportDocument(sourceText: string): ImportedDocument {
       if (typeof modelValue.enabled !== 'boolean') {
         throw new AppError('VALIDATION_ERROR', `Imported Model enabled state is invalid: ${modelId}`);
       }
-      return { id: modelId, label, description: modelValue.description, enabled: modelValue.enabled };
+      const contextWindow = optionalCapacity(modelValue.contextWindow, 'Imported Model context window');
+      const maxTokens = optionalCapacity(modelValue.maxTokens, 'Imported Model max tokens');
+      return {
+        id: modelId,
+        label,
+        description: modelValue.description,
+        contextWindow,
+        maxTokens,
+        enabled: modelValue.enabled,
+      };
     });
     return {
       id,
@@ -552,6 +567,14 @@ function requireCanonicalString(value: unknown, field: string): string {
     throw new AppError('VALIDATION_ERROR', `${field} is invalid`);
   }
   return value;
+}
+
+function optionalCapacity(value: unknown, field: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (!Number.isSafeInteger(value) || (value as number) <= 0) {
+    throw new AppError('VALIDATION_ERROR', `${field} is invalid`);
+  }
+  return value as number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -96,6 +96,8 @@ import {
   cloneRetriableProviderModelMutation,
   type ProviderModelImportPending,
   type ProviderModelImportPreview,
+  type ProviderModelDiscoveryInput,
+  type ProviderModelDiscoveryResult,
   type ProviderModelMutationInput,
   type ProviderModelSettingsSnapshot,
   type RetriableProviderModelMutationInput,
@@ -720,6 +722,13 @@ export function AppShell({
     setProviderSettingsImportPreview(null);
     setProviderSettingsImportError(null);
   }, []);
+
+  const discoverProviderModels = useCallback(async (
+    input: ProviderModelDiscoveryInput,
+  ): Promise<ProviderModelDiscoveryResult> => {
+    const result = await providerModelSettingsController.discoverModels(input);
+    return result ?? { models: [] };
+  }, [providerModelSettingsController]);
 
   const cancelProviderSettingsWork = useCallback(() => {
     providerModelSettingsController.cancelAll();
@@ -4017,6 +4026,7 @@ export function AppShell({
                     onPreviewImport={previewProviderSettingsImport}
                     onApplyImport={applyProviderSettingsImport}
                     onClearImport={clearProviderSettingsImport}
+                    onDiscoverModels={discoverProviderModels}
                   />
                 </div>
               ) : settingsSection === 'agents' ? (

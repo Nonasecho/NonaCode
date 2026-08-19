@@ -208,6 +208,7 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/019_tunnel_workspace_state.sql")),
         M::up(include_str!("config/020_system_tool_settings_hooks.sql")),
         M::up(include_str!("config/021_app_settings.sql")),
+        M::up(include_str!("config/022_provider_model_capacity.sql")),
     ])
 }
 
@@ -738,7 +739,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -1076,6 +1077,32 @@ mod tests {
             .expect("count seeded models");
         assert_eq!(provider_count, 4);
         assert_eq!(model_count, 5);
+        let seeded_capacities = conn
+            .prepare(
+                "SELECT id, context_window, max_tokens
+                 FROM provider_model_model ORDER BY id",
+            )
+            .expect("prepare seeded provider model capacities")
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<i64>>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ))
+            })
+            .expect("query seeded provider model capacities")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect seeded provider model capacities");
+        assert_eq!(
+            seeded_capacities,
+            vec![
+                ("claude-opus".to_owned(), Some(200_000), Some(32_000)),
+                ("claude-sonnet".to_owned(), Some(200_000), Some(8_192)),
+                ("gemini-pro".to_owned(), Some(1_000_000), Some(64_000)),
+                ("gpt-5-codex".to_owned(), Some(400_000), Some(128_000)),
+                ("local-code".to_owned(), Some(128_000), Some(16_000)),
+            ]
+        );
         let (agent_revision, default_orchestrator_id): (i64, String) = conn
             .query_row(
                 "SELECT revision, default_orchestrator_id
@@ -1187,7 +1214,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1299,7 +1326,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1354,7 +1381,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1412,7 +1439,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         assert!(table_exists(&conn, "provider_credential"));
 
         // All seeded providers/models survive the table rebuild.
@@ -1494,7 +1521,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1578,7 +1605,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1673,7 +1700,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1770,7 +1797,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1886,7 +1913,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -1992,7 +2019,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
@@ -2057,7 +2084,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v18'",

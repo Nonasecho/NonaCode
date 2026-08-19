@@ -3,11 +3,14 @@ import type {
   ApplyProviderModelImportInput,
   ProviderModelImportInput,
   ProviderModelImportPreview,
+  ProviderModelDiscoveryInput,
+  ProviderModelDiscoveryResult,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
 } from '../domain/providerModelSettings';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
+import { createProviderModelDiscoveryFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 
 export class MockProviderModelSettingsService implements ProviderModelSettingsService {
   constructor(
@@ -27,6 +30,15 @@ export class MockProviderModelSettingsService implements ProviderModelSettingsSe
     await this.prepare(`providerSettings.${input.action}`, 70);
     this.store.assertGeneration(generation);
     return this.store.mutate(input);
+  }
+
+  async discoverModels(input: ProviderModelDiscoveryInput): Promise<ProviderModelDiscoveryResult> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.discoverModels', 80);
+    this.store.assertGeneration(generation);
+    const provider = this.store.read().providers.find((candidate) => candidate.id === input.providerId);
+    if (!provider) throw new Error('Provider is unavailable');
+    return createProviderModelDiscoveryFixture(provider);
   }
 
   async previewImport(input: ProviderModelImportInput): Promise<ProviderModelImportPreview> {

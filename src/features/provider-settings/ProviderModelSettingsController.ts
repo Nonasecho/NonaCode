@@ -3,6 +3,8 @@ import type {
   ApplyProviderModelImportInput,
   ProviderModelImportInput,
   ProviderModelImportPreview,
+  ProviderModelDiscoveryInput,
+  ProviderModelDiscoveryResult,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
@@ -20,6 +22,7 @@ export class ProviderModelSettingsController {
   private mutationEpoch = 0;
   private previewEpoch = 0;
   private applyEpoch = 0;
+  private discoveryEpoch = 0;
 
   constructor(private readonly service: ProviderModelSettingsService) {}
 
@@ -28,6 +31,7 @@ export class ProviderModelSettingsController {
     this.mutationEpoch += 1;
     this.previewEpoch += 1;
     this.applyEpoch += 1;
+    this.discoveryEpoch += 1;
   }
 
   async refresh(): Promise<ProviderModelSettingsSnapshot | null> {
@@ -59,6 +63,30 @@ export class ProviderModelSettingsController {
       return cloneProviderModelSettingsSnapshot(snapshot);
     } catch (error) {
       if (epoch !== this.mutationEpoch) return null;
+      throw error;
+    }
+  }
+
+  async discoverModels(input: ProviderModelDiscoveryInput): Promise<ProviderModelDiscoveryResult | null> {
+    if (!input.providerId.trim() || !input.baseUrl.trim()) {
+      throw new AppError('VALIDATION_ERROR', 'Provider model discovery input is invalid');
+    }
+    const epoch = ++this.discoveryEpoch;
+    try {
+      if (!this.service.discoverModels) {
+        throw new AppError('UNSUPPORTED_OPERATION', 'Provider model discovery is unavailable');
+      }
+      const result = await this.service.discoverModels({
+        providerId: input.providerId,
+        baseUrl: input.baseUrl,
+        ...(input.credential === undefined ? {} : { credential: input.credential }),
+      });
+      if (epoch !== this.discoveryEpoch) return null;
+      return {
+        models: result.models.map((candidate) => ({ ...candidate })),
+      };
+    } catch (error) {
+      if (epoch !== this.discoveryEpoch) return null;
       throw error;
     }
   }

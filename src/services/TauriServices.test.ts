@@ -739,6 +739,33 @@ describe('Tauri service transport boundaries', () => {
     ]);
   });
 
+  it('discovers provider models through the closed IPC DTO and maps capacities', async () => {
+    const service = new TauriProviderModelSettingsService();
+    invokeMock.mockResolvedValueOnce({
+      models: [
+        { id: 'vendor/model', label: 'Vendor model', contextWindow: 256_000, maxTokens: 32_000 },
+      ],
+    });
+
+    await expect(service.discoverModels({
+      providerId: 'custom-provider',
+      baseUrl: 'https://models.example.test/v1',
+      credential: 'temporary-secret',
+    })).resolves.toEqual({
+      models: [
+        { id: 'vendor/model', label: 'Vendor model', contextWindow: 256_000, maxTokens: 32_000 },
+      ],
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('provider_model_settings_discover_models', {
+      input: {
+        providerId: 'custom-provider',
+        baseUrl: 'https://models.example.test/v1',
+        credential: 'temporary-secret',
+      },
+    });
+  });
+
   it('projects provider mutation and import inputs onto closed IPC DTOs', async () => {
     const snapshot = createProviderModelSettingsFixture();
     const preview = createProviderImportPreviewPayload();

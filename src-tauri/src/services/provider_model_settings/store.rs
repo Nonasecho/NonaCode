@@ -11,7 +11,10 @@ use serde_json::Value;
 use url::Url;
 use uuid::Uuid;
 
-use crate::{db::AppDatabase, services::error::ServiceError};
+use crate::{
+    db::AppDatabase,
+    services::{error::ServiceError, keystore::Keystore},
+};
 
 const MAX_PROVIDER_ID_LENGTH: usize = 64;
 const MAX_PROVIDER_NAME_LENGTH: usize = 80;
@@ -19,6 +22,7 @@ const MAX_PROVIDER_BASE_URL_LENGTH: usize = 512;
 const MAX_MODEL_ID_LENGTH: usize = 96;
 const MAX_MODEL_LABEL_LENGTH: usize = 80;
 const MAX_MODEL_DESCRIPTION_LENGTH: usize = 240;
+const MAX_MODEL_CAPACITY: i64 = 10_000_000_000;
 const MIN_CREDENTIAL_LENGTH: usize = 8;
 const MAX_CREDENTIAL_LENGTH: usize = 4_096;
 const MAX_IMPORT_LENGTH: usize = 100_000;
@@ -73,6 +77,8 @@ pub struct ProviderModelDefinition {
     pub provider_id: String,
     pub label: String,
     pub description: String,
+    pub context_window: Option<i64>,
+    pub max_tokens: Option<i64>,
     pub enabled: bool,
 }
 
@@ -160,7 +166,32 @@ pub struct ModelDraft {
     pub id: String,
     pub label: String,
     pub description: String,
+    pub context_window: Option<i64>,
+    pub max_tokens: Option<i64>,
     pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelDiscoveryInput {
+    pub provider_id: String,
+    pub base_url: String,
+    pub credential: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelDiscoveryCandidate {
+    pub id: String,
+    pub label: Option<String>,
+    pub context_window: Option<i64>,
+    pub max_tokens: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelDiscoveryResult {
+    pub models: Vec<ProviderModelDiscoveryCandidate>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -236,6 +267,8 @@ struct ImportedModel {
     id: String,
     label: String,
     description: String,
+    context_window: Option<i64>,
+    max_tokens: Option<i64>,
     enabled: bool,
 }
 
@@ -248,6 +281,59 @@ impl ProviderModelSettingsStore {
         db.with_config(load_snapshot)
     }
 
+    pub async fn discover_models(
+        &self,
+        db: &AppDatabase,
+        input: ProviderModelDiscoveryInput,
+    ) -> Result<ProviderModelDiscoveryResult> {
+        validate_provider_id(&input.provider_id)?;
+        validate_base_url(&input.base_url)?;
+        if let Some(credential) = input.credential.as_deref() {
+            if utf16_len(credential.trim()) < MIN_CREDENTIAL_LENGTH
+                || utf16_len(credential) > MAX_CREDENTIAL_LENGTH
+            {
+                return validation("credential");
+            }
+        }
+
+        let endpoint = discovery_endpoint(&input.provider_id, &input.base_url)?;
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .context("create provider discovery client")?;
+        let stored_credential = if input.credential.is_none() {
+            load_stored_discovery_credential(db, &input.provider_id, &input.base_url)?
+        } else {
+            None
+        };
+        let effective_credential = input.credential.as_deref().or(stored_credential.as_deref());
+        let mut request = client.get(endpoint);
+        if let Some(credential) = effective_credential.filter(|value| !value.is_empty()) {
+            if input.provider_id == "anthropic" {
+                request = request
+                    .header("x-api-key", credential)
+                    .header("anthropic-version", "2023-06-01");
+            } else {
+                request = request.bearer_auth(credential);
+            }
+        }
+        let response = request
+            .send()
+            .await
+            .context("request provider model discovery")?;
+        if !response.status().is_success() {
+            return Err(anyhow!(
+                "provider model discovery returned HTTP {}",
+                response.status()
+            ));
+        }
+        let payload: Value = response
+            .json()
+            .await
+            .context("decode provider model discovery response")?;
+        parse_discovery_response(payload)
+    }
+
     pub fn mutate_settings(
         &self,
         db: &AppDatabase,
@@ -255,6 +341,20 @@ impl ProviderModelSettingsStore {
     ) -> Result<ProviderModelSettingsSnapshot> {
         input.validate()?;
         let expected_revision = input.expected_revision();
+        let credential_write = match &input {
+            ProviderModelMutationInput::SetCredential {
+                provider_id,
+                secret,
+                ..
+            } => {
+                let (ciphertext, nonce) = Keystore::encrypt(secret)?;
+                Some((provider_id.clone(), Some((ciphertext, nonce))))
+            }
+            ProviderModelMutationInput::ClearCredential { provider_id, .. } => {
+                Some((provider_id.clone(), None))
+            }
+            _ => None,
+        };
         let mut previews = self.lock_previews()?;
         let snapshot = db.with_config_mut(|connection| {
             let transaction = connection
@@ -271,6 +371,27 @@ impl ProviderModelSettingsStore {
             }
             next.revision = current.revision + 1;
             persist_snapshot(&transaction, &next)?;
+            if let Some((provider_id, encrypted)) = &credential_write {
+                match encrypted {
+                    Some((ciphertext, nonce)) => {
+                        transaction.execute(
+                            "INSERT INTO provider_credential (provider_id, ciphertext, nonce, updated_at)
+                             VALUES (?1, ?2, ?3, ?4)
+                             ON CONFLICT(provider_id) DO UPDATE SET
+                                ciphertext = excluded.ciphertext,
+                                nonce = excluded.nonce,
+                                updated_at = excluded.updated_at",
+                            params![provider_id, ciphertext, nonce, now_iso()],
+                        )?;
+                    }
+                    None => {
+                        transaction.execute(
+                            "DELETE FROM provider_credential WHERE provider_id = ?1",
+                            params![provider_id],
+                        )?;
+                    }
+                }
+            }
             transaction
                 .commit()
                 .context("commit provider settings mutation transaction")?;
@@ -497,6 +618,8 @@ fn apply_mutation(
             if let Some(existing) = provider.models.iter_mut().find(|item| item.id == model.id) {
                 existing.label = model.label;
                 existing.description = model.description;
+                existing.context_window = model.context_window;
+                existing.max_tokens = model.max_tokens;
                 existing.enabled = model.enabled;
             } else {
                 provider.models.push(ProviderModelDefinition {
@@ -504,6 +627,8 @@ fn apply_mutation(
                     provider_id,
                     label: model.label,
                     description: model.description,
+                    context_window: model.context_window,
+                    max_tokens: model.max_tokens,
                     enabled: model.enabled,
                 });
             }
@@ -533,7 +658,7 @@ fn apply_mutation(
             let provider = require_provider_mut(snapshot, &provider_id)?;
             provider.credential = ProviderCredentialState {
                 status: "configured".to_owned(),
-                source: Some("mock-entry".to_owned()),
+                source: Some("keystore".to_owned()),
                 updated_at: Some(now_iso()),
             };
         }
@@ -633,6 +758,10 @@ fn stage_import(
                 model_changed |= assign_if_changed(&mut model.label, imported_model.label);
                 model_changed |=
                     assign_if_changed(&mut model.description, imported_model.description);
+                model_changed |=
+                    assign_if_changed(&mut model.context_window, imported_model.context_window);
+                model_changed |=
+                    assign_if_changed(&mut model.max_tokens, imported_model.max_tokens);
                 model_changed |= assign_if_changed(&mut model.enabled, imported_model.enabled);
                 if model_changed {
                     counts.models_updated += 1;
@@ -646,6 +775,8 @@ fn stage_import(
                     provider_id: imported.id.clone(),
                     label: imported_model.label,
                     description: imported_model.description,
+                    context_window: imported_model.context_window,
+                    max_tokens: imported_model.max_tokens,
                     enabled: imported_model.enabled,
                 });
                 counts.models_created += 1;
@@ -769,10 +900,14 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
                 .ok_or_else(|| {
                     ServiceError::validation("sourceText", "provider import document is invalid")
                 })?;
+            let context_window = import_capacity(model.get("contextWindow"))?;
+            let max_tokens = import_capacity(model.get("maxTokens"))?;
             models.push(ImportedModel {
                 id: model_id,
                 label,
                 description,
+                context_window,
+                max_tokens,
                 enabled: model_enabled,
             });
         }
@@ -829,7 +964,7 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
 
     let mut model_statement = connection
         .prepare(
-            "SELECT id, provider_id, label, description, enabled
+            "SELECT id, provider_id, label, description, context_window, max_tokens, enabled
              FROM provider_model_model ORDER BY provider_id ASC, sort_order ASC",
         )
         .context("prepare provider model query")?;
@@ -877,7 +1012,9 @@ fn read_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderModelDefi
         provider_id: row.get(1)?,
         label: row.get(2)?,
         description: row.get(3)?,
-        enabled: row.get::<_, i64>(4)? != 0,
+        context_window: row.get(4)?,
+        max_tokens: row.get(5)?,
+        enabled: row.get::<_, i64>(6)? != 0,
     })
 }
 
@@ -885,6 +1022,22 @@ fn persist_snapshot(
     transaction: &Transaction<'_>,
     snapshot: &ProviderModelSettingsSnapshot,
 ) -> Result<()> {
+    let credentials = {
+        let mut statement = transaction.prepare(
+            "SELECT provider_id, ciphertext, nonce, updated_at FROM provider_credential",
+        )?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Vec<u8>>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
     transaction
         .execute("DELETE FROM provider_model_settings_state", [])
         .context("clear provider settings state")?;
@@ -919,19 +1072,37 @@ fn persist_snapshot(
             transaction
                 .execute(
                     "INSERT INTO provider_model_model (
-                        id, provider_id, sort_order, label, description, enabled
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        id, provider_id, sort_order, label, description,
+                        context_window, max_tokens, enabled
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                     params![
                         model.id,
                         provider.id,
                         model_order as i64,
                         model.label,
                         model.description,
+                        model.context_window,
+                        model.max_tokens,
                         i64::from(model.enabled),
                     ],
                 )
                 .context("insert provider model row")?;
         }
+    }
+    let retained_provider_ids = snapshot
+        .providers
+        .iter()
+        .map(|provider| provider.id.as_str())
+        .collect::<HashSet<_>>();
+    for (provider_id, ciphertext, nonce, updated_at) in credentials {
+        if !retained_provider_ids.contains(provider_id.as_str()) {
+            continue;
+        }
+        transaction.execute(
+            "INSERT INTO provider_credential (provider_id, ciphertext, nonce, updated_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![provider_id, ciphertext, nonce, updated_at],
+        )?;
     }
     transaction
         .execute(
@@ -968,6 +1139,8 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
             }
             validate_model_label(&model.label)?;
             validate_model_description(&model.description)?;
+            validate_model_capacity(model.context_window)?;
+            validate_model_capacity(model.max_tokens)?;
             if model.id == snapshot.default_model_id && provider.enabled && model.enabled {
                 default_enabled = true;
             }
@@ -1078,7 +1251,16 @@ fn validate_provider_draft(provider: &ProviderDraft) -> Result<()> {
 fn validate_model_draft(model: &ModelDraft) -> Result<()> {
     validate_model_id(&model.id)?;
     validate_model_label(&model.label)?;
-    validate_model_description(&model.description)
+    validate_model_description(&model.description)?;
+    validate_model_capacity(model.context_window)?;
+    validate_model_capacity(model.max_tokens)
+}
+
+fn validate_model_capacity(value: Option<i64>) -> Result<()> {
+    if value.is_some_and(|capacity| capacity <= 0 || capacity > MAX_MODEL_CAPACITY) {
+        return validation("modelCapacity");
+    }
+    Ok(())
 }
 
 fn validate_provider_id(value: &str) -> Result<()> {
@@ -1089,10 +1271,21 @@ fn validate_provider_id(value: &str) -> Result<()> {
 }
 
 fn validate_model_id(value: &str) -> Result<()> {
-    if !valid_id(value, MAX_MODEL_ID_LENGTH) {
+    if !valid_model_id(value) {
         return validation("modelId");
     }
     Ok(())
+}
+
+fn valid_model_id(value: &str) -> bool {
+    if value.is_empty() || value != value.trim() || value.len() > MAX_MODEL_ID_LENGTH {
+        return false;
+    }
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphanumeric())
+        && chars.all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-' | '/' | ':')
+        })
 }
 
 fn valid_id(value: &str, max_length: usize) -> bool {
@@ -1189,6 +1382,100 @@ fn import_string_allow_empty(value: Option<&Value>) -> Result<String> {
     Ok(value.to_owned())
 }
 
+fn import_capacity(value: Option<&Value>) -> Result<Option<i64>> {
+    let Some(value) = value else { return Ok(None) };
+    let capacity = value.as_i64().ok_or_else(|| {
+        ServiceError::validation("sourceText", "provider model capacity is invalid")
+    })?;
+    validate_model_capacity(Some(capacity))?;
+    Ok(Some(capacity))
+}
+
+fn discovery_endpoint(provider_id: &str, base_url: &str) -> Result<Url> {
+    let mut endpoint = Url::parse(base_url).context("parse provider discovery URL")?;
+    let path = endpoint.path().trim_end_matches('/');
+    if !path.ends_with("/models") {
+        let path = if provider_id == "anthropic" && path.is_empty() {
+            "/v1"
+        } else {
+            path
+        };
+        endpoint.set_path(&format!("{path}/models"));
+    }
+    Ok(endpoint)
+}
+
+fn load_stored_discovery_credential(
+    db: &AppDatabase,
+    provider_id: &str,
+    base_url: &str,
+) -> Result<Option<String>> {
+    let matches_persisted_url = db.with_config(|connection| {
+        let persisted_url = connection
+            .query_row(
+                "SELECT base_url FROM provider_model_provider WHERE id = ?1",
+                params![provider_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(persisted_url.as_deref() == Some(base_url))
+    })?;
+    if !matches_persisted_url {
+        return Ok(None);
+    }
+    Keystore::load_credential(db, provider_id)
+}
+
+fn parse_discovery_response(value: Value) -> Result<ProviderModelDiscoveryResult> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| anyhow!("provider model discovery response is invalid"))?;
+    let values = object
+        .get("data")
+        .or_else(|| object.get("models"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow!("provider model discovery response has no models"))?;
+    let mut models = Vec::new();
+    let mut seen = HashSet::new();
+    for value in values {
+        let Some(item) = value.as_object() else {
+            continue;
+        };
+        let Some(id) = item
+            .get("id")
+            .or_else(|| item.get("name"))
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+        else {
+            continue;
+        };
+        if !seen.insert(id.to_owned()) {
+            continue;
+        }
+        let label = item
+            .get("label")
+            .or_else(|| item.get("displayName"))
+            .or_else(|| item.get("name"))
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let context_window = discovery_capacity(item, &["contextWindow", "context_window"]);
+        let max_tokens = discovery_capacity(item, &["maxTokens", "max_tokens", "outputTokenLimit"]);
+        models.push(ProviderModelDiscoveryCandidate {
+            id: id.to_owned(),
+            label,
+            context_window,
+            max_tokens,
+        });
+    }
+    Ok(ProviderModelDiscoveryResult { models })
+}
+
+fn discovery_capacity(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<i64> {
+    keys.iter()
+        .find_map(|key| object.get(*key).and_then(Value::as_i64))
+        .filter(|value| *value > 0 && *value <= MAX_MODEL_CAPACITY)
+}
+
 fn assign_if_changed<T: PartialEq>(target: &mut T, value: T) -> bool {
     if *target == value {
         return false;
@@ -1238,10 +1525,92 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{
+        discovery_endpoint, load_stored_discovery_credential, parse_discovery_response,
         ApplyProviderModelImportInput, ModelDraft, ProviderDraft, ProviderModelImportInput,
         ProviderModelMutationInput, ProviderModelSettingsStore,
     };
-    use crate::{db::AppDatabase, services::error::ServiceError};
+    use crate::{
+        db::AppDatabase,
+        services::{error::ServiceError, keystore::Keystore},
+    };
+
+    #[test]
+    fn parses_openai_and_provider_discovery_shapes_with_capacity_metadata() -> Result<()> {
+        let result = parse_discovery_response(json!({
+            "data": [
+                {"id": "vendor/model", "owned_by": "vendor", "contextWindow": 256000, "maxTokens": 32000},
+                {"id": "vendor/model", "label": "duplicate"},
+                {"name": "gemini-pro", "displayName": "Gemini Pro", "context_window": 1000000, "outputTokenLimit": 64000},
+                {"id": "ignored", "contextWindow": -1, "maxTokens": 999_999_999_999_i64}
+            ]
+        }))?;
+        assert_eq!(result.models.len(), 3);
+        assert_eq!(result.models[0].id, "vendor/model");
+        assert_eq!(result.models[0].label, None);
+        assert_eq!(result.models[0].context_window, Some(256_000));
+        assert_eq!(result.models[0].max_tokens, Some(32_000));
+        assert_eq!(result.models[1].id, "gemini-pro");
+        assert_eq!(result.models[1].label.as_deref(), Some("Gemini Pro"));
+        assert_eq!(result.models[1].context_window, Some(1_000_000));
+        assert_eq!(result.models[1].max_tokens, Some(64_000));
+        assert_eq!(result.models[2].context_window, None);
+        assert_eq!(result.models[2].max_tokens, None);
+
+        let models_key = parse_discovery_response(json!({
+            "models": [{"name": "model-a", "label": "Model A"}]
+        }))?;
+        assert_eq!(models_key.models[0].id, "model-a");
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_discovery_payloads_without_a_model_array() {
+        let error = parse_discovery_response(json!({"object": "list"}))
+            .expect_err("missing data/models array must fail");
+        assert!(error.to_string().contains("has no models"));
+    }
+
+    #[test]
+    fn builds_provider_specific_discovery_endpoints() -> Result<()> {
+        assert_eq!(
+            discovery_endpoint("anthropic", "https://api.anthropic.com")?.as_str(),
+            "https://api.anthropic.com/v1/models"
+        );
+        assert_eq!(
+            discovery_endpoint("anthropic", "https://proxy.example.test/v1/")?.as_str(),
+            "https://proxy.example.test/v1/models"
+        );
+        assert_eq!(
+            discovery_endpoint("openai", "https://api.openai.com/v1")?.as_str(),
+            "https://api.openai.com/v1/models"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_reuses_stored_credentials_for_the_persisted_base_url() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let secret = "stored-discovery-secret";
+        Keystore::store_credential(&fixture.db, "anthropic", secret)?;
+        assert_eq!(
+            load_stored_discovery_credential(
+                &fixture.db,
+                "anthropic",
+                "https://api.anthropic.com",
+            )?
+            .as_deref(),
+            Some(secret)
+        );
+        assert_eq!(
+            load_stored_discovery_credential(
+                &fixture.db,
+                "anthropic",
+                "https://untrusted.example.test",
+            )?,
+            None
+        );
+        Ok(())
+    }
 
     #[test]
     fn loads_seeded_snapshot_and_persists_all_mutations_without_secret_text() -> Result<()> {
@@ -1282,6 +1651,8 @@ mod tests {
                     id: "test-model".to_owned(),
                     label: "Test Model".to_owned(),
                     description: "Test description".to_owned(),
+                    context_window: Some(128_000),
+                    max_tokens: Some(16_000),
                     enabled: true,
                 },
             },
@@ -1310,14 +1681,34 @@ mod tests {
         assert_eq!(provider.credential.status, "configured");
         assert!(!serde_json::to_string(&configured)?.contains(secret));
         assert!(!fixture.persisted_text()?.contains(secret));
+        assert_eq!(
+            Keystore::load_credential(&fixture.db, "test-provider")?.as_deref(),
+            Some(secret)
+        );
+
+        let preserved = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: configured.revision,
+                provider_id: "test-provider".to_owned(),
+                display_name: "Credential Preserved".to_owned(),
+                base_url: "https://example.invalid/v2".to_owned(),
+                enabled: true,
+            },
+        )?;
+        assert_eq!(
+            Keystore::load_credential(&fixture.db, "test-provider")?.as_deref(),
+            Some(secret)
+        );
 
         let cleared = fixture.store.mutate_settings(
             &fixture.db,
             ProviderModelMutationInput::ClearCredential {
-                expected_revision: configured.revision,
+                expected_revision: preserved.revision,
                 provider_id: "test-provider".to_owned(),
             },
         )?;
+        assert!(Keystore::load_credential(&fixture.db, "test-provider")?.is_none());
         let removed_model = fixture.store.mutate_settings(
             &fixture.db,
             ProviderModelMutationInput::RemoveModel {
@@ -1338,7 +1729,7 @@ mod tests {
             .providers
             .iter()
             .any(|item| item.id == "test-provider"));
-        assert_eq!(removed_provider.revision, 9);
+        assert_eq!(removed_provider.revision, 10);
         Ok(())
     }
 
@@ -1434,6 +1825,8 @@ mod tests {
                         id: "claude-sonnet".to_owned(),
                         label: "Wrong Owner".to_owned(),
                         description: String::new(),
+                        context_window: None,
+                        max_tokens: None,
                         enabled: true,
                     },
                 },

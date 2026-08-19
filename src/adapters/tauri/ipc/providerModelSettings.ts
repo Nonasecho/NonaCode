@@ -9,6 +9,8 @@ export interface ProviderModelDefinitionIpcDto {
   providerId: string;
   label: string;
   description: string;
+  contextWindow: number | null;
+  maxTokens: number | null;
   enabled: boolean;
 }
 

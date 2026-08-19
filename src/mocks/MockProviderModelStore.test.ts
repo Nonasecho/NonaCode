@@ -260,7 +260,14 @@ describe('MockProviderModelStore', () => {
         displayName: anthropic.displayName,
         baseUrl: anthropic.baseUrl,
         enabled: anthropic.enabled,
-        models: anthropic.models.map(({ id, label, description, enabled }) => ({ id, label, description, enabled })),
+        models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, enabled }) => ({
+          id,
+          label,
+          description,
+          contextWindow,
+          maxTokens,
+          enabled,
+        })),
       }],
     }));
     expect(preview.hasChanges).toBe(false);

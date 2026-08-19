@@ -9,6 +9,7 @@ import {
   providerModelMutationValidationError,
   providerModelSettingsSnapshotValidationError,
 } from './providerModelSettings';
+import { formatModelCapacity, parseModelCapacity } from './providerModelSettingsForm';
 import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
 
 describe('providerModelSettings domain', () => {
@@ -105,5 +106,15 @@ describe('providerModelSettings domain', () => {
     expect(providerCredentialStatusLabel('needs-attention')).toBe('需要处理');
     expect(providerKindLabel('built-in')).toBe('内置 Provider');
     expect(providerKindLabel('custom')).toBe('自定义 Provider');
+  });
+
+  it('parses and formats human model capacities', () => {
+    expect(parseModelCapacity('128K')).toBe(128_000);
+    expect(parseModelCapacity('1.5M')).toBe(1_500_000);
+    expect(parseModelCapacity('8192')).toBe(8_192);
+    expect(parseModelCapacity('')).toBeNull();
+    expect(parseModelCapacity('12GB')).toBeNaN();
+    expect(formatModelCapacity(1_000_000)).toBe('1M');
+    expect(formatModelCapacity(128_000)).toBe('128K');
   });
 });

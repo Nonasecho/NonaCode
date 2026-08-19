@@ -2,7 +2,7 @@ export type ProviderKind = 'built-in' | 'custom';
 
 export type ProviderCredentialStatus = 'missing' | 'configured' | 'needs-attention';
 
-export type ProviderCredentialSource = 'fixture' | 'mock-entry' | 'mock-import';
+export type ProviderCredentialSource = 'fixture' | 'mock-entry' | 'mock-import' | 'keystore';
 
 export interface ProviderCredentialState {
   status: ProviderCredentialStatus;
@@ -21,7 +21,26 @@ export interface ProviderModelDefinition {
   providerId: string;
   label: string;
   description: string;
+  contextWindow?: number | null;
+  maxTokens?: number | null;
   enabled: boolean;
+}
+
+export interface ProviderModelDiscoveryInput {
+  providerId: string;
+  baseUrl: string;
+  credential?: string;
+}
+
+export interface ProviderModelDiscoveryCandidate {
+  id: string;
+  label: string | null;
+  contextWindow?: number | null;
+  maxTokens?: number | null;
+}
+
+export interface ProviderModelDiscoveryResult {
+  models: ProviderModelDiscoveryCandidate[];
 }
 
 export interface ProviderDefinition {
@@ -75,6 +94,8 @@ export interface UpsertModelMutationInput {
     id: string;
     label: string;
     description: string;
+    contextWindow?: number | null;
+    maxTokens?: number | null;
     enabled: boolean;
   };
 }
@@ -163,11 +184,13 @@ export const MAX_PROVIDER_BASE_URL_LENGTH = 512;
 export const MAX_PROVIDER_MODEL_ID_LENGTH = 96;
 export const MAX_PROVIDER_MODEL_LABEL_LENGTH = 80;
 export const MAX_PROVIDER_MODEL_DESCRIPTION_LENGTH = 240;
+export const MAX_PROVIDER_MODEL_CAPACITY = 10_000_000_000;
 export const MIN_PROVIDER_CREDENTIAL_LENGTH = 8;
 export const MAX_PROVIDER_CREDENTIAL_LENGTH = 4_096;
 export const MAX_PROVIDER_IMPORT_LENGTH = 100_000;
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
 
 export function cloneProviderCredentialState(state: ProviderCredentialState): ProviderCredentialState {
   return { ...state };
@@ -344,6 +367,9 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
       if (labelError) return labelError;
       const descriptionError = modelDescriptionValidationError(modelValue.description);
       if (descriptionError) return descriptionError;
+      const capacityError = modelCapacityValidationError(modelValue.contextWindow)
+        ?? modelCapacityValidationError(modelValue.maxTokens);
+      if (capacityError) return capacityError;
       if (typeof modelValue.enabled !== 'boolean') return 'Model enabled state must be boolean';
       if (
         modelValue.id === value.defaultModelId
@@ -425,10 +451,14 @@ function modelDraftValidationError(value: {
   id: string;
   label: string;
   description: string;
+  contextWindow?: number | null;
+  maxTokens?: number | null;
 }): string | null {
   return modelIdValidationError(value.id)
     ?? modelLabelValidationError(value.label)
-    ?? modelDescriptionValidationError(value.description);
+    ?? modelDescriptionValidationError(value.description)
+    ?? modelCapacityValidationError(value.contextWindow)
+    ?? modelCapacityValidationError(value.maxTokens);
 }
 
 function providerIdValidationError(value: unknown): string | null {
@@ -446,7 +476,7 @@ function modelIdValidationError(value: unknown): string | null {
   if (
     !canonicalText(value)
     || (value as string).length > MAX_PROVIDER_MODEL_ID_LENGTH
-    || !PROVIDER_ID_PATTERN.test(value as string)
+    || !MODEL_ID_PATTERN.test(value as string)
   ) {
     return 'Model ID is invalid';
   }
@@ -491,6 +521,17 @@ function modelDescriptionValidationError(value: unknown): string | null {
   return null;
 }
 
+function modelCapacityValidationError(value: unknown): string | null {
+  if (
+    value !== null
+    && value !== undefined
+    && (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > MAX_PROVIDER_MODEL_CAPACITY)
+  ) {
+    return 'Model capacity must be a positive safe integer';
+  }
+  return null;
+}
+
 function credentialValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Provider credential state is invalid';
   if (value.status !== 'missing' && value.status !== 'configured' && value.status !== 'needs-attention') {
@@ -502,7 +543,12 @@ function credentialValidationError(value: unknown): string | null {
     }
     return null;
   }
-  if (value.source !== 'fixture' && value.source !== 'mock-entry' && value.source !== 'mock-import') {
+  if (
+    value.source !== 'fixture'
+    && value.source !== 'mock-entry'
+    && value.source !== 'mock-import'
+    && value.source !== 'keystore'
+  ) {
     return 'Provider credential source is invalid';
   }
   if (!validTimestamp(value.updatedAt)) return 'Provider credential timestamp is invalid';

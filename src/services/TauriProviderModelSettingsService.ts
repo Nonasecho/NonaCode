@@ -4,6 +4,8 @@ import type {
   ApplyProviderModelImportInput,
   ProviderModelImportInput,
   ProviderModelImportPreview,
+  ProviderModelDiscoveryInput,
+  ProviderModelDiscoveryResult,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
 } from '../domain/providerModelSettings';
@@ -28,6 +30,21 @@ const PROVIDER_SETTINGS_ERROR_MESSAGES: Record<AppErrorCode, string> = {
 export class TauriProviderModelSettingsService implements ProviderModelSettingsService {
   async loadSettings(): Promise<ProviderModelSettingsSnapshot> {
     return this.readSnapshot('provider_model_settings_load');
+  }
+
+  async discoverModels(input: ProviderModelDiscoveryInput): Promise<ProviderModelDiscoveryResult> {
+    try {
+      const response: unknown = await invoke('provider_model_settings_discover_models', {
+        input: {
+          providerId: input.providerId,
+          baseUrl: input.baseUrl,
+          ...(input.credential === undefined ? {} : { credential: input.credential }),
+        },
+      });
+      return mapProviderModelDiscoveryResult(response);
+    } catch (error) {
+      throw normalizeProviderSettingsError(error);
+    }
   }
 
   async mutateSettings(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot> {
@@ -97,6 +114,8 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
           id: input.model.id,
           label: input.model.label,
           description: input.model.description,
+          contextWindow: input.model.contextWindow,
+          maxTokens: input.model.maxTokens,
           enabled: input.model.enabled,
         },
       };
@@ -149,4 +168,24 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
 function assertNever(value: never): never {
   void value;
   throw new AppError('VALIDATION_ERROR', 'Unknown Provider settings input');
+}
+
+function mapProviderModelDiscoveryResult(value: unknown): ProviderModelDiscoveryResult {
+  if (typeof value !== 'object' || value === null || !('models' in value) || !Array.isArray(value.models)) {
+    throw new AppError('IPC_ERROR', 'Invalid Provider model discovery payload');
+  }
+  return {
+    models: value.models.map((candidate) => {
+      if (typeof candidate !== 'object' || candidate === null || !('id' in candidate) || typeof candidate.id !== 'string') {
+        throw new AppError('IPC_ERROR', 'Invalid Provider model discovery candidate');
+      }
+      const record = candidate as Record<string, unknown>;
+      return {
+        id: candidate.id,
+        label: typeof record.label === 'string' ? record.label : null,
+        contextWindow: typeof record.contextWindow === 'number' ? record.contextWindow : null,
+        maxTokens: typeof record.maxTokens === 'number' ? record.maxTokens : null,
+      };
+    }),
+  };
 }

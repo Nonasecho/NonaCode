@@ -1269,6 +1269,7 @@ describe('AppShell', () => {
     expect(screen.getByLabelText('关闭通知')).toBeInTheDocument();
     fireEvent.click(within(settings).getByRole('button', { name: '重试' }));
 
+    fireEvent.click(await within(settings).findByRole('button', { name: /Anthropic/ }));
     expect(await within(settings).findByRole('form', { name: 'Provider 设置表单' })).toBeInTheDocument();
     expect(services.providerModelSettings.loadSettings).toHaveBeenCalledTimes(2);
   });
@@ -1287,6 +1288,7 @@ describe('AppShell', () => {
     render(<AppShell services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Anthropic/ }));
     const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
     fireEvent.change(within(providerForm).getByLabelText('显示名称'), {
       target: { value: 'Anthropic Team' },
@@ -1321,6 +1323,7 @@ describe('AppShell', () => {
     const secret = 'credential-secret-local-to-the-input';
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Anthropic/ }));
     const credentialInput = await screen.findByLabelText('Provider 凭据');
     fireEvent.change(credentialInput, { target: { value: secret } });
     fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
@@ -1501,6 +1504,7 @@ describe('AppShell', () => {
     fireEvent.submit(within(importDialog).getByRole('form', { name: 'Provider 配置导入表单' }));
     expect(await within(importDialog).findByRole('region', { name: '导入预览结果' })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
     fireEvent.submit(screen.getByRole('form', { name: 'Provider 设置表单' }));
     await waitFor(() => expect(services.providerModelSettings.mutateSettings).toHaveBeenCalledTimes(1));
     expect(within(importDialog).getByRole('region', { name: '导入预览结果' })).toBeInTheDocument();

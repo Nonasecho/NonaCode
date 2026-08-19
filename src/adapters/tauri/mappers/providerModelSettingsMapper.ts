@@ -19,6 +19,7 @@ import {
   expectEnum,
   expectNullableString,
   expectNumber,
+  expectNullableNumber,
   expectRecord,
   expectRecordField,
   expectString,
@@ -35,6 +36,7 @@ const CREDENTIAL_SOURCES = [
   'fixture',
   'mock-entry',
   'mock-import',
+  'keystore',
 ] as const satisfies readonly ProviderCredentialSource[];
 const MUTATION_CAPABILITIES = ['simulated'] as const;
 const CREDENTIAL_CAPABILITIES = ['status-only'] as const;
@@ -144,6 +146,8 @@ function mapModel(
     providerId: expectString(dto, 'providerId', context),
     label: expectString(dto, 'label', context),
     description: expectString(dto, 'description', context),
+    contextWindow: expectNullableNumber(dto, 'contextWindow', context),
+    maxTokens: expectNullableNumber(dto, 'maxTokens', context),
     enabled: expectBoolean(dto, 'enabled', context),
   };
 }

@@ -1,5 +1,6 @@
 import type {
   ProviderDefinition,
+  ProviderModelDiscoveryCandidate,
   ProviderModelDefinition,
   ProviderModelMutationInput,
 } from './providerModelSettings';
@@ -18,6 +19,8 @@ export interface ModelDraft {
   id: string;
   label: string;
   description: string;
+  contextWindow: string;
+  maxTokens: string;
   enabled: boolean;
 }
 
@@ -26,7 +29,7 @@ export function createEmptyProviderDraft(): NewProviderDraft {
 }
 
 export function createEmptyModelDraft(): ModelDraft {
-  return { id: '', label: '', description: '', enabled: true };
+  return { id: '', label: '', description: '', contextWindow: '', maxTokens: '', enabled: true };
 }
 
 export function providerDraftFromDefinition(provider: ProviderDefinition): ProviderDraft {
@@ -42,6 +45,8 @@ export function modelDraftFromDefinition(model: ProviderModelDefinition): ModelD
     id: model.id,
     label: model.label,
     description: model.description,
+    contextWindow: formatModelCapacity(model.contextWindow),
+    maxTokens: formatModelCapacity(model.maxTokens),
     enabled: model.enabled,
   };
 }
@@ -94,6 +99,8 @@ export function upsertModelMutation(
       id: draft.id.trim(),
       label: draft.label.trim(),
       description: draft.description.trim(),
+      contextWindow: parseModelCapacity(draft.contextWindow),
+      maxTokens: parseModelCapacity(draft.maxTokens),
       enabled: draft.enabled,
     },
   };
@@ -132,4 +139,32 @@ export function setCredentialMutation(
 
 export function clearCredentialMutation(expectedRevision: number, providerId: string): ProviderModelMutationInput {
   return { action: 'clear-credential', expectedRevision, providerId };
+}
+
+export function modelDraftFromDiscoveryCandidate(candidate: ProviderModelDiscoveryCandidate): ModelDraft {
+  return {
+    id: candidate.id,
+    label: candidate.label?.trim() || candidate.id,
+    description: '',
+    contextWindow: formatModelCapacity(candidate.contextWindow),
+    maxTokens: formatModelCapacity(candidate.maxTokens),
+    enabled: true,
+  };
+}
+
+export function parseModelCapacity(value: string): number | null {
+  const normalized = value.trim().toUpperCase();
+  if (!normalized) return null;
+  const match = /^(\d+(?:\.\d+)?)\s*([KM])?$/.exec(normalized);
+  if (!match) return Number.NaN;
+  const scale = match[2] === 'M' ? 1_000_000 : match[2] === 'K' ? 1_000 : 1;
+  const parsed = Number(match[1]) * scale;
+  return Number.isSafeInteger(parsed) ? parsed : Number.NaN;
+}
+
+export function formatModelCapacity(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  if (value % 1_000_000 === 0) return `${value / 1_000_000}M`;
+  if (value % 1_000 === 0) return `${value / 1_000}K`;
+  return String(value);
 }
