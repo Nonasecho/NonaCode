@@ -75,7 +75,7 @@ impl ChatStreamingStore {
 /// map and supervisor handle.
 #[derive(Debug)]
 pub(crate) struct ChatStreamingInner {
-    runs: Mutex<HashMap<String, ActiveRunEntry>>,
+    runs: Arc<Mutex<HashMap<String, ActiveRunEntry>>>,
     supervisor: LifecycleSupervisor,
 }
 
@@ -87,13 +87,61 @@ struct ActiveRunEntry {
     workspace_path: String,
     conversation_id: String,
     assistant_message_id: String,
-    operation_id: Uuid,
+    operation_id: Option<Uuid>,
+}
+
+#[derive(Debug)]
+struct RunReservation<'a> {
+    inner: &'a ChatStreamingInner,
+    assistant_message_id: String,
+    committed: bool,
+}
+
+impl RunReservation<'_> {
+    fn assistant_message_id(&self) -> &str {
+        &self.assistant_message_id
+    }
+
+    fn commit(mut self, operation_id: Uuid) {
+        if let Ok(mut runs) = self.inner.runs.lock() {
+            if let Some(entry) = runs.get_mut(&self.assistant_message_id) {
+                entry.operation_id = Some(operation_id);
+            }
+        }
+        self.committed = true;
+    }
+}
+
+impl Drop for RunReservation<'_> {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        if let Ok(mut runs) = self.inner.runs.lock() {
+            runs.remove(&self.assistant_message_id);
+        }
+    }
+}
+
+/// Removes the chat run reservation when the supervised stream exits through
+/// completion, cancellation, panic, or supervisor shutdown.
+struct RunCleanup {
+    runs: Arc<Mutex<HashMap<String, ActiveRunEntry>>>,
+    assistant_message_id: String,
+}
+
+impl Drop for RunCleanup {
+    fn drop(&mut self) {
+        if let Ok(mut runs) = self.runs.lock() {
+            runs.remove(&self.assistant_message_id);
+        }
+    }
 }
 
 impl ChatStreamingInner {
     pub(crate) fn new(supervisor: LifecycleSupervisor) -> Self {
         Self {
-            runs: Mutex::new(HashMap::new()),
+            runs: Arc::new(Mutex::new(HashMap::new())),
             supervisor,
         }
     }
@@ -128,7 +176,13 @@ impl ChatStreamingInner {
             )
             .into());
         }
-        self.assert_scope_idle(workspace_path, conversation_id)?;
+        let assistant_message_id = Uuid::new_v4().to_string();
+        let reservation = self.reserve_run(ActiveRunEntry {
+            workspace_path: workspace_path.to_string(),
+            conversation_id: conversation_id.to_string(),
+            assistant_message_id: assistant_message_id.clone(),
+            operation_id: None,
+        })?;
 
         // 1. Resolve the trigger message + capture its content for the request.
         let trigger = self
@@ -147,7 +201,6 @@ impl ChatStreamingInner {
         let conn = db.chat_history_conn();
         let now = Utc::now().to_rfc3339();
         let sequence = next_sequence(&conn, conversation_id)?;
-        let assistant_message_id = Uuid::new_v4().to_string();
         let run_id = Uuid::new_v4().to_string();
         let mode_id = parse_mode_id(&input.mode_id)?;
         let snapshot = PersistedAssistantSnapshot {
@@ -184,7 +237,9 @@ impl ChatStreamingInner {
         });
 
         // 5. Register the run + spawn the supervised stream.
-        let operation_id = self
+        let failure_conn = Arc::clone(&conn);
+        let failure_channel = channel.clone();
+        let operation_id = match self
             .spawn_stream(
                 conn,
                 workspace_path.to_string(),
@@ -194,7 +249,20 @@ impl ChatStreamingInner {
                 resolved.kind,
                 channel,
             )
-            .await?;
+            .await
+        {
+            Ok(operation_id) => operation_id,
+            Err(error) => {
+                finalize_spawn_failure(
+                    &failure_conn,
+                    &workspace_path,
+                    conversation_id,
+                    reservation.assistant_message_id(),
+                    &failure_channel,
+                );
+                return Err(error);
+            }
+        };
 
         // Keep the run map entry type-compatible with the shared ActiveRun
         // shape exported by the module (used by future tool-approval wiring).
@@ -203,12 +271,7 @@ impl ChatStreamingInner {
             conversation_id: conversation_id.to_string(),
             assistant_message_id: assistant_message_id.clone(),
         };
-        self.register_run(ActiveRunEntry {
-            workspace_path: workspace_path.to_string(),
-            conversation_id: conversation_id.to_string(),
-            assistant_message_id,
-            operation_id,
-        });
+        reservation.commit(operation_id);
 
         Ok(ChatStreamingResultDto {
             workspace_path: workspace_path.to_string(),
@@ -255,7 +318,10 @@ impl ChatStreamingInner {
             })?;
 
         // Request cooperative cancellation; the stream task finalizes + emits.
-        self.supervisor.cancel(entry.operation_id);
+        let operation_id = entry.operation_id.ok_or_else(|| {
+            ServiceError::conflict("scope", "Assistant response is still starting")
+        })?;
+        self.supervisor.cancel(operation_id);
 
         // Read the current message snapshot (status may still be active here).
         let conn = db.chat_history_conn();
@@ -298,7 +364,12 @@ impl ChatStreamingInner {
             )
             .into());
         }
-        self.assert_scope_idle(workspace_path, conversation_id)?;
+        let reservation = self.reserve_run(ActiveRunEntry {
+            workspace_path: workspace_path.to_string(),
+            conversation_id: conversation_id.to_string(),
+            assistant_message_id: assistant_message_id.to_string(),
+            operation_id: None,
+        })?;
 
         let conn = db.chat_history_conn();
         let mut message = read_assistant_message(&conn, conversation_id, assistant_message_id)?
@@ -348,7 +419,9 @@ impl ChatStreamingInner {
             message: message_dto.clone(),
         });
 
-        let operation_id = self
+        let failure_conn = Arc::clone(&conn);
+        let failure_channel = channel.clone();
+        let operation_id = match self
             .spawn_stream(
                 conn,
                 workspace_path.to_string(),
@@ -358,13 +431,21 @@ impl ChatStreamingInner {
                 resolved.kind,
                 channel,
             )
-            .await?;
-        self.register_run(ActiveRunEntry {
-            workspace_path: workspace_path.to_string(),
-            conversation_id: conversation_id.to_string(),
-            assistant_message_id: assistant_message_id.to_string(),
-            operation_id,
-        });
+            .await
+        {
+            Ok(operation_id) => operation_id,
+            Err(error) => {
+                finalize_spawn_failure(
+                    &failure_conn,
+                    &workspace_path,
+                    conversation_id,
+                    reservation.assistant_message_id(),
+                    &failure_channel,
+                );
+                return Err(error);
+            }
+        };
+        reservation.commit(operation_id);
 
         Ok(ChatStreamingResultDto {
             workspace_path: workspace_path.to_string(),
@@ -444,6 +525,7 @@ impl ChatStreamingInner {
         channel: Channel<StreamEventDto>,
     ) -> Result<Uuid> {
         let supervisor = self.supervisor.clone();
+        let runs = Arc::clone(&self.runs);
         let handle = supervisor
             .spawn_supervised(
                 OperationKind::Streaming,
@@ -453,8 +535,13 @@ impl ChatStreamingInner {
                     let workspace_path = workspace_path.clone();
                     let conversation_id = conversation_id.clone();
                     let assistant_message_id = assistant_message_id.clone();
+                    let cleanup = RunCleanup {
+                        runs: Arc::clone(&runs),
+                        assistant_message_id: assistant_message_id.clone(),
+                    };
                     let request = request.clone();
                     async move {
+                        let _cleanup = cleanup;
                         run_stream(
                             conn,
                             workspace_path,
@@ -478,18 +565,28 @@ impl ChatStreamingInner {
     // Run map helpers
     // -----------------------------------------------------------------------
 
-    fn assert_scope_idle(&self, workspace_path: &str, conversation_id: &str) -> Result<()> {
-        if self
-            .active_run_for_scope(workspace_path, conversation_id)
-            .is_some()
-        {
+    fn reserve_run(&self, entry: ActiveRunEntry) -> Result<RunReservation<'_>> {
+        let mut runs = self
+            .runs
+            .lock()
+            .map_err(|_| anyhow!("chat streaming run lock poisoned"))?;
+        if runs.values().any(|active| {
+            active.workspace_path == entry.workspace_path
+                && active.conversation_id == entry.conversation_id
+        }) {
             return Err(ServiceError::validation(
                 "scope",
                 "Assistant response is already active in this scope",
             )
             .into());
         }
-        Ok(())
+        let assistant_message_id = entry.assistant_message_id.clone();
+        runs.insert(assistant_message_id.clone(), entry);
+        Ok(RunReservation {
+            inner: self,
+            assistant_message_id,
+            committed: false,
+        })
     }
 
     fn active_run_for_scope(
@@ -525,12 +622,6 @@ impl ChatStreamingInner {
             .cloned())
     }
 
-    fn register_run(&self, entry: ActiveRunEntry) {
-        if let Ok(mut runs) = self.runs.lock() {
-            runs.insert(entry.assistant_message_id.clone(), entry);
-        }
-    }
-
     // -----------------------------------------------------------------------
     // Persistence helpers (synchronous, pre-spawn)
     // -----------------------------------------------------------------------
@@ -550,9 +641,23 @@ impl ChatStreamingInner {
 
     fn resolve_provider(&self, db: &AppDatabase, model_id: &str) -> Result<ResolvedProvider> {
         let snapshot = db.with_config(load_snapshot)?;
+        Self::resolve_provider_from_snapshot(&snapshot, model_id)
+    }
+
+    fn resolve_provider_from_snapshot(
+        snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
+        model_id: &str,
+    ) -> Result<ResolvedProvider> {
         for provider in &snapshot.providers {
-            if provider.models.iter().any(|model| model.id == model_id) {
-                let kind = if provider.id.contains("anthropic") {
+            if !provider.enabled {
+                continue;
+            }
+            if provider
+                .models
+                .iter()
+                .any(|model| model.id == model_id && model.enabled)
+            {
+                let kind = if provider.id == "anthropic" {
                     ProviderAdapterKind::Anthropic
                 } else {
                     ProviderAdapterKind::OpenAi
@@ -718,12 +823,9 @@ async fn run_stream(
         }
     };
 
-    if result.is_err() {
+    {
         let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
-        if state.0 != PersistedAssistantStatus::Completed {
-            state.0 = PersistedAssistantStatus::Failed;
-            state.1 = Some("provider stream failed".to_string());
-        }
+        settle_terminal_state(&mut state, cancel_signal.is_cancelled(), result.is_err());
     }
 
     final_content = accumulated
@@ -762,6 +864,20 @@ async fn run_stream(
     }
 }
 
+fn settle_terminal_state(
+    state: &mut (PersistedAssistantStatus, Option<String>),
+    cancelled: bool,
+    provider_failed: bool,
+) {
+    if cancelled {
+        state.0 = PersistedAssistantStatus::Stopped;
+        state.1 = None;
+    } else if provider_failed {
+        state.0 = PersistedAssistantStatus::Failed;
+        state.1 = Some("provider stream failed".to_string());
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Connection helpers over `Arc<Mutex<Connection>>`.
 // ---------------------------------------------------------------------------
@@ -769,6 +885,30 @@ async fn run_stream(
 fn lock_conn(conn: &Arc<Mutex<Connection>>) -> Result<MutexGuard<'_, Connection>> {
     conn.lock()
         .map_err(|_| anyhow::anyhow!("chat history database lock poisoned"))
+}
+
+fn finalize_spawn_failure(
+    conn: &Arc<Mutex<Connection>>,
+    workspace_path: &str,
+    conversation_id: &str,
+    assistant_message_id: &str,
+    channel: &Channel<StreamEventDto>,
+) {
+    let message = update_assistant(
+        conn,
+        conversation_id,
+        assistant_message_id,
+        PersistedAssistantStatus::Failed,
+        None,
+        None,
+        Some("streaming operation could not be started".to_owned()),
+    );
+    if let Some(message) = message {
+        let _ = channel.send(StreamEventDto {
+            kind: ChatStreamingUpdateKindDto::Failed,
+            message: to_message_dto(workspace_path, conversation_id, &message),
+        });
+    }
 }
 
 /// Update an assistant message's content, status, usage, and error in a single
@@ -1179,6 +1319,135 @@ mod tests {
             Some(ServiceError::Validation { field, .. }) if *field == "modelId"
         ));
         Ok(())
+    }
+
+    #[test]
+    fn resolve_provider_rejects_disabled_provider_and_model() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpdateProvider {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                display_name: "Anthropic".to_owned(),
+                base_url: "https://api.anthropic.com".to_owned(),
+                enabled: false,
+            },
+        )?;
+        let err = fixture
+            .inner
+            .resolve_provider(&fixture.db, "claude-sonnet")
+            .expect_err("disabled provider must not be streamable");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "modelId"
+        ));
+
+        let fixture = Fixture::new()?;
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpsertModel {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                model: crate::services::provider_model_settings::store::ModelDraft {
+                    id: "claude-sonnet".to_owned(),
+                    label: "Claude Sonnet".to_owned(),
+                    description: "Balanced reasoning and implementation".to_owned(),
+                    context_window: Some(200_000),
+                    max_tokens: Some(8_192),
+                    enabled: false,
+                },
+            },
+        )?;
+        let err = fixture
+            .inner
+            .resolve_provider(&fixture.db, "claude-sonnet")
+            .expect_err("disabled model must not be streamable");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "modelId"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn run_reservation_closes_the_scope_race_before_spawn() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let first = fixture.inner.reserve_run(ActiveRunEntry {
+            workspace_path: "/workspace".to_owned(),
+            conversation_id: "conversation".to_owned(),
+            assistant_message_id: "assistant-1".to_owned(),
+            operation_id: None,
+        })?;
+        let second = fixture.inner.reserve_run(ActiveRunEntry {
+            workspace_path: "/workspace".to_owned(),
+            conversation_id: "conversation".to_owned(),
+            assistant_message_id: "assistant-2".to_owned(),
+            operation_id: None,
+        });
+        assert!(matches!(
+            second
+                .expect_err("a second response must be rejected while the first is starting")
+                .downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "scope"
+        ));
+        drop(first);
+        assert!(fixture
+            .inner
+            .reserve_run(ActiveRunEntry {
+                workspace_path: "/workspace".to_owned(),
+                conversation_id: "conversation".to_owned(),
+                assistant_message_id: "assistant-3".to_owned(),
+                operation_id: None,
+            })
+            .is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn run_cleanup_releases_scope_after_supervised_exit() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let assistant_message_id = "assistant-cleanup".to_owned();
+        fixture.inner.runs.lock().unwrap().insert(
+            assistant_message_id.clone(),
+            ActiveRunEntry {
+                workspace_path: "/workspace".to_owned(),
+                conversation_id: "conversation".to_owned(),
+                assistant_message_id: assistant_message_id.clone(),
+                operation_id: Some(Uuid::new_v4()),
+            },
+        );
+        {
+            let _cleanup = RunCleanup {
+                runs: Arc::clone(&fixture.inner.runs),
+                assistant_message_id,
+            };
+        }
+        assert!(fixture
+            .inner
+            .active_run_for_scope("/workspace", "conversation")
+            .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cancelled_provider_stream_is_persisted_as_stopped() {
+        let mut state = (PersistedAssistantStatus::Completed, None);
+        settle_terminal_state(&mut state, true, false);
+        assert_eq!(state.0, PersistedAssistantStatus::Stopped);
+        assert_eq!(state.1, None);
+    }
+
+    #[test]
+    fn transport_failure_is_persisted_as_failed_even_without_error_chunk() {
+        let mut state = (PersistedAssistantStatus::Completed, None);
+        settle_terminal_state(&mut state, false, true);
+        assert_eq!(state.0, PersistedAssistantStatus::Failed);
+        assert_eq!(state.1.as_deref(), Some("provider stream failed"));
     }
 
     #[test]
