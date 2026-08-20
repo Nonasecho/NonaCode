@@ -108,7 +108,9 @@ impl CommandError {
                 ServiceError::Validation { field, .. } => Self::validation(operation, field),
                 ServiceError::NotFound { resource, .. } => Self::not_found(operation, resource),
                 ServiceError::Conflict { resource, .. } => Self::conflict(operation, resource),
-                ServiceError::Unavailable { resource, .. } => Self::unavailable(operation, resource),
+                ServiceError::Unavailable { resource, .. } => {
+                    Self::unavailable(operation, resource)
+                }
             };
         }
 

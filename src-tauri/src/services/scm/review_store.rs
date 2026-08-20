@@ -596,10 +596,18 @@ mod tests {
         )?;
 
         let paths: Vec<&str> = state.changes.iter().map(|c| c.path.as_str()).collect();
-        assert!(paths.contains(&"src/app/main.rs"), "main.rs listed: {paths:?}");
-        assert!(paths.contains(&"src/app/lib.rs"), "lib.rs listed: {paths:?}");
         assert!(
-            !paths.iter().any(|p| p.ends_with('/') || *p == "src" || *p == "src/app"),
+            paths.contains(&"src/app/main.rs"),
+            "main.rs listed: {paths:?}"
+        );
+        assert!(
+            paths.contains(&"src/app/lib.rs"),
+            "lib.rs listed: {paths:?}"
+        );
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.ends_with('/') || *p == "src" || *p == "src/app"),
             "no directory entries: {paths:?}"
         );
         Ok(())

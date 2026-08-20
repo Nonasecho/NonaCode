@@ -1145,7 +1145,9 @@ pub(super) fn read_commit_changes(
                 gix::object::tree::diff::Change::Addition { location, .. }
                 | gix::object::tree::diff::Change::Deletion { location, .. }
                 | gix::object::tree::diff::Change::Modification { location, .. } => location,
-                gix::object::tree::diff::Change::Rewrite { source_location, .. } => source_location,
+                gix::object::tree::diff::Change::Rewrite {
+                    source_location, ..
+                } => source_location,
             };
             let path_str = location
                 .to_str()
@@ -1171,8 +1173,10 @@ pub(super) fn read_commit_changes(
             continue;
         }
 
-        let (bytes_before, bytes_after) =
-            (bounded_blob_bytes(repo, before_id)?, bounded_blob_bytes(repo, after_id)?);
+        let (bytes_before, bytes_after) = (
+            bounded_blob_bytes(repo, before_id)?,
+            bounded_blob_bytes(repo, after_id)?,
+        );
 
         // Presence is judged by blob id, not the byte buffer (absent entries
         // surface as an empty buffer).

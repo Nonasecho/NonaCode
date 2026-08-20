@@ -785,7 +785,11 @@ mod tests {
         // push reports up-to-date / rejected-free success.
         let push = store().push_remote(&display, &request)?;
         assert!(push.success, "push should succeed: {}", push.message);
-        assert!(!push.message.contains("rejected"), "unexpected push issue: {}", push.message);
+        assert!(
+            !push.message.contains("rejected"),
+            "unexpected push issue: {}",
+            push.message
+        );
         Ok(())
     }
 
@@ -841,7 +845,11 @@ mod tests {
         run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
         let origin_url = format!(
             "file://{}",
-            origin.path().canonicalize()?.to_string_lossy().trim_start_matches(r"\\?\")
+            origin
+                .path()
+                .canonicalize()?
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
         );
         run_git(dir.path(), &["remote", "add", "origin", &origin_url]);
         run_git(dir.path(), &["push", "-q", "-u", "origin", "main"]);
@@ -857,12 +865,18 @@ mod tests {
             },
         )?;
         assert!(
-            snapshot.branches.iter().any(|b| b.name == "main" && b.kind == "local"),
+            snapshot
+                .branches
+                .iter()
+                .any(|b| b.name == "main" && b.kind == "local"),
             "local branch 'main' expected, got {:?}",
             snapshot.branches
         );
         assert!(
-            snapshot.branches.iter().any(|b| b.name == "origin/main" && b.kind == "remote"),
+            snapshot
+                .branches
+                .iter()
+                .any(|b| b.name == "origin/main" && b.kind == "remote"),
             "remote branch 'origin/main' expected, got {:?}",
             snapshot.branches
         );
@@ -879,14 +893,25 @@ mod tests {
         run_git(dir.path(), &["commit", "-q", "-m", "baseline"]);
         let origin_url = format!(
             "file://{}",
-            origin.path().canonicalize()?.to_string_lossy().trim_start_matches(r"\\?\")
+            origin
+                .path()
+                .canonicalize()?
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
         );
         run_git(dir.path(), &["remote", "add", "origin", &origin_url]);
         run_git(dir.path(), &["push", "-q", "-u", "origin", "main"]);
         run_git(dir.path(), &["fetch", "-q", "origin"]);
         // Simulate the symbolic `refs/remotes/origin/HEAD` that `git clone`
         // leaves behind; it is not a real branch and must be skipped.
-        run_git(dir.path(), &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        run_git(
+            dir.path(),
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
 
         let display = normalize_observed_path(&dir.path().to_string_lossy())?.path;
         let snapshot = store().load(
@@ -903,7 +928,10 @@ mod tests {
             snapshot.branches
         );
         assert!(
-            snapshot.branches.iter().any(|b| b.name == "origin/main" && b.kind == "remote"),
+            snapshot
+                .branches
+                .iter()
+                .any(|b| b.name == "origin/main" && b.kind == "remote"),
             "origin/main remote branch expected, got {:?}",
             snapshot.branches
         );
