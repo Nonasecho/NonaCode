@@ -38,9 +38,9 @@ const CREDENTIAL_SOURCES = [
   'mock-import',
   'keystore',
 ] as const satisfies readonly ProviderCredentialSource[];
-const MUTATION_CAPABILITIES = ['simulated'] as const;
-const CREDENTIAL_CAPABILITIES = ['status-only'] as const;
-const IMPORT_CAPABILITIES = ['simulated'] as const;
+const MUTATION_CAPABILITIES = ['simulated', 'real'] as const;
+const CREDENTIAL_CAPABILITIES = ['status-only', 'keystore'] as const;
+const IMPORT_CAPABILITIES = ['simulated', 'real'] as const;
 
 export function mapProviderModelSettingsSnapshotIpc(value: unknown): ProviderModelSettingsSnapshot {
   const context = 'provider settings snapshot';

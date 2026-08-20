@@ -189,6 +189,8 @@ describe('ProviderModelSettingsView', () => {
       models: [
         { id: 'claude-sonnet', label: 'Existing', contextWindow: 999_000, maxTokens: 99_000 },
         { id: 'vendor/new-model', label: 'New Model', contextWindow: 256_000, maxTokens: 32_000 },
+        { id: 'vendor/new-model', label: 'Duplicate New Model', contextWindow: 256_000, maxTokens: 32_000 },
+        { id: 'invalid model id', label: 'Invalid Model', contextWindow: 256_000, maxTokens: 32_000 },
       ],
     });
     render(<ProviderModelSettingsView {...props({ onMutate, onDiscoverModels })} />);
@@ -221,6 +223,8 @@ describe('ProviderModelSettingsView', () => {
     expect(await screen.findByRole('dialog', { name: '发现的模型' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Existing/ })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: /New Model/ })).toBeChecked();
+    expect(screen.getAllByRole('checkbox', { name: /New Model/ })).toHaveLength(1);
+    expect(screen.queryByRole('checkbox', { name: /Invalid Model/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '添加已选模型' }));
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'upsert-model',

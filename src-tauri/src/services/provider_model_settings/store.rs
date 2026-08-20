@@ -1500,9 +1500,9 @@ fn import_issue(
 
 fn capabilities() -> ProviderModelSettingsCapabilities {
     ProviderModelSettingsCapabilities {
-        mutations: "simulated",
-        credentials: "status-only",
-        import: "simulated",
+        mutations: "real",
+        credentials: "keystore",
+        import: "real",
     }
 }
 

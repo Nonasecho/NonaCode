@@ -11,9 +11,9 @@ export interface ProviderCredentialState {
 }
 
 export interface ProviderModelSettingsCapabilities {
-  mutations: 'simulated';
-  credentials: 'status-only';
-  import: 'simulated';
+  mutations: 'simulated' | 'real';
+  credentials: 'status-only' | 'keystore';
+  import: 'simulated' | 'real';
 }
 
 export interface ProviderModelDefinition {
@@ -324,9 +324,9 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
   }
   if (!isRecord(value.capabilities)) return 'Provider settings capabilities must be an object';
   if (
-    value.capabilities.mutations !== 'simulated'
-    || value.capabilities.credentials !== 'status-only'
-    || value.capabilities.import !== 'simulated'
+    !['simulated', 'real'].includes(value.capabilities.mutations as string)
+    || !['status-only', 'keystore'].includes(value.capabilities.credentials as string)
+    || !['simulated', 'real'].includes(value.capabilities.import as string)
   ) {
     return 'Provider settings capabilities are invalid';
   }

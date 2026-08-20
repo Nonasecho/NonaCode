@@ -238,7 +238,7 @@ export function ProviderModelSettingsView({
   }
 
   async function handleDiscoverModels() {
-    if (!selectedProvider) return;
+    if (!snapshot || !selectedProvider) return;
     const epoch = ++discoveryEpochRef.current;
     setDiscoveryPending(true);
     setDiscoveryError(null);
@@ -250,7 +250,19 @@ export function ProviderModelSettingsView({
       }) : { models: [] };
       if (epoch !== discoveryEpochRef.current) return;
       const known = new Set(selectedProvider.models.map((model) => model.id));
-      const candidates = result.models.filter((candidate) => candidate.id.trim() && candidate.id.length <= 96);
+      const candidateIds = new Set<string>();
+      const candidates = result.models.reduce<ProviderModelDiscoveryCandidate[]>((accepted, candidate) => {
+        const id = candidate.id.trim();
+        if (!id || candidateIds.has(id)) return accepted;
+        const normalized = { ...candidate, id };
+        const validationError = providerModelMutationValidationError(
+          upsertModelMutation(snapshot.revision, selectedProvider.id, modelDraftFromDiscoveryCandidate(normalized)),
+        );
+        if (validationError) return accepted;
+        candidateIds.add(id);
+        accepted.push(normalized);
+        return accepted;
+      }, []);
       setDiscoveryCandidates(candidates);
       setDiscoveryPicked(new Set(candidates.filter((candidate) => !known.has(candidate.id)).map((candidate) => candidate.id)));
       if (candidates.length === 0) setDiscoveryError(t('settings.providers.models.discovery.empty'));
