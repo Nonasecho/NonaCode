@@ -79,11 +79,7 @@ pub(super) fn project_working_tree(repo: &gix::Repository) -> Result<WorkingTree
     let head_hex = head_commit.id.to_hex().to_string();
 
     let branches = read_branches(repo)?;
-    let current_branch = branches
-        .iter()
-        .find(|b| b.current)
-        .map(|b| b.name.clone())
-        .ok_or_else(|| anyhow::anyhow!("repository has no current branch"))?;
+    let current_branch = current_branch_from(&branches)?;
 
     // Working-tree status. The platform reports index→worktree (unstaged),
     // untracked and conflicted entries as one stream; staged (HEAD→index)
@@ -145,6 +141,18 @@ pub(super) fn project_working_tree(repo: &gix::Repository) -> Result<WorkingTree
         head_commit: head_hex,
         changes,
     })
+}
+
+pub(super) fn current_branch(repo: &gix::Repository) -> Result<String> {
+    current_branch_from(&read_branches(repo)?)
+}
+
+fn current_branch_from(branches: &[GitBranchDto]) -> Result<String> {
+    branches
+        .iter()
+        .find(|branch| branch.current)
+        .map(|branch| branch.name.clone())
+        .ok_or_else(|| anyhow::anyhow!("repository has no current branch"))
 }
 
 /// Line counts for one working-tree change, using the same per-area diff
@@ -404,6 +412,47 @@ fn map_status_item(item: &index_worktree::Item) -> Option<GitChangeDto> {
         additions: 0,
         deletions: 0,
     })
+}
+
+pub(super) fn resolve_discard_change(
+    repo: &gix::Repository,
+    change_id: &str,
+) -> Result<GitChangeDto> {
+    let status_iter = repo
+        .status(gix::progress::Discard)
+        .context("failed to prepare repository status for discard")?
+        .untracked_files(UntrackedFiles::Files)
+        .into_index_worktree_iter(std::iter::empty())
+        .context("failed to compute repository status for discard")?;
+
+    for item in status_iter {
+        let item = item.context("failed to read repository status for discard")?;
+        let rewrite = matches!(
+            item.summary(),
+            Some(index_worktree::iter::Summary::Renamed | index_worktree::iter::Summary::Copied)
+        );
+        let Some(change) = map_status_item(&item) else {
+            continue;
+        };
+        if change.id == change_id {
+            if rewrite {
+                return Err(ServiceError::validation(
+                    "changeId",
+                    "renamed or copied changes cannot be discarded safely",
+                )
+                .into());
+            }
+            return match change.area {
+                GitChangeAreaDto::Unstaged | GitChangeAreaDto::Untracked => Ok(change),
+                _ => Err(ServiceError::validation(
+                    "changeId",
+                    "only unstaged or untracked changes can be discarded",
+                )
+                .into()),
+            };
+        }
+    }
+    Err(ServiceError::not_found("change", "git change is no longer present").into())
 }
 
 /// Read the commit history of `branch` up to [`MAX_HISTORY_COMMITS`], newest

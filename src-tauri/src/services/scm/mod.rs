@@ -318,6 +318,7 @@ pub struct SetGitChangeViewedRequest {
 pub struct DiscardGitChangeRequest {
     pub workspace_path: String,
     pub branch_name: String,
+    pub target_id: String,
     pub change_id: String,
 }
 

@@ -10,6 +10,7 @@
 use tauri::{ipc::Channel, State};
 
 use super::error::{CommandError, CommandResult};
+use super::workspace_scope::authorize_active_workspace;
 use crate::{
     services::chat_context::{
         ChatContextCompactionRequest, ChatContextCompactionResultDto,
@@ -24,7 +25,11 @@ pub fn chat_context_get_scope_state(
     input: ChatContextScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatContextScopeStateDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace = authorize_active_workspace(
+        "chat_context_get_scope_state",
+        &input.workspace_path,
+        &state,
+    )?;
     state
         .chat_context_store
         .get_scope_state(&state.db, &authorized_workspace, &input.conversation_id)
@@ -39,7 +44,8 @@ pub async fn chat_context_compact(
     on_event: Channel<ChatContextCompactionUpdateDto>,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatContextCompactionResultDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_context_compact", &input.workspace_path, &state)?;
     state
         .chat_context_store
         .compact(
@@ -60,7 +66,8 @@ pub fn chat_context_follow_scope(
     input: ChatContextScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<Option<ChatContextCompactionResultDto>> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_context_follow_scope", &input.workspace_path, &state)?;
     state
         .chat_context_store
         .follow_scope(&state.db, &authorized_workspace, &input.conversation_id)

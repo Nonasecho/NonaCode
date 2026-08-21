@@ -7,6 +7,7 @@
 use tauri::State;
 
 use super::error::{CommandError, CommandResult};
+use super::workspace_scope::authorize_active_workspace;
 use crate::{
     services::chat_turn_queue::{
         ChatTurnQueueActionRequest, ChatTurnQueueBlockRequest, ChatTurnQueueClaimResultDto,
@@ -21,9 +22,11 @@ pub fn chat_turn_queue_list(
     input: ChatTurnQueueScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueSnapshotDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_list", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
-        .list(&state.db, &input.workspace_path, &input.conversation_id)
+        .list(&state.db, &workspace_path, &input.conversation_id)
         .map_err(|error| CommandError::from_anyhow("chat_turn_queue_list", error))
 }
 
@@ -32,11 +35,13 @@ pub fn chat_turn_queue_enqueue(
     input: ChatTurnQueueEnqueueRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueEnqueueResultDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_enqueue", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
         .enqueue(
             &state.db,
-            &input.workspace_path,
+            &workspace_path,
             &input.conversation_id,
             &input.content,
             &input.context,
@@ -49,11 +54,13 @@ pub fn chat_turn_queue_remove(
     input: ChatTurnQueueActionRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueSnapshotDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_remove", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
         .remove(
             &state.db,
-            &input.workspace_path,
+            &workspace_path,
             &input.conversation_id,
             &input.queue_item_id,
         )
@@ -65,9 +72,11 @@ pub fn chat_turn_queue_pause(
     input: ChatTurnQueueScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueSnapshotDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_pause", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
-        .pause(&state.db, &input.workspace_path, &input.conversation_id)
+        .pause(&state.db, &workspace_path, &input.conversation_id)
         .map_err(|error| CommandError::from_anyhow("chat_turn_queue_pause", error))
 }
 
@@ -76,9 +85,11 @@ pub fn chat_turn_queue_resume(
     input: ChatTurnQueueScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueSnapshotDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_resume", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
-        .resume(&state.db, &input.workspace_path, &input.conversation_id)
+        .resume(&state.db, &workspace_path, &input.conversation_id)
         .map_err(|error| CommandError::from_anyhow("chat_turn_queue_resume", error))
 }
 
@@ -87,9 +98,11 @@ pub fn chat_turn_queue_claim_next(
     input: ChatTurnQueueScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueClaimResultDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_claim_next", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
-        .claim_next(&state.db, &input.workspace_path, &input.conversation_id)
+        .claim_next(&state.db, &workspace_path, &input.conversation_id)
         .map_err(|error| CommandError::from_anyhow("chat_turn_queue_claim_next", error))
 }
 
@@ -98,11 +111,13 @@ pub fn chat_turn_queue_complete(
     input: ChatTurnQueueActionRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueSnapshotDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_complete", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
         .complete(
             &state.db,
-            &input.workspace_path,
+            &workspace_path,
             &input.conversation_id,
             &input.queue_item_id,
         )
@@ -114,11 +129,13 @@ pub fn chat_turn_queue_block(
     input: ChatTurnQueueBlockRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatTurnQueueSnapshotDto> {
+    let workspace_path =
+        authorize_active_workspace("chat_turn_queue_block", &input.workspace_path, &state)?;
     state
         .chat_turn_queue_store
         .block(
             &state.db,
-            &input.workspace_path,
+            &workspace_path,
             &input.conversation_id,
             &input.queue_item_id,
             &input.error,

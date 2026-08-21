@@ -94,6 +94,9 @@ pub fn run() {
         panic!("failed to initialize NonaCode database: {err:#}");
     });
     let memory_store = MemoryStore::new(db.data_dir());
+    memory_store.initialize(&db).unwrap_or_else(|err| {
+        panic!("failed to initialize NonaCode Memory store: {err:#}");
+    });
     let ledger_store = PipelineLedgerStore::new(db.chat_history_path());
     let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
     let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
@@ -118,6 +121,9 @@ pub fn run() {
     let chat_turn_queue_store = ChatTurnQueueStore::new();
     ChatTurnQueueStore::recover_in_flight(&db).unwrap_or_else(|err| {
         panic!("failed to recover NonaCode chat turn queue: {err:#}");
+    });
+    ChatContextStore::recover_in_flight(&db).unwrap_or_else(|err| {
+        panic!("failed to recover NonaCode chat context: {err:#}");
     });
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");

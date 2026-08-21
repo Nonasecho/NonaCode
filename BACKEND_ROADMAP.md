@@ -1164,3 +1164,14 @@ Phase 3 与 Phase 4 可在满足各自显式依赖后并行。任何外部进程
 ## 8. 下一步
 
 **全部任务完成。** Tasks 0.1.1 至 10.5.1（Phase 0-10 全部 54 个任务）已完成，最后一项 **Task 10.5.1 Release, Migration And Recovery Gate**（Phase 10 App Integration And Release）已于 2026-08-15 通过 release checklist / 旧 DB 升级结果 / restore drill / capability audit / known limitations 全部交付与门禁，路线图收官。后续任何 contract、composition、command registration 或 migration 变更仍需在同一任务中同步校验并更新本文；真实打包/签名/发布链路的 open items 见 Task 10.5.1 已知限制（accepted risks 移除条件、真实 updater 集成）。
+
+## 9. 2026-08-21 审计加固记录
+
+本轮没有新增 contract、command registration 或 migration；以下是既有边界的安全、授权与恢复语义加固，整体持续审计尚未宣告完成：
+
+- Provider credential 与 `base_url` origin 绑定；跨 origin 更新/导入清除密钥，同 origin 的路径变更保留密钥。
+- Git discard 携带 working-tree generation，并以可信工作区、实时 status membership、branch、generation 和 selected change 重新校验；伪造 change ID 失败关闭，unstaged restore 从 index 恢复且保留 staged 内容，untracked symlink 只移除链接。
+- Composer、Streaming/Tool Approval、Context、Turn Queue、Conversation、Transcript、History Search 在 command 起点绑定可信 active-workspace 快照；conversation ownership、stream scope 和 context transcript SQL 同时按 `cwd_key + conversation_id` 隔离。
+- Chat Context compaction 的内存 flight 与持久化 checkpoint 在错误、中断和重启时恢复；孤儿 `compacting` 行转为 `failed`，Drop 清理由独立连接/线程完成，线程创建失败仅记录错误。
+- Memory FTS 读写错误不再吞掉；meta、full/trigram FTS 与 catalog 变更保持 SQLite 事务原子。正文改为随机、create-new 的不可变文件并用 RAII 清理提交前失败，`body_path` 仅允许 app-owned 单文件名且拒绝 link/路径逃逸；更新/删除提交后的旧正文回收是 best-effort，启动时保守清理超过 24 小时且未被 DB 引用的 app-owned 孤儿文件，旧 `{id}.md` 引用在下一次更新时自然迁移。
+- 门禁：前端 `pnpm test --run` 239 files / 2103 tests、`pnpm build`、hardcoding/security/TypeScript gates 均通过；本轮最终 Rust `cargo fmt --check`、strict Clippy 与 `cargo test` 通过（615 tests）。

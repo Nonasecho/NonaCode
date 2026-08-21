@@ -27,6 +27,7 @@ use super::{
 use crate::{
     db::AppDatabase,
     services::{
+        conversation::store::ensure_conversation_exists,
         error::ServiceError,
         keystore::Keystore,
         provider_model_settings::store::{
@@ -71,13 +72,18 @@ fn is_active_assistant(message: &PersistedChatMessage) -> bool {
 /// Reads the flattened segment-0 message array for a conversation.
 fn load_segment_zero_messages(
     conn: &rusqlite::Connection,
+    cwd_key: &str,
     conversation_id: &str,
 ) -> Result<Vec<PersistedChatMessage>> {
     let json: Option<String> = conn
         .query_row(
-            "SELECT messages_json FROM chatHistorySegment
-             WHERE conversation_id = ?1 AND segment_index = 0",
-            params![conversation_id],
+            "SELECT segment.messages_json
+             FROM chatHistorySegment segment
+             JOIN chatHistory conversation ON conversation.id = segment.conversation_id
+             WHERE conversation.cwd_key = ?1
+               AND segment.conversation_id = ?2
+               AND segment.segment_index = 0",
+            params![cwd_key, conversation_id],
             |row| row.get::<_, String>(0),
         )
         .optional()
@@ -317,6 +323,77 @@ fn make_budget(used_tokens: i64, projected_queued_tokens: i64) -> ChatContextBud
     }
 }
 
+/// Owns the in-memory flight reservation after registration. Dropping the
+/// command future, unwinding, or returning through any error path always clears
+/// that reservation. Once the checkpoint row exists, an unfinished row is also
+/// moved to a terminal failed state so restart cannot inherit `compacting`.
+struct FlightGuard<'a> {
+    store: &'a ChatContextStore,
+    chat_history_path: std::path::PathBuf,
+    scope_key: String,
+    checkpoint_id: String,
+    checkpoint_inserted: bool,
+}
+
+impl<'a> FlightGuard<'a> {
+    fn new(
+        store: &'a ChatContextStore,
+        db: &'a AppDatabase,
+        scope_key: String,
+        checkpoint_id: String,
+    ) -> Self {
+        Self {
+            store,
+            chat_history_path: db.chat_history_path().to_path_buf(),
+            scope_key,
+            checkpoint_id,
+            checkpoint_inserted: false,
+        }
+    }
+
+    fn mark_inserted(&mut self) {
+        self.checkpoint_inserted = true;
+    }
+
+    fn mark_terminal(&mut self) {
+        self.checkpoint_inserted = false;
+    }
+}
+
+impl Drop for FlightGuard<'_> {
+    fn drop(&mut self) {
+        if self.checkpoint_inserted {
+            let path = self.chat_history_path.clone();
+            let checkpoint_id = self.checkpoint_id.clone();
+            if let Err(error) = std::thread::Builder::new()
+                .name("chat-context-cleanup".to_string())
+                .spawn(move || {
+                    if let Err(error) = mark_checkpoint_failed_at_path(
+                        &path,
+                        &checkpoint_id,
+                        "Chat context compaction was interrupted",
+                    ) {
+                        tracing::error!(
+                            target: "chat_context",
+                            operation = "compact_cleanup",
+                            checkpoint_id = %checkpoint_id,
+                            error = %error,
+                        );
+                    }
+                })
+            {
+                tracing::error!(
+                    target: "chat_context",
+                    operation = "compact_cleanup_spawn",
+                    error = %error,
+                );
+            }
+        }
+        self.store
+            .clear_flight(&self.scope_key, &self.checkpoint_id);
+    }
+}
+
 impl ChatContextStore {
     /// Projects the full scope state for a workspace + conversation.
     pub fn get_scope_state(
@@ -353,7 +430,8 @@ impl ChatContextStore {
         conversation_id: &str,
         scope_key: &str,
     ) -> Result<ChatContextScopeStateDto> {
-        let messages = load_segment_zero_messages(conn, conversation_id)?;
+        ensure_conversation_exists(conn, cwd_key, conversation_id)?;
+        let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
         let completed = latest_completed_checkpoint(conn, cwd_key, conversation_id)?;
         let boundary = completed
             .as_ref()
@@ -466,7 +544,7 @@ impl ChatContextStore {
                 &conversation_id,
                 &scope_key,
             )?;
-            let messages = load_segment_zero_messages(conn, &conversation_id)?;
+            let messages = load_segment_zero_messages(conn, &cwd_key, &conversation_id)?;
             let latest = messages
                 .iter()
                 .map(|message| message.sequence)
@@ -520,11 +598,13 @@ impl ChatContextStore {
                 "Chat context compaction is already active in this scope",
             )
         })?;
+        let mut flight_guard = FlightGuard::new(self, db, scope_key.clone(), checkpoint_id.clone());
 
         insert_checkpoint(db, &cwd_key, &conversation_id, &checkpoint)?;
+        flight_guard.mark_inserted();
 
         // 4. Emit the Started update.
-        let started_state = db.with_chat_history(|conn| {
+        let started_state = match db.with_chat_history(|conn| {
             self.project_scope_state(
                 conn,
                 &cwd_key,
@@ -532,7 +612,18 @@ impl ChatContextStore {
                 &conversation_id,
                 &scope_key,
             )
-        })?;
+        }) {
+            Ok(state) => state,
+            Err(error) => {
+                mark_checkpoint_failed(
+                    db,
+                    &checkpoint_id,
+                    "Chat context compaction failed before summarization",
+                )?;
+                flight_guard.mark_terminal();
+                return Err(error);
+            }
+        };
         emit_update(
             on_event,
             ChatContextCompactionUpdateKindDto::Started,
@@ -567,8 +658,9 @@ impl ChatContextStore {
         checkpoint.retained_facts = retained_facts;
         checkpoint.ended_at = Some(Utc::now().to_rfc3339());
         update_checkpoint_completed(db, &checkpoint)?;
+        flight_guard.mark_terminal();
 
-        let completed_state = db.with_chat_history(|conn| {
+        let completed_state = match db.with_chat_history(|conn| {
             self.project_scope_state(
                 conn,
                 &cwd_key,
@@ -576,15 +668,20 @@ impl ChatContextStore {
                 &conversation_id,
                 &scope_key,
             )
-        })?;
+        }) {
+            Ok(state) => state,
+            Err(error) => {
+                // The checkpoint is already terminal; the guard still makes
+                // sure an in-memory flight cannot survive this projection error.
+                return Err(error);
+            }
+        };
         emit_update(
             on_event,
             ChatContextCompactionUpdateKindDto::Completed,
             &completed_state,
             &checkpoint,
         );
-
-        self.clear_flight(&scope_key, &checkpoint_id);
 
         Ok(ChatContextCompactionResultDto {
             workspace_path,
@@ -643,7 +740,8 @@ impl ChatContextStore {
     /// message or a `sending` queue item blocks it.
     fn assert_idle(&self, db: &AppDatabase, cwd_key: &str, conversation_id: &str) -> Result<()> {
         db.with_chat_history(|conn| {
-            let messages = load_segment_zero_messages(conn, conversation_id)?;
+            ensure_conversation_exists(conn, cwd_key, conversation_id)?;
+            let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
             if messages.iter().any(is_active_assistant) {
                 return Err(ServiceError::validation(
                     "conversation_id",
@@ -678,13 +776,14 @@ impl ChatContextStore {
     async fn summarize_history(
         &self,
         db: &AppDatabase,
-        _cwd_key: &str,
+        cwd_key: &str,
         conversation_id: &str,
         boundary: i64,
     ) -> Result<SummarizeOutcome> {
         // 1. Load the messages eligible for compaction.
         let transcript: Vec<(String, String)> = db.with_chat_history(|conn| {
-            let messages = load_segment_zero_messages(conn, conversation_id)?;
+            ensure_conversation_exists(conn, cwd_key, conversation_id)?;
+            let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
             Ok(messages
                 .into_iter()
                 .filter(|message| message.sequence <= boundary)
@@ -966,24 +1065,41 @@ fn update_checkpoint_completed(
     })
 }
 
-/// Marks a checkpoint as failed (generation is NOT advanced).
-#[allow(dead_code)]
-fn update_checkpoint_failed(db: &AppDatabase, checkpoint: &ChatContextCheckpointDto) -> Result<()> {
+/// Marks an unfinished checkpoint as failed (generation is NOT advanced).
+fn mark_checkpoint_failed(
+    db: &AppDatabase,
+    checkpoint_id: &str,
+    error_message: &str,
+) -> Result<()> {
+    let ended_at = Utc::now().to_rfc3339();
     db.with_chat_history_mut(|conn| {
         conn.execute(
             "UPDATE chat_context_checkpoint
-             SET status = ?2, ended_at = ?3, error = ?4
-             WHERE id = ?1",
-            params![
-                checkpoint.id,
-                checkpoint.status.as_str(),
-                checkpoint.ended_at,
-                checkpoint.error,
-            ],
+             SET status = 'failed', ended_at = ?2, error = ?3
+             WHERE id = ?1 AND status = 'compacting'",
+            params![checkpoint_id, ended_at, error_message],
         )
         .context("failed to update chat context checkpoint to failed")?;
         Ok(())
     })
+}
+
+fn mark_checkpoint_failed_at_path(
+    path: &std::path::Path,
+    checkpoint_id: &str,
+    error_message: &str,
+) -> Result<()> {
+    let conn = rusqlite::Connection::open(path)
+        .context("failed to open chat history for compaction cleanup")?;
+    let ended_at = Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE chat_context_checkpoint
+         SET status = 'failed', ended_at = ?2, error = ?3
+         WHERE id = ?1 AND status = 'compacting'",
+        params![checkpoint_id, ended_at, error_message],
+    )
+    .context("failed to clean up interrupted chat context checkpoint")?;
+    Ok(())
 }
 
 /// The current generation: the highest completed-generation, or 1 when no
@@ -1261,6 +1377,41 @@ mod tests {
     }
 
     #[test]
+    fn context_scope_rejects_a_conversation_owned_by_another_workspace() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let other_workspace = fixture
+            ._root
+            .path()
+            .join("other-workspace")
+            .to_string_lossy()
+            .into_owned();
+        let conversation_id = fixture.create_conversation()?;
+        fixture.send_user(&workspace, &conversation_id, "private history")?;
+
+        let error = fixture
+            .store
+            .get_scope_state(&fixture.db, &other_workspace, &conversation_id)
+            .expect_err("cross-workspace context projection must fail closed");
+        assert!(matches!(
+            error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "conversation"
+        ));
+
+        let other_key = workspace_path_key(&other_workspace)?;
+        let leaked_checkpoints: i64 = fixture.db.with_chat_history(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM chat_context_checkpoint
+                 WHERE cwd_key = ?1 AND conversation_id = ?2",
+                params![other_key, conversation_id],
+                |row| row.get(0),
+            )?)
+        })?;
+        assert_eq!(leaked_checkpoints, 0);
+        Ok(())
+    }
+
+    #[test]
     fn compact_creates_completed_checkpoint_and_advances_generation() -> Result<()> {
         let fixture = Fixture::new()?;
         let workspace = fixture.workspace();
@@ -1364,6 +1515,122 @@ mod tests {
         assert!(fixture.store.active_flight(&scope_key).is_some());
         fixture.store.clear_flight(&scope_key, "in-flight");
         assert!(fixture.store.active_flight(&scope_key).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn flight_guard_marks_an_inserted_checkpoint_failed_and_releases_the_scope() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let cwd_key = workspace_path_key(&workspace)?;
+        let scope_key = ChatContextStore::scope_key(&workspace, &conversation_id);
+        let checkpoint_id = Uuid::new_v4().to_string();
+        let checkpoint = ChatContextCheckpointDto {
+            id: checkpoint_id.clone(),
+            generation: 2,
+            trigger: ChatContextCompactionTriggerDto::Manual,
+            status: ChatContextCheckpointStatusDto::Compacting,
+            compacted_through_sequence: 1,
+            before_tokens: 720,
+            after_tokens: None,
+            summary: String::new(),
+            retained_facts: Vec::new(),
+            sources: Vec::new(),
+            started_at: Utc::now().to_rfc3339(),
+            ended_at: None,
+            error: None,
+        };
+        fixture
+            .store
+            .register_flight(
+                ActiveFlight {
+                    checkpoint_id: checkpoint_id.clone(),
+                    generation: 2,
+                },
+                &scope_key,
+            )
+            .expect("flight registration");
+        insert_checkpoint(&fixture.db, &cwd_key, &conversation_id, &checkpoint)?;
+
+        {
+            let mut guard = FlightGuard::new(
+                &fixture.store,
+                &fixture.db,
+                scope_key.clone(),
+                checkpoint_id.clone(),
+            );
+            guard.mark_inserted();
+        }
+
+        assert!(fixture.store.active_flight(&scope_key).is_none());
+        let (status, ended_at, error): (String, Option<String>, Option<String>) = {
+            let mut row = None;
+            for _ in 0..100 {
+                let current = fixture.db.with_chat_history(|conn| {
+                    Ok(conn.query_row(
+                        "SELECT status, ended_at, error FROM chat_context_checkpoint WHERE id = ?1",
+                        params![checkpoint_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )?)
+                })?;
+                if current.0 == "failed" {
+                    row = Some(current);
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            row.expect("detached cleanup should mark the checkpoint failed")
+        };
+        assert_eq!(status, "failed");
+        assert!(ended_at.is_some());
+        assert_eq!(
+            error.as_deref(),
+            Some("Chat context compaction was interrupted")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn restart_recovery_marks_orphaned_compactions_failed() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let cwd_key = workspace_path_key(&workspace)?;
+        let checkpoint_id = Uuid::new_v4().to_string();
+        let checkpoint = ChatContextCheckpointDto {
+            id: checkpoint_id.clone(),
+            generation: 2,
+            trigger: ChatContextCompactionTriggerDto::Automatic,
+            status: ChatContextCheckpointStatusDto::Compacting,
+            compacted_through_sequence: 1,
+            before_tokens: 720,
+            after_tokens: None,
+            summary: String::new(),
+            retained_facts: Vec::new(),
+            sources: Vec::new(),
+            started_at: Utc::now().to_rfc3339(),
+            ended_at: None,
+            error: None,
+        };
+        insert_checkpoint(&fixture.db, &cwd_key, &conversation_id, &checkpoint)?;
+
+        ChatContextStore::recover_in_flight(&fixture.db)?;
+
+        let (status, ended_at, error): (String, Option<String>, Option<String>) =
+            fixture.db.with_chat_history(|conn| {
+                Ok(conn.query_row(
+                    "SELECT status, ended_at, error FROM chat_context_checkpoint WHERE id = ?1",
+                    params![checkpoint_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?)
+            })?;
+        assert_eq!(status, "failed");
+        assert!(ended_at.is_some());
+        assert_eq!(
+            error.as_deref(),
+            Some("Chat context compaction was interrupted by application restart")
+        );
         Ok(())
     }
 

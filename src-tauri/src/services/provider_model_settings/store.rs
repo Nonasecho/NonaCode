@@ -369,8 +369,10 @@ impl ProviderModelSettingsStore {
             if next == current {
                 return Ok(current);
             }
+            let reset_credentials = providers_with_changed_credential_origins(&current, &next)?;
             next.revision = current.revision + 1;
             persist_snapshot(&transaction, &next)?;
+            clear_credentials(&transaction, &reset_credentials)?;
             if let Some((provider_id, encrypted)) = &credential_write {
                 match encrypted {
                     Some((ciphertext, nonce)) => {
@@ -458,8 +460,10 @@ impl ProviderModelSettingsStore {
             if next == current || !stored.preview.has_changes {
                 return Ok(current);
             }
+            let reset_credentials = providers_with_changed_credential_origins(&current, &next)?;
             next.revision = current.revision + 1;
             persist_snapshot(&transaction, &next)?;
+            clear_credentials(&transaction, &reset_credentials)?;
             transaction
                 .commit()
                 .context("commit provider import transaction")?;
@@ -591,6 +595,9 @@ fn apply_mutation(
             ..
         } => {
             let provider = require_provider_mut(snapshot, &provider_id)?;
+            if !credential_origins_match(&provider.base_url, &base_url)? {
+                provider.credential = missing_credential();
+            }
             provider.display_name = display_name;
             provider.base_url = base_url;
             provider.enabled = enabled;
@@ -727,6 +734,10 @@ fn stage_import(
 
         {
             let provider = &mut staged.providers[provider_index];
+            if !credential_origins_match(&provider.base_url, &imported.base_url)? {
+                provider.credential = missing_credential();
+                provider_changed = true;
+            }
             provider_changed |=
                 assign_if_changed(&mut provider.display_name, imported.display_name);
             provider_changed |= assign_if_changed(&mut provider.base_url, imported.base_url);
@@ -1112,6 +1123,49 @@ fn persist_snapshot(
         )
         .context("insert provider settings state")?;
     Ok(())
+}
+
+fn providers_with_changed_credential_origins(
+    current: &ProviderModelSettingsSnapshot,
+    next: &ProviderModelSettingsSnapshot,
+) -> Result<Vec<String>> {
+    let next_providers = next
+        .providers
+        .iter()
+        .map(|provider| (provider.id.as_str(), provider))
+        .collect::<HashMap<_, _>>();
+    current
+        .providers
+        .iter()
+        .filter_map(|provider| {
+            next_providers
+                .get(provider.id.as_str())
+                .map(|next_provider| (provider, *next_provider))
+        })
+        .filter_map(|(provider, next_provider)| {
+            match credential_origins_match(&provider.base_url, &next_provider.base_url) {
+                Ok(true) => None,
+                Ok(false) => Some(Ok(provider.id.clone())),
+                Err(error) => Some(Err(error)),
+            }
+        })
+        .collect()
+}
+
+fn clear_credentials(transaction: &Transaction<'_>, provider_ids: &[String]) -> Result<()> {
+    for provider_id in provider_ids {
+        transaction.execute(
+            "DELETE FROM provider_credential WHERE provider_id = ?1",
+            params![provider_id],
+        )?;
+    }
+    Ok(())
+}
+
+fn credential_origins_match(left: &str, right: &str) -> Result<bool> {
+    let left = Url::parse(left).context("parse existing provider credential origin")?;
+    let right = Url::parse(right).context("parse updated provider credential origin")?;
+    Ok(left.origin() == right.origin())
 }
 
 fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
@@ -1609,6 +1663,115 @@ mod tests {
             )?,
             None
         );
+        Ok(())
+    }
+
+    #[test]
+    fn preserves_credentials_within_an_origin_and_clears_them_when_the_origin_changes() -> Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let secret = "origin-bound-provider-secret";
+        let configured = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetCredential {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                secret: secret.to_owned(),
+            },
+        )?;
+
+        let same_origin = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: configured.revision,
+                provider_id: "anthropic".to_owned(),
+                display_name: "Anthropic Proxy Path".to_owned(),
+                base_url: "https://api.anthropic.com/compatible/v1".to_owned(),
+                enabled: true,
+            },
+        )?;
+        assert_eq!(
+            Keystore::load_credential(&fixture.db, "anthropic")?.as_deref(),
+            Some(secret)
+        );
+        assert_eq!(same_origin.providers[0].credential.status, "configured");
+
+        let changed_origin = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpdateProvider {
+                expected_revision: same_origin.revision,
+                provider_id: "anthropic".to_owned(),
+                display_name: "Untrusted Anthropic Proxy".to_owned(),
+                base_url: "https://untrusted.example.test/v1".to_owned(),
+                enabled: true,
+            },
+        )?;
+        let provider = changed_origin
+            .providers
+            .iter()
+            .find(|provider| provider.id == "anthropic")
+            .expect("updated provider");
+        assert_eq!(provider.credential, super::missing_credential());
+        assert!(Keystore::load_credential(&fixture.db, "anthropic")?.is_none());
+        assert_eq!(
+            fixture
+                .store
+                .load_settings(&fixture.db)?
+                .providers
+                .iter()
+                .find(|provider| provider.id == "anthropic")
+                .expect("persisted provider")
+                .credential,
+            super::missing_credential()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn import_origin_change_clears_an_existing_keystore_credential() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let secret = "import-origin-bound-secret";
+        let configured = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetCredential {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                secret: secret.to_owned(),
+            },
+        )?;
+        let preview = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [{
+                        "id": "anthropic",
+                        "kind": "built-in",
+                        "displayName": "Anthropic via new host",
+                        "baseUrl": "https://proxy.example.test/v1",
+                        "enabled": true,
+                        "models": []
+                    }]
+                })
+                .to_string(),
+            },
+        )?;
+        assert!(preview.has_changes);
+
+        let applied = fixture.store.apply_import(
+            &fixture.db,
+            ApplyProviderModelImportInput {
+                preview_id: preview.id,
+                expected_revision: configured.revision,
+            },
+        )?;
+        let provider = applied
+            .providers
+            .iter()
+            .find(|provider| provider.id == "anthropic")
+            .expect("imported provider");
+        assert_eq!(provider.credential, super::missing_credential());
+        assert!(Keystore::load_credential(&fixture.db, "anthropic")?.is_none());
         Ok(())
     }
 

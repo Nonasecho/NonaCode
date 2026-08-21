@@ -21,7 +21,8 @@ use crate::{
             MAX_COMPOSER_ATTACHMENT_BYTES,
         },
         conversation::store::{
-            create_conversation_in_transaction, load_projected_conversation_summary,
+            create_conversation_in_transaction, ensure_conversation_exists,
+            load_projected_conversation_summary,
         },
         error::ServiceError,
         keystore::Keystore,
@@ -62,7 +63,7 @@ impl ChatComposerStore {
             require_text(&input.workspace_path, "workspace_path", "workspace path")?;
         let conversation_id =
             require_text(&input.conversation_id, "conversation_id", "conversation ID")?;
-        if workspace_path != authorized_workspace_path {
+        if !workspace_paths_match(workspace_path, authorized_workspace_path) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Composer configuration does not match the authorized workspace",
@@ -70,23 +71,28 @@ impl ChatComposerStore {
             .into());
         }
 
+        let workspace_key = workspace_path_key(authorized_workspace_path)?;
+        db.with_chat_history(|conn| {
+            ensure_conversation_exists(conn, &workspace_key, conversation_id)
+        })?;
+
         let snapshot = db.with_config(load_provider_snapshot)?;
         let catalog = project_composer_catalog(&snapshot, db)?;
 
         let working_directories = vec![ChatComposerWorkingDirectoryOptionDto {
-            path: workspace_path.to_string(),
+            path: authorized_workspace_path.to_string(),
             label: WORKSPACE_ROOT_LABEL.to_string(),
         }];
         let modes = composer_modes();
         let default_context = ChatComposerContextDto {
-            working_directory: workspace_path.to_string(),
+            working_directory: authorized_workspace_path.to_string(),
             model_id: catalog.default_model_id.clone(),
             mode_id: DEFAULT_MODE_ID.to_string(),
             attachments: Vec::new(),
         };
 
         Ok(ChatComposerConfigurationDto {
-            workspace_path: workspace_path.to_string(),
+            workspace_path: authorized_workspace_path.to_string(),
             conversation_id: conversation_id.to_string(),
             models: catalog.models,
             default_model_id: catalog.default_model_id,
@@ -109,7 +115,7 @@ impl ChatComposerStore {
             require_text(&input.workspace_path, "workspace_path", "workspace path")?;
         let conversation_id =
             require_text(&input.conversation_id, "conversation_id", "conversation ID")?;
-        if workspace_path != authorized_workspace_path {
+        if !workspace_paths_match(workspace_path, authorized_workspace_path) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Composer configuration does not match the authorized workspace",
@@ -120,6 +126,7 @@ impl ChatComposerStore {
         let content = validate_content(&input.content)?;
 
         let snapshot = db.with_config(load_provider_snapshot)?;
+        let workspace_path = authorized_workspace_path;
         let configuration = build_validation_configuration(&snapshot, workspace_path)?;
         let accepted_context = validate_context(&input.context, &configuration)?;
 
@@ -153,13 +160,14 @@ impl ChatComposerStore {
     ) -> Result<CreateAndSendMessageResultDto> {
         let workspace_path =
             require_text(&input.workspace_path, "workspace_path", "workspace path")?;
-        if workspace_path != authorized_workspace_path {
+        if !workspace_paths_match(workspace_path, authorized_workspace_path) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Composer configuration does not match the authorized workspace",
             )
             .into());
         }
+        let workspace_path = authorized_workspace_path;
         let content = validate_content(&input.content)?;
         let snapshot = db.with_config(load_provider_snapshot)?;
         let configuration = build_validation_configuration(&snapshot, workspace_path)?;
@@ -211,6 +219,16 @@ fn validate_content(content: &str) -> Result<&str> {
         .into());
     }
     Ok(content)
+}
+
+fn workspace_paths_match(requested: &str, authorized: &str) -> bool {
+    match (
+        workspace_path_key(requested),
+        workspace_path_key(authorized),
+    ) {
+        (Ok(requested_key), Ok(authorized_key)) => requested_key == authorized_key,
+        _ => false,
+    }
 }
 
 /// Internal projection of the bits of the configuration that `validate_context`
@@ -388,7 +406,7 @@ fn append_user_message_in_transaction(
     }
 
     // 2. Next sequence from segment 0 (single-segment-0 strategy).
-    let next_sequence = next_sequence_for_segment_zero(&tx, conversation_id)?;
+    let next_sequence = next_sequence_for_segment_zero(tx, conversation_id)?;
 
     // 3. New message identity + timestamp.
     let message_id = Uuid::new_v4().to_string();
@@ -396,7 +414,7 @@ fn append_user_message_in_transaction(
 
     // 4. Build the persisted JSON array. Reuses the transcript store's
     //    PersistedChatMessage so the byte shape matches the read contract.
-    let messages_json = serialize_segment_messages(&tx, conversation_id, |messages| {
+    let messages_json = serialize_segment_messages(tx, conversation_id, |messages| {
         messages.push(PersistedChatMessage {
             id: message_id.clone(),
             role: PersistedChatRole::User,

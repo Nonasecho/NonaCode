@@ -18,6 +18,7 @@ use crate::{
             ChatQueuedTurnDto, ChatQueuedTurnStatusDto, ChatTurnQueueClaimResultDto,
             ChatTurnQueueEnqueueResultDto, ChatTurnQueueSnapshotDto, MAX_CHAT_TURN_CONTENT_LENGTH,
         },
+        conversation::store::ensure_conversation_exists,
         error::ServiceError,
         workspace::path::workspace_path_key,
     },
@@ -58,6 +59,7 @@ impl ChatTurnQueueStore {
         let conversation_id = normalize_conversation_id(conversation_id)?;
         let cwd_key = workspace_path_key(&workspace_path)?;
         db.with_chat_history(|conn| {
+            ensure_conversation_exists(conn, &cwd_key, &conversation_id)?;
             let items = load_scope_items(conn, &cwd_key, &conversation_id, &workspace_path)?;
             let paused = load_paused(conn, &cwd_key, &conversation_id)?;
             Ok(ChatTurnQueueSnapshotDto {
@@ -95,6 +97,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue enqueue transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
             tx.execute(
                 "INSERT INTO chat_turn_queue (
                     id, cwd_key, conversation_id, content, context_json,
@@ -151,6 +154,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue remove transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
             let status: Option<String> = tx
                 .query_row(
                     "SELECT status FROM chat_turn_queue
@@ -203,6 +207,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue pause transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
             upsert_paused(&tx, &cwd_key, &conversation_id, true)?;
             let items = load_scope_items(&tx, &cwd_key, &conversation_id, &workspace_path)?;
             let paused = load_paused(&tx, &cwd_key, &conversation_id)?;
@@ -231,6 +236,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue resume transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
             upsert_paused(&tx, &cwd_key, &conversation_id, false)?;
             let now = now_iso();
             tx.execute(
@@ -276,6 +282,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue claim transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
 
             // 1. Paused queues never dispatch.
             if load_paused(&tx, &cwd_key, &conversation_id)? {
@@ -374,6 +381,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue complete transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
             let status: Option<String> = tx
                 .query_row(
                     "SELECT status FROM chat_turn_queue
@@ -448,6 +456,7 @@ impl ChatTurnQueueStore {
             let tx = conn
                 .transaction()
                 .context("failed to start chat turn queue block transaction")?;
+            ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
             let status: Option<String> = tx
                 .query_row(
                     "SELECT status FROM chat_turn_queue
@@ -785,6 +794,39 @@ mod tests {
             .items
             .iter()
             .all(|item| item.workspace_path == workspace));
+        Ok(())
+    }
+
+    #[test]
+    fn enqueue_rejects_a_conversation_owned_by_another_workspace() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let other_workspace = fixture
+            ._root
+            .path()
+            .join("other-workspace")
+            .to_string_lossy()
+            .into_owned();
+        let conversation_id = fixture.create_conversation()?;
+        let context = fixture.context(&other_workspace);
+
+        let error = fixture
+            .store
+            .enqueue(
+                &fixture.db,
+                &other_workspace,
+                &conversation_id,
+                "must not be queued",
+                &context,
+            )
+            .expect_err("cross-workspace queue insertion must fail closed");
+        assert!(matches!(
+            error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "conversation"
+        ));
+        let queue_rows: i64 = fixture.db.with_chat_history(|conn| {
+            Ok(conn.query_row("SELECT COUNT(*) FROM chat_turn_queue", [], |row| row.get(0))?)
+        })?;
+        assert_eq!(queue_rows, 0);
         Ok(())
     }
 

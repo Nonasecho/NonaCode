@@ -4505,13 +4505,13 @@ describe('AppShell', () => {
 
     expect(await screen.findByLabelText('检查分支')).toHaveValue('main');
     expect(screen.getAllByText('工作树干净').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('/home/user/projects/posix-project').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('/home/user/projects/posix-project')).toBeInTheDocument();
     await act(async () => {
       resolveDefault(defaultRepository);
       await Promise.resolve();
     });
     expect(screen.getByLabelText('检查分支')).toHaveValue('main');
-    expect(screen.getAllByText('/home/user/projects/posix-project').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('/home/user/projects/posix-project')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '已暂存变更' })).not.toBeInTheDocument();
   });
 

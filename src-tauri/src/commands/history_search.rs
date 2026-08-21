@@ -1,4 +1,6 @@
-use crate::commands::{error::CommandError, CommandResult};
+use crate::commands::{
+    error::CommandError, workspace_scope::authorize_active_workspace, CommandResult,
+};
 use crate::services::history_search::store::{HistoryMessageSegmentDto, HistorySearchPageDto};
 use crate::AppState;
 
@@ -11,6 +13,8 @@ pub async fn history_search_search(
     limit: Option<i64>,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<HistorySearchPageDto> {
+    let workspace_path =
+        authorize_active_workspace("history_search_search", &workspace_path, &state)?;
     state
         .history_search_store
         .search(
@@ -32,6 +36,8 @@ pub async fn history_search_load_segment(
     radius: Option<i64>,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<HistoryMessageSegmentDto> {
+    let workspace_path =
+        authorize_active_workspace("history_search_load_segment", &workspace_path, &state)?;
     state
         .history_search_store
         .load_segment(

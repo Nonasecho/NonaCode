@@ -6,6 +6,7 @@ import {
   cloneGitReviewState,
   cloneScmWorkspaceSnapshot,
   compareGitChanges,
+  discardGitChangeInput,
   gitChangeAreaPresentation,
   gitChangeCounts,
   gitChangeDisplayPath,
@@ -93,6 +94,12 @@ describe('workspaceGit domain', () => {
     });
     expect(gitDiffInput(workspacePath, branchName, 'working-tree', '2', staged.id).changeId).toBe(staged.id);
     expect(setGitChangeViewedInput(workspacePath, branchName, 'working-tree', '2', staged.id, true).viewed).toBe(true);
+    expect(discardGitChangeInput(workspacePath, branchName, '2', staged.id)).toEqual({
+      workspacePath,
+      branchName,
+      targetId: '2',
+      changeId: staged.id,
+    });
     expect(gitChangePresentation('renamed')).toMatchObject({ labelKey: 'git.status.renamed', code: 'R' });
     expect(gitChangeAreaPresentation('conflicted')).toMatchObject({ labelKey: 'git.area.conflicted', code: 'C' });
     expect(gitWorkingTreeAreas()).toEqual(['staged', 'unstaged', 'untracked', 'conflicted']);

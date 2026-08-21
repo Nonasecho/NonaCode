@@ -245,6 +245,23 @@ impl ChatContextStore {
         }
     }
 
+    /// A process restart cannot retain a live compaction task. Convert any
+    /// persisted active checkpoints into a terminal failure before commands are
+    /// served, so the UI and generation state cannot remain stuck forever.
+    pub fn recover_in_flight(db: &crate::db::AppDatabase) -> anyhow::Result<()> {
+        let ended_at = chrono::Utc::now().to_rfc3339();
+        db.with_chat_history_mut(|conn| {
+            conn.execute(
+                "UPDATE chat_context_checkpoint
+                 SET status = 'failed', ended_at = ?1,
+                     error = 'Chat context compaction was interrupted by application restart'
+                 WHERE status = 'compacting'",
+                rusqlite::params![ended_at],
+            )?;
+            Ok(())
+        })
+    }
+
     /// The canonical scope key used by the in-flight map. Mirrors the TS
     /// `chatComposerScopeKey` helper.
     pub(crate) fn scope_key(workspace_path: &str, conversation_id: &str) -> String {

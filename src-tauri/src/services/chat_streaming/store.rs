@@ -39,6 +39,7 @@ use crate::{
             ChatToolDecisionResultDto, ChatToolScopeStateDto, StartChatResponseRequest,
             StreamEventDto,
         },
+        conversation::store::ensure_conversation_exists,
         error::ServiceError,
         keystore::Keystore,
         lifecycle::{CancelSignal, LifecycleSupervisor, OperationKind},
@@ -47,6 +48,7 @@ use crate::{
             PersistedAssistantSnapshot, PersistedAssistantStatus, PersistedAssistantUsage,
             PersistedChatMessage, PersistedChatRole, PersistedComposerModeId,
         },
+        workspace::path::workspace_path_key,
     },
 };
 
@@ -169,13 +171,16 @@ impl ChatStreamingInner {
             "trigger_message_id",
             "trigger message ID",
         )?;
-        if workspace_path != authorized_workspace {
+        let authorized_workspace_key = workspace_path_key(authorized_workspace)?;
+        if workspace_path_key(workspace_path).ok().as_deref() != Some(&authorized_workspace_key) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Assistant response does not match the authorized workspace",
             )
             .into());
         }
+        self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
+        let workspace_path = authorized_workspace;
         let assistant_message_id = Uuid::new_v4().to_string();
         let reservation = self.reserve_run(ActiveRunEntry {
             workspace_path: workspace_path.to_string(),
@@ -255,7 +260,7 @@ impl ChatStreamingInner {
             Err(error) => {
                 finalize_spawn_failure(
                     &failure_conn,
-                    &workspace_path,
+                    workspace_path,
                     conversation_id,
                     reservation.assistant_message_id(),
                     &failure_channel,
@@ -303,13 +308,16 @@ impl ChatStreamingInner {
             "assistant_message_id",
             "assistant message ID",
         )?;
-        if workspace_path != authorized_workspace {
+        let authorized_workspace_key = workspace_path_key(authorized_workspace)?;
+        if workspace_path_key(workspace_path).ok().as_deref() != Some(&authorized_workspace_key) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Assistant response does not match the authorized workspace",
             )
             .into());
         }
+        self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
+        let workspace_path = authorized_workspace;
 
         let entry = self
             .find_run(workspace_path, conversation_id, assistant_message_id)?
@@ -357,13 +365,16 @@ impl ChatStreamingInner {
             "assistant_message_id",
             "assistant message ID",
         )?;
-        if workspace_path != authorized_workspace {
+        let authorized_workspace_key = workspace_path_key(authorized_workspace)?;
+        if workspace_path_key(workspace_path).ok().as_deref() != Some(&authorized_workspace_key) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Assistant response does not match the authorized workspace",
             )
             .into());
         }
+        self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
+        let workspace_path = authorized_workspace;
         let reservation = self.reserve_run(ActiveRunEntry {
             workspace_path: workspace_path.to_string(),
             conversation_id: conversation_id.to_string(),
@@ -437,7 +448,7 @@ impl ChatStreamingInner {
             Err(error) => {
                 finalize_spawn_failure(
                     &failure_conn,
-                    &workspace_path,
+                    workspace_path,
                     conversation_id,
                     reservation.assistant_message_id(),
                     &failure_channel,
@@ -473,13 +484,16 @@ impl ChatStreamingInner {
     ) -> Result<ChatToolScopeStateDto> {
         let workspace_path = require_text(workspace_path, "workspace_path", "workspace path")?;
         let conversation_id = require_text(conversation_id, "conversation_id", "conversation ID")?;
-        if workspace_path != authorized_workspace {
+        let authorized_workspace_key = workspace_path_key(authorized_workspace)?;
+        if workspace_path_key(workspace_path).ok().as_deref() != Some(&authorized_workspace_key) {
             return Err(ServiceError::validation(
                 "workspace_path",
                 "Tool scope does not match the authorized workspace",
             )
             .into());
         }
+        self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
+        let workspace_path = authorized_workspace;
         let entry = self.active_run_for_scope(workspace_path, conversation_id);
         let conn = db.chat_history_conn();
         let message = entry.and_then(|entry| {
@@ -637,6 +651,15 @@ impl ChatStreamingInner {
         Ok(messages.into_iter().find(|message| {
             message.id == trigger_message_id && message.role == PersistedChatRole::User
         }))
+    }
+
+    fn ensure_conversation_scope(
+        &self,
+        db: &AppDatabase,
+        cwd_key: &str,
+        conversation_id: &str,
+    ) -> Result<()> {
+        db.with_chat_history(|conn| ensure_conversation_exists(conn, cwd_key, conversation_id))
     }
 
     fn resolve_provider(&self, db: &AppDatabase, model_id: &str) -> Result<ResolvedProvider> {
@@ -1318,6 +1341,36 @@ mod tests {
             err.downcast_ref::<ServiceError>(),
             Some(ServiceError::Validation { field, .. }) if *field == "modelId"
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_scope_rejects_a_conversation_owned_by_another_workspace() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let other_workspace = fixture
+            ._root
+            .path()
+            .join("other-workspace")
+            .to_string_lossy()
+            .into_owned();
+        let error = fixture
+            .inner
+            .get_scope_state(
+                &fixture.db,
+                &other_workspace,
+                &other_workspace,
+                &conversation_id,
+            )
+            .expect_err("cross-workspace streaming scope must fail closed");
+        assert!(matches!(
+            error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "conversation"
+        ));
+        assert!(fixture
+            .inner
+            .active_run_for_scope(&other_workspace, &conversation_id)
+            .is_none());
         Ok(())
     }
 

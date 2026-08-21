@@ -3,6 +3,7 @@ import type { GitReviewService } from '../../contracts/GitReviewService';
 import type { ScmService } from '../../contracts/ScmService';
 import {
   gitDiffInput,
+  discardGitChangeInput,
   gitHistoryInput,
   gitReviewScopeInput,
   scmScopeInput,
@@ -142,6 +143,25 @@ describe('WorkspaceGitController', () => {
     expect(await controller.setViewed(setGitChangeViewedInput(
       workspacePath, branchName, 'working-tree', targetId, changeId, true,
     ))).toEqual(viewed);
+  });
+
+  it('binds discard requests to the active working-tree target and selected change', async () => {
+    const scm = createScmService();
+    const controller = new WorkspaceGitController(scm, createReviewService());
+    activateReview(controller);
+    const input = discardGitChangeInput(workspacePath, branchName, targetId, changeId);
+
+    await controller.discardChange(input);
+    expect(scm.discardChange).toHaveBeenCalledWith(input);
+
+    await expect(controller.discardChange({ ...input, targetId: 'stale' }))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(controller.discardChange({ ...input, changeId: 'unstaged:other.txt' }))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    controller.setReviewTarget({ kind: 'commit', id: targetId });
+    await expect(controller.discardChange(input))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(scm.discardChange).toHaveBeenCalledTimes(1);
   });
 
   it('drops replaced repository success and workspace-switch repository failure', async () => {

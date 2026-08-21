@@ -27,7 +27,7 @@ fn create_organize_apply_search_clear_shares_one_migrated_database() -> Result<(
     let data_dir = root.path().join("data");
     let db = AppDatabase::open_at(data_dir)?;
     let memory_store = MemoryStore::new(db.data_dir());
-    memory_store.initialize()?;
+    memory_store.initialize(&db)?;
     let organizer_store = MemoryOrganizerStore::new();
 
     // ---- 1. create: enable organizer settings + create 3 global ordinary memories ----
@@ -196,7 +196,7 @@ fn read_quota_reports_the_shared_catalog_revision() -> Result<()> {
     let root = TempDir::new()?;
     let db = AppDatabase::open_at(root.path().join("data"))?;
     let memory_store = MemoryStore::new(db.data_dir());
-    memory_store.initialize()?;
+    memory_store.initialize(&db)?;
     let organizer_store = MemoryOrganizerStore::new();
 
     let quota = organizer_store.read_quota(

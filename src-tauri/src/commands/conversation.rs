@@ -1,6 +1,7 @@
 use tauri::State;
 
 use super::error::{CommandError, CommandResult};
+use super::workspace_scope::authorize_active_workspace;
 use crate::{
     services::conversation::store::{
         ConversationDeleteResultDto, ConversationPageDto, ConversationSummaryDto,
@@ -15,6 +16,7 @@ pub fn conversation_list(
     limit: Option<i64>,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationPageDto> {
+    let workspace_path = authorize_active_workspace("conversation_list", &workspace_path, &state)?;
     state
         .db
         .with_chat_history(|conn| {
@@ -31,6 +33,8 @@ pub fn conversation_select(
     conversation_id: String,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationSummaryDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_select", &workspace_path, &state)?;
     state
         .db
         .with_chat_history_mut(|conn| {
@@ -47,6 +51,8 @@ pub fn conversation_create(
     title: Option<String>,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationSummaryDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_create", &workspace_path, &state)?;
     state
         .db
         .with_chat_history_mut(|conn| {
@@ -64,6 +70,8 @@ pub fn conversation_rename(
     title: String,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationSummaryDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_rename", &workspace_path, &state)?;
     state
         .db
         .with_chat_history_mut(|conn| {
@@ -80,6 +88,8 @@ pub fn conversation_delete(
     conversation_id: String,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationDeleteResultDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_delete", &workspace_path, &state)?;
     state
         .db
         .with_chat_history_mut(|conn| {
@@ -97,6 +107,8 @@ pub fn conversation_set_pinned(
     pinned: bool,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationSummaryDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_set_pinned", &workspace_path, &state)?;
     state
         .db
         .with_chat_history_mut(|conn| {
@@ -114,6 +126,8 @@ pub fn conversation_set_shared(
     shared: bool,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationSummaryDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_set_shared", &workspace_path, &state)?;
     state
         .db
         .with_chat_history_mut(|conn| {

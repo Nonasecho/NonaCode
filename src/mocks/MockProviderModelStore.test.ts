@@ -98,6 +98,33 @@ describe('MockProviderModelStore', () => {
     expect(store.read()).toEqual(selected);
   });
 
+  it('preserves credentials within an origin and clears them when the origin changes', () => {
+    const { store } = createStore();
+    const sameOrigin = store.mutate({
+      action: 'update-provider',
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      displayName: 'Anthropic Proxy Path',
+      baseUrl: 'https://api.anthropic.com/compatible/v1',
+      enabled: true,
+    });
+    expect(sameOrigin.providers[0].credential.status).toBe('configured');
+
+    const changedOrigin = store.mutate({
+      action: 'update-provider',
+      expectedRevision: sameOrigin.revision,
+      providerId: 'anthropic',
+      displayName: 'Untrusted Anthropic Proxy',
+      baseUrl: 'https://untrusted.example.test/v1',
+      enabled: true,
+    });
+    expect(changedOrigin.providers[0].credential).toEqual({
+      status: 'missing',
+      source: null,
+      updatedAt: null,
+    });
+  });
+
   it('rejects stale and last-enabled-model mutations without partial writes', () => {
     const { store } = createStore();
     expect(() => store.mutate({

@@ -300,6 +300,29 @@ impl WorkspaceStore {
         }
         Ok(default.to_project())
     }
+
+    /// Reads the persisted active workspace without repairing catalog state or
+    /// falling back to the default project. Authorization checks use this
+    /// method so a rejected IPC request cannot mutate workspace selection.
+    pub fn read_active_workspace(&self, db: &AppDatabase) -> Result<WorkspaceProject> {
+        let (rows, active_id) = db.with_config(load_workspace_snapshot)?;
+        let active_id = active_id
+            .ok_or_else(|| ServiceError::not_found("workspace", "Active workspace is not set"))?;
+        let active = rows
+            .iter()
+            .find(|row| row.id == active_id && !row.hidden && !row.missing)
+            .ok_or_else(|| {
+                ServiceError::not_found("workspace", "Active workspace is unavailable")
+            })?;
+        if !is_accessible_directory(&active.path) {
+            return Err(ServiceError::unavailable(
+                "workspace",
+                "Active workspace directory is unavailable",
+            )
+            .into());
+        }
+        Ok(active.to_project())
+    }
 }
 
 impl WorkspaceRow {

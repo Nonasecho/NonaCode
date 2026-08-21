@@ -1,18 +1,25 @@
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    collections::HashSet,
+    fs::{self, OpenOptions},
+    io::{Read, Write},
+    path::{Component, Path, PathBuf},
     sync::{
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicU32, Ordering},
         Mutex,
     },
+    time::{Duration, SystemTime},
 };
 
 use anyhow::{Context, Result};
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use crate::{db::AppDatabase, services::error::ServiceError};
+use crate::{
+    db::AppDatabase,
+    services::{error::ServiceError, workspace_files::fs_util::is_link_like},
+};
 
 use super::{catalog, paths, schema};
 
@@ -22,6 +29,15 @@ const ID_DISCRIMINATOR_LEN: usize = 8;
 /// Per-memory body file directory under the memory root.
 const BODIES_DIR: &str = "bodies";
 
+/// Only reclaim crash leftovers after they have been unreferenced for long
+/// enough that another process cannot plausibly still be publishing them.
+const ORPHAN_BODY_GRACE: Duration = Duration::from_secs(24 * 60 * 60);
+const BODY_FILE_PREFIX: &str = "memory-body-";
+const BODY_FILE_SUFFIX: &str = ".md";
+const BODY_TEMP_PREFIX: &str = ".memory-body-";
+const BODY_TEMP_SUFFIX: &str = ".tmp";
+const BODY_STAGE_ATTEMPTS: usize = 16;
+
 #[derive(Debug)]
 pub struct MemoryStore {
     root_dir: PathBuf,
@@ -30,7 +46,6 @@ pub struct MemoryStore {
     bodies_dir: PathBuf,
     limits: MemoryLimits,
     mutation_guard: Mutex<()>,
-    next_mutation_id: AtomicU64,
     body_read_count: AtomicU32,
 }
 
@@ -265,7 +280,6 @@ impl MemoryStore {
                 recent_days_limit: schema::RECENT_DAYS_LIMIT,
             },
             mutation_guard: Mutex::new(()),
-            next_mutation_id: AtomicU64::new(1),
             body_read_count: AtomicU32::new(0),
         }
     }
@@ -295,12 +309,14 @@ impl MemoryStore {
         }
     }
 
-    /// Creates the app-owned memory root and bodies directory.
-    pub fn initialize(&self) -> Result<()> {
+    /// Creates the app-owned directories and reclaims old, unreferenced body
+    /// files left behind by an interrupted cross-store mutation.
+    pub fn initialize(&self, db: &AppDatabase) -> Result<()> {
         fs::create_dir_all(&self.root_dir)
             .with_context(|| format!("create memory root {}", self.root_dir.display()))?;
         fs::create_dir_all(&self.bodies_dir)
             .with_context(|| format!("create memory bodies dir {}", self.bodies_dir.display()))?;
+        self.cleanup_orphaned_bodies(db, ORPHAN_BODY_GRACE)?;
         Ok(())
     }
 
@@ -424,8 +440,8 @@ impl MemoryStore {
                     workspace_path: workspace_for_row,
                 },
             )?;
-            let body_path = self.stage_body(&id, &input.draft.editable.body)?;
-            let result = match self.persist_create(
+            let staged_body = self.stage_body(&input.draft.editable.body)?;
+            let result = self.persist_create(
                 &tx,
                 &CreateRow {
                     id: &id,
@@ -436,19 +452,13 @@ impl MemoryStore {
                     editable: &input.draft.editable,
                     resolved: &resolved,
                     relations: &relations,
-                    body_path: &body_path,
+                    body_path: staged_body.body_path(),
                     timestamp: &timestamp,
                 },
-            ) {
-                Ok(detail) => detail,
-                Err(error) => {
-                    // Roll back staged body on any persistence failure.
-                    let _ = fs::remove_file(self.body_file_path(&id));
-                    return Err(error);
-                }
-            };
+            )?;
             catalog::bump_catalog_revision(&tx)?;
             tx.commit().context("commit Memory create")?;
+            staged_body.commit();
             Ok(MemoryCreateResultDto {
                 action: "create".to_string(),
                 catalog_revision: catalog_revision + 1,
@@ -494,11 +504,13 @@ impl MemoryStore {
                     workspace_path: row.workspace_path.as_deref(),
                 },
             )?;
-            self.write_body(&row.id, &input.draft.body)?;
+            let next_revision = input.expected_memory_revision + 1;
+            let staged_body = self.stage_body(&input.draft.body)?;
             update_meta_row(
                 &tx,
                 &row.id,
-                input.expected_memory_revision + 1,
+                next_revision,
+                staged_body.body_path(),
                 &input.draft,
                 &resolved,
                 &relations,
@@ -510,6 +522,10 @@ impl MemoryStore {
             let body = self.read_body(&updated_row)?;
             let detail = project_detail(&tx, updated_row, body)?;
             tx.commit().context("commit Memory update")?;
+            let body_path = staged_body.commit();
+            if row.body_path != body_path {
+                self.remove_body_best_effort(&row.body_path, &row.id, "superseded");
+            }
             Ok(MemoryUpdateResultDto {
                 action: "update".to_string(),
                 catalog_revision,
@@ -557,9 +573,9 @@ impl MemoryStore {
             if removed == 0 {
                 return Err(ServiceError::not_found("memory", "Memory entry was not found").into());
             }
-            let _ = fs::remove_file(self.body_file_path(&row.id));
             catalog::bump_catalog_revision(&tx)?;
             tx.commit().context("commit Memory delete")?;
+            self.remove_body_best_effort(&row.body_path, &row.id, "deleted");
             Ok(MemoryDeleteResultDto {
                 action: "delete".to_string(),
                 catalog_revision: catalog_revision + 1,
@@ -621,44 +637,95 @@ impl MemoryStore {
         })
     }
 
-    fn body_file_path(&self, id: &str) -> PathBuf {
-        self.bodies_dir.join(format!("{id}.md"))
+    fn resolve_body_path(&self, body_path: &str) -> Result<PathBuf> {
+        let mut components = Path::new(body_path).components();
+        let is_single_normal =
+            matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+        if !is_single_normal || !is_supported_body_name(body_path) {
+            return Err(ServiceError::validation(
+                "bodyPath",
+                "Memory body path is outside the app-owned body store",
+            )
+            .into());
+        }
+        Ok(self.bodies_dir.join(body_path))
     }
 
-    /// Stages a new body file atomically (write-temp + rename, no-follow).
-    fn stage_body(&self, id: &str, body: &str) -> Result<String> {
+    /// Writes a new immutable body to a globally unique, create-new path. Until
+    /// the SQLite transaction commits the RAII guard removes it on every error
+    /// path; an interrupted process is reconciled during the next initialize.
+    fn stage_body(&self, body: &str) -> Result<StagedBody> {
         validate_body(body)?;
-        let target = self.body_file_path(id);
-        let sequence = self.next_mutation_id.fetch_add(1, Ordering::Relaxed);
-        let temp = self.bodies_dir.join(format!(".{id}-{sequence}.tmp"));
-        fs::write(&temp, body).with_context(|| format!("stage Memory body for {id}"))?;
-        fs::rename(&temp, &target).with_context(|| format!("publish Memory body for {id}"))?;
-        Ok(format!("{id}.md"))
-    }
-
-    fn write_body(&self, id: &str, body: &str) -> Result<()> {
-        validate_body(body)?;
-        let target = self.body_file_path(id);
-        let sequence = self.next_mutation_id.fetch_add(1, Ordering::Relaxed);
-        let temp = self.bodies_dir.join(format!(".{id}-{sequence}.tmp"));
-        fs::write(&temp, body).with_context(|| format!("stage Memory body update for {id}"))?;
-        fs::rename(&temp, &target)
-            .with_context(|| format!("publish Memory body update for {id}"))?;
-        Ok(())
+        for _ in 0..BODY_STAGE_ATTEMPTS {
+            let body_path = format!(
+                "{BODY_FILE_PREFIX}{}{BODY_FILE_SUFFIX}",
+                Uuid::new_v4().simple()
+            );
+            let target = self.bodies_dir.join(&body_path);
+            let mut file = match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(anyhow::Error::new(error).context("create staged Memory body"))
+                }
+            };
+            let outcome = file
+                .write_all(body.as_bytes())
+                .context("write staged Memory body")
+                .and_then(|()| file.sync_all().context("sync staged Memory body"));
+            if let Err(error) = outcome {
+                drop(file);
+                let _ = fs::remove_file(&target);
+                return Err(error);
+            }
+            return Ok(StagedBody::new(body_path, target));
+        }
+        Err(
+            ServiceError::conflict("memory_body", "unable to reserve a unique Memory body file")
+                .into(),
+        )
     }
 
     fn read_body(&self, row: &MemoryRow) -> Result<String> {
-        let path = self.bodies_dir.join(&row.body_path);
-        if !path.exists() {
-            return Ok(String::new());
+        let path = self.resolve_body_path(&row.body_path)?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+            Err(error) => {
+                return Err(anyhow::Error::new(error)
+                    .context(format!("inspect Memory body for {}", row.id)))
+            }
+        };
+        if is_link_like(&metadata) || !metadata.is_file() {
+            return Err(ServiceError::validation(
+                "bodyPath",
+                "Memory body path must reference a regular app-owned file",
+            )
+            .into());
         }
-        let content = fs::read_to_string(&path)
-            .with_context(|| format!("read Memory body for {}", row.id))?;
-        if content.len() > self.limits.max_body_bytes {
+        if metadata.len() > self.limits.max_body_bytes as u64 {
             return Err(
                 ServiceError::validation("body", "Memory body exceeds the bounded size").into(),
             );
         }
+        let mut bytes = Vec::new();
+        let mut file =
+            fs::File::open(&path).with_context(|| format!("open Memory body for {}", row.id))?;
+        Read::by_ref(&mut file)
+            .take(self.limits.max_body_bytes as u64 + 1)
+            .read_to_end(&mut bytes)
+            .with_context(|| format!("read Memory body for {}", row.id))?;
+        if bytes.len() > self.limits.max_body_bytes {
+            return Err(
+                ServiceError::validation("body", "Memory body exceeds the bounded size").into(),
+            );
+        }
+        let content = String::from_utf8(bytes)
+            .with_context(|| format!("decode Memory body for {}", row.id))?;
         Ok(content)
     }
 
@@ -669,8 +736,81 @@ impl MemoryStore {
     /// browse path must perform zero body reads.
     fn read_body_for_match(&self, body_path: &str) -> Option<String> {
         self.body_read_count.fetch_add(1, Ordering::Relaxed);
-        let path = self.bodies_dir.join(body_path);
+        let path = self.resolve_body_path(body_path).ok()?;
+        let metadata = fs::symlink_metadata(&path).ok()?;
+        if is_link_like(&metadata) || !metadata.is_file() {
+            return None;
+        }
         fs::read_to_string(&path).ok()
+    }
+
+    fn remove_body_best_effort(&self, body_path: &str, memory_id: &str, reason: &'static str) {
+        let path = match self.resolve_body_path(body_path) {
+            Ok(path) => path,
+            Err(error) => {
+                tracing::warn!(target: "memory", %memory_id, reason, error = %error, "refusing to remove invalid Memory body path");
+                return;
+            }
+        };
+        if let Err(error) = fs::remove_file(path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(target: "memory", %memory_id, reason, error = %error, "failed to reclaim committed Memory body");
+            }
+        }
+    }
+
+    fn cleanup_orphaned_bodies(&self, db: &AppDatabase, grace: Duration) -> Result<()> {
+        let referenced = db.with_memory_index(|conn| {
+            let mut statement = conn
+                .prepare("SELECT body_path FROM memory_meta")
+                .context("prepare referenced Memory body query")?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .context("query referenced Memory bodies")?;
+            let mut paths = HashSet::new();
+            for row in rows {
+                paths.insert(row.context("read referenced Memory body path")?);
+            }
+            Ok(paths)
+        })?;
+        let now = SystemTime::now();
+        for entry in fs::read_dir(&self.bodies_dir).context("scan Memory body store")? {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    tracing::warn!(target: "memory", error = %error, "failed to inspect Memory body entry during recovery");
+                    continue;
+                }
+            };
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if referenced.contains(&name) || !is_owned_orphan_name(&name) {
+                continue;
+            }
+            let metadata = match fs::symlink_metadata(entry.path()) {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    tracing::warn!(target: "memory", error = %error, "failed to inspect orphaned Memory body");
+                    continue;
+                }
+            };
+            if !metadata.file_type().is_file() {
+                continue;
+            }
+            let old_enough = metadata
+                .modified()
+                .ok()
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= grace);
+            if !old_enough {
+                continue;
+            }
+            if let Err(error) = fs::remove_file(entry.path()) {
+                tracing::warn!(target: "memory", %name, error = %error, "failed to reclaim orphaned Memory body");
+            }
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -729,6 +869,65 @@ impl MemoryStore {
         let body = self.read_body(&stored)?;
         project_detail(tx, stored, body)
     }
+}
+
+#[derive(Debug)]
+struct StagedBody {
+    body_path: String,
+    path: PathBuf,
+    cleanup: bool,
+}
+
+impl StagedBody {
+    fn new(body_path: String, path: PathBuf) -> Self {
+        Self {
+            body_path,
+            path,
+            cleanup: true,
+        }
+    }
+
+    fn body_path(&self) -> &str {
+        &self.body_path
+    }
+
+    fn commit(mut self) -> String {
+        self.cleanup = false;
+        std::mem::take(&mut self.body_path)
+    }
+}
+
+impl Drop for StagedBody {
+    fn drop(&mut self) {
+        if self.cleanup {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn is_supported_body_name(name: &str) -> bool {
+    is_owned_body_name(name)
+        || name
+            .strip_suffix(BODY_FILE_SUFFIX)
+            .is_some_and(|id| id.len() <= ID_MAX_LENGTH && is_id(id))
+}
+
+fn is_owned_body_name(name: &str) -> bool {
+    name.strip_prefix(BODY_FILE_PREFIX)
+        .and_then(|value| value.strip_suffix(BODY_FILE_SUFFIX))
+        .is_some_and(is_simple_uuid)
+}
+
+fn is_owned_orphan_name(name: &str) -> bool {
+    is_owned_body_name(name)
+        || name
+            .strip_prefix(BODY_TEMP_PREFIX)
+            .and_then(|value| value.strip_suffix(BODY_TEMP_SUFFIX))
+            .is_some_and(is_simple_uuid)
+}
+
+fn is_simple_uuid(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 struct CreateRow<'a> {
@@ -1353,6 +1552,7 @@ fn update_meta_row(
     tx: &Transaction,
     id: &str,
     next_revision: i64,
+    body_path: &str,
     draft: &MemoryEditableDraftDto,
     resolved: &ResolvedConfidence,
     relations: &[MaterializedRelation],
@@ -1365,8 +1565,8 @@ fn update_meta_row(
         "UPDATE memory_meta SET
             description = ?1, confidence = ?2, confidence_auto_downgraded = ?3,
             source_quote = ?4, reasoning = ?5, supersedes = ?6, conflicts_with = ?7,
-            aliases = ?8, revision = ?9, updated_at = ?10
-         WHERE id = ?11",
+            aliases = ?8, revision = ?9, body_path = ?10, updated_at = ?11
+         WHERE id = ?12",
         params![
             draft.description,
             resolved.confidence,
@@ -1377,6 +1577,7 @@ fn update_meta_row(
             conflicts,
             aliases_json,
             next_revision,
+            body_path,
             timestamp,
             id,
         ],
@@ -1439,19 +1640,27 @@ fn upsert_fts_rows(
 }
 
 fn remove_fts_rows(tx: &Transaction, id: &str) -> Result<()> {
-    // FTS rows are keyed by rowid; we lack a mapping. Delete by matching slug through a subquery.
+    // FTS rows are keyed by rowid; until a durable rowid mapping is stored,
+    // remove both indexes by the unique Memory slug and fail the surrounding
+    // metadata transaction closed if either index cannot be updated.
     let slug: Option<String> = tx
         .query_row(
             "SELECT slug FROM memory_meta WHERE id = ?1",
             params![id],
             |row| row.get(0),
         )
-        .ok();
+        .optional()
+        .context("read Memory slug for FTS removal")?;
     if let Some(slug) = slug {
-        let _ = tx.execute("DELETE FROM memory_fts WHERE slug = ?1", params![slug]);
-        let _ = tx.execute("DELETE FROM memory_fts_tri WHERE slug = ?1", params![slug]);
+        tx.execute("DELETE FROM memory_fts WHERE slug = ?1", params![slug])
+            .context("delete Memory FTS row")?;
+        tx.execute("DELETE FROM memory_fts_tri WHERE slug = ?1", params![slug])
+            .context("delete Memory trigram FTS row")?;
     } else {
-        let _ = tx.execute("DELETE FROM memory_fts WHERE rowid IN (SELECT memory_fts.rowid FROM memory_fts LEFT JOIN memory_meta ON memory_fts.slug = memory_meta.slug WHERE memory_meta.id IS NULL)", []);
+        // No metadata row means there is no trustworthy slug mapping for this
+        // id. Callers deleting an existing Memory resolve the row first; create
+        // is the only expected no-row path and has no prior FTS rows to remove.
+        return Ok(());
     }
     Ok(())
 }
@@ -1809,6 +2018,7 @@ fn is_slug(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::db::AppDatabase;
+    use rusqlite::params;
     use tempfile::TempDir;
 
     fn setup() -> (MemoryStore, AppDatabase, TempDir) {
@@ -1816,7 +2026,7 @@ mod tests {
         let data_dir = root.path().to_path_buf();
         let db = AppDatabase::open_at(data_dir.clone()).expect("open db");
         let store = MemoryStore::new(&data_dir);
-        store.initialize().expect("init store");
+        store.initialize(&db).expect("init store");
         (store, db, root)
     }
 
@@ -1844,6 +2054,396 @@ mod tests {
                 },
             },
         }
+    }
+
+    fn body_path_for(db: &AppDatabase, memory_id: &str) -> String {
+        db.with_memory_index(|conn| {
+            conn.query_row(
+                "SELECT body_path FROM memory_meta WHERE id = ?1",
+                params![memory_id],
+                |row| row.get(0),
+            )
+            .context("read body path")
+        })
+        .expect("body path")
+    }
+
+    fn body_file_names(store: &MemoryStore) -> Vec<String> {
+        let mut names = fs::read_dir(&store.bodies_dir)
+            .expect("read bodies")
+            .map(|entry| {
+                entry
+                    .expect("body entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    fn install_catalog_bump_failure(db: &AppDatabase) {
+        db.with_memory_index(|conn| {
+            conn.execute_batch(
+                "CREATE TEMP TRIGGER fail_catalog_bump
+                 BEFORE UPDATE OF catalog_revision ON memory_catalog_state
+                 WHEN OLD.key = 'singleton'
+                 BEGIN
+                   SELECT RAISE(ABORT, 'injected catalog bump failure');
+                 END;",
+            )
+            .context("install catalog bump failure")?;
+            Ok(())
+        })
+        .expect("install catalog trigger");
+    }
+
+    fn install_trigram_insert_failure(db: &AppDatabase) {
+        db.with_memory_index(|conn| {
+            conn.execute_batch(
+                "ALTER TABLE memory_fts_tri RENAME TO memory_fts_tri_backing;
+                 CREATE VIEW memory_fts_tri AS
+                   SELECT rowid, slug, text FROM memory_fts_tri_backing;
+                 CREATE TRIGGER pass_memory_fts_tri_delete
+                 INSTEAD OF DELETE ON memory_fts_tri
+                 BEGIN
+                   DELETE FROM memory_fts_tri_backing WHERE rowid = OLD.rowid;
+                 END;
+                 CREATE TRIGGER fail_memory_fts_tri_insert
+                 INSTEAD OF INSERT ON memory_fts_tri
+                 BEGIN
+                   SELECT RAISE(ABORT, 'injected trigram FTS insert failure');
+                 END;",
+            )
+            .context("install trigram FTS insert failure")?;
+            Ok(())
+        })
+        .expect("install trigram FTS trigger");
+    }
+
+    #[test]
+    fn create_rolls_back_database_and_body_when_catalog_bump_fails() {
+        let (store, db, _root) = setup();
+        install_catalog_bump_failure(&db);
+
+        let error = store
+            .create(&db, &create_input("failed-create", "global"))
+            .expect_err("catalog bump must fail");
+
+        assert!(format!("{error:#}").contains("injected catalog bump failure"));
+        db.with_memory_index(|conn| {
+            let meta: i64 =
+                conn.query_row("SELECT COUNT(*) FROM memory_meta", [], |row| row.get(0))?;
+            let full: i64 =
+                conn.query_row("SELECT COUNT(*) FROM memory_fts", [], |row| row.get(0))?;
+            let tri: i64 =
+                conn.query_row("SELECT COUNT(*) FROM memory_fts_tri", [], |row| row.get(0))?;
+            assert_eq!((meta, full, tri), (0, 0, 0));
+            assert_eq!(catalog::read_catalog_revision(conn)?, 1);
+            Ok(())
+        })
+        .expect("verify rollback");
+        assert!(body_file_names(&store).is_empty());
+    }
+
+    #[test]
+    fn update_rolls_back_database_and_staged_body_when_meta_update_fails() {
+        let (store, db, _root) = setup();
+        let created = store
+            .create(&db, &create_input("failed-update", "global"))
+            .expect("create");
+        let old_body_path = body_path_for(&db, &created.memory.summary.id);
+        db.with_memory_index(|conn| {
+            conn.execute_batch(
+                "CREATE TEMP TRIGGER fail_memory_meta_update
+                 BEFORE UPDATE ON memory_meta
+                 BEGIN
+                   SELECT RAISE(ABORT, 'injected memory_meta update failure');
+                 END;",
+            )?;
+            Ok(())
+        })
+        .expect("install update trigger");
+
+        let error = store
+            .update(
+                &db,
+                &MemoryUpdateInputDto {
+                    action: "update".to_string(),
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                    expected_memory_revision: 1,
+                    draft: MemoryEditableDraftDto {
+                        description: "new description".to_string(),
+                        body: "new body marker".to_string(),
+                        confidence: "medium".to_string(),
+                        source_quote: Some("source".to_string()),
+                        reasoning: None,
+                        aliases: vec!["new-alias-marker".to_string()],
+                        relations: vec![],
+                    },
+                },
+            )
+            .expect_err("meta update must fail");
+
+        assert!(format!("{error:#}").contains("injected memory_meta update failure"));
+        assert_eq!(body_file_names(&store), vec![old_body_path.clone()]);
+        assert_eq!(
+            fs::read_to_string(
+                store
+                    .resolve_body_path(&old_body_path)
+                    .expect("old body path")
+            )
+            .expect("old body"),
+            created.memory.body
+        );
+        db.with_memory_index(|conn| {
+            let (revision, body_path): (i64, String) = conn.query_row(
+                "SELECT revision, body_path FROM memory_meta WHERE id = ?1",
+                params![created.memory.summary.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(revision, 1);
+            assert_eq!(body_path, old_body_path);
+            let new_full: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM memory_fts WHERE memory_fts MATCH 'newaliasmarker'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(new_full, 0);
+            Ok(())
+        })
+        .expect("verify update rollback");
+    }
+
+    #[test]
+    fn update_rolls_back_metadata_full_fts_and_body_when_trigram_fts_fails() {
+        let (store, db, _root) = setup();
+        let mut input = create_input("failed-fts-update", "global");
+        input.draft.editable.aliases = vec!["old-search-marker".to_string()];
+        let created = store.create(&db, &input).expect("create");
+        let old_body_path = body_path_for(&db, &created.memory.summary.id);
+        install_trigram_insert_failure(&db);
+
+        let error = store
+            .update(
+                &db,
+                &MemoryUpdateInputDto {
+                    action: "update".to_string(),
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                    expected_memory_revision: 1,
+                    draft: MemoryEditableDraftDto {
+                        description: "new search marker".to_string(),
+                        body: "new FTS body marker".to_string(),
+                        confidence: "medium".to_string(),
+                        source_quote: Some("source".to_string()),
+                        reasoning: None,
+                        aliases: vec!["replacement-search-marker".to_string()],
+                        relations: vec![],
+                    },
+                },
+            )
+            .expect_err("trigram insert must fail");
+
+        assert!(format!("{error:#}").contains("injected trigram FTS insert failure"));
+        assert_eq!(body_file_names(&store), vec![old_body_path.clone()]);
+        db.with_memory_index(|conn| {
+            let (revision, body_path, aliases): (i64, String, String) = conn.query_row(
+                "SELECT revision, body_path, aliases FROM memory_meta WHERE id = ?1",
+                params![created.memory.summary.id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            assert_eq!(revision, 1);
+            assert_eq!(body_path, old_body_path);
+            assert!(aliases.contains("old-search-marker"));
+            let fts_aliases: String = conn.query_row(
+                "SELECT aliases FROM memory_fts WHERE slug = 'failed-fts-update'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert!(fts_aliases.contains("old-search-marker"));
+            assert!(!fts_aliases.contains("replacement-search-marker"));
+            Ok(())
+        })
+        .expect("verify FTS rollback");
+    }
+
+    #[test]
+    fn delete_rolls_back_database_and_preserves_body_when_catalog_bump_fails() {
+        let (store, db, _root) = setup();
+        let created = store
+            .create(&db, &create_input("failed-delete", "global"))
+            .expect("create");
+        let body_path = body_path_for(&db, &created.memory.summary.id);
+        install_catalog_bump_failure(&db);
+
+        let error = store
+            .delete(
+                &db,
+                &MemoryDeleteInputDto {
+                    action: "delete".to_string(),
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                    expected_catalog_revision: 2,
+                    expected_memory_revision: 1,
+                },
+            )
+            .expect_err("catalog bump must fail");
+
+        assert!(format!("{error:#}").contains("injected catalog bump failure"));
+        assert_eq!(body_file_names(&store), vec![body_path]);
+        let read = store
+            .read(
+                &db,
+                &MemoryReadInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id,
+                },
+            )
+            .expect("rolled-back memory remains readable");
+        assert_eq!(read.body, created.memory.body);
+        db.with_memory_index(|conn| {
+            assert_eq!(catalog::read_catalog_revision(conn)?, 2);
+            let full: i64 =
+                conn.query_row("SELECT COUNT(*) FROM memory_fts", [], |row| row.get(0))?;
+            let tri: i64 =
+                conn.query_row("SELECT COUNT(*) FROM memory_fts_tri", [], |row| row.get(0))?;
+            assert_eq!((full, tri), (1, 1));
+            Ok(())
+        })
+        .expect("verify delete rollback");
+    }
+
+    #[test]
+    fn legacy_body_path_is_readable_and_migrated_on_update() {
+        let (store, db, _root) = setup();
+        let created = store
+            .create(&db, &create_input("legacy-body", "global"))
+            .expect("create");
+        let current = body_path_for(&db, &created.memory.summary.id);
+        let legacy = format!("{}.md", created.memory.summary.id);
+        fs::rename(
+            store.resolve_body_path(&current).expect("current body"),
+            store.resolve_body_path(&legacy).expect("legacy body"),
+        )
+        .expect("move to legacy name");
+        db.with_memory_index(|conn| {
+            conn.execute(
+                "UPDATE memory_meta SET body_path = ?1 WHERE id = ?2",
+                params![legacy, created.memory.summary.id],
+            )?;
+            Ok(())
+        })
+        .expect("point at legacy body");
+
+        assert_eq!(
+            store
+                .read(
+                    &db,
+                    &MemoryReadInputDto {
+                        workspace_path: "/mock/workspace".to_string(),
+                        memory_id: created.memory.summary.id.clone(),
+                    },
+                )
+                .expect("read legacy")
+                .body,
+            created.memory.body
+        );
+        store
+            .update(
+                &db,
+                &MemoryUpdateInputDto {
+                    action: "update".to_string(),
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                    expected_memory_revision: 1,
+                    draft: MemoryEditableDraftDto {
+                        description: "updated legacy".to_string(),
+                        body: "migrated immutable body".to_string(),
+                        confidence: "medium".to_string(),
+                        source_quote: Some("source".to_string()),
+                        reasoning: None,
+                        aliases: vec![],
+                        relations: vec![],
+                    },
+                },
+            )
+            .expect("migrate legacy body");
+
+        let migrated = body_path_for(&db, &created.memory.summary.id);
+        assert!(is_owned_body_name(&migrated));
+        assert!(!store.bodies_dir.join(legacy).exists());
+    }
+
+    #[test]
+    fn invalid_database_body_path_cannot_escape_body_store() {
+        let (store, db, _root) = setup();
+        let created = store
+            .create(&db, &create_input("path-escape", "global"))
+            .expect("create");
+        let outside = store.root_dir.join("outside.md");
+        fs::write(&outside, "must remain").expect("outside fixture");
+        db.with_memory_index(|conn| {
+            conn.execute(
+                "UPDATE memory_meta SET body_path = '../outside.md' WHERE id = ?1",
+                params![created.memory.summary.id],
+            )?;
+            Ok(())
+        })
+        .expect("inject invalid body path");
+
+        let error = store
+            .read(
+                &db,
+                &MemoryReadInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                },
+            )
+            .expect_err("escaping path must be rejected");
+        assert!(format!("{error:#}").contains("body path"));
+        store
+            .delete(
+                &db,
+                &MemoryDeleteInputDto {
+                    action: "delete".to_string(),
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id,
+                    expected_catalog_revision: 2,
+                    expected_memory_revision: 1,
+                },
+            )
+            .expect("delete metadata while refusing escaped cleanup");
+        assert_eq!(
+            fs::read_to_string(outside).expect("outside survives"),
+            "must remain"
+        );
+    }
+
+    #[test]
+    fn initialize_reclaims_only_old_unreferenced_owned_bodies() {
+        let (store, db, _root) = setup();
+        let created = store
+            .create(&db, &create_input("cleanup-reference", "global"))
+            .expect("create");
+        let referenced = body_path_for(&db, &created.memory.summary.id);
+        let orphan = format!(
+            "{BODY_FILE_PREFIX}{}{BODY_FILE_SUFFIX}",
+            Uuid::new_v4().simple()
+        );
+        let unknown = "user-note.md";
+        fs::write(store.bodies_dir.join(&orphan), "orphan").expect("orphan fixture");
+        fs::write(store.bodies_dir.join(unknown), "unknown").expect("unknown fixture");
+
+        store
+            .cleanup_orphaned_bodies(&db, Duration::ZERO)
+            .expect("cleanup bodies");
+
+        assert!(store.bodies_dir.join(referenced).exists());
+        assert!(!store.bodies_dir.join(orphan).exists());
+        assert!(store.bodies_dir.join(unknown).exists());
     }
 
     #[test]
@@ -1971,6 +2571,82 @@ mod tests {
             updated.memory.body,
             "Updated body content for the memory entry."
         );
+    }
+
+    #[test]
+    fn update_replaces_fts_rows_without_leaving_old_search_terms() {
+        let (store, db, _root) = setup();
+        let mut input = create_input("fts-update", "global");
+        input.draft.editable.aliases = vec!["oldaliasterm".to_string()];
+        let created = store.create(&db, &input).expect("create");
+        let old_term = "oldaliasterm";
+        let before = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: old_term.to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse old term");
+        assert_eq!(before.items.len(), 1);
+
+        store
+            .update(
+                &db,
+                &MemoryUpdateInputDto {
+                    action: "update".to_string(),
+                    workspace_path: "/mock/workspace".to_string(),
+                    memory_id: created.memory.summary.id.clone(),
+                    expected_memory_revision: 1,
+                    draft: MemoryEditableDraftDto {
+                        description: "replacement description".to_string(),
+                        body: "replacement body".to_string(),
+                        confidence: "medium".to_string(),
+                        source_quote: Some("source".to_string()),
+                        reasoning: None,
+                        aliases: vec!["replacement-alias".to_string()],
+                        relations: vec![],
+                    },
+                },
+            )
+            .expect("update");
+
+        let old_results = store
+            .browse(
+                &db,
+                &MemoryBrowseInputDto {
+                    workspace_path: "/mock/workspace".to_string(),
+                    query: old_term.to_string(),
+                    scope_filter: "all".to_string(),
+                    type_filter: "all".to_string(),
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .expect("browse removed term");
+        assert!(old_results.items.is_empty());
+
+        db.with_memory_index(|conn| {
+            let full_rows: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM memory_fts WHERE slug = 'fts-update'",
+                [],
+                |row| row.get(0),
+            )?;
+            let tri_rows: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM memory_fts_tri WHERE slug = 'fts-update'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(full_rows, 1);
+            assert_eq!(tri_rows, 1);
+            Ok(())
+        })
+        .expect("count FTS rows");
     }
 
     #[test]

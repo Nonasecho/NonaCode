@@ -162,6 +162,7 @@ export interface SetGitChangeViewedInput extends GitReviewScopeInput {
 export interface DiscardGitChangeInput {
   workspacePath: string;
   branchName: string;
+  targetId: string;
   changeId: string;
 }
 
@@ -288,9 +289,10 @@ export function setGitChangeViewedInput(
 export function discardGitChangeInput(
   workspacePath: string,
   branchName: string,
+  targetId: string,
   changeId: string,
 ): DiscardGitChangeInput {
-  return { workspacePath, branchName, changeId };
+  return { workspacePath, branchName, targetId, changeId };
 }
 
 /** Input for a read-write remote operation (`pull` / `push`). */

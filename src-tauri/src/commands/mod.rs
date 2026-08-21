@@ -35,6 +35,7 @@ pub mod transcript;
 pub mod tunnel;
 pub mod workspace;
 pub mod workspace_files;
+mod workspace_scope;
 
 #[derive(Debug, Serialize)]
 pub struct HealthStatus {

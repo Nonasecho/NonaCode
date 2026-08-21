@@ -175,7 +175,12 @@ export class WorkspaceGitController {
 
   async discardChange(input: DiscardGitChangeInput): Promise<void> {
     this.assertBranchScope(input.workspacePath, input.branchName);
-    if (this.target === null) {
+    if (
+      this.target === null
+      || this.target.kind !== 'working-tree'
+      || input.targetId !== this.target.id
+      || input.changeId !== this.selectedChangeId
+    ) {
       throw new AppError('VALIDATION_ERROR', 'Git discard request is outside the active target');
     }
     await this.scmService.discardChange(input);

@@ -14,6 +14,7 @@
 use tauri::{ipc::Channel, State};
 
 use super::error::{CommandError, CommandResult};
+use super::workspace_scope::authorize_active_workspace;
 use crate::{
     services::chat_streaming::{
         ChatResponseActionRequest, ChatStreamingResultDto, ChatToolDecisionResultDto,
@@ -32,7 +33,8 @@ pub async fn chat_streaming_start(
     on_event: Channel<StreamEventDto>,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatStreamingResultDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_streaming_start", &input.workspace_path, &state)?;
     state
         .chat_streaming_store
         .inner()
@@ -47,7 +49,8 @@ pub async fn chat_streaming_stop(
     input: ChatResponseActionRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatStreamingResultDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_streaming_stop", &input.workspace_path, &state)?;
     state
         .chat_streaming_store
         .inner()
@@ -68,7 +71,8 @@ pub async fn chat_streaming_retry(
     on_event: Channel<StreamEventDto>,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatStreamingResultDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_streaming_retry", &input.workspace_path, &state)?;
     state
         .chat_streaming_store
         .inner()
@@ -90,7 +94,11 @@ pub async fn chat_tool_approval_get_scope_state(
     input: ChatToolScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatToolScopeStateDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace = authorize_active_workspace(
+        "chat_tool_approval_get_scope_state",
+        &input.workspace_path,
+        &state,
+    )?;
     state
         .chat_streaming_store
         .inner()
@@ -115,7 +123,8 @@ pub async fn chat_tool_approval_follow(
     on_event: Channel<StreamEventDto>,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatToolScopeStateDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_tool_approval_follow", &input.workspace_path, &state)?;
     // The channel is accepted for forward compatibility; today there is no
     // follower registration because no tool gate ever blocks the stream.
     let _ = on_event;
@@ -138,7 +147,8 @@ pub async fn chat_tool_approval_decide(
     input: crate::services::chat_streaming::ChatToolDecisionRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ChatToolDecisionResultDto> {
-    let authorized_workspace = input.workspace_path.clone();
+    let authorized_workspace =
+        authorize_active_workspace("chat_tool_approval_decide", &input.workspace_path, &state)?;
     state
         .chat_streaming_store
         .inner()

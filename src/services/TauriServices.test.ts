@@ -1769,6 +1769,26 @@ describe('Tauri SCM transport', () => {
     });
   });
 
+  it('sends the working-tree target with destructive discard requests', async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+
+    await new TauriScmService().discardChange({
+      workspacePath: SCM_FIXTURE_WORKSPACE,
+      branchName: SCM_FIXTURE_BRANCH,
+      targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+      changeId: GIT_REVIEW_FIXTURE_CHANGE_ID,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith('git_review_discard_change', {
+      input: {
+        workspacePath: SCM_FIXTURE_WORKSPACE,
+        branchName: SCM_FIXTURE_BRANCH,
+        targetId: GIT_REVIEW_FIXTURE_TARGET_ID,
+        changeId: GIT_REVIEW_FIXTURE_CHANGE_ID,
+      },
+    });
+  });
+
   it('rejects malformed scm_load payloads as stable IPC errors', async () => {
     invokeMock.mockResolvedValueOnce({ ...createScmWorkspaceSnapshotPayload(), generation: null });
 

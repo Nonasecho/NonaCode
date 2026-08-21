@@ -462,7 +462,7 @@ fn conversation_not_found(conversation_id: &str) -> ServiceError {
     )
 }
 
-fn ensure_conversation_exists(
+pub(crate) fn ensure_conversation_exists(
     conn: &Connection,
     cwd_key: &str,
     conversation_id: &str,

@@ -192,6 +192,10 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
         counts.providersCreated += 1;
       } else {
         providerChanged = assignIfChanged(provider, 'displayName', importedProvider.displayName) || providerChanged;
+        if (!credentialOriginsMatch(provider.baseUrl, importedProvider.baseUrl)) {
+          provider.credential = { status: 'missing', source: null, updatedAt: null };
+          providerChanged = true;
+        }
         providerChanged = assignIfChanged(provider, 'baseUrl', importedProvider.baseUrl) || providerChanged;
         providerChanged = assignIfChanged(provider, 'enabled', importedProvider.enabled) || providerChanged;
       }
@@ -328,6 +332,9 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     input: Extract<ProviderModelMutationInput, { action: 'update-provider' }>,
   ): void {
     const provider = requireProvider(snapshot, input.providerId);
+    if (!credentialOriginsMatch(provider.baseUrl, input.baseUrl)) {
+      provider.credential = { status: 'missing', source: null, updatedAt: null };
+    }
     provider.displayName = input.displayName;
     provider.baseUrl = input.baseUrl;
     provider.enabled = input.enabled;
@@ -397,6 +404,10 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     const provider = requireProvider(snapshot, providerId);
     provider.credential = { status: 'missing', source: null, updatedAt: null };
   }
+}
+
+function credentialOriginsMatch(left: string, right: string): boolean {
+  return new URL(left).origin === new URL(right).origin;
 }
 
 type CreateProviderMutationInputShape = Extract<

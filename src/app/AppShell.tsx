@@ -1925,7 +1925,7 @@ export function AppShell({
     setGitDiscardPending(true);
     setGitReviewError(null);
     void workspaceGitController.discardChange(
-      discardGitChangeInput(workspacePath, branchName, changeId),
+      discardGitChangeInput(workspacePath, branchName, target.id, changeId),
     ).then(() => {
       // Silent refresh keeps the pane stable and re-activates the working
       // tree against the fresh snapshot (the discarded entry is gone).
