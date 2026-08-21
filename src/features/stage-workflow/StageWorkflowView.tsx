@@ -228,15 +228,15 @@ export function StageWorkflowView({
       aria-label={t('settings.workflow.aria')}
       onKeyDown={cancelWithEscape}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[16px] font-semibold text-slate-900">{t('settings.workflow.title')}</h1>
+            <h1 className="text-[15px] font-bold text-slate-900">{t('settings.workflow.title')}</h1>
             <StatusChip tone="warning">{t('settings.workflow.capability.mock')}</StatusChip>
             <StatusChip>{t('settings.workflow.capability.sessionOnly')}</StatusChip>
             <StatusChip tone="muted">{t('settings.workflow.capability.executionUnavailable')}</StatusChip>
           </div>
-          <p className="mt-1 break-all text-[12px] text-slate-500">{t('settings.workflow.workspace', { path: workspacePath })}</p>
+          <p className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{t('settings.workflow.workspace', { path: workspacePath })}</p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {confirmRestore ? (

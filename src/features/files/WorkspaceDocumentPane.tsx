@@ -147,35 +147,35 @@ export function WorkspaceDocumentPane({
   }
 
   return (
-    <div className="mt-5 min-w-0 overflow-hidden rounded-[8px] border border-slate-200 bg-white">
+    <div className="mt-4 min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2 text-[11px]">
-          <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+          <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
             {document.language ?? document.kind}
           </span>
-          <span className={dirty ? 'font-medium text-amber-700' : 'text-emerald-700'}>
+          <span className={dirty ? 'font-semibold text-amber-600' : 'text-emerald-600 font-medium'}>
             {t(dirty ? 'files.document.dirty' : 'files.document.saved')}
           </span>
-          {saving ? <span className="inline-flex items-center gap-1 text-sky-700"><Loader2 size={12} className="animate-spin" />{t('files.document.saving')}</span> : null}
+          {saving ? <span className="inline-flex items-center gap-1 text-blue-600"><Loader2 size={12} className="animate-spin" />{t('files.document.saving')}</span> : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onRevert}
             disabled={!dirty || saving}
             aria-label={t('files.document.revertAria')}
           >
-            <RotateCcw size={13} />{t('files.document.revert')}
+            <RotateCcw size={12} />{t('files.document.revert')}
           </button>
           <button
             type="button"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-sky-600 px-2.5 text-[11px] font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 shadow-xs"
             onClick={onSave}
             disabled={!dirty || saving}
             aria-label={t('files.document.saveAria')}
           >
-            <Save size={13} />{t('files.document.save')}
+            <Save size={12} />{t('files.document.save')}
           </button>
         </div>
       </div>

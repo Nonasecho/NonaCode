@@ -305,6 +305,37 @@ export function WorkspaceGitView({
     }
   };
 
+  // Keyboard navigation for power users (j/k for hunk, v for viewed, e for editor)
+  useEffect(() => {
+    function handleKeyDown(e: globalThis.KeyboardEvent) {
+      // Don't intercept when user is typing in inputs or textareas
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        selectAdjacentChange('next');
+      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        selectAdjacentChange('prev');
+      } else if (e.key === 'v') {
+        e.preventDefault();
+        if (selectedChange && review && !viewedMutationPending) {
+          onToggleViewed();
+        }
+      } else if (e.key === 'e') {
+        e.preventDefault();
+        if (selectedChange) {
+          onShowInFiles(selectedChange.path);
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [hunkCount, hunkIndex, navigationHint, onShowInFiles, onToggleViewed, review, selectedChange, selectedChangeId, targetChanges, viewedMutationPending]);
+
   if (!workspace) {
     return (
       <GitUnavailable
@@ -1260,10 +1291,10 @@ function GitUnifiedDiff({
                 </tr>,
                 ...hunk.lines.map((line, lineIndex) => (
                   <tr key={`line:${hunkIndex}:${lineIndex}`} className={diffLineClass(line.kind)}>
-                    <td className="w-12 select-none border-r border-slate-100 px-2 text-right text-slate-400">{line.oldLine ?? ''}</td>
-                    <td className="w-12 select-none border-r border-slate-100 px-2 text-right text-slate-400">{line.newLine ?? ''}</td>
-                    <td className="w-6 select-none px-1 text-center text-slate-500">{diffLinePrefix(line.kind)}</td>
-                    <td className="whitespace-pre pr-6">{line.text || ' '}</td>
+                    <td className="w-12 select-none border-r border-slate-100 px-2 text-right font-mono text-[10.5px] text-slate-400">{line.oldLine ?? ''}</td>
+                    <td className="w-12 select-none border-r border-slate-100 px-2 text-right font-mono text-[10.5px] text-slate-400">{line.newLine ?? ''}</td>
+                    <td className="w-6 select-none px-1 text-center font-mono text-[11px] font-bold text-slate-400">{diffLinePrefix(line.kind)}</td>
+                    <td className="whitespace-pre pr-6 font-mono text-[11.5px]">{line.text || ' '}</td>
                   </tr>
                 )),
               ])}

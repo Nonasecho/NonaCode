@@ -252,52 +252,52 @@ export function WorkspaceFilesView({
           </div>
         </section>
 
-        <section className="min-h-0 min-w-0 overflow-auto rounded-[10px] border border-slate-200 bg-white p-5" data-testid="file-details-scroll-pane">
+        <section className="min-h-0 min-w-0 overflow-auto rounded-lg border border-slate-200 bg-white p-4 shadow-card" data-testid="file-details-scroll-pane">
           {selectedNode && snapshot ? (
             <div className="min-w-0">
               <div className="flex min-w-0 items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-orange-50 text-orange-600">
-                  {selectedNode.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 shadow-xs">
+                  {selectedNode.kind === 'directory' ? <Folder size={18} /> : <File size={18} />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h2 className="break-all text-[15px] font-semibold text-slate-900">{selectedNode.name}</h2>
-                  <p className="mt-1 break-all text-[11px] leading-4 text-slate-500">{selectedNode.path}</p>
+                  <h2 className="break-all text-[14px] font-bold text-slate-900">{selectedNode.name}</h2>
+                  <p className="mt-0.5 break-all font-mono text-[10.5px] leading-4 text-slate-400">{selectedNode.path}</p>
                 </div>
               </div>
 
-              <dl className="mt-5 grid grid-cols-[110px_minmax(0,1fr)] gap-x-4 gap-y-3 border-y border-slate-100 py-4 text-[12px]">
-                <dt className="text-slate-500">{t('files.meta.type')}</dt>
-                <dd className="font-medium text-slate-800">{t(selectedNode.kind === 'directory' ? 'files.meta.directory' : 'files.meta.file')}</dd>
-                <dt className="text-slate-500">{t('files.meta.nodeId')}</dt>
-                <dd className="break-all font-mono text-[11px] text-slate-700">{selectedNode.id}</dd>
-                <dt className="text-slate-500">{t('files.meta.parentPath')}</dt>
-                <dd className="break-all text-slate-700">{selectedNode.parentPath ?? t('files.meta.workspaceRoot')}</dd>
-                <dt className="text-slate-500">{t('files.meta.modifiedAt')}</dt>
-                <dd className="break-all text-slate-700">{formatI18nDateTime(selectedNode.modifiedAt, locale)}</dd>
-                <dt className="text-slate-500">{t('files.meta.size')}</dt>
-                <dd className="text-slate-700">{selectedNode.sizeBytes === null ? '—' : t('files.meta.sizeBytes', { size: selectedNode.sizeBytes })}</dd>
+              <dl className="mt-4 grid grid-cols-[100px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-slate-100 py-3 text-[11.5px]">
+                <dt className="text-slate-400 font-medium">{t('files.meta.type')}</dt>
+                <dd className="font-semibold text-slate-800">{t(selectedNode.kind === 'directory' ? 'files.meta.directory' : 'files.meta.file')}</dd>
+                <dt className="text-slate-400 font-medium">{t('files.meta.nodeId')}</dt>
+                <dd className="break-all font-mono text-[10.5px] text-slate-600">{selectedNode.id}</dd>
+                <dt className="text-slate-400 font-medium">{t('files.meta.parentPath')}</dt>
+                <dd className="break-all font-mono text-[10.5px] text-slate-600">{selectedNode.parentPath ?? t('files.meta.workspaceRoot')}</dd>
+                <dt className="text-slate-400 font-medium">{t('files.meta.modifiedAt')}</dt>
+                <dd className="break-all text-slate-600">{formatI18nDateTime(selectedNode.modifiedAt, locale)}</dd>
+                <dt className="text-slate-400 font-medium">{t('files.meta.size')}</dt>
+                <dd className="text-slate-600">{selectedNode.sizeBytes === null ? '—' : t('files.meta.sizeBytes', { size: selectedNode.sizeBytes })}</dd>
               </dl>
 
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
                 <button className="file-action-button" onClick={() => openForm('create-file')} disabled={busy || !createParent}>
-                  <Plus size={14} />{t('files.action.createFile')}
+                  <Plus size={13} />{t('files.action.createFile')}
                 </button>
                 <button className="file-action-button" onClick={() => openForm('create-directory')} disabled={busy || !createParent}>
-                  <FolderPlus size={14} />{t('files.action.createDirectory')}
+                  <FolderPlus size={13} />{t('files.action.createDirectory')}
                 </button>
                 <button
                   className="file-action-button"
                   onClick={() => openForm('rename')}
                   disabled={busy || selectedNode.path === snapshot.root.path}
                 >
-                  <Pencil size={14} />{t('files.action.rename')}
+                  <Pencil size={13} />{t('files.action.rename')}
                 </button>
                 <button
                   className="file-action-button file-action-danger"
                   onClick={() => void onDelete(selectedNode)}
                   disabled={busy || selectedNode.path === snapshot.root.path}
                 >
-                  {mutation === 'delete' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                  {mutation === 'delete' ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                   {t('files.action.delete')}
                 </button>
               </div>

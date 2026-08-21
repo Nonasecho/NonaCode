@@ -21,51 +21,51 @@ export function AppHeader({
 }) {
   const { t } = useI18n();
   return (
-    <header className="flex h-[84px] shrink-0 items-center justify-between border-b border-transparent px-7">
-      <div className="min-w-0 text-[13px] text-slate-500">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-slate-800">NonaCode</span>
-          <span>/</span>
-          <span className="truncate font-medium text-slate-700">{activeWorkspace?.name ?? t('components.header.workspaceLoading')}</span>
-        </div>
-        <div
-          className="mt-1 max-w-[420px] truncate text-[11px] text-slate-400"
-          title={activeWorkspace?.path}
-        >
-          {activeWorkspace?.path ?? t('components.header.pathLoading')}
-        </div>
+    <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
+      <div className="flex min-w-0 items-center gap-2 text-[12px] text-slate-500">
+        <span className="font-semibold text-slate-800">NonaCode</span>
+        <span className="text-slate-300">/</span>
+        <span className="truncate font-medium text-slate-700">{activeWorkspace?.name ?? t('components.header.workspaceLoading')}</span>
+        {activeWorkspace?.path ? (
+          <span
+            className="hidden max-w-[280px] truncate text-[11px] font-mono text-slate-400 lg:inline-block"
+            title={activeWorkspace.path}
+          >
+            ({activeWorkspace.path})
+          </span>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-2">
         <div
           className={[
-            'mr-2 hidden h-8 items-center gap-2 rounded-full border px-3 text-[12px] xl:flex',
+            'mr-1 hidden h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium sm:flex',
             hasError
               ? 'border-rose-200 bg-rose-50 text-rose-700'
               : 'border-emerald-200 bg-emerald-50 text-emerald-700',
           ].join(' ')}
         >
-          <span className={['h-2 w-2 rounded-full', hasError ? 'bg-rose-500' : 'bg-emerald-500'].join(' ')} />
+          <span className={['h-1.5 w-1.5 rounded-full', hasError ? 'bg-rose-500' : 'bg-emerald-500'].join(' ')} />
           {statusText}
         </div>
         <button
-          className={['icon-button', searchOpen ? 'bg-sky-50 text-sky-700' : ''].join(' ')}
+          className={['icon-button', searchOpen ? 'bg-blue-50 text-blue-600' : ''].join(' ')}
           aria-label={t('components.header.searchHistory')}
           aria-pressed={searchOpen}
           onClick={onSearch}
         >
-          <Search size={18} />
+          <Search size={16} />
         </button>
         <button className="icon-button" aria-label={t('components.header.theme')}>
-          <Moon size={18} />
+          <Moon size={16} />
         </button>
         <button
-          className={['icon-button', settingsOpen ? 'bg-sky-50 text-sky-700' : ''].join(' ')}
+          className={['icon-button', settingsOpen ? 'bg-blue-50 text-blue-600' : ''].join(' ')}
           aria-label={t('components.header.settings')}
           aria-pressed={settingsOpen}
           onClick={onSettings}
         >
-          <Settings size={18} />
+          <Settings size={16} />
         </button>
       </div>
     </header>

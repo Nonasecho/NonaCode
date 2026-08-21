@@ -111,8 +111,8 @@ function WorkspaceTab({
       aria-controls={`memory-${section}-panel`}
       aria-selected={active}
       tabIndex={active ? 0 : -1}
-      className={`inline-flex h-10 items-center gap-2 border-b-2 px-3 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-500 ${active
-        ? 'border-cyan-700 text-cyan-800'
+      className={`inline-flex h-9 items-center gap-1.5 border-b-2 px-3 text-[12px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${active
+        ? 'border-blue-600 text-blue-600 font-semibold'
         : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'}`}
       onClick={() => onSelect(section)}
       onKeyDown={(event) => onKeyDown(event, section)}

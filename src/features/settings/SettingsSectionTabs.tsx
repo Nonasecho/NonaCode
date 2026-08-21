@@ -55,8 +55,8 @@ export function SettingsSectionTabs({
   }
 
   return (
-    <div className="flex h-12 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-6">
-      <div className="flex h-9 min-w-max items-center gap-1 rounded-[8px] bg-slate-100 p-1" role="tablist" aria-label={t('settings.tabs.aria')}>
+    <div className="flex h-11 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-5">
+      <div className="flex h-8 min-w-max items-center gap-1 rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label={t('settings.tabs.aria')}>
         <button
           type="button"
           role="tab"
@@ -69,7 +69,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('providers')}
           onKeyDown={(event) => selectFromKeyboard(event, 'providers')}
         >
-          <ServerCog size={14} />
+          <ServerCog size={13} />
           {t('settings.tabs.providers')}
         </button>
         <button
@@ -84,7 +84,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('agents')}
           onKeyDown={(event) => selectFromKeyboard(event, 'agents')}
         >
-          <Bot size={14} />
+          <Bot size={13} />
           {t('settings.tabs.agents')}
         </button>
         <button
@@ -99,7 +99,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('stages')}
           onKeyDown={(event) => selectFromKeyboard(event, 'stages')}
         >
-          <Workflow size={14} />
+          <Workflow size={13} />
           {t('settings.tabs.workflow')}
         </button>
         <button
@@ -114,7 +114,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('execution')}
           onKeyDown={(event) => selectFromKeyboard(event, 'execution')}
         >
-          <ListChecks size={14} />
+          <ListChecks size={13} />
           {t('settings.tabs.execution')}
         </button>
         <button
@@ -129,7 +129,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('cron')}
           onKeyDown={(event) => selectFromKeyboard(event, 'cron')}
         >
-          <CalendarClock size={14} />
+          <CalendarClock size={13} />
           {t('settings.tabs.cron')}
         </button>
         <button
@@ -144,7 +144,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('app')}
           onKeyDown={(event) => selectFromKeyboard(event, 'app')}
         >
-          <Settings2 size={14} />
+          <Settings2 size={13} />
           {t('settings.tabs.app')}
         </button>
         <button
@@ -159,7 +159,7 @@ export function SettingsSectionTabs({
           onClick={() => onChange('tools')}
           onKeyDown={(event) => selectFromKeyboard(event, 'tools')}
         >
-          <Wrench size={14} />
+          <Wrench size={13} />
           {t('settings.tabs.tools')}
         </button>
       </div>
@@ -169,7 +169,7 @@ export function SettingsSectionTabs({
 
 function tabClass(active: boolean): string {
   return [
-    'inline-flex h-7 items-center gap-1.5 rounded-[6px] px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300',
-    active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+    'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-blue-400',
+    active ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-800',
   ].join(' ');
 }

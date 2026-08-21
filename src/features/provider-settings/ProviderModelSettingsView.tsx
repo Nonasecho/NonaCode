@@ -305,17 +305,17 @@ export function ProviderModelSettingsView({
 
   return (
     <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50/60" aria-label={t('settings.providers.aria')}>
-      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
-          <h1 className="text-[16px] font-semibold text-slate-900">{t('settings.providers.title')}</h1>
-          <p className="mt-1 text-[12px] text-slate-500">{t('settings.providers.description')}</p>
+          <h1 className="text-[15px] font-bold text-slate-900">{t('settings.providers.title')}</h1>
+          <p className="mt-0.5 text-[11.5px] text-slate-500">{t('settings.providers.description')}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" className="icon-button" aria-label={t('settings.providers.refresh')} onClick={onRefresh} disabled={busy}>
-            <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           </button>
-          <button type="button" className="inline-flex h-9 items-center gap-2 rounded-xl bg-slate-900 px-3 text-[12px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={() => setImportOpen(true)} disabled={busy || !snapshot}>
-            <Download size={15} />{t('settings.providers.import.open')}
+          <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-[11.5px] font-semibold text-white shadow-xs hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => setImportOpen(true)} disabled={busy || !snapshot}>
+            <Download size={14} />{t('settings.providers.import.open')}
           </button>
         </div>
       </div>

@@ -399,7 +399,7 @@ export function ChatComposer({
       ) : null}
 
       <section
-        className="pointer-events-auto relative h-[190px] w-full max-w-[820px] rounded-[16px] border border-slate-200 bg-white shadow-[0_18px_50px_rgba(15,23,42,0.14)]"
+        className="pointer-events-auto relative h-[184px] w-full max-w-[820px] rounded-xl border border-slate-200 bg-white shadow-card transition-shadow hover:shadow-md"
         aria-label={t('chat.composer.editorAria')}
       >
         {openMenu === 'model' && configuration ? (

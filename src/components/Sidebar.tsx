@@ -145,51 +145,50 @@ export function Sidebar({
 
   if (collapsed) {
     return (
-      <aside className="flex h-full w-[72px] shrink-0 flex-col items-center border-r border-slate-200 bg-[#f2f4f8] py-4">
+      <aside className="flex h-full w-[64px] shrink-0 flex-col items-center border-r border-slate-200 bg-white py-3.5">
         <div className="brand-mark">
-          <Code2 size={18} strokeWidth={2.4} />
+          <Code2 size={16} strokeWidth={2.5} />
         </div>
-        <button className="panel-toggle mt-4" onClick={onToggle} aria-label={t('components.sidebar.expand')}>
-          <PanelLeftOpen size={18} />
+        <button className="panel-toggle mt-3" onClick={onToggle} aria-label={t('components.sidebar.expand')}>
+          <PanelLeftOpen size={16} />
         </button>
-        <nav className="mt-6 flex flex-col gap-2">
-          <RailButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
-          <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
+        <nav className="mt-5 flex flex-col gap-1.5">
           <RailButton icon={MessageSquareText} label={t('components.sidebar.workbench')} active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
           <RailButton icon={Brain} label={t('components.sidebar.memory')} active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
           <RailButton icon={Folder} label={t('components.sidebar.files')} active={activeView === 'files'} onClick={() => onNavigate('files')} />
           <RailButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
-          <RailButton icon={BookOpen} label={t('components.sidebar.recentConversations')} />
+          <RailButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
+          <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
         </nav>
-        <div className="mt-auto h-2 w-2 rounded-full bg-emerald-500" />
+        <div className="mt-auto h-2 w-2 rounded-full bg-emerald-500 shadow-xs" />
       </aside>
     );
   }
 
   return (
-    <aside className="flex h-full w-[272px] shrink-0 flex-col border-r border-slate-200 bg-[#f2f4f8]">
-      <div className="flex h-[74px] shrink-0 items-center justify-between px-5">
-        <div className="flex items-center gap-3">
+    <aside className="flex h-full w-[256px] shrink-0 flex-col border-r border-slate-200 bg-white">
+      <div className="flex h-[60px] shrink-0 items-center justify-between px-4 border-b border-slate-100">
+        <div className="flex items-center gap-2.5">
           <div className="brand-mark">
-            <Code2 size={18} strokeWidth={2.4} />
+            <Code2 size={16} strokeWidth={2.5} />
           </div>
-          <span className="text-[15px] font-semibold text-slate-950">NonaCode</span>
+          <span className="text-[14px] font-bold text-slate-900 tracking-tight">NonaCode</span>
         </div>
         <button className="panel-toggle" onClick={onToggle} aria-label={t('components.sidebar.collapse')}>
-          <PanelLeftClose size={18} />
+          <PanelLeftClose size={16} />
         </button>
       </div>
 
-      <nav className="shrink-0 space-y-1 px-3 text-[14px] text-slate-700">
-        <SidebarButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
-        <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
+      <nav className="shrink-0 space-y-0.5 px-2.5 py-3 text-[13px]">
         <SidebarButton icon={MessageSquareText} label={t('components.sidebar.workbench')} active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
         <SidebarButton icon={Brain} label={t('components.sidebar.memory')} active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
         <SidebarButton icon={Folder} label={t('components.sidebar.files')} active={activeView === 'files'} onClick={() => onNavigate('files')} />
         <SidebarButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
+        <SidebarButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
+        <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
       </nav>
 
-      <div ref={splitContainerRef} className="mt-4 flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-3">
+      <div ref={splitContainerRef} className="mt-1 flex min-h-0 flex-1 flex-col border-t border-slate-100 pt-2.5">
         <div
           className="flex min-h-0 flex-col"
           style={{ flexBasis: `${splitPercent}%` }}

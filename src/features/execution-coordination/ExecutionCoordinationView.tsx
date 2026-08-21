@@ -118,16 +118,16 @@ export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps)
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/60"
       aria-label={t('components.coordination.aria')}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[16px] font-semibold text-slate-900">{t('components.coordination.title')}</h1>
+            <h1 className="text-[15px] font-bold text-slate-900">{t('components.coordination.title')}</h1>
             <StatusChip tone="warning">{t('components.coordination.mock')}</StatusChip>
             <StatusChip>{t('components.coordination.sessionOnly')}</StatusChip>
             <StatusChip tone="muted">{t('components.coordination.disabled')}</StatusChip>
           </div>
-          <p className="mt-1 break-all text-[12px] text-slate-500">{t('components.coordination.workspace', { path: props.workspacePath })}</p>
-          <p className="mt-1 text-[11px] text-slate-400">{t('components.coordination.description')}</p>
+          <p className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{t('components.coordination.workspace', { path: props.workspacePath })}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">{t('components.coordination.description')}</p>
         </div>
         <button
           type="button"

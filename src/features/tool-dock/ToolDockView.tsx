@@ -414,8 +414,8 @@ export function ToolDockView({
               <div
                 key={surface.id}
                 className={[
-                  'flex h-8 shrink-0 items-center rounded-[7px] border',
-                  active ? 'border-slate-300 bg-slate-100' : 'border-transparent bg-white',
+                  'flex h-7 shrink-0 items-center rounded-md border transition',
+                  active ? 'border-slate-300 bg-slate-100 text-blue-600 shadow-2xs font-semibold' : 'border-transparent bg-white text-slate-600 hover:bg-slate-50',
                   draggingSurfaceId === surface.id ? 'opacity-70' : '',
                 ].join(' ')}
               >
@@ -430,7 +430,7 @@ export function ToolDockView({
                   aria-controls={toolDockPanelId(surface.id)}
                   aria-selected={active}
                   tabIndex={active ? 0 : -1}
-                  className="flex h-full max-w-28 cursor-grab touch-none select-none items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 active:cursor-grabbing"
+                  className="flex h-full max-w-28 cursor-grab touch-none select-none items-center gap-1.5 px-2 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400 active:cursor-grabbing"
                   onPointerDown={(event) => handleTabPointerDown(event, surface.id)}
                   onPointerMove={handleTabPointerMove}
                   onPointerUp={handleTabPointerEnd}
@@ -438,22 +438,22 @@ export function ToolDockView({
                   onClick={() => handleTabClick(surface.id)}
                   onKeyDown={(event) => activateFromKeyboard(event, surface.id)}
                 >
-                  <ToolDockIcon icon={surface.icon} size={14} />
+                  <ToolDockIcon icon={surface.icon} size={13} />
                   <span className="truncate">{surfaceLabel(surface, t, locale)}</span>
                   {badges[surface.id] !== undefined ? (
-                    <span className="min-w-4 rounded-full bg-slate-200 px-1 text-center text-[9px] text-slate-600">
+                    <span className="min-w-4 rounded-full bg-slate-200 px-1 text-center text-[9px] text-slate-600 font-mono">
                       {compactBadge(badges[surface.id])}
                     </span>
                   ) : null}
                 </button>
                 <button
                   type="button"
-                  className="mr-1 flex h-6 w-5 items-center justify-center rounded-[5px] text-slate-400 hover:bg-white hover:text-slate-800"
+                  className="mr-0.5 flex h-5 w-4 items-center justify-center rounded text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
                   aria-label={t('dock.closeTab', { label: surfaceLabel(surface, t, locale) })}
                   title={t('dock.closeTab', { label: surfaceLabel(surface, t, locale) })}
                   onClick={() => closeSurface(surface.id)}
                 >
-                  <X size={12} />
+                  <X size={11} />
                 </button>
               </div>
             );

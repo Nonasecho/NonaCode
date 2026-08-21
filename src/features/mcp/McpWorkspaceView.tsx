@@ -38,8 +38,8 @@ export function McpWorkspaceView({
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label={t('mcp.workspace.aria')} data-testid="m02-mcp-workspace">
-      <div className="shrink-0 px-5 pb-3" role="tablist" aria-label={t('mcp.workspace.sections')}>
-        <div className="inline-flex max-w-full rounded-[7px] border border-slate-200 bg-white p-1 shadow-sm">
+      <div className="shrink-0 px-5 pb-2.5 pt-3" role="tablist" aria-label={t('mcp.workspace.sections')}>
+        <div className="inline-flex max-w-full rounded-lg border border-slate-200 bg-white p-0.5 shadow-xs">
           <WorkspaceTab
             section="hub"
             active={activeSection === 'hub'}

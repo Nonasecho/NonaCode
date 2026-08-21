@@ -270,16 +270,16 @@ export function ChatTranscriptPanel({
                 return (
                   <article
                     key={message.id}
-                    className={`flex min-w-0 gap-3 px-3 py-4 ${user ? 'bg-sky-50/45' : 'bg-white'}`}
+                    className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-white'}`}
                     data-message-id={message.id}
                   >
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] ${user ? 'bg-sky-100 text-sky-700' : 'bg-slate-900 text-white'}`}>
-                      <Icon size={15} />
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${user ? 'bg-blue-100 text-blue-700' : 'bg-slate-900 text-white'}`}>
+                      <Icon size={14} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-semibold text-slate-600">{user ? t('chat.role.user') : t('chat.transcript.product')}</span>
-                        <time className="shrink-0 text-[10px] text-slate-400">{formatChatMessageTime(message.createdAt, locale)}</time>
+                        <span className="text-[11px] font-semibold text-slate-700">{user ? t('chat.role.user') : t('chat.transcript.product')}</span>
+                        <time className="shrink-0 text-[10px] text-slate-400 font-mono">{formatChatMessageTime(message.createdAt, locale)}</time>
                       </div>
                       <ChatAssistantResponsePanel
                         message={message}

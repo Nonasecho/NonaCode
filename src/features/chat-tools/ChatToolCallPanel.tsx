@@ -23,18 +23,18 @@ export function ChatToolCallPanel({
 
   return (
     <section
-      className="mb-3 min-w-0 overflow-hidden rounded-[7px] border border-slate-200 bg-slate-50/80"
+      className={`mb-3 min-w-0 overflow-hidden rounded-lg border shadow-xs transition ${presentation.awaitingApproval ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/60'}`}
       aria-label={t('chat.tool.callAria', { label: call.tool.label })}
     >
-      <header className="flex min-w-0 items-center gap-2 border-b border-slate-200 px-3 py-2">
-        {presentation.awaitingApproval ? <ShieldAlert size={13} className="shrink-0 text-amber-600" /> : <Wrench size={13} className="shrink-0 text-slate-500" />}
+      <header className="flex min-w-0 items-center gap-2 border-b border-slate-200/80 bg-white/70 px-3 py-2">
+        {presentation.awaitingApproval ? <ShieldAlert size={14} className="shrink-0 text-amber-600" /> : <Wrench size={14} className="shrink-0 text-slate-500" />}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[11px] font-semibold text-slate-700">{call.tool.label}</p>
+          <p className="truncate text-[11.5px] font-semibold text-slate-800">{call.tool.label}</p>
           <p className="truncate text-[10px] text-slate-400">{call.tool.description}</p>
         </div>
         <span
           className={[
-            'shrink-0 rounded-full px-2 py-0.5 text-[9px] font-medium',
+            'shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wide uppercase',
             badgeClass,
           ].join(' ')}
           role="status"
@@ -44,13 +44,13 @@ export function ChatToolCallPanel({
       </header>
 
       <div className="min-w-0 space-y-2 px-3 py-2.5">
-        <p className="text-[10px] leading-4 text-slate-500 break-words">{call.approvalReason}</p>
+        <p className="text-[10.5px] leading-4 text-slate-600 break-words">{call.approvalReason}</p>
         {call.inputFields.length > 0 ? (
-          <dl className="grid min-w-0 gap-1.5">
+          <dl className="grid min-w-0 gap-1.5 rounded-md border border-slate-200/60 bg-white/60 p-2 text-[10px]">
             {call.inputFields.map((field) => (
-              <div key={field.name} className="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-2 text-[10px]">
-                <dt className="truncate text-slate-400">{field.label}</dt>
-                <dd className="min-w-0 whitespace-pre-wrap break-all font-mono text-slate-600">
+              <div key={field.name} className="grid min-w-0 grid-cols-[80px_minmax(0,1fr)] gap-2 text-[10px]">
+                <dt className="truncate font-medium text-slate-400">{field.label}</dt>
+                <dd className="min-w-0 whitespace-pre-wrap break-all font-mono text-[10px] text-slate-700">
                   {field.sensitive ? '••••••••' : field.value}
                 </dd>
               </div>
@@ -60,17 +60,17 @@ export function ChatToolCallPanel({
 
         {call.result ? (
           <div className={[
-            'min-w-0 rounded-[6px] border px-2.5 py-2 text-[10px]',
+            'min-w-0 rounded-md border px-2.5 py-2 text-[10.5px]',
             resultClass,
           ].join(' ')}>
-            <p className="font-medium break-words">{call.result.summary}</p>
+            <p className="font-semibold break-words">{call.result.summary}</p>
             {call.result.output ? (
-              <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded bg-white/70 p-2 font-mono text-[9px] leading-4 text-slate-600">
+              <pre className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-900 p-2.5 font-mono text-[9.5px] leading-4 text-slate-200">
                 {call.result.output}
               </pre>
             ) : null}
-            {call.result.error ? <p className="mt-1.5 break-words" role="alert">{call.result.error}</p> : null}
-            <p className="mt-1 text-[9px] opacity-70">{call.result.durationMs} ms</p>
+            {call.result.error ? <p className="mt-1.5 break-words font-medium text-rose-600" role="alert">{call.result.error}</p> : null}
+            <p className="mt-1 font-mono text-[9px] text-slate-400">{call.result.durationMs} ms</p>
           </div>
         ) : null}
       </div>
@@ -78,22 +78,22 @@ export function ChatToolCallPanel({
       {presentation.awaitingApproval && onDecision ? (
         <footer className="flex items-center justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2">
           <button
-            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-slate-200 px-2.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2.5 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={() => onDecision(call, 'reject')}
             disabled={actionPending}
             aria-label={`${t('chat.tool.rejectAria')} ${call.tool.label}`}
           >
-            <CircleX size={11} />
+            <CircleX size={12} className="text-rose-500" />
             {t('chat.tool.reject')}
           </button>
           <button
-            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-emerald-500 px-2.5 text-[10px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-emerald-200"
+            className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-600 px-3 text-[10.5px] font-semibold text-white shadow-xs hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
             onClick={() => onDecision(call, 'approve')}
             disabled={actionPending}
             aria-label={`${t('chat.tool.approveAria')} ${call.tool.label}`}
             aria-busy={actionPending}
           >
-            {actionPending ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+            {actionPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
             {actionPending ? t('chat.tool.processing') : t('chat.tool.approve')}
           </button>
         </footer>

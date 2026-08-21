@@ -84,33 +84,33 @@ export function ConversationCatalogPanel({
   };
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col border-t border-slate-200 pt-3" aria-label={t('chat.conversations.aria')}>
-      <div className="flex h-7 shrink-0 items-center justify-between px-4 text-[12px] font-medium text-slate-500">
-        <div className="flex min-w-0 items-center gap-2">
-          <ChevronDown size={14} />
+    <section className="flex min-h-0 flex-1 flex-col border-t border-slate-100 pt-2.5" aria-label={t('chat.conversations.aria')}>
+      <div className="flex h-6 shrink-0 items-center justify-between px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <ChevronDown size={13} />
           <span className="truncate">{t('chat.conversations.title')}</span>
-          <span className="min-w-6 rounded-full bg-white px-2 py-0.5 text-center text-[11px] text-slate-500">
+          <span className="min-w-5 rounded-full bg-slate-100 px-1.5 py-0.5 text-center font-mono text-[10px] font-medium text-slate-500">
             {total}
           </span>
         </div>
         <div className="flex items-center gap-1">
           <button
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
+            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={onRefresh}
             disabled={loading || loadingMore || mutation !== null}
             title={t('chat.conversations.refresh')}
             aria-label={t('chat.conversations.refresh')}
           >
-            {loading ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
+            {loading ? <Loader2 className="animate-spin" size={12} /> : <RefreshCw size={12} />}
           </button>
           <button
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
+            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
             onClick={onCreate}
             disabled={loading || mutation !== null}
             title={t('chat.conversations.create')}
             aria-label={t('chat.conversations.create')}
           >
-            <Plus size={15} />
+            <Plus size={13} />
           </button>
         </div>
       </div>
