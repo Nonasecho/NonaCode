@@ -19,7 +19,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'built-in',
       displayName: 'Anthropic',
       baseUrl: 'https://api.anthropic.com',
-      enabled: true,
+      protocol: 'anthropic-messages',
       credential: {
         status: 'configured',
         source: 'fixture',
@@ -51,7 +51,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'built-in',
       displayName: 'OpenAI',
       baseUrl: 'https://api.openai.com/v1',
-      enabled: true,
+      protocol: 'openai-completions',
       credential: {
         status: 'needs-attention',
         source: 'fixture',
@@ -74,7 +74,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'built-in',
       displayName: 'Google',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      protocol: 'openai-completions',
       credential: {
         status: 'missing',
         source: null,
@@ -97,7 +97,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'custom',
       displayName: 'Local Gateway',
       baseUrl: 'http://127.0.0.1:11434/v1',
-      enabled: false,
+      protocol: 'openai-completions',
       credential: {
         status: 'missing',
         source: null,
@@ -120,6 +120,20 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
 
 export function createProviderModelSettingsFixture(): ProviderModelSettingsSnapshot {
   return cloneProviderModelSettingsSnapshot(initialProviderModelSettingsFixture);
+}
+
+/** Legitimate empty configuration: no Provider has been added yet. */
+export function createEmptyProviderModelSettingsFixture(): ProviderModelSettingsSnapshot {
+  return {
+    revision: 1,
+    capabilities: {
+      mutations: 'simulated',
+      credentials: 'status-only',
+      import: 'simulated',
+    },
+    defaultModelId: '',
+    providers: [],
+  };
 }
 
 export function createProviderModelDiscoveryFixture(provider: ProviderDefinition): ProviderModelDiscoveryResult {

@@ -200,7 +200,9 @@ describe('StageWorkflowView', () => {
   it('renders Model fallback and keeps long dynamic values locally bounded', () => {
     const providers = createProviderModelSettingsFixture();
     providers.revision = 2;
-    providers.providers.find((provider) => provider.id === 'google')!.enabled = false;
+    providers.providers
+      .find((provider) => provider.id === 'google')!
+      .models.find((model) => model.id === 'gemini-pro')!.enabled = false;
     const state = createStageWorkflowFixture();
     state.stages[1].id = `r${'x'.repeat(MAX_STAGE_ID_LENGTH - 1)}`;
     state.stages[1].label = 'R'.repeat(MAX_STAGE_LABEL_LENGTH);

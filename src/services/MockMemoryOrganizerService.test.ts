@@ -26,13 +26,12 @@ describe('MockMemoryOrganizerService', () => {
     expect((await service.listModels()).some((model) => model.label === 'Changed')).toBe(false);
 
     const anthropic = providers.read().providers.find((provider) => provider.id === 'anthropic')!;
+    const claudeSonnet = anthropic.models.find((model) => model.id === 'claude-sonnet')!;
     providers.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.read().revision,
       providerId: anthropic.id,
-      displayName: anthropic.displayName,
-      baseUrl: anthropic.baseUrl,
-      enabled: false,
+      model: { ...claudeSonnet, enabled: false },
     });
     expect((await service.listModels()).some((model) => model.providerId === anthropic.id)).toBe(false);
   });

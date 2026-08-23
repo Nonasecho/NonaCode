@@ -8,9 +8,14 @@ import {
   providerModelImportPreviewValidationError,
   providerModelMutationValidationError,
   providerModelSettingsSnapshotValidationError,
+  projectProviderModelComposerCatalog,
+  MAX_PROVIDER_ID_LENGTH,
 } from './providerModelSettings';
-import { formatModelCapacity, parseModelCapacity } from './providerModelSettingsForm';
-import { createProviderModelSettingsFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
+import { deriveProviderId, formatModelCapacity, parseModelCapacity } from './providerModelSettingsForm';
+import {
+  createEmptyProviderModelSettingsFixture,
+  createProviderModelSettingsFixture,
+} from '../mocks/fixtures/providerModelSettingsFixtures';
 
 describe('providerModelSettings domain', () => {
   it('validates and deeply clones the canonical fixture', () => {
@@ -37,8 +42,26 @@ describe('providerModelSettings domain', () => {
     expect(providerModelSettingsSnapshotValidationError(wrongOwner)).toContain('owner');
 
     const disabledDefault = createProviderModelSettingsFixture();
-    disabledDefault.providers[0].enabled = false;
+    disabledDefault.providers[0].models[0].enabled = false;
     expect(providerModelSettingsSnapshotValidationError(disabledDefault)).toContain('default Model');
+  });
+
+  it('accepts an empty configuration and projects an empty composer catalog', () => {
+    const empty = createEmptyProviderModelSettingsFixture();
+
+    expect(providerModelSettingsSnapshotValidationError(empty)).toBeNull();
+    expect(projectProviderModelComposerCatalog(empty)).toEqual({ models: [], defaultModelId: '' });
+
+    // A non-empty default must still resolve to an enabled Model.
+    expect(providerModelSettingsSnapshotValidationError({ ...empty, defaultModelId: 'ghost-model' }))
+      .toContain('default Model');
+  });
+
+  it('falls back to the first available Model when the default no longer resolves', () => {
+    const stale = createProviderModelSettingsFixture();
+    stale.defaultModelId = 'claude-opus'; // disabled model
+
+    expect(projectProviderModelComposerCatalog(stale).defaultModelId).toBe('claude-sonnet');
   });
 
   it('validates mutations without echoing credential values and excludes credential retries', () => {
@@ -116,5 +139,24 @@ describe('providerModelSettings domain', () => {
     expect(parseModelCapacity('12GB')).toBeNaN();
     expect(formatModelCapacity(1_000_000)).toBe('1M');
     expect(formatModelCapacity(128_000)).toBe('128K');
+  });
+
+  it('derives a legal, unique Provider id from a display name', () => {
+    expect(deriveProviderId('Acme Gateway')).toBe('acme-gateway');
+    expect(deriveProviderId('  OpenAI  ')).toBe('openai');
+    expect(deriveProviderId('GPT-4 / Azure')).toBe('gpt-4-azure');
+    // A name with nothing usable in it still has to yield a legal id.
+    expect(deriveProviderId('智谱 AI')).toBe('ai');
+    expect(deriveProviderId('!!!')).toBe('provider');
+    // Ids address stored credentials, so a collision must not rebind them.
+    expect(deriveProviderId('Acme Gateway', ['acme-gateway'])).toBe('acme-gateway-2');
+    expect(deriveProviderId('Acme Gateway', ['acme-gateway', 'acme-gateway-2'])).toBe('acme-gateway-3');
+    for (const name of ['Acme Gateway', '智谱 AI', '!!!', 'a'.repeat(200)]) {
+      const id = deriveProviderId(name);
+      expect(id).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
+      expect(id.length).toBeLessThanOrEqual(MAX_PROVIDER_ID_LENGTH);
+    }
+    expect(deriveProviderId('a'.repeat(200), ['a'.repeat(MAX_PROVIDER_ID_LENGTH)]).length)
+      .toBeLessThanOrEqual(MAX_PROVIDER_ID_LENGTH);
   });
 });

@@ -26,6 +26,7 @@ fn create_organize_apply_search_clear_shares_one_migrated_database() -> Result<(
     let root = TempDir::new()?;
     let data_dir = root.path().join("data");
     let db = AppDatabase::open_at(data_dir)?;
+    crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
     let memory_store = MemoryStore::new(db.data_dir());
     memory_store.initialize(&db)?;
     let organizer_store = MemoryOrganizerStore::new();
@@ -195,6 +196,7 @@ fn create_organize_apply_search_clear_shares_one_migrated_database() -> Result<(
 fn read_quota_reports_the_shared_catalog_revision() -> Result<()> {
     let root = TempDir::new()?;
     let db = AppDatabase::open_at(root.path().join("data"))?;
+    crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
     let memory_store = MemoryStore::new(db.data_dir());
     memory_store.initialize(&db)?;
     let organizer_store = MemoryOrganizerStore::new();

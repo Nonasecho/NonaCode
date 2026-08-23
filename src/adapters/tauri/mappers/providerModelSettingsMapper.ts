@@ -9,6 +9,7 @@ import type {
   ProviderModelSettingsSnapshot,
 } from '../../../domain/providerModelSettings';
 import {
+  PROVIDER_PROTOCOLS,
   providerModelImportPreviewValidationError,
   providerModelSettingsSnapshotValidationError,
 } from '../../../domain/providerModelSettings';
@@ -111,7 +112,7 @@ function mapProvider(value: unknown, index: number): ProviderDefinition {
     kind: expectEnum(dto, 'kind', PROVIDER_KINDS, context),
     displayName: expectString(dto, 'displayName', context),
     baseUrl: expectString(dto, 'baseUrl', context),
-    enabled: expectBoolean(dto, 'enabled', context),
+    protocol: expectEnum(dto, 'protocol', PROVIDER_PROTOCOLS, context),
     credential: mapCredential(expectRecordField(dto, 'credential', context), index),
     models: expectArray(dto, 'models', context).map((model, modelIndex) =>
       mapModel(model, index, modelIndex)),

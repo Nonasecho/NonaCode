@@ -65,7 +65,11 @@ describe('stageWorkflow domain', () => {
     const state = createStageWorkflowFixture();
     const providers = createProviderModelSettingsFixture();
     providers.revision = 2;
-    providers.providers.find((provider) => provider.id === 'openai')!.enabled = false;
+    const gptModel = providers.providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
+    if (!gptModel) throw new Error('GPT-5 Codex fixture missing');
+    gptModel.enabled = false;
     const fallback = projectSnapshot('/mock/workspace', state, providers);
     expect(fallback.stages.find((stage) => stage.id === 'coding')).toMatchObject({
       preferredModelId: 'gpt-5-codex',
@@ -74,7 +78,7 @@ describe('stageWorkflow domain', () => {
     });
 
     providers.revision = 3;
-    providers.providers.find((provider) => provider.id === 'openai')!.enabled = true;
+    gptModel.enabled = true;
     const restored = projectSnapshot('/mock/workspace', state, providers);
     expect(restored.stages.find((stage) => stage.id === 'coding')).toMatchObject({
       preferredModelId: 'gpt-5-codex',

@@ -11,7 +11,6 @@ export interface ProviderModelDefinitionIpcDto {
   description: string;
   contextWindow: number | null;
   maxTokens: number | null;
-  enabled: boolean;
 }
 
 export interface ProviderDefinitionIpcDto {
@@ -19,6 +18,7 @@ export interface ProviderDefinitionIpcDto {
   kind: string;
   displayName: string;
   baseUrl: string;
+  protocol: string;
   enabled: boolean;
   credential: ProviderCredentialStateIpcDto;
   models: ProviderModelDefinitionIpcDto[];

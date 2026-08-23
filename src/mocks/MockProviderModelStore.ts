@@ -9,9 +9,11 @@ import type {
   ProviderModelImportPreview,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
+  ProviderProtocol,
 } from '../domain/providerModelSettings';
 import {
   MAX_PROVIDER_IMPORT_LENGTH,
+  PROVIDER_PROTOCOLS,
   cloneProviderModelImportPreview,
   cloneProviderModelSettingsSnapshot,
   providerModelImportPreviewValidationError,
@@ -42,7 +44,7 @@ interface ImportedProvider {
   kind: ProviderKind;
   displayName: string;
   baseUrl: string;
-  enabled: boolean;
+  protocol: ProviderProtocol;
   credentialPresent: boolean;
   models: ImportedModel[];
 }
@@ -197,7 +199,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
           providerChanged = true;
         }
         providerChanged = assignIfChanged(provider, 'baseUrl', importedProvider.baseUrl) || providerChanged;
-        providerChanged = assignIfChanged(provider, 'enabled', importedProvider.enabled) || providerChanged;
+        providerChanged = assignIfChanged(provider, 'protocol', importedProvider.protocol) || providerChanged;
       }
 
       if (importedProvider.credentialPresent && provider.credential.status !== 'configured') {
@@ -244,7 +246,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
 
     if (document.defaultModelId !== null) {
       const importedDefault = findModel(staged, document.defaultModelId);
-      if (!importedDefault?.provider.enabled || !importedDefault.model.enabled) {
+      if (!importedDefault?.model.enabled) {
         throw new AppError('VALIDATION_ERROR', 'Imported default Model must be enabled');
       }
       staged.defaultModelId = document.defaultModelId;
@@ -321,7 +323,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       kind: 'custom',
       displayName: input.displayName,
       baseUrl: input.baseUrl,
-      enabled: input.enabled,
+      protocol: input.protocol,
       credential: { status: 'missing', source: null, updatedAt: null },
       models: [],
     });
@@ -337,7 +339,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     }
     provider.displayName = input.displayName;
     provider.baseUrl = input.baseUrl;
-    provider.enabled = input.enabled;
+    provider.protocol = input.protocol;
   }
 
   private removeProvider(snapshot: ProviderModelSettingsSnapshot, providerId: string): void {
@@ -381,7 +383,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
   private setDefaultModel(snapshot: ProviderModelSettingsSnapshot, modelId: string): void {
     const provider = findModelOwner(snapshot, modelId);
     const model = provider?.models.find((candidate) => candidate.id === modelId);
-    if (!provider || !model || !provider.enabled || !model.enabled) {
+    if (!provider || !model || !model.enabled) {
       throw new AppError('VALIDATION_ERROR', 'Default Model must be enabled');
     }
     snapshot.defaultModelId = modelId;
@@ -417,14 +419,12 @@ type CreateProviderMutationInputShape = Extract<
 
 function normalizeDefaultModel(snapshot: ProviderModelSettingsSnapshot): void {
   const current = findModel(snapshot, snapshot.defaultModelId);
-  if (current?.provider.enabled && current.model.enabled) return;
-  const fallback = snapshot.providers.flatMap((provider) => (
-    provider.enabled
-      ? provider.models.filter((model) => model.enabled).map((model) => model.id)
-      : []
-  )).at(0);
-  if (!fallback) throw new AppError('VALIDATION_ERROR', 'Provider settings require at least one enabled Model');
-  snapshot.defaultModelId = fallback;
+  if (current?.model.enabled) return;
+  const fallback = snapshot.providers.flatMap((provider) => provider.models
+    .filter((model) => model.enabled)
+    .map((model) => model.id)).at(0);
+  // '' records "no default Model"; the catalog may legitimately be empty.
+  snapshot.defaultModelId = fallback ?? '';
 }
 
 function findModel(
@@ -476,9 +476,16 @@ function parseImportDocument(sourceText: string): ImportedDocument {
     }
     const displayName = requireCanonicalString(providerValue.displayName, 'Imported Provider display name');
     const baseUrl = requireCanonicalString(providerValue.baseUrl, 'Imported Provider Base URL');
-    if (typeof providerValue.enabled !== 'boolean' || !Array.isArray(providerValue.models)) {
+    if (!Array.isArray(providerValue.models)) {
       throw new AppError('VALIDATION_ERROR', `Imported Provider fields are invalid: ${id}`);
     }
+    if (
+      Object.prototype.hasOwnProperty.call(providerValue, 'protocol')
+      && !PROVIDER_PROTOCOLS.includes(providerValue.protocol as ProviderProtocol)
+    ) {
+      throw new AppError('VALIDATION_ERROR', `Imported Provider protocol is invalid: ${id}`);
+    }
+    const protocol = (providerValue.protocol as ProviderProtocol | undefined) ?? 'openai-completions';
     const credentialPresent = Object.prototype.hasOwnProperty.call(providerValue, 'credential')
       && typeof providerValue.credential === 'string'
       && providerValue.credential.trim().length > 0
@@ -517,7 +524,7 @@ function parseImportDocument(sourceText: string): ImportedDocument {
       kind: providerValue.kind,
       displayName,
       baseUrl,
-      enabled: providerValue.enabled,
+      protocol,
       credentialPresent,
       models,
     };
@@ -534,7 +541,7 @@ function createImportedProvider(input: ImportedProvider): ProviderDefinition {
     kind: 'custom',
     displayName: input.displayName,
     baseUrl: input.baseUrl,
-    enabled: input.enabled,
+    protocol: input.protocol,
     credential: { status: 'missing', source: null, updatedAt: null },
     models: [],
   };

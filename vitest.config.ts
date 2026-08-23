@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    exclude: ['**/node_modules/**', '**/.claude/**', '**/dist/**', '**/src-tauri/**'],
     clearMocks: true,
     mockReset: true,
     restoreMocks: true,

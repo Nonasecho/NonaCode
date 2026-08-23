@@ -343,9 +343,12 @@ fn project_snapshot(
     validate_state(state)?;
     let available_models = project_available_models(provider_snapshot)?;
     let default_model_id = provider_snapshot.default_model_id.clone();
-    if !available_models
-        .iter()
-        .any(|model| model.id == default_model_id)
+    // An empty catalog (no Provider configured yet) is legal; the default is
+    // only checked when Provider settings actually name one.
+    if !default_model_id.is_empty()
+        && !available_models
+            .iter()
+            .any(|model| model.id == default_model_id)
     {
         return validation("modelCatalog");
     }
@@ -430,7 +433,6 @@ fn project_available_models(
     let models = provider_snapshot
         .providers
         .iter()
-        .filter(|provider| provider.enabled)
         .flat_map(|provider| {
             provider
                 .models
@@ -444,9 +446,6 @@ fn project_available_models(
                 })
         })
         .collect::<Vec<_>>();
-    if models.is_empty() {
-        return validation("modelCatalog");
-    }
     let mut seen = HashSet::new();
     for model in &models {
         validate_identifier(&model.id, MAX_STAGE_MODEL_ID_LENGTH, "modelCatalog")?;
@@ -522,11 +521,15 @@ fn validate_stage_definition(stage: &StageDefinitionDto) -> Result<()> {
         MAX_STAGE_DESCRIPTION_LENGTH,
         "description",
     )?;
-    validate_identifier(
-        &stage.preferred_model_id,
-        MAX_STAGE_MODEL_ID_LENGTH,
-        "preferredModelId",
-    )?;
+    // An unbound preferred Model ("") is legal: Stages seeded before any
+    // Provider exists have nothing to point at yet.
+    if !stage.preferred_model_id.is_empty() {
+        validate_identifier(
+            &stage.preferred_model_id,
+            MAX_STAGE_MODEL_ID_LENGTH,
+            "preferredModelId",
+        )?;
+    }
     validate_skill_ids(&stage.skill_ids)
 }
 
@@ -601,11 +604,15 @@ fn validate_references(
     let model_ids: HashSet<&str> = provider_snapshot
         .providers
         .iter()
-        .filter(|provider| provider.enabled)
         .flat_map(|provider| provider.models.iter().filter(|model| model.enabled))
         .map(|model| model.id.as_str())
         .collect();
-    if model_ids.is_empty() {
+    if model_ids.is_empty()
+        && state
+            .stages
+            .iter()
+            .any(|stage| !stage.preferred_model_id.is_empty())
+    {
         return validation("modelCatalog");
     }
     let skill_ids: HashSet<&str> = skill_snapshot
@@ -614,7 +621,9 @@ fn validate_references(
         .map(|skill| skill.id.as_str())
         .collect();
     for stage in &state.stages {
-        if !model_ids.contains(stage.preferred_model_id.as_str()) {
+        if !stage.preferred_model_id.is_empty()
+            && !model_ids.contains(stage.preferred_model_id.as_str())
+        {
             return validation("preferredModelId");
         }
         for skill_id in &stage.skill_ids {
@@ -809,6 +818,7 @@ mod tests {
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let skill_store = SkillLibraryStore::new(db.data_dir());
             skill_store.initialize()?;
             let workspace_path = root.path().join("workspace");
@@ -1204,6 +1214,7 @@ mod tests {
         let workspace_path = workspace_dir.to_string_lossy().to_string();
         {
             let db = AppDatabase::open_at(data_dir.clone())?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let skill_store = SkillLibraryStore::new(db.data_dir());
             skill_store.initialize()?;
             mutate_workflow(

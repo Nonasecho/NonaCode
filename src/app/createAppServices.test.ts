@@ -1410,6 +1410,7 @@ describe('createAppServices', () => {
         id: 'team-provider',
         displayName: 'Team Provider',
         baseUrl: 'https://team.example.test/v1',
+        protocol: 'openai-completions',
         enabled: true,
       },
     });
@@ -1482,13 +1483,14 @@ describe('createAppServices', () => {
     });
 
     let providers = await services.providerModelSettings.loadSettings();
+    const gptModel = providers.providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: false,
+      model: { ...gptModel!, enabled: false },
     });
     agents = await services.agentCatalog.loadCatalog();
     expect(agents).toMatchObject({ revision: 1, modelCatalogRevision: providers.revision });
@@ -1509,12 +1511,10 @@ describe('createAppServices', () => {
     });
 
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: true,
+      model: { ...gptModel!, enabled: true },
     });
     agents = await services.agentCatalog.loadCatalog();
     expect(agents.templates.find((template) => template.id === 'implementation-specialist')).toMatchObject({
@@ -1545,13 +1545,14 @@ describe('createAppServices', () => {
     });
 
     let providers = await services.providerModelSettings.loadSettings();
+    const geminiModel = providers.providers
+      .find((provider) => provider.id === 'google')
+      ?.models.find((model) => model.id === 'gemini-pro');
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     workflow = await services.stageWorkflow.loadWorkflow({ workspacePath });
     expect(workflow).toMatchObject({ revision: 1, modelCatalogRevision: providers.revision });
@@ -1562,12 +1563,10 @@ describe('createAppServices', () => {
     });
 
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      model: { ...geminiModel!, enabled: true },
     });
     workflow = await services.stageWorkflow.loadWorkflow({ workspacePath });
     expect(workflow).toMatchObject({ revision: 1, modelCatalogRevision: providers.revision });

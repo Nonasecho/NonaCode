@@ -64,6 +64,7 @@ impl Fixture {
     fn new() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let db = AppDatabase::open_at(root.path().join("data"))?;
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
         let workspace_dir = root.path().join("workspace");
         std::fs::create_dir_all(&workspace_dir)?;
         let workspace_path = workspace_dir.canonicalize()?.to_string_lossy().into_owned();
@@ -581,6 +582,7 @@ fn automation_state_recovers_after_reopen_without_re_execution() -> Result<()> {
     let message_id;
     {
         let db = AppDatabase::open_at(data_dir.clone())?;
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
         let task_store = CronTaskStore::with_now(fixed_now);
         let run_store = CronRunStore::with_now(fixed_now);
         let conversation_store = ConversationCatalogStore::new(db.chat_history_path());

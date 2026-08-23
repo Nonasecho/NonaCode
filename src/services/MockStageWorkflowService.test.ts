@@ -151,7 +151,7 @@ describe('MockStageWorkflowService', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      protocol: 'openai-completions',
     });
     mutationRuntime.resolveDelay();
     await expect(pendingMutation).rejects.toThrow('Provider Model catalog changed');
@@ -208,13 +208,14 @@ describe('MockStageWorkflowService', () => {
     expect((await first.loadWorkflow({ workspacePath: '/workspace' })).stages).toHaveLength(3);
     expect((await second.loadWorkflow({ workspacePath: '/workspace' })).stages).toHaveLength(4);
 
+    const geminiModel = providerStore.read().providers
+      .find((provider) => provider.id === 'google')
+      ?.models.find((model) => model.id === 'gemini-pro');
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     for (const service of [first, second]) {
       expect((await service.loadWorkflow({ workspacePath: '/workspace' })).stages.find(

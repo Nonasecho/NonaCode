@@ -712,7 +712,7 @@ describe('Tauri service transport boundaries', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic Updated',
       baseUrl: 'https://api.anthropic.com',
-      enabled: true,
+      protocol: 'openai-completions' as const,
     };
     const sourceText = '{"version":1,"providers":[]}';
     invokeMock
@@ -782,7 +782,7 @@ describe('Tauri service transport boundaries', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic',
       baseUrl: 'https://api.anthropic.com',
-      enabled: true,
+      protocol: 'openai-completions',
       sourceText: 'must-not-cross-ipc',
       secret: 'must-not-cross-ipc',
     } as never);
@@ -793,7 +793,7 @@ describe('Tauri service transport boundaries', () => {
         id: 'custom-provider',
         displayName: 'Custom Provider',
         baseUrl: 'https://custom.example.test',
-        enabled: true,
+        protocol: 'openai-completions',
         secret: 'nested-must-not-cross-ipc',
       },
     } as never);
@@ -817,7 +817,7 @@ describe('Tauri service transport boundaries', () => {
           providerId: 'anthropic',
           displayName: 'Anthropic',
           baseUrl: 'https://api.anthropic.com',
-          enabled: true,
+          protocol: 'openai-completions',
         },
       }],
       ['provider_model_settings_mutate', {
@@ -828,7 +828,7 @@ describe('Tauri service transport boundaries', () => {
             id: 'custom-provider',
             displayName: 'Custom Provider',
             baseUrl: 'https://custom.example.test',
-            enabled: true,
+            protocol: 'openai-completions',
           },
         },
       }],

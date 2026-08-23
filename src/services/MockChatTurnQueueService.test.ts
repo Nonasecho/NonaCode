@@ -111,13 +111,14 @@ describe('MockChatTurnQueueService', () => {
   });
 
   it('rejects queued turns whose Model is disabled in the shared catalog', async () => {
+    const gptModel = modelStore.read().providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
     modelStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: false,
+      model: { ...gptModel!, enabled: false },
     });
 
     const pending = expect(service.enqueue(sendChatMessageInput(

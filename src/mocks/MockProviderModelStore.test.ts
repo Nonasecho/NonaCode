@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MockProviderModelStore } from './MockProviderModelStore';
 import { ScenarioRuntime } from './scenarioRuntime';
+import { createEmptyProviderModelSettingsFixture } from './fixtures/providerModelSettingsFixtures';
 
 function createStore() {
   const runtime = new ScenarioRuntime();
@@ -18,8 +19,42 @@ describe('MockProviderModelStore', () => {
       'claude-sonnet',
       'gpt-5-codex',
       'gemini-pro',
+      'local-code',
     ]);
     expect(store.getComposerCatalog().models[0].label).toBe('Claude Sonnet');
+  });
+
+  it('accepts an empty seed and still rejects an explicit default with no Model', () => {
+    const runtime = new ScenarioRuntime();
+    const store = new MockProviderModelStore(runtime, createEmptyProviderModelSettingsFixture());
+
+    expect(store.read().providers).toEqual([]);
+    expect(store.getComposerCatalog()).toEqual({ models: [], defaultModelId: '' });
+    expect(() => store.mutate({
+      action: 'set-default-model',
+      expectedRevision: 1,
+      modelId: 'missing-model',
+    })).toThrow('Default Model must be enabled');
+
+    // Adding a Provider from empty works, and its first enabled Model becomes the default.
+    store.mutate({
+      action: 'create-provider',
+      expectedRevision: 1,
+      provider: {
+        id: 'custom',
+        displayName: 'Custom',
+        baseUrl: 'https://api.custom.test',
+        protocol: 'openai-completions',
+        enabled: true,
+      },
+    });
+    store.mutate({
+      action: 'upsert-model',
+      expectedRevision: 2,
+      providerId: 'custom',
+      model: { id: 'custom-model', label: 'Custom Model', description: '', enabled: true },
+    });
+    expect(store.read().defaultModelId).toBe('custom-model');
   });
 
   it('captures a detached revision and reset generation token', () => {
@@ -35,6 +70,7 @@ describe('MockProviderModelStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
+      protocol: 'openai-completions',
       enabled: true,
     });
     expect(() => store.assertVersionedSnapshotCurrent(captured)).toThrow('changed during the operation');
@@ -48,12 +84,10 @@ describe('MockProviderModelStore', () => {
   it('mutates providers and models atomically with deterministic default fallback', () => {
     const { store } = createStore();
     const disabled = store.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'anthropic',
-      displayName: 'Anthropic',
-      baseUrl: 'https://api.anthropic.com',
-      enabled: false,
+      model: { id: 'claude-sonnet', label: 'Claude Sonnet', description: 'Balanced reasoning and implementation', contextWindow: 200_000, maxTokens: 8_192, enabled: false },
     });
     expect(disabled.revision).toBe(2);
     expect(disabled.defaultModelId).toBe('gpt-5-codex');
@@ -65,6 +99,7 @@ describe('MockProviderModelStore', () => {
         id: 'team-gateway',
         displayName: 'Team Gateway',
         baseUrl: 'https://gateway.example.test/v1',
+        protocol: 'openai-completions',
         enabled: true,
       },
     });
@@ -106,6 +141,7 @@ describe('MockProviderModelStore', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic Proxy Path',
       baseUrl: 'https://api.anthropic.com/compatible/v1',
+      protocol: 'openai-completions',
       enabled: true,
     });
     expect(sameOrigin.providers[0].credential.status).toBe('configured');
@@ -116,6 +152,7 @@ describe('MockProviderModelStore', () => {
       providerId: 'anthropic',
       displayName: 'Untrusted Anthropic Proxy',
       baseUrl: 'https://untrusted.example.test/v1',
+      protocol: 'openai-completions',
       enabled: true,
     });
     expect(changedOrigin.providers[0].credential).toEqual({
@@ -125,7 +162,7 @@ describe('MockProviderModelStore', () => {
     });
   });
 
-  it('rejects stale and last-enabled-model mutations without partial writes', () => {
+  it('rejects stale mutations without partial writes and allows draining the catalog', () => {
     const { store } = createStore();
     expect(() => store.mutate({
       action: 'update-provider',
@@ -133,34 +170,50 @@ describe('MockProviderModelStore', () => {
       providerId: 'anthropic',
       displayName: 'Changed',
       baseUrl: 'https://api.anthropic.com',
-      enabled: true,
+      protocol: 'openai-completions',
     })).toThrow('revision is stale');
     expect(store.read().revision).toBe(1);
 
+    // Providers no longer carry an enabled/disabled toggle, so the catalog
+    // drains to empty by disabling every Model directly.
     let revision = 1;
-    for (const providerId of ['anthropic', 'openai']) {
-      const current = store.read().providers.find((provider) => provider.id === providerId)!;
+    for (const [providerId, modelId] of [['anthropic', 'claude-sonnet'], ['openai', 'gpt-5-codex']] as const) {
+      const model = store.read().providers
+        .find((provider) => provider.id === providerId)!
+        .models.find((candidate) => candidate.id === modelId)!;
       store.mutate({
-        action: 'update-provider',
+        action: 'upsert-model',
         expectedRevision: revision,
         providerId,
-        displayName: current.displayName,
-        baseUrl: current.baseUrl,
-        enabled: false,
+        model: { ...model, enabled: false },
       });
       revision += 1;
     }
-    const google = store.read().providers.find((provider) => provider.id === 'google')!;
-    expect(() => store.mutate({
-      action: 'update-provider',
+    // Disabling the last enabled Model is now legitimate: the catalog drains
+    // to empty and the default Model falls back to '' instead of throwing.
+    const localCode = store.read().providers
+      .find((provider) => provider.id === 'local-gateway')!
+      .models.find((candidate) => candidate.id === 'local-code')!;
+    store.mutate({
+      action: 'upsert-model',
+      expectedRevision: revision,
+      providerId: 'local-gateway',
+      model: { ...localCode, enabled: false },
+    });
+    revision += 1;
+    const gemini = store.read().providers
+      .find((provider) => provider.id === 'google')!
+      .models.find((candidate) => candidate.id === 'gemini-pro')!;
+    store.mutate({
+      action: 'upsert-model',
       expectedRevision: revision,
       providerId: 'google',
-      displayName: google.displayName,
-      baseUrl: google.baseUrl,
-      enabled: false,
-    })).toThrow('at least one enabled Model');
-    expect(store.read().providers.find((provider) => provider.id === 'google')?.enabled).toBe(true);
+      model: { ...gemini, enabled: false },
+    });
+    revision += 1;
     expect(store.read().revision).toBe(revision);
+    expect(store.read().defaultModelId).toBe('');
+    expect(store.getComposerCatalog()).toEqual({ models: [], defaultModelId: '' });
   });
 
   it('stores credential status only and clears it without retaining the secret', () => {
@@ -268,6 +321,7 @@ describe('MockProviderModelStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
+      protocol: 'openai-completions',
       enabled: true,
     });
     expect(() => store.applyImport({ previewId: valid.id, expectedRevision: 2 })).toThrow('missing or stale');
@@ -286,6 +340,7 @@ describe('MockProviderModelStore', () => {
         kind: anthropic.kind,
         displayName: anthropic.displayName,
         baseUrl: anthropic.baseUrl,
+        protocol: anthropic.protocol,
         enabled: anthropic.enabled,
         models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, enabled }) => ({
           id,
@@ -306,6 +361,7 @@ describe('MockProviderModelStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
+      protocol: 'openai-completions',
       enabled: true,
     });
     expect(second.read().providers.find((provider) => provider.id === 'google')?.displayName).toBe('Google');

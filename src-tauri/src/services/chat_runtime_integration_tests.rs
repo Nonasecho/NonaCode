@@ -15,7 +15,10 @@ use crate::services::workspace::path::normalize_observed_path;
 
 fn migrated_db() -> AppDatabase {
     let data_dir = tempfile::tempdir().expect("tempdir for db");
-    AppDatabase::open_at(data_dir.path().to_path_buf()).expect("migrated AppDatabase")
+    let db = AppDatabase::open_at(data_dir.path().to_path_buf()).expect("migrated AppDatabase");
+    crate::services::provider_model_settings::store::seed_provider_fixture(&db)
+        .expect("seed provider fixture");
+    db
 }
 
 fn default_context(workspace_path: &str) -> crate::services::chat_composer::ChatComposerContextDto {

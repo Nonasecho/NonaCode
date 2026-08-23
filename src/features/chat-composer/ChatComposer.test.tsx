@@ -447,6 +447,43 @@ describe('ChatComposer', () => {
     expect(textarea).toHaveValue('需要先配置模型');
   });
 
+  it('treats an empty Model catalog as a configuration prompt, not a load failure', async () => {
+    const base = configuration('conversation-1');
+    const emptyCatalogConfiguration: ChatComposerConfiguration = {
+      ...base,
+      models: [],
+      defaultContext: { ...base.defaultContext, modelId: '' },
+    };
+    const service = createService({
+      loadConfiguration: vi.fn(async () => emptyCatalogConfiguration),
+    });
+    const controller = new ChatComposerController(service);
+    const onConfigureModels = vi.fn();
+    render(
+      <ComposerHarness
+        controller={controller}
+        conversationId="conversation-1"
+        onConfigureModels={onConfigureModels}
+      />,
+    );
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    expect(screen.queryByText('会话上下文加载失败')).not.toBeInTheDocument();
+    expect(screen.queryByText('加载失败，重试')).not.toBeInTheDocument();
+    expect(screen.getByText('尚未配置可用模型，点击去配置')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '未配置模型' })).toBeInTheDocument();
+
+    fireEvent.change(textarea, { target: { value: '在这里发一条' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByRole('dialog', { name: '模型未配置提示' })).toBeInTheDocument();
+    expect(service.sendMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '去配置模型' }));
+    expect(onConfigureModels).toHaveBeenCalledTimes(1);
+    expect(textarea).toHaveValue('在这里发一条');
+  });
+
   it('locks duplicate sends, retains a failed draft/context, and clears only after success', async () => {
     let rejectFirst!: (reason: Error) => void;
     const sendMessage = vi.fn()

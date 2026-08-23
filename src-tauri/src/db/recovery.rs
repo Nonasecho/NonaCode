@@ -503,21 +503,16 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
             [],
             |row| row.get(0),
         )?;
-        let (revision, default_model_id): (i64, String) = connection.query_row(
+        let (revision, default_model_id): (i64, Option<String>) = connection.query_row(
             "SELECT revision, default_model_id
              FROM provider_model_settings_state WHERE singleton_id = 1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let default_enabled: i64 = connection.query_row(
-            "SELECT COUNT(*)
-             FROM provider_model_settings_state state
-             JOIN provider_model_model model ON model.id = state.default_model_id
-             JOIN provider_model_provider provider ON provider.id = model.provider_id
-             WHERE state.singleton_id = 1 AND model.enabled = 1 AND provider.enabled = 1",
-            [],
-            |row| row.get(0),
-        )?;
+        let provider_count: i64 =
+            connection.query_row("SELECT COUNT(*) FROM provider_model_provider", [], |row| {
+                row.get(0)
+            })?;
         let (agent_revision, default_orchestrator_id): (i64, String) = connection.query_row(
             "SELECT revision, default_orchestrator_id
              FROM agent_settings_state WHERE singleton_id = 1",
@@ -567,8 +562,10 @@ fn assert_upgraded_data(database: &AppDatabase) -> Result<()> {
         if workspace_count != 1
             || active_workspace_id != expected_active_workspace_id
             || revision != 1
-            || default_model_id != "claude-sonnet"
-            || default_enabled != 1
+            // The upgraded config starts with no Provider configured, so the
+            // settings aggregate carries no default Model.
+            || default_model_id.is_some()
+            || provider_count != 0
             || agent_revision != 1
             || default_orchestrator_id != "orchestrator-main"
             || default_orchestrator_valid != 1
@@ -653,7 +650,7 @@ mod tests {
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 18,
-        config: 22,
+        config: 25,
         memory_index: 4,
     };
 
@@ -797,7 +794,7 @@ mod tests {
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 18,
-                config: 22,
+                config: 25,
                 memory_index: 5,
             }
         );

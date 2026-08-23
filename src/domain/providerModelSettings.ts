@@ -1,5 +1,13 @@
 export type ProviderKind = 'built-in' | 'custom';
 
+export type ProviderProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
+
+export const PROVIDER_PROTOCOLS: readonly ProviderProtocol[] = [
+  'openai-completions',
+  'openai-responses',
+  'anthropic-messages',
+];
+
 export type ProviderCredentialStatus = 'missing' | 'configured' | 'needs-attention';
 
 export type ProviderCredentialSource = 'fixture' | 'mock-entry' | 'mock-import' | 'keystore';
@@ -48,7 +56,9 @@ export interface ProviderDefinition {
   kind: ProviderKind;
   displayName: string;
   baseUrl: string;
-  enabled: boolean;
+  protocol: ProviderProtocol;
+  /** @deprecated Provider availability is configuration-driven; ignored by the runtime. */
+  enabled?: boolean;
   credential: ProviderCredentialState;
   models: ProviderModelDefinition[];
 }
@@ -67,7 +77,9 @@ export interface CreateProviderMutationInput {
     id: string;
     displayName: string;
     baseUrl: string;
-    enabled: boolean;
+    protocol: ProviderProtocol;
+    /** @deprecated accepted for legacy callers and ignored */
+    enabled?: boolean;
   };
 }
 
@@ -77,7 +89,9 @@ export interface UpdateProviderMutationInput {
   providerId: string;
   displayName: string;
   baseUrl: string;
-  enabled: boolean;
+  protocol: ProviderProtocol;
+  /** @deprecated accepted for legacy callers and ignored */
+  enabled?: boolean;
 }
 
 export interface RemoveProviderMutationInput {
@@ -233,27 +247,26 @@ export function cloneProviderModelImportPreview(
 export function projectProviderModelComposerCatalog(
   snapshot: ProviderModelSettingsSnapshot,
 ): ChatComposerModelCatalog {
-  const models = snapshot.providers.flatMap((provider) => (
-    provider.enabled
-      ? provider.models
-        .filter((model) => model.enabled)
-        .map((model) => ({
-          id: model.id,
-          providerId: provider.id,
-          label: model.label,
-          description: model.description,
-          // Mock parity with the backend keystore check: a 'configured'
-          // credential is the closest analog of a stored API key.
-          credentialReady: provider.credential.status === 'configured',
-        }))
-      : []
-  ));
-  if (!models.some((model) => model.id === snapshot.defaultModelId)) {
-    throw new Error('Provider settings have no available default Model');
-  }
+  const models = snapshot.providers.flatMap((provider) => provider.models
+    .filter((model) => model.enabled)
+    .map((model) => ({
+      id: model.id,
+      providerId: provider.id,
+      label: model.label,
+      description: model.description,
+      // Mock parity with the backend keystore check: a 'configured'
+      // credential is the closest analog of a stored API key.
+      credentialReady: provider.credential.status === 'configured',
+    })));
+  // Empty configurations are legitimate: the user has not added a Provider or
+  // Model yet. Fall back to the first available Model when the recorded default
+  // no longer resolves, mirroring the backend catalog projection.
+  const defaultModelId = models.some((model) => model.id === snapshot.defaultModelId)
+    ? snapshot.defaultModelId
+    : models.at(0)?.id ?? '';
   return {
     models: models.map((model) => ({ ...model })),
-    defaultModelId: snapshot.defaultModelId,
+    defaultModelId,
   };
 }
 
@@ -288,7 +301,8 @@ export function providerModelMutationValidationError(input: ProviderModelMutatio
     case 'update-provider':
       return providerIdValidationError(input.providerId)
         ?? displayNameValidationError(input.displayName)
-        ?? baseUrlValidationError(input.baseUrl);
+        ?? baseUrlValidationError(input.baseUrl)
+        ?? providerProtocolValidationError(input.protocol);
     case 'remove-provider':
     case 'clear-credential':
       return providerIdValidationError(input.providerId);
@@ -330,7 +344,12 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
   ) {
     return 'Provider settings capabilities are invalid';
   }
-  if (!canonicalText(value.defaultModelId) || !Array.isArray(value.providers) || value.providers.length === 0) {
+  // An empty catalog is a valid state: Providers and Models are user supplied,
+  // and `defaultModelId` is '' until one exists.
+  if (typeof value.defaultModelId !== 'string' || !Array.isArray(value.providers)) {
+    return 'Provider settings require Providers and a default Model';
+  }
+  if (value.defaultModelId !== '' && !canonicalText(value.defaultModelId)) {
     return 'Provider settings require Providers and a default Model';
   }
 
@@ -351,7 +370,8 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
     if (displayNameError) return displayNameError;
     const urlError = baseUrlValidationError(providerValue.baseUrl);
     if (urlError) return urlError;
-    if (typeof providerValue.enabled !== 'boolean') return 'Provider enabled state must be boolean';
+    const protocolError = providerProtocolValidationError(providerValue.protocol);
+    if (protocolError) return protocolError;
     const credentialError = credentialValidationError(providerValue.credential);
     if (credentialError) return credentialError;
     if (!Array.isArray(providerValue.models)) return 'Provider models must be an array';
@@ -373,14 +393,13 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
       if (typeof modelValue.enabled !== 'boolean') return 'Model enabled state must be boolean';
       if (
         modelValue.id === value.defaultModelId
-        && providerValue.enabled
         && modelValue.enabled
       ) {
         defaultModelEnabled = true;
       }
     }
   }
-  if (!defaultModelEnabled) return 'Provider settings default Model must be enabled';
+  if (value.defaultModelId !== '' && !defaultModelEnabled) return 'Provider settings default Model must be enabled';
   return null;
 }
 
@@ -441,10 +460,19 @@ function providerDraftValidationError(value: {
   id: string;
   displayName: string;
   baseUrl: string;
+  protocol: ProviderProtocol;
 }): string | null {
   return providerIdValidationError(value.id)
     ?? displayNameValidationError(value.displayName)
-    ?? baseUrlValidationError(value.baseUrl);
+    ?? baseUrlValidationError(value.baseUrl)
+    ?? providerProtocolValidationError(value.protocol);
+}
+
+function providerProtocolValidationError(value: unknown): string | null {
+  if (!PROVIDER_PROTOCOLS.includes(value as ProviderProtocol)) {
+    return 'Provider API protocol is invalid';
+  }
+  return null;
 }
 
 function modelDraftValidationError(value: {

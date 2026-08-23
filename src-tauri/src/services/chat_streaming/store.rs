@@ -672,9 +672,6 @@ impl ChatStreamingInner {
         model_id: &str,
     ) -> Result<ResolvedProvider> {
         for provider in &snapshot.providers {
-            if !provider.enabled {
-                continue;
-            }
             if provider
                 .models
                 .iter()
@@ -1192,6 +1189,7 @@ mod tests {
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
             let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
             let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
@@ -1375,29 +1373,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_provider_rejects_disabled_provider_and_model() -> Result<()> {
-        let fixture = Fixture::new()?;
-        let settings =
-            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
-        settings.mutate_settings(
-            &fixture.db,
-            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpdateProvider {
-                expected_revision: 1,
-                provider_id: "anthropic".to_owned(),
-                display_name: "Anthropic".to_owned(),
-                base_url: "https://api.anthropic.com".to_owned(),
-                enabled: false,
-            },
-        )?;
-        let err = fixture
-            .inner
-            .resolve_provider(&fixture.db, "claude-sonnet")
-            .expect_err("disabled provider must not be streamable");
-        assert!(matches!(
-            err.downcast_ref::<ServiceError>(),
-            Some(ServiceError::Validation { field, .. }) if *field == "modelId"
-        ));
-
+    fn resolve_provider_rejects_disabled_model() -> Result<()> {
         let fixture = Fixture::new()?;
         let settings =
             crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();

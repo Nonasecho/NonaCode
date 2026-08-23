@@ -102,7 +102,7 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
           id: input.provider.id,
           displayName: input.provider.displayName,
           baseUrl: input.provider.baseUrl,
-          enabled: input.provider.enabled,
+          protocol: input.provider.protocol,
         },
       };
     case 'upsert-model':
@@ -126,7 +126,7 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
         providerId: input.providerId,
         displayName: input.displayName,
         baseUrl: input.baseUrl,
-        enabled: input.enabled,
+        protocol: input.protocol,
       };
     case 'remove-provider':
       return {

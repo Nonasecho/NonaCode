@@ -481,13 +481,14 @@ describe('MockChatStreamingService', () => {
   });
 
   it('rejects a Model disabled in the shared Provider catalog', async () => {
+    const geminiModel = modelStore.read().providers
+      .find((provider) => provider.id === 'google')
+      ?.models.find((model) => model.id === 'gemini-pro');
     modelStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     const rejected = expect(service.startResponse(startChatResponseInput(
       '/mock/workspace',

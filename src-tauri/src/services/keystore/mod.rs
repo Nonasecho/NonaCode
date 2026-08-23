@@ -160,6 +160,8 @@ mod tests {
     fn store_load_clear_round_trip() {
         let tempdir = tempfile::tempdir().expect("create temp dir");
         let db = AppDatabase::open_at(PathBuf::from(tempdir.path())).expect("open db");
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)
+            .expect("seed provider fixture");
 
         let provider_id = "openai";
         let api_key = "sk-test-store-load-clear-key";

@@ -754,9 +754,12 @@ fn project_snapshot(
 ) -> Result<AgentSettingsSnapshot> {
     validate_state(state)?;
     let available_models = project_available_models(provider_snapshot)?;
-    if !available_models
-        .iter()
-        .any(|model| model.id == provider_snapshot.default_model_id)
+    // An empty catalog (no Provider configured yet) is legal; the default is
+    // only checked when Provider settings actually name one.
+    if !provider_snapshot.default_model_id.is_empty()
+        && !available_models
+            .iter()
+            .any(|model| model.id == provider_snapshot.default_model_id)
     {
         return validation("modelCatalog");
     }
@@ -815,7 +818,6 @@ fn project_available_models(
     let models = provider_snapshot
         .providers
         .iter()
-        .filter(|provider| provider.enabled)
         .flat_map(|provider| {
             provider
                 .models
@@ -829,9 +831,6 @@ fn project_available_models(
                 })
         })
         .collect::<Vec<_>>();
-    if models.is_empty() {
-        return validation("modelCatalog");
-    }
     for model in &models {
         validate_agent_id(&model.id, "modelCatalog")?;
         validate_agent_id(&model.provider_id, "modelCatalog")?;
@@ -1658,6 +1657,7 @@ mod tests {
         let data_dir = root.path().join("data");
         {
             let db = AppDatabase::open_at(data_dir.clone())?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let store = AgentSettingsStore::new();
             store.mutate_catalog(
                 &db,
@@ -1725,19 +1725,27 @@ mod tests {
         let fixture = Fixture::new()?;
         let provider_store = ProviderModelSettingsStore::new();
         let provider_snapshot = provider_store.load_settings(&fixture.db)?;
-        let google = provider_snapshot
+        let gemini = provider_snapshot
             .providers
             .iter()
             .find(|provider| provider.id == "google")
-            .expect("seeded Google provider");
+            .and_then(|provider| provider.models.iter().find(|model| model.id == "gemini-pro"))
+            .expect("seeded Gemini model");
+        // Providers no longer carry an enabled/disabled toggle; disable the
+        // preferred Model directly to exercise the same fallback projection.
         provider_store.mutate_settings(
             &fixture.db,
-            ProviderModelMutationInput::UpdateProvider {
+            ProviderModelMutationInput::UpsertModel {
                 expected_revision: 1,
-                provider_id: google.id.clone(),
-                display_name: google.display_name.clone(),
-                base_url: google.base_url.clone(),
-                enabled: false,
+                provider_id: "google".to_owned(),
+                model: crate::services::provider_model_settings::store::ModelDraft {
+                    id: gemini.id.clone(),
+                    label: gemini.label.clone(),
+                    description: gemini.description.clone(),
+                    context_window: gemini.context_window,
+                    max_tokens: gemini.max_tokens,
+                    enabled: false,
+                },
             },
         )?;
 
@@ -1907,7 +1915,7 @@ mod tests {
                 kind: "custom".to_owned(),
                 display_name: "Test Provider".to_owned(),
                 base_url: "https://example.invalid".to_owned(),
-                enabled: true,
+                protocol: "openai-completions".to_owned(),
                 credential: ProviderCredentialState {
                     status: "missing".to_owned(),
                     source: None,
@@ -1942,6 +1950,7 @@ mod tests {
             let root = tempfile::tempdir()?;
             let data_dir = root.path().join("data");
             let db = AppDatabase::open_at(data_dir.clone())?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             Ok(Self {
                 _root: root,
                 _data_dir: data_dir,

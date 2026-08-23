@@ -840,7 +840,7 @@ fn resolve_default_provider_model(
             .iter()
             .find(|model| model.id == snapshot.default_model_id)
         {
-            if !provider.enabled || !model.enabled {
+            if !model.enabled {
                 return Err(anyhow!("default provider or model is disabled"));
             }
             return Ok((provider, model));
@@ -1169,6 +1169,7 @@ mod tests {
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
             let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
             Ok(Self {

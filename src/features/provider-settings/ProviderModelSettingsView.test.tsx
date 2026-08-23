@@ -5,7 +5,7 @@ import type {
   ProviderModelImportPreview,
   ProviderModelMutationInput,
 } from '../../domain/providerModelSettings';
-import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
+import { createEmptyProviderModelSettingsFixture, createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { I18nProvider } from '../../i18n';
 import { ProviderModelSettingsView, type ProviderModelSettingsViewProps } from './ProviderModelSettingsView';
 
@@ -20,13 +20,26 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    rerender(<ProviderModelSettingsView {...props({
-      snapshot: { ...createProviderModelSettingsFixture(), providers: [] },
+    rerender(<ProviderModelSettingsView {...props({ snapshot: null, loading: false, onRefresh })} />);
+    expect(screen.getByText('没有可用的 Provider 设置')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('Mock fixture');
+  });
+
+  it('guides configuration instead of reporting failure for an empty snapshot', () => {
+    const onRefresh = vi.fn();
+    render(<ProviderModelSettingsView {...props({
+      snapshot: createEmptyProviderModelSettingsFixture(),
       loading: false,
       onRefresh,
     })} />);
-    expect(screen.getByText('没有可用的 Provider 设置')).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain('Mock fixture');
+
+    expect(screen.getByText('还没有配置 Provider')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('没有可用的 Provider 设置');
+    expect(document.body.textContent).not.toContain('重新加载');
+
+    fireEvent.click(screen.getByRole('button', { name: '添加 Provider' }));
+    expect(screen.getByRole('form', { name: '添加自定义 Provider 表单' })).toBeInTheDocument();
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 
   it('uses source-neutral copy for Mock and persisted settings', () => {
@@ -34,14 +47,16 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
 
     expect(screen.getByText('管理 Provider、Model 与默认模型；实际调用能力以当前运行时为准。')).toBeInTheDocument();
-    expect(screen.getByText('仅记录凭据状态，不保存或回显凭据值。输入内容不会进入返回快照、错误或通知。')).toBeInTheDocument();
     expect(screen.getByText('维护模型元数据、启用状态与默认选择。')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Mock 状态模拟|当前内存会话|Mock Catalog|临时 Mock|Composer 与发送队列/);
   });
 
   it('submits typed Provider and Model workflows', async () => {
     const onMutate = vi.fn().mockResolvedValue(true);
-    render(<ProviderModelSettingsView {...props({ onMutate })} />);
+    const onDiscoverModels = vi.fn().mockResolvedValue({
+      models: [{ id: 'openai-team-model', label: 'OpenAI Team Model' }],
+    });
+    render(<ProviderModelSettingsView {...props({ onMutate, onDiscoverModels })} />);
 
     fireEvent.click(screen.getByRole('button', { name: /OpenAI/ }));
     const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
@@ -58,24 +73,101 @@ describe('ProviderModelSettingsView', () => {
     const addModel = screen.getByRole('form', { name: '添加 Model 表单' });
     fireEvent.change(within(addModel).getByLabelText('Model ID'), { target: { value: 'openai-team-model' } });
     fireEvent.change(within(addModel).getByLabelText('显示名称'), { target: { value: 'OpenAI Team Model' } });
-    fireEvent.change(within(addModel).getByLabelText('描述'), { target: { value: 'Team model' } });
     fireEvent.submit(addModel);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'upsert-model',
       providerId: 'openai',
-      model: expect.objectContaining({ id: 'openai-team-model' }),
+      model: expect.objectContaining({ id: 'openai-team-model', label: 'OpenAI Team Model' }),
     })));
 
     fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
     const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
-    fireEvent.change(within(addProvider).getByLabelText('Provider ID'), { target: { value: 'team-provider' } });
     fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Team Provider' } });
-    fireEvent.change(within(addProvider).getByLabelText('Base URL'), { target: { value: 'https://team.example.test/v1' } });
+    fireEvent.change(within(addProvider).getByLabelText('API地址'), { target: { value: 'https://team.example.test/v1' } });
     fireEvent.submit(addProvider);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'create-provider',
+      // The identifier is derived from the name; the form never asks for it.
+      provider: expect.objectContaining({ id: 'team-provider' }),
+    })));
+  });
+
+  it('accepts an API key when creating a Provider and stores it once the Provider exists', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    render(<ProviderModelSettingsView {...props({ onMutate })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
+    const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
+    fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Team Provider' } });
+    fireEvent.change(within(addProvider).getByLabelText('API地址'), { target: { value: 'https://team.example.test/v1' } });
+    fireEvent.change(within(addProvider).getByLabelText('API密钥'), { target: { value: 'team-provider-secret' } });
+    fireEvent.submit(addProvider);
+
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'create-provider',
       provider: expect.objectContaining({ id: 'team-provider' }),
     })));
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'set-credential',
+      providerId: 'team-provider',
+      secret: 'team-provider-secret',
+    })));
+    expect(screen.queryByDisplayValue('team-provider-secret')).not.toBeInTheDocument();
+  });
+
+  it('includes the selected API protocol in create/update provider mutation payloads', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    render(<ProviderModelSettingsView {...props({ onMutate })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /OpenAI/ }));
+    const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
+    fireEvent.change(within(providerForm).getByLabelText('API 协议'), { target: { value: 'openai-responses' } });
+    fireEvent.submit(providerForm);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'update-provider',
+      providerId: 'openai',
+      protocol: 'openai-responses',
+    })));
+
+    fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
+    const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
+    fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Team Provider' } });
+    fireEvent.change(within(addProvider).getByLabelText('API地址'), { target: { value: 'https://team.example.test/v1' } });
+    fireEvent.change(within(addProvider).getByLabelText('API 协议'), { target: { value: 'anthropic-messages' } });
+    fireEvent.submit(addProvider);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'create-provider',
+      provider: expect.objectContaining({ id: 'team-provider', protocol: 'anthropic-messages' }),
+    })));
+  });
+
+  it('keeps a master-detail Provider list and derives the identifier from the name', async () => {
+    render(<ProviderModelSettingsView {...props()} />);
+
+    // First provider is selected on arrival; the editor lives on the right.
+    expect(screen.getByRole('region', { name: 'Provider 列表' })).toBeInTheDocument();
+    const anthropic = screen.getByRole('button', { name: '选择提供方 Anthropic' });
+    expect(anthropic).toHaveAttribute('aria-pressed', 'true');
+    const card = screen.getByRole('form', { name: 'Provider 设置表单' });
+    expect(within(card).getByLabelText('API密钥')).toBeInTheDocument();
+    expect(within(card).getByLabelText('API地址')).toHaveValue('https://api.anthropic.com');
+    expect(screen.getByRole('region', { name: 'Model 设置' })).toHaveTextContent('Claude Sonnet');
+
+    fireEvent.click(screen.getByRole('button', { name: '选择提供方 OpenAI' }));
+    expect(screen.getByRole('button', { name: '选择提供方 Anthropic' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('form', { name: 'Provider 设置表单' })).toHaveLength(1);
+    expect(screen.getByLabelText('API地址')).toHaveValue('https://api.openai.com/v1');
+
+    // Clicking the same row keeps the editor open.
+    fireEvent.click(screen.getByRole('button', { name: '选择提供方 OpenAI' }));
+    expect(screen.getByRole('form', { name: 'Provider 设置表单' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择提供方 OpenAI' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
+    const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
+    expect(screen.queryByRole('form', { name: 'Provider 设置表单' })).not.toBeInTheDocument();
+    expect(within(addProvider).queryByLabelText('Provider ID')).not.toBeInTheDocument();
+    fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Acme Gateway' } });
   });
 
   it('validates forms locally before calling the mutation boundary', async () => {
@@ -83,7 +175,7 @@ describe('ProviderModelSettingsView', () => {
     render(<ProviderModelSettingsView {...props({ onMutate })} />);
     fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
     const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
-    fireEvent.change(within(providerForm).getByLabelText('Base URL'), { target: { value: 'not-a-url' } });
+    fireEvent.change(within(providerForm).getByLabelText('API地址'), { target: { value: 'not-a-url' } });
     fireEvent.submit(providerForm);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('请检查 Provider 字段');
@@ -92,19 +184,29 @@ describe('ProviderModelSettingsView', () => {
 
   it('keeps credentials local on failure and removes the raw value after success', async () => {
     const secret = 'credential-value-that-must-not-leak';
+    // Saving commits the profile first, then the key. The profile write is
+    // refused once, so the typed key must survive to be retried.
     const onMutate = vi.fn()
       .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+      .mockResolvedValue(true);
     render(<ProviderModelSettingsView {...props({ onMutate })} />);
     fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
-    const input = screen.getByLabelText('Provider 凭据') as HTMLInputElement;
+    const input = screen.getByLabelText('API密钥') as HTMLInputElement;
     fireEvent.change(input, { target: { value: secret } });
-    fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Provider 设置表单' }));
     await waitFor(() => expect(onMutate).toHaveBeenCalledTimes(1));
     expect(input.value).toBe(secret);
 
-    fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Provider 设置表单' }));
     await waitFor(() => expect(input.value).toBe(''));
+    // The secret only ever travels in the credential mutation, never in the
+    // profile write beside it.
+    expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'set-credential',
+      providerId: 'anthropic',
+      secret,
+    }));
+    expect(onMutate).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'update-provider', secret }));
     expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
     expect(screen.queryByText(secret)).not.toBeInTheDocument();
   });
@@ -183,6 +285,28 @@ describe('ProviderModelSettingsView', () => {
     expect(screen.getByRole('button', { name: 'Import config' })).toBeInTheDocument();
   });
 
+  it('keeps a Model description the form no longer edits', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    render(<ProviderModelSettingsView {...props({ onMutate })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
+
+    // Anthropic seeds two Models; the first row is Claude Sonnet.
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]);
+    const editModel = screen.getByRole('form', { name: '编辑 Model 表单' });
+    expect(within(editModel).queryByLabelText('描述')).not.toBeInTheDocument();
+    fireEvent.change(within(editModel).getByLabelText('显示名称'), { target: { value: 'Claude Sonnet 2' } });
+    fireEvent.submit(editModel);
+
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'upsert-model',
+      model: expect.objectContaining({
+        id: 'claude-sonnet',
+        label: 'Claude Sonnet 2',
+        description: 'Balanced reasoning and implementation',
+      }),
+    })));
+  });
+
   it('stores K/M capacities and adopts only selected new discovery candidates', async () => {
     const onMutate = vi.fn().mockResolvedValue(true);
     const onDiscoverModels = vi.fn().mockResolvedValue({
@@ -191,6 +315,7 @@ describe('ProviderModelSettingsView', () => {
         { id: 'vendor/new-model', label: 'New Model', contextWindow: 256_000, maxTokens: 32_000 },
         { id: 'vendor/new-model', label: 'Duplicate New Model', contextWindow: 256_000, maxTokens: 32_000 },
         { id: 'invalid model id', label: 'Invalid Model', contextWindow: 256_000, maxTokens: 32_000 },
+        { id: 'manual/model', label: 'Manual Model', contextWindow: 1_000_000, maxTokens: 32_000 },
       ],
     });
     render(<ProviderModelSettingsView {...props({ onMutate, onDiscoverModels })} />);
@@ -208,10 +333,10 @@ describe('ProviderModelSettingsView', () => {
       model: expect.objectContaining({ contextWindow: 1_000_000, maxTokens: 32_000 }),
     })));
 
-    fireEvent.change(screen.getByLabelText('Base URL'), {
+    fireEvent.change(screen.getByLabelText('API地址'), {
       target: { value: 'https://proxy.example.test/v1' },
     });
-    fireEvent.change(screen.getByLabelText('Provider 凭据'), {
+    fireEvent.change(screen.getByLabelText('API密钥'), {
       target: { value: 'temporary-secret' },
     });
     fireEvent.click(screen.getByRole('button', { name: '发现模型' }));
@@ -241,13 +366,33 @@ describe('ProviderModelSettingsView', () => {
       resolveDiscovery = resolve;
     }));
     render(<ProviderModelSettingsView {...props({ onDiscoverModels })} />);
-    fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
+    fireEvent.click(screen.getByRole('button', { name: '选择提供方 Anthropic' }));
     fireEvent.click(screen.getByRole('button', { name: '发现模型' }));
-    fireEvent.click(screen.getByRole('button', { name: /OpenAI/ }));
+    fireEvent.click(screen.getByRole('button', { name: '选择提供方 OpenAI' }));
 
     resolveDiscovery({ models: [{ id: 'late-model', label: 'Late model' }] });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '发现的模型' })).not.toBeInTheDocument());
-    expect(screen.queryByText('late-model')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '发现的模型' })).not.toBeInTheDocument();
+      expect(screen.queryByText('late-model')).not.toBeInTheDocument();
+    });
+  });
+
+  it('rejects a Model ID that the current provider does not expose', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    const onDiscoverModels = vi.fn().mockResolvedValue({
+      models: [{ id: 'claude-sonnet', label: 'Claude Sonnet' }],
+    });
+    render(<ProviderModelSettingsView {...props({ onMutate, onDiscoverModels })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
+    fireEvent.click(screen.getByRole('button', { name: '添加 Model' }));
+    const addModel = screen.getByRole('form', { name: '添加 Model 表单' });
+    fireEvent.change(within(addModel).getByLabelText('Model ID'), { target: { value: 'dddd' } });
+    fireEvent.change(within(addModel).getByLabelText('显示名称'), { target: { value: 'Dummy' } });
+    fireEvent.submit(addModel);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('当前提供方没有这个 Model ID');
+    expect(onMutate).not.toHaveBeenCalled();
+    expect(onDiscoverModels).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'anthropic' }));
   });
 });
 

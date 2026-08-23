@@ -274,13 +274,9 @@ export function cloneMemoryOrganizerModelCatalog(
 export function projectMemoryOrganizerModelCatalog(
   snapshot: ProviderModelSettingsSnapshot,
 ): MemoryOrganizerModelRef[] {
-  return snapshot.providers.flatMap((provider) => (
-    provider.enabled
-      ? provider.models
-        .filter((model) => model.enabled)
-        .map(({ id, providerId, label }) => ({ id, providerId, label }))
-      : []
-  ));
+  return snapshot.providers.flatMap((provider) => provider.models
+    .filter((model) => model.enabled)
+    .map(({ id, providerId, label }) => ({ id, providerId, label })));
 }
 
 export function cloneMemoryOrganizerSettingsDraft(

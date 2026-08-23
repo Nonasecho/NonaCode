@@ -150,13 +150,14 @@ describe('MockAgentSettingsService', () => {
     expect((await first.loadCatalog()).routes).toHaveLength(2);
     expect((await second.loadCatalog()).routes).toHaveLength(3);
 
+    const gptModel = providerStore.read().providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: false,
+      model: { ...gptModel!, enabled: false },
     });
     for (const service of [first, second]) {
       expect((await service.loadCatalog()).templates.find(

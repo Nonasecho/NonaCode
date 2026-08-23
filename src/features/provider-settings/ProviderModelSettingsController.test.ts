@@ -45,6 +45,7 @@ describe('ProviderModelSettingsController', () => {
       providerId: 'google',
       displayName: 'Google',
       baseUrl: 'https://generativelanguage.googleapis.com',
+      protocol: 'openai-completions',
       enabled: true,
     });
     expect(mutation).toMatchObject({ revision: 1 });
@@ -153,6 +154,7 @@ describe('ProviderModelSettingsController', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic',
       baseUrl: 'https://api.anthropic.com',
+      protocol: 'openai-completions' as const,
       enabled: true,
     };
 

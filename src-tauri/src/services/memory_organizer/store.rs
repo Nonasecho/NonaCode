@@ -472,8 +472,7 @@ impl MemoryOrganizerStore {
         })?;
         let provider_snapshot = db.with_config(load_snapshot)?;
         let available = provider_snapshot.providers.iter().any(|p| {
-            p.enabled
-                && p.models.iter().any(|m| {
+            p.models.iter().any(|m| {
                     m.enabled
                         && m.id == model.id
                         && p.id == model.provider_id
@@ -940,7 +939,6 @@ fn project_models(
     let models = snapshot
         .providers
         .iter()
-        .filter(|provider| provider.enabled)
         .flat_map(|provider| {
             provider
                 .models
@@ -964,8 +962,7 @@ fn validate_model_available(
         return Ok(());
     };
     let available = snapshot.providers.iter().any(|provider| {
-        provider.enabled
-            && provider.models.iter().any(|candidate| {
+        provider.models.iter().any(|candidate| {
                 candidate.enabled
                     && candidate.id == model.id
                     && provider.id == model.provider_id
@@ -1905,6 +1902,7 @@ mod tests {
             let root = tempfile::tempdir()?;
             let data_dir = root.path().join("data");
             let db = AppDatabase::open_at(data_dir)?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             Ok(Self {
                 _root: root,
                 db,

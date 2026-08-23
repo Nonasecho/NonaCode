@@ -3,17 +3,23 @@ import type {
   ProviderModelDiscoveryCandidate,
   ProviderModelDefinition,
   ProviderModelMutationInput,
+  ProviderProtocol,
 } from './providerModelSettings';
+import { MAX_PROVIDER_ID_LENGTH } from './providerModelSettings';
 
 export interface ProviderDraft {
   displayName: string;
   baseUrl: string;
-  enabled: boolean;
+  protocol: ProviderProtocol;
 }
 
-export interface NewProviderDraft extends ProviderDraft {
-  id: string;
-}
+/**
+ * A Provider being created. The id is not part of the draft: the settings
+ * surface derives it from the display name (see {@link deriveProviderId}) so
+ * the user never has to invent an identifier that only the request layer and
+ * the credential store ever read.
+ */
+export type NewProviderDraft = ProviderDraft;
 
 export interface ModelDraft {
   id: string;
@@ -25,7 +31,34 @@ export interface ModelDraft {
 }
 
 export function createEmptyProviderDraft(): NewProviderDraft {
-  return { id: '', displayName: '', baseUrl: '', enabled: true };
+  return { displayName: '', baseUrl: '', protocol: 'openai-completions' };
+}
+
+/**
+ * Derive a Provider id from its display name, so the create form can ask for a
+ * name alone. The result satisfies the Provider id grammar
+ * (`/^[a-z0-9][a-z0-9._-]*$/`) and is made unique against `taken` by appending
+ * a counter — ids are permanent and address stored credentials, so silently
+ * colliding with an existing Provider would rebind its key.
+ *
+ * A name with nothing usable in it (only punctuation, or only non-ASCII such as
+ * Chinese) still has to yield a legal id, hence the `provider` fallback.
+ */
+export function deriveProviderId(displayName: string, taken: readonly string[] = []): string {
+  const slug = displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, MAX_PROVIDER_ID_LENGTH);
+  const base = slug.length > 0 ? slug : 'provider';
+  if (!taken.includes(base)) return base;
+  for (let suffix = 2; ; suffix += 1) {
+    // Trim the stem rather than the counter so the result stays within the id
+    // bound and stays unique.
+    const tail = `-${suffix}`;
+    const candidate = `${base.slice(0, MAX_PROVIDER_ID_LENGTH - tail.length)}${tail}`;
+    if (!taken.includes(candidate)) return candidate;
+  }
 }
 
 export function createEmptyModelDraft(): ModelDraft {
@@ -36,7 +69,7 @@ export function providerDraftFromDefinition(provider: ProviderDefinition): Provi
   return {
     displayName: provider.displayName,
     baseUrl: provider.baseUrl,
-    enabled: provider.enabled,
+    protocol: provider.protocol,
   };
 }
 
@@ -54,15 +87,16 @@ export function modelDraftFromDefinition(model: ProviderModelDefinition): ModelD
 export function createProviderMutation(
   expectedRevision: number,
   draft: NewProviderDraft,
+  takenIds: readonly string[] = [],
 ): ProviderModelMutationInput {
   return {
     action: 'create-provider',
     expectedRevision,
     provider: {
-      id: draft.id.trim(),
+      id: deriveProviderId(draft.displayName.trim(), takenIds),
       displayName: draft.displayName.trim(),
       baseUrl: draft.baseUrl.trim(),
-      enabled: draft.enabled,
+      protocol: draft.protocol,
     },
   };
 }
@@ -78,7 +112,7 @@ export function updateProviderMutation(
     providerId,
     displayName: draft.displayName.trim(),
     baseUrl: draft.baseUrl.trim(),
-    enabled: draft.enabled,
+    protocol: draft.protocol,
   };
 }
 
@@ -97,7 +131,7 @@ export function upsertModelMutation(
     providerId,
     model: {
       id: draft.id.trim(),
-      label: draft.label.trim(),
+      label: draft.label.trim() || draft.id.trim(),
       description: draft.description.trim(),
       contextWindow: parseModelCapacity(draft.contextWindow),
       maxTokens: parseModelCapacity(draft.maxTokens),

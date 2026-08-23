@@ -666,6 +666,7 @@ mod tests {
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let skill_store = SkillLibraryStore::new(db.data_dir());
             skill_store.initialize()?;
             let workspace_path = root.path().join("workspace");
@@ -1166,6 +1167,7 @@ mod tests {
         let workspace_path = workspace_dir.to_string_lossy().to_string();
         {
             let db = AppDatabase::open_at(data_dir.clone())?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let skill_store = SkillLibraryStore::new(db.data_dir());
             skill_store.initialize()?;
             update_stage_policy(

@@ -27,6 +27,11 @@ const MIN_CREDENTIAL_LENGTH: usize = 8;
 const MAX_CREDENTIAL_LENGTH: usize = 4_096;
 const MAX_IMPORT_LENGTH: usize = 100_000;
 const MAX_IMPORT_PREVIEWS: usize = 64;
+const PROVIDER_PROTOCOLS: &[&str] = &[
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+];
 
 #[derive(Debug, Default)]
 pub struct ProviderModelSettingsStore {
@@ -57,7 +62,7 @@ pub struct ProviderDefinition {
     pub kind: String,
     pub display_name: String,
     pub base_url: String,
-    pub enabled: bool,
+    pub protocol: String,
     pub credential: ProviderCredentialState,
     pub models: Vec<ProviderModelDefinition>,
 }
@@ -101,7 +106,7 @@ pub enum ProviderModelMutationInput {
         display_name: String,
         #[serde(rename = "baseUrl")]
         base_url: String,
-        enabled: bool,
+        protocol: String,
     },
     #[serde(rename = "remove-provider")]
     RemoveProvider {
@@ -157,7 +162,7 @@ pub struct ProviderDraft {
     pub id: String,
     pub display_name: String,
     pub base_url: String,
-    pub enabled: bool,
+    pub protocol: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -257,7 +262,7 @@ struct ImportedProvider {
     kind: String,
     display_name: String,
     base_url: String,
-    enabled: bool,
+    protocol: String,
     credential_present: bool,
     models: Vec<ImportedModel>,
 }
@@ -524,11 +529,13 @@ impl ProviderModelMutationInput {
                 provider_id,
                 display_name,
                 base_url,
+                protocol,
                 ..
             } => {
                 validate_provider_id(provider_id)?;
                 validate_display_name(display_name)?;
-                validate_base_url(base_url)
+                validate_base_url(base_url)?;
+                validate_protocol(protocol)
             }
             Self::RemoveProvider { provider_id, .. }
             | Self::ClearCredential { provider_id, .. } => validate_provider_id(provider_id),
@@ -582,7 +589,7 @@ fn apply_mutation(
                 kind: "custom".to_owned(),
                 display_name: provider.display_name,
                 base_url: provider.base_url,
-                enabled: provider.enabled,
+                protocol: provider.protocol,
                 credential: missing_credential(),
                 models: Vec::new(),
             });
@@ -591,7 +598,7 @@ fn apply_mutation(
             provider_id,
             display_name,
             base_url,
-            enabled,
+            protocol,
             ..
         } => {
             let provider = require_provider_mut(snapshot, &provider_id)?;
@@ -600,7 +607,7 @@ fn apply_mutation(
             }
             provider.display_name = display_name;
             provider.base_url = base_url;
-            provider.enabled = enabled;
+            provider.protocol = protocol;
         }
         ProviderModelMutationInput::RemoveProvider { provider_id, .. } => {
             let provider = require_provider(snapshot, &provider_id)?;
@@ -654,9 +661,9 @@ fn apply_mutation(
             provider.models.retain(|item| item.id != model_id);
         }
         ProviderModelMutationInput::SetDefaultModel { model_id, .. } => {
-            let (provider, model) = find_model(snapshot, &model_id)
+            let (_, model) = find_model(snapshot, &model_id)
                 .ok_or_else(|| ServiceError::not_found("model", "provider model was not found"))?;
-            if !provider.enabled || !model.enabled {
+            if !model.enabled {
                 return validation("modelId");
             }
             snapshot.default_model_id = model_id;
@@ -723,7 +730,7 @@ fn stage_import(
                     kind: "custom".to_owned(),
                     display_name: imported.display_name.clone(),
                     base_url: imported.base_url.clone(),
-                    enabled: imported.enabled,
+                    protocol: imported.protocol.clone(),
                     credential: missing_credential(),
                     models: Vec::new(),
                 });
@@ -741,7 +748,7 @@ fn stage_import(
             provider_changed |=
                 assign_if_changed(&mut provider.display_name, imported.display_name);
             provider_changed |= assign_if_changed(&mut provider.base_url, imported.base_url);
-            provider_changed |= assign_if_changed(&mut provider.enabled, imported.enabled);
+            provider_changed |= assign_if_changed(&mut provider.protocol, imported.protocol);
             if imported.credential_present && provider.credential.status != "configured" {
                 provider.credential = ProviderCredentialState {
                     status: "configured".to_owned(),
@@ -805,10 +812,10 @@ fn stage_import(
     }
 
     if let Some(default_model_id) = document.default_model_id {
-        let (provider, model) = find_model(&staged, &default_model_id).ok_or_else(|| {
+        let (_, model) = find_model(&staged, &default_model_id).ok_or_else(|| {
             ServiceError::validation("sourceText", "import default is unavailable")
         })?;
-        if !provider.enabled || !model.enabled {
+        if !model.enabled {
             return validation("sourceText");
         }
         staged.default_model_id = default_model_id;
@@ -870,12 +877,14 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
         validate_display_name(&display_name)?;
         let base_url = import_string(provider.get("baseUrl"))?;
         validate_base_url(&base_url)?;
-        let enabled = provider
-            .get("enabled")
-            .and_then(Value::as_bool)
-            .ok_or_else(|| {
-                ServiceError::validation("sourceText", "provider import document is invalid")
-            })?;
+        let protocol = match provider.get("protocol") {
+            None => "openai-completions".to_owned(),
+            Some(_) => {
+                let protocol = import_string(provider.get("protocol"))?;
+                validate_protocol(&protocol)?;
+                protocol
+            }
+        };
         let credential_present = match provider.get("credential") {
             None => false,
             Some(Value::String(secret))
@@ -927,7 +936,7 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
             kind,
             display_name,
             base_url,
-            enabled,
+            protocol,
             credential_present,
             models,
         });
@@ -952,7 +961,7 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
             "SELECT revision, default_model_id
              FROM provider_model_settings_state WHERE singleton_id = 1",
             [],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
         )
         .optional()
         .context("query provider settings state")?
@@ -962,7 +971,7 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
 
     let mut provider_statement = connection
         .prepare(
-            "SELECT id, kind, display_name, base_url, enabled,
+            "SELECT id, kind, display_name, base_url, protocol,
                     credential_status, credential_source, credential_updated_at
              FROM provider_model_provider ORDER BY sort_order ASC",
         )
@@ -994,7 +1003,9 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
     let snapshot = ProviderModelSettingsSnapshot {
         revision: state.0,
         capabilities: capabilities(),
-        default_model_id: state.1,
+        // A NULL default is the "no Model configured" state; the wire shape
+        // keeps a plain string, so NULL maps to "".
+        default_model_id: state.1.unwrap_or_default(),
         providers,
     };
     validate_snapshot(&snapshot)?;
@@ -1007,7 +1018,7 @@ fn read_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderDefini
         kind: row.get(1)?,
         display_name: row.get(2)?,
         base_url: row.get(3)?,
-        enabled: row.get::<_, i64>(4)? != 0,
+        protocol: row.get(4)?,
         credential: ProviderCredentialState {
             status: row.get(5)?,
             source: row.get(6)?,
@@ -1063,7 +1074,7 @@ fn persist_snapshot(
         transaction
             .execute(
                 "INSERT INTO provider_model_provider (
-                    id, sort_order, kind, display_name, base_url, enabled,
+                    id, sort_order, kind, display_name, base_url, protocol,
                     credential_status, credential_source, credential_updated_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
@@ -1072,7 +1083,7 @@ fn persist_snapshot(
                     provider.kind,
                     provider.display_name,
                     provider.base_url,
-                    i64::from(provider.enabled),
+                    provider.protocol,
                     provider.credential.status,
                     provider.credential.source,
                     provider.credential.updated_at,
@@ -1115,11 +1126,13 @@ fn persist_snapshot(
             params![provider_id, ciphertext, nonce, updated_at],
         )?;
     }
+    let persisted_default = Some(snapshot.default_model_id.as_str())
+        .filter(|default_model_id| !default_model_id.is_empty());
     transaction
         .execute(
             "INSERT INTO provider_model_settings_state (singleton_id, revision, default_model_id)
              VALUES (1, ?1, ?2)",
-            params![snapshot.revision, snapshot.default_model_id],
+            params![snapshot.revision, persisted_default],
         )
         .context("insert provider settings state")?;
     Ok(())
@@ -1169,7 +1182,9 @@ fn credential_origins_match(left: &str, right: &str) -> Result<bool> {
 }
 
 fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
-    if snapshot.revision < 1 || snapshot.providers.is_empty() {
+    // Zero Providers is a legal state: a fresh install has nothing configured
+    // and the user adds Providers by hand.
+    if snapshot.revision < 1 {
         return validation("snapshot");
     }
     let mut provider_ids = HashSet::new();
@@ -1185,6 +1200,7 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
         }
         validate_display_name(&provider.display_name)?;
         validate_base_url(&provider.base_url)?;
+        validate_protocol(&provider.protocol)?;
         validate_credential(&provider.credential)?;
         for model in &provider.models {
             validate_model_id(&model.id)?;
@@ -1195,12 +1211,12 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
             validate_model_description(&model.description)?;
             validate_model_capacity(model.context_window)?;
             validate_model_capacity(model.max_tokens)?;
-            if model.id == snapshot.default_model_id && provider.enabled && model.enabled {
+            if model.id == snapshot.default_model_id && model.enabled {
                 default_enabled = true;
             }
         }
     }
-    if !default_enabled {
+    if !snapshot.default_model_id.is_empty() && !default_enabled {
         return validation("defaultModelId");
     }
     Ok(())
@@ -1230,9 +1246,13 @@ fn validate_credential(credential: &ProviderCredentialState) -> Result<()> {
     }
 }
 
+/// Keeps `default_model_id` pointing at a usable Model: the current default
+/// wins when it is still enabled, otherwise the first enabled Model is adopted.
+/// With no usable Model at all the default
+/// becomes empty, which is the legal "nothing configured yet" state.
 fn normalize_default_model(snapshot: &mut ProviderModelSettingsSnapshot) -> Result<()> {
     let current_available = find_model(snapshot, &snapshot.default_model_id)
-        .map(|(provider, model)| provider.enabled && model.enabled)
+        .map(|(_, model)| model.enabled)
         .unwrap_or(false);
     if current_available {
         return Ok(());
@@ -1240,13 +1260,10 @@ fn normalize_default_model(snapshot: &mut ProviderModelSettingsSnapshot) -> Resu
     snapshot.default_model_id = snapshot
         .providers
         .iter()
-        .filter(|provider| provider.enabled)
         .flat_map(|provider| provider.models.iter())
         .find(|model| model.enabled)
         .map(|model| model.id.clone())
-        .ok_or_else(|| {
-            ServiceError::validation("defaultModelId", "provider settings need an enabled model")
-        })?;
+        .unwrap_or_default();
     Ok(())
 }
 
@@ -1299,7 +1316,15 @@ fn require_provider_mut<'a>(
 fn validate_provider_draft(provider: &ProviderDraft) -> Result<()> {
     validate_provider_id(&provider.id)?;
     validate_display_name(&provider.display_name)?;
-    validate_base_url(&provider.base_url)
+    validate_base_url(&provider.base_url)?;
+    validate_protocol(&provider.protocol)
+}
+
+fn validate_protocol(value: &str) -> Result<()> {
+    if !PROVIDER_PROTOCOLS.contains(&value) {
+        return validation("protocol");
+    }
+    Ok(())
 }
 
 fn validate_model_draft(model: &ModelDraft) -> Result<()> {
@@ -1572,6 +1597,60 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339()
 }
 
+/// Test-only helper that restores the Provider/Model fixture migration 002
+/// used to seed and migration 024 now removes. Production databases start
+/// empty, so every test that needs a usable Model asks for this fixture
+/// explicitly instead of depending on migration seeds.
+#[cfg(test)]
+pub(crate) fn seed_provider_fixture(db: &AppDatabase) -> Result<()> {
+    db.with_config_mut(|connection| {
+        let transaction = connection
+            .transaction()
+            .context("start provider fixture transaction")?;
+        transaction
+            .execute_batch(
+                "INSERT INTO provider_model_provider (
+                    id, sort_order, kind, display_name, base_url, protocol,
+                    credential_status, credential_source, credential_updated_at
+                 ) VALUES
+                    ('anthropic', 0, 'built-in', 'Anthropic', 'https://api.anthropic.com',
+                     'anthropic-messages', 'configured', 'fixture', '2026-07-18T08:00:00.000Z'),
+                    ('openai', 1, 'built-in', 'OpenAI', 'https://api.openai.com/v1',
+                     'openai-completions', 'needs-attention', 'fixture',
+                     '2026-07-18T08:05:00.000Z'),
+                    ('google', 2, 'built-in', 'Google',
+                     'https://generativelanguage.googleapis.com', 'openai-completions',
+                     'missing', NULL, NULL),
+                    ('local-gateway', 3, 'custom', 'Local Gateway', 'http://127.0.0.1:11434/v1',
+                     'openai-completions', 'missing', NULL, NULL);
+
+                 INSERT INTO provider_model_model (
+                    id, provider_id, sort_order, label, description,
+                    context_window, max_tokens, enabled
+                 ) VALUES
+                    ('claude-sonnet', 'anthropic', 0, 'Claude Sonnet',
+                     'Balanced reasoning and implementation', 200000, 8192, 1),
+                    ('claude-opus', 'anthropic', 1, 'Claude Opus',
+                     'Deep analysis for complex changes', 200000, 32000, 0),
+                    ('gpt-5-codex', 'openai', 0, 'GPT-5 Codex',
+                     'Code-focused agent work', 400000, 128000, 1),
+                    ('gemini-pro', 'google', 0, 'Gemini Pro',
+                     'Long-context analysis', 1000000, 64000, 1),
+                    ('local-code', 'local-gateway', 0, 'Local Code',
+                     'Offline-compatible coding fixture', 128000, 16000, 1);
+
+                 UPDATE provider_model_settings_state
+                 SET default_model_id = 'claude-sonnet'
+                 WHERE singleton_id = 1;",
+            )
+            .context("seed provider fixture rows")?;
+        transaction
+            .commit()
+            .context("commit provider fixture transaction")?;
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use anyhow::Result;
@@ -1580,8 +1659,8 @@ mod tests {
 
     use super::{
         discovery_endpoint, load_stored_discovery_credential, parse_discovery_response,
-        ApplyProviderModelImportInput, ModelDraft, ProviderDraft, ProviderModelImportInput,
-        ProviderModelMutationInput, ProviderModelSettingsStore,
+        seed_provider_fixture, ApplyProviderModelImportInput, ModelDraft, ProviderDraft,
+        ProviderModelImportInput, ProviderModelMutationInput, ProviderModelSettingsStore,
     };
     use crate::{
         db::AppDatabase,
@@ -1687,7 +1766,7 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic Proxy Path".to_owned(),
                 base_url: "https://api.anthropic.com/compatible/v1".to_owned(),
-                enabled: true,
+                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         assert_eq!(
@@ -1703,7 +1782,7 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Untrusted Anthropic Proxy".to_owned(),
                 base_url: "https://untrusted.example.test/v1".to_owned(),
-                enabled: true,
+                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         let provider = changed_origin
@@ -1791,7 +1870,7 @@ mod tests {
                     id: "test-provider".to_owned(),
                     display_name: "Test Provider".to_owned(),
                     base_url: "https://example.invalid/v1".to_owned(),
-                    enabled: true,
+                    protocol: "openai-completions".to_owned(),
                 },
             },
         )?;
@@ -1802,7 +1881,7 @@ mod tests {
                 provider_id: "test-provider".to_owned(),
                 display_name: "Updated Provider".to_owned(),
                 base_url: "https://example.invalid/v2".to_owned(),
-                enabled: true,
+                protocol: "openai-completions".to_owned(),
             },
         )?;
         let with_model = fixture.store.mutate_settings(
@@ -1856,7 +1935,7 @@ mod tests {
                 provider_id: "test-provider".to_owned(),
                 display_name: "Credential Preserved".to_owned(),
                 base_url: "https://example.invalid/v2".to_owned(),
-                enabled: true,
+                protocol: "openai-completions".to_owned(),
             },
         )?;
         assert_eq!(
@@ -1897,7 +1976,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_stale_invalid_and_last_enabled_model_mutations_atomically() -> Result<()> {
+    fn rejects_stale_and_invalid_mutations_atomically_and_allows_clearing_the_default() -> Result<()>
+    {
         let fixture = Fixture::new()?;
         let no_op = fixture.store.mutate_settings(
             &fixture.db,
@@ -1906,7 +1986,7 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic".to_owned(),
                 base_url: "https://api.anthropic.com".to_owned(),
-                enabled: true,
+                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         assert_eq!(no_op.revision, 1);
@@ -1951,7 +2031,7 @@ mod tests {
                         id: "anthropic".to_owned(),
                         display_name: "Duplicate".to_owned(),
                         base_url: "https://duplicate.example.test".to_owned(),
-                        enabled: true,
+                        protocol: "anthropic-messages".to_owned(),
                     },
                 },
             )
@@ -2001,48 +2081,77 @@ mod tests {
         ));
         assert_eq!(fixture.store.load_settings(&fixture.db)?.revision, 1);
 
+        // Providers no longer carry an enabled/disabled toggle, so the catalog
+        // drains to empty by disabling every Model directly instead of
+        // disabling their owning Providers.
         let mut revision = 1;
-        for provider_id in ["anthropic", "openai"] {
+        for (provider_id, model_id) in [
+            ("anthropic", "claude-sonnet"),
+            ("openai", "gpt-5-codex"),
+            ("local-gateway", "local-code"),
+        ] {
             let current = fixture.store.load_settings(&fixture.db)?;
-            let provider = current
+            let model = current
                 .providers
                 .iter()
                 .find(|item| item.id == provider_id)
-                .expect("provider");
+                .and_then(|provider| provider.models.iter().find(|item| item.id == model_id))
+                .expect("model");
             revision = fixture
                 .store
                 .mutate_settings(
                     &fixture.db,
-                    ProviderModelMutationInput::UpdateProvider {
+                    ProviderModelMutationInput::UpsertModel {
                         expected_revision: revision,
                         provider_id: provider_id.to_owned(),
-                        display_name: provider.display_name.clone(),
-                        base_url: provider.base_url.clone(),
-                        enabled: false,
+                        model: ModelDraft {
+                            id: model.id.clone(),
+                            label: model.label.clone(),
+                            description: model.description.clone(),
+                            context_window: model.context_window,
+                            max_tokens: model.max_tokens,
+                            enabled: false,
+                        },
                     },
                 )?
                 .revision;
         }
-        let before_failure = fixture.store.load_settings(&fixture.db)?;
-        let google = before_failure
-            .providers
-            .iter()
-            .find(|item| item.id == "google")
-            .expect("google provider");
-        fixture
+        // Disabling the last enabled Model is allowed: "no Model configured"
+        // is a legal state, so the default simply clears.
+        let without_models = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpsertModel {
+                expected_revision: revision,
+                provider_id: "google".to_owned(),
+                model: ModelDraft {
+                    id: "gemini-pro".to_owned(),
+                    label: "Gemini Pro".to_owned(),
+                    description: "Long-context analysis".to_owned(),
+                    context_window: Some(1_000_000),
+                    max_tokens: Some(64_000),
+                    enabled: false,
+                },
+            },
+        )?;
+        assert_eq!(without_models.default_model_id, "");
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, without_models);
+        // Explicitly selecting a default is still strict: the Model must
+        // belong to an enabled provider.
+        let disabled_default = fixture
             .store
             .mutate_settings(
                 &fixture.db,
-                ProviderModelMutationInput::UpdateProvider {
-                    expected_revision: revision,
-                    provider_id: "google".to_owned(),
-                    display_name: google.display_name.clone(),
-                    base_url: google.base_url.clone(),
-                    enabled: false,
+                ProviderModelMutationInput::SetDefaultModel {
+                    expected_revision: without_models.revision,
+                    model_id: "gemini-pro".to_owned(),
                 },
             )
-            .expect_err("last enabled model mutation must roll back");
-        assert_eq!(fixture.store.load_settings(&fixture.db)?, before_failure);
+            .expect_err("a disabled provider's model cannot become the default");
+        assert!(matches!(
+            disabled_default.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "modelId"
+        ));
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, without_models);
         Ok(())
     }
 
@@ -2052,6 +2161,7 @@ mod tests {
         let data_dir = root.path().join("data");
         {
             let db = AppDatabase::open_at(data_dir.clone())?;
+            seed_provider_fixture(&db)?;
             let store = ProviderModelSettingsStore::new();
             let updated = store.mutate_settings(
                 &db,
@@ -2060,7 +2170,7 @@ mod tests {
                     provider_id: "anthropic".to_owned(),
                     display_name: "Anthropic Persisted".to_owned(),
                     base_url: "https://api.anthropic.com".to_owned(),
-                    enabled: true,
+                    protocol: "anthropic-messages".to_owned(),
                 },
             )?;
             assert_eq!(updated.revision, 2);
@@ -2092,7 +2202,7 @@ mod tests {
                     provider_id: "anthropic".to_owned(),
                     display_name: "Anthropic".to_owned(),
                     base_url: "https://".to_owned(),
-                    enabled: true,
+                    protocol: "anthropic-messages".to_owned(),
                 },
             )
             .expect_err("syntactically invalid URL must be rejected");
@@ -2110,7 +2220,7 @@ mod tests {
                     provider_id: "anthropic".to_owned(),
                     display_name: "😀".repeat(41),
                     base_url: "https://api.anthropic.com".to_owned(),
-                    enabled: true,
+                    protocol: "anthropic-messages".to_owned(),
                 },
             )
             .expect_err("UTF-16 length limit must match TypeScript");
@@ -2249,7 +2359,7 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic".to_owned(),
                 base_url: "https://api.anthropic.com".to_owned(),
-                enabled: true,
+                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         assert_eq!(no_op.revision, 1);
@@ -2285,7 +2395,7 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic Updated".to_owned(),
                 base_url: "https://api.anthropic.com".to_owned(),
-                enabled: true,
+                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         fixture
@@ -2331,6 +2441,74 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn loads_an_empty_snapshot_when_no_provider_is_configured() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let db = AppDatabase::open_at(root.path().join("data"))?;
+        let store = ProviderModelSettingsStore::new();
+
+        // A fresh database carries no Provider fixture at all.
+        let empty = store.load_settings(&db)?;
+        assert_eq!(empty.revision, 1);
+        assert!(empty.providers.is_empty());
+        assert_eq!(empty.default_model_id, "");
+        super::validate_snapshot(&empty)?;
+
+        // The first Provider can be created from that empty state, and the
+        // first enabled Model is adopted as the default.
+        let created = store.mutate_settings(
+            &db,
+            ProviderModelMutationInput::CreateProvider {
+                expected_revision: empty.revision,
+                provider: ProviderDraft {
+                    id: "first-provider".to_owned(),
+                    display_name: "First Provider".to_owned(),
+                    base_url: "https://example.invalid/v1".to_owned(),
+                    protocol: "openai-completions".to_owned(),
+                },
+            },
+        )?;
+        assert_eq!(created.default_model_id, "");
+        let with_model = store.mutate_settings(
+            &db,
+            ProviderModelMutationInput::UpsertModel {
+                expected_revision: created.revision,
+                provider_id: "first-provider".to_owned(),
+                model: ModelDraft {
+                    id: "first-model".to_owned(),
+                    label: "First Model".to_owned(),
+                    description: "First description".to_owned(),
+                    context_window: None,
+                    max_tokens: None,
+                    enabled: true,
+                },
+            },
+        )?;
+        assert_eq!(with_model.default_model_id, "first-model");
+
+        // Removing it again returns to the legal empty state, and the empty
+        // default round-trips through the database as NULL.
+        let removed = store.mutate_settings(
+            &db,
+            ProviderModelMutationInput::RemoveProvider {
+                expected_revision: with_model.revision,
+                provider_id: "first-provider".to_owned(),
+            },
+        )?;
+        assert!(removed.providers.is_empty());
+        assert_eq!(removed.default_model_id, "");
+        assert_eq!(store.load_settings(&db)?, removed);
+        let persisted_default: Option<String> = db.with_config(|connection| {
+            Ok(connection.query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )?)
+        })?;
+        assert_eq!(persisted_default, None);
+        Ok(())
+    }
+
     struct Fixture {
         _root: TempDir,
         db: AppDatabase,
@@ -2341,6 +2519,7 @@ mod tests {
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
+            seed_provider_fixture(&db)?;
             Ok(Self {
                 _root: root,
                 db,

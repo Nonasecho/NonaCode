@@ -1324,9 +1324,9 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     fireEvent.click(await screen.findByRole('button', { name: /Anthropic/ }));
-    const credentialInput = await screen.findByLabelText('Provider 凭据');
+    const credentialInput = await screen.findByLabelText('API密钥');
     fireEvent.change(credentialInput, { target: { value: secret } });
-    fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Provider 设置表单' }));
 
     expect((await screen.findAllByText('无法保存 Provider 设置')).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain('credential status update failed');
@@ -1334,7 +1334,7 @@ describe('AppShell', () => {
     expect(screen.getByLabelText('关闭通知').parentElement).not.toHaveTextContent(secret);
     expect(credentialInput).toHaveValue(secret);
 
-    fireEvent.submit(screen.getByRole('form', { name: '设置 Provider 凭据表单' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Provider 设置表单' }));
     await waitFor(() => expect(credentialInput).toHaveValue(''));
     expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(secret);
@@ -2282,13 +2282,14 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
     let providers = await services.providerModelSettings.loadSettings();
+    const gptModel = providers.providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: false,
+      model: { ...gptModel!, enabled: false },
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Agent 与委派' }));
     await screen.findByRole('form', { name: 'Agent 模板设置表单' });
@@ -2296,12 +2297,10 @@ describe('AppShell', () => {
     expect(await screen.findByText(/首选 Model gpt-5-codex 当前不可用/)).toBeInTheDocument();
 
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: true,
+      model: { ...gptModel!, enabled: true },
     });
     fireEvent.click(screen.getByRole('button', { name: '刷新 Agent 设置' }));
     await waitFor(() => expect(screen.queryByText(/首选 Model gpt-5-codex 当前不可用/)).not.toBeInTheDocument());
@@ -2487,13 +2486,14 @@ describe('AppShell', () => {
       platform: 'mock',
     });
     let providers = await services.providerModelSettings.loadSettings();
+    const geminiModel = providers.providers
+      .find((provider) => provider.id === 'google')
+      ?.models.find((model) => model.id === 'gemini-pro');
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     render(<AppShell services={services} />);
 
@@ -2510,12 +2510,10 @@ describe('AppShell', () => {
     expect(within(stageSettings).getByText(/修订 1/)).toBeInTheDocument();
 
     providers = await services.providerModelSettings.mutateSettings({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: providers.revision,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      model: { ...geminiModel!, enabled: true },
     });
     fireEvent.click(within(stageSettings).getByRole('button', { name: '刷新 Stage 工作流' }));
     await waitFor(() => expect(

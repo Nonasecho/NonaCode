@@ -124,8 +124,12 @@ function validateConfiguration(
   const defaultContext = configuration.defaultContext;
   // The default model must exist in the catalog; credential readiness is
   // deliberately not required here (the composer guides the user to provider
-  // settings when no model with a stored credential is available).
-  const modelValid = configuration.models.some((model) => model.id === defaultContext.modelId);
+  // settings when no model with a stored credential is available). An empty
+  // catalog with an empty defaultContext.modelId is a legitimate unconfigured
+  // state, not a malformed payload.
+  const modelValid = configuration.models.length === 0
+    ? defaultContext.modelId === ''
+    : configuration.models.some((model) => model.id === defaultContext.modelId);
   const valid = configuration.workspacePath === input.workspacePath &&
     configuration.conversationId === input.conversationId &&
     modelValid &&

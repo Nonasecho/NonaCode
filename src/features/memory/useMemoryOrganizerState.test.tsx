@@ -15,7 +15,7 @@ describe('useMemoryOrganizerState', () => {
   it('loads models, settings, quota, filtered history, and selected report', async () => {
     const { service } = createService();
     render(<Harness service={service} workspacePath={WORKSPACE} active />);
-    expect(await screen.findByTestId('model-count')).toHaveTextContent('3');
+    expect(await screen.findByTestId('model-count')).toHaveTextContent('4');
     expect(screen.getByTestId('settings-mode')).toHaveTextContent('standard');
     expect(screen.getByTestId('quota-used')).toHaveTextContent('6');
     expect(screen.getByTestId('history-count')).toHaveTextContent('2');

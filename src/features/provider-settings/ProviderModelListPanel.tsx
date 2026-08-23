@@ -1,0 +1,131 @@
+import type { FormEvent } from 'react';
+import { ChevronDown, Plus, Search } from 'lucide-react';
+import type { ProviderDefinition, ProviderModelSettingsSnapshot } from '../../domain/providerModelSettings';
+import { formatModelCapacity, type ModelDraft } from '../../domain/providerModelSettingsForm';
+import { useI18n } from '../../i18n';
+import { Field } from './ProviderSettingsShared';
+
+export interface ProviderModelListPanelProps {
+  provider: ProviderDefinition;
+  snapshot: ProviderModelSettingsSnapshot;
+  busy: boolean;
+  discoveryPending: boolean;
+  discoveryError: string | null;
+  editingModelId: string | null;
+  modelDraft: ModelDraft;
+  modelFormError: string | null;
+  onDiscoverModels: () => void;
+  onAddModel: () => void;
+  onSetDefault: (modelId: string) => void;
+  onToggleModel: (model: ProviderDefinition['models'][number]) => void;
+  onEditModel: (model: ProviderDefinition['models'][number]) => void;
+  onRemoveModel: (modelId: string) => void;
+  onModelDraftChange: (updater: (current: ModelDraft) => ModelDraft) => void;
+  onModelSave: (event: FormEvent<HTMLFormElement>) => void;
+  onModelCancel: () => void;
+}
+
+export function ProviderModelListPanel({
+  provider,
+  snapshot,
+  busy,
+  discoveryPending,
+  discoveryError,
+  editingModelId,
+  modelDraft,
+  modelFormError,
+  onDiscoverModels,
+  onAddModel,
+  onSetDefault,
+  onToggleModel,
+  onEditModel,
+  onRemoveModel,
+  onModelDraftChange,
+  onModelSave,
+  onModelCancel,
+}: ProviderModelListPanelProps) {
+  const { t } = useI18n();
+  return (
+    <section className="rounded-2xl border border-slate-200 p-5" aria-label={t('settings.providers.models.aria')}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[14px] font-semibold text-slate-900">{t('settings.providers.models.title')}</h2>
+          <p className="mt-1 text-[11px] text-slate-500">{t('settings.providers.models.description')}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className="settings-secondary-button" onClick={onDiscoverModels} disabled={busy}>
+            <Search size={14} />{discoveryPending ? t('settings.providers.models.discovery.loading') : t('settings.providers.models.discovery.action')}
+          </button>
+          <button type="button" className="settings-secondary-button" onClick={onAddModel} disabled={busy}>
+            <Plus size={14} />{t('settings.providers.models.add')}
+          </button>
+        </div>
+      </div>
+      {discoveryError ? <p className="mt-3 text-[11px] text-rose-600" role="alert">{discoveryError}</p> : null}
+      {provider.models.length === 0 ? (
+        <div className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-[12px] text-slate-400">{t('settings.providers.models.empty')}</div>
+      ) : (
+        <div className="mt-4 space-y-1.5">
+          {provider.models.map((model) => {
+            const isDefault = snapshot.defaultModelId === model.id;
+            return (
+              <div key={model.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="truncate text-[12px] font-semibold text-slate-800">{model.label}</span>
+                  {model.label !== model.id ? (
+                    <span className="truncate font-mono text-[10px] text-slate-400">{model.id}</span>
+                  ) : null}
+                  {isDefault ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">{t('settings.providers.models.default')}</span> : null}
+                  {!model.enabled ? <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">{t('settings.providers.models.disabled')}</span> : null}
+                </span>
+                {model.contextWindow ? (
+                  <span className="shrink-0 text-[10px] tabular-nums text-slate-500" title={t('settings.providers.models.contextWindow')}>
+                    {formatModelCapacity(model.contextWindow)}
+                  </span>
+                ) : null}
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {!isDefault && model.enabled ? <button type="button" className="settings-mini-button" onClick={() => onSetDefault(model.id)} disabled={busy}>{t('settings.providers.models.setDefault')}</button> : null}
+                  <button type="button" className="settings-mini-button" onClick={() => onToggleModel(model)} disabled={busy}>{t(model.enabled ? 'settings.providers.models.disable' : 'settings.providers.models.enable')}</button>
+                  <button type="button" className="settings-mini-button" onClick={() => onEditModel(model)} disabled={busy}>{t('settings.providers.models.edit')}</button>
+                  <button type="button" className="settings-mini-button text-rose-600" onClick={() => onRemoveModel(model.id)} disabled={busy} aria-label={t('settings.providers.models.deleteAria', { label: model.label })}>{t('settings.providers.models.delete')}</button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {editingModelId !== null ? (
+        <form className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 lg:grid-cols-2" aria-label={t(editingModelId ? 'settings.providers.models.editForm' : 'settings.providers.models.addForm')} onSubmit={onModelSave}>
+          <Field label={t('settings.providers.field.modelId')}>
+            <input className="settings-input font-mono" value={modelDraft.id} onChange={(event) => onModelDraftChange((current) => ({ ...current, id: event.target.value }))} disabled={busy || Boolean(editingModelId)} />
+          </Field>
+          <Field label={t('settings.providers.field.displayName')}>
+            <input className="settings-input" value={modelDraft.label} onChange={(event) => onModelDraftChange((current) => ({ ...current, label: event.target.value }))} disabled={busy} />
+          </Field>
+          {/* The description is no longer edited here, but an imported Model may
+              carry one — the draft keeps it so saving cannot silently drop it. */}
+          <details className="lg:col-span-2 rounded-lg border border-slate-200 bg-white p-3">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-[11px] font-semibold text-slate-600"><ChevronDown size={14} />{t('settings.providers.models.advanced')}</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label={t('settings.providers.models.contextWindow')}>
+                <input className="settings-input" inputMode="decimal" value={modelDraft.contextWindow} placeholder="128K" onChange={(event) => onModelDraftChange((current) => ({ ...current, contextWindow: event.target.value }))} disabled={busy} />
+              </Field>
+              <Field label={t('settings.providers.models.maxTokens')}>
+                <input className="settings-input" inputMode="decimal" value={modelDraft.maxTokens} placeholder="16K" onChange={(event) => onModelDraftChange((current) => ({ ...current, maxTokens: event.target.value }))} disabled={busy} />
+              </Field>
+            </div>
+          </details>
+          <label className="flex items-center gap-2 text-[12px] text-slate-600">
+            <input type="checkbox" checked={modelDraft.enabled} onChange={(event) => onModelDraftChange((current) => ({ ...current, enabled: event.target.checked }))} disabled={busy} />
+            {t('settings.providers.models.enableModel')}
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="settings-secondary-button" onClick={onModelCancel} disabled={busy}>{t('settings.providers.cancel')}</button>
+            <button type="submit" className="settings-primary-button" disabled={busy}>{t('settings.providers.models.save')}</button>
+          </div>
+          {modelFormError ? <p className="lg:col-span-2 text-[11px] text-rose-600" role="alert">{modelFormError}</p> : null}
+        </form>
+      ) : null}
+    </section>
+  );
+}

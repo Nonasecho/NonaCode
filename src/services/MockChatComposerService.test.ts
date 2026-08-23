@@ -47,7 +47,7 @@ describe('MockChatComposerService', () => {
       '/mock/workspace',
       'conversation-architecture',
     )), 45);
-    expect(known.models.map((model) => model.id)).toEqual(['claude-sonnet', 'gpt-5-codex', 'gemini-pro']);
+    expect(known.models.map((model) => model.id)).toEqual(['claude-sonnet', 'gpt-5-codex', 'gemini-pro', 'local-code']);
     expect(known.modes.map((mode) => mode.id)).toEqual(['agent', 'plan', 'ask']);
     expect(known.workingDirectories).toHaveLength(3);
     expect(known.attachmentCandidates.length).toBeGreaterThan(4);
@@ -211,20 +211,21 @@ describe('MockChatComposerService', () => {
   });
 
   it('loads and validates against the current shared Provider model catalog', async () => {
+    const claudeSonnet = modelStore.read().providers
+      .find((provider) => provider.id === 'anthropic')
+      ?.models.find((model) => model.id === 'claude-sonnet');
     modelStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'anthropic',
-      displayName: 'Anthropic',
-      baseUrl: 'https://api.anthropic.com',
-      enabled: false,
+      model: { ...claudeSonnet!, enabled: false },
     });
     const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
       '/mock/workspace',
       'conversation-architecture',
     )), 45);
 
-    expect(configuration.models.map((model) => model.id)).toEqual(['gpt-5-codex', 'gemini-pro']);
+    expect(configuration.models.map((model) => model.id)).toEqual(['gpt-5-codex', 'gemini-pro', 'local-code']);
     expect(configuration.defaultContext.modelId).toBe('gpt-5-codex');
 
     const rejected = expect(service.sendMessage(sendChatMessageInput(

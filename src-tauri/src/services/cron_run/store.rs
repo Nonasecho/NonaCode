@@ -1403,6 +1403,8 @@ mod tests {
     fn fixture() -> (TempDir, AppDatabase, CronRunStore) {
         let temp_dir = TempDir::new().expect("create temp dir");
         let db = AppDatabase::open_at(temp_dir.path().to_path_buf()).expect("open app database");
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)
+            .expect("seed provider fixture");
         let store = CronRunStore::with_now(|| fixed_now("2026-07-23T10:00:00.000Z"));
         (temp_dir, db, store)
     }
@@ -1733,6 +1735,8 @@ mod tests {
     fn history_survives_reopen_without_re_execution() -> Result<()> {
         let temp_dir = TempDir::new().expect("create temp dir");
         let db = AppDatabase::open_at(temp_dir.path().to_path_buf()).expect("open app database");
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)
+            .expect("seed provider fixture");
         let store = CronRunStore::with_now(|| fixed_now("2026-07-23T10:00:00.000Z"));
 
         let first = store.run(&db, run_input("cron-workspace-check", 1, 1))?;
@@ -1816,6 +1820,8 @@ mod tests {
     ) {
         let temp_dir = TempDir::new().expect("create temp dir");
         let db = AppDatabase::open_at(temp_dir.path().to_path_buf()).expect("open app database");
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)
+            .expect("seed provider fixture");
         let store = CronRunStore::with_now(|| fixed_now("2026-07-23T10:00:00.000Z"));
         let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
         let composer_store = ChatComposerStore::new();

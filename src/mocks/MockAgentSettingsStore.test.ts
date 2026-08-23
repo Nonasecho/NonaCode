@@ -80,13 +80,14 @@ describe('MockAgentSettingsStore', () => {
       routeId: 'route-research',
     })).toThrow('revision is stale');
 
+    const geminiModel = providerStore.read().providers
+      .find((provider) => provider.id === 'google')
+      ?.models.find((model) => model.id === 'gemini-pro');
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     expect(() => agentStore.mutate({
       action: 'remove-route',
@@ -164,13 +165,14 @@ describe('MockAgentSettingsStore', () => {
 
   it('projects Model fallback and restores the preserved preference', () => {
     const { providerStore, agentStore } = createStores();
+    const gptModel = providerStore.read().providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: false,
+      model: { ...gptModel!, enabled: false },
     });
     let template = agentStore.read().templates.find((candidate) => candidate.id === 'implementation-specialist');
     expect(template).toMatchObject({
@@ -179,12 +181,10 @@ describe('MockAgentSettingsStore', () => {
       modelBindingStatus: 'fallback',
     });
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 2,
       providerId: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      enabled: true,
+      model: { ...gptModel!, enabled: true },
     });
     template = agentStore.read().templates.find((candidate) => candidate.id === 'implementation-specialist');
     expect(template).toMatchObject({
@@ -238,7 +238,7 @@ describe('MockAgentSettingsStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      protocol: 'openai-completions',
     });
     expect(() => agentStore.assertIdentityCatalogCurrent(capture)).not.toThrow();
 

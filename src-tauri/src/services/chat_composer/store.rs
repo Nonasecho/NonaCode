@@ -42,6 +42,11 @@ const DEFAULT_MODE_ID: &str = "agent";
 #[derive(Debug, Default)]
 pub struct ChatComposerStore;
 
+/// Synthetic conversation id the composer uses before the first message has
+/// created a real conversation. Mirrors `PENDING_CONVERSATION_ID` in the TS
+/// domain (`src/domain/chatComposer.ts`); the two must stay in step.
+pub(crate) const PENDING_CONVERSATION_ID: &str = "__pending__";
+
 impl ChatComposerStore {
     pub fn new() -> Self {
         Self
@@ -72,9 +77,17 @@ impl ChatComposerStore {
         }
 
         let workspace_key = workspace_path_key(authorized_workspace_path)?;
-        db.with_chat_history(|conn| {
-            ensure_conversation_exists(conn, &workspace_key, conversation_id)
-        })?;
+        // The configuration is conversation-independent (catalog, modes, working
+        // directories), so the pending scope — used while the workspace still has
+        // no conversation — is served without demanding a row that cannot exist
+        // yet. Real ids stay strict so a stale scope is still rejected. Write
+        // paths are unaffected: `create_and_send_message` creates the
+        // conversation, and `send_message` still requires an existing one.
+        if conversation_id != PENDING_CONVERSATION_ID {
+            db.with_chat_history(|conn| {
+                ensure_conversation_exists(conn, &workspace_key, conversation_id)
+            })?;
+        }
 
         let snapshot = db.with_config(load_provider_snapshot)?;
         let catalog = project_composer_catalog(&snapshot, db)?;
@@ -246,22 +259,16 @@ fn build_validation_configuration(
 ) -> Result<ValidationConfiguration> {
     let mut model_ids: Vec<String> = Vec::new();
     for provider in &snapshot.providers {
-        if !provider.enabled {
-            continue;
-        }
         for model in &provider.models {
             if model.enabled {
                 model_ids.push(model.id.clone());
             }
         }
     }
-    if !model_ids.contains(&snapshot.default_model_id) {
-        return Err(ServiceError::validation(
-            "defaultModelId",
-            "Provider settings have no available default Model",
-        )
-        .into());
-    }
+    // The configuration only constrains which Models a context may name, so
+    // there is nothing to check about the aggregate default here. An empty
+    // catalog is a legal state (nothing configured yet); `validate_context`
+    // then rejects every send because no model id can match.
     Ok(ValidationConfiguration {
         working_directories: vec![workspace_path.to_string()],
         model_ids,
@@ -559,9 +566,6 @@ fn project_composer_catalog(
 ) -> Result<ChatComposerModelCatalogDto> {
     let mut models: Vec<ChatComposerModelOptionDto> = Vec::new();
     for provider in &snapshot.providers {
-        if !provider.enabled {
-            continue;
-        }
         let credential_ready = Keystore::load_credential(db, &provider.id)?.is_some();
         for model in &provider.models {
             if model.enabled {
@@ -659,6 +663,7 @@ mod tests {
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
             let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
             Ok(Self {
                 _root: root,
@@ -723,6 +728,69 @@ mod tests {
     }
 
     #[test]
+    fn load_configuration_serves_the_pending_scope_before_any_conversation_exists() -> Result<()> {
+        // The composer opens on a workspace with no conversation yet and asks
+        // for the pending scope. Requiring the conversation row here is what
+        // surfaced as "conversation context failed to load" on a fresh install.
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let input = ChatComposerScopeRequest {
+            workspace_path: workspace.clone(),
+            conversation_id: super::PENDING_CONVERSATION_ID.to_string(),
+        };
+
+        let configuration = fixture
+            .store
+            .load_configuration(&fixture.db, &workspace, &input)?;
+
+        assert_eq!(configuration.conversation_id, super::PENDING_CONVERSATION_ID);
+        // A real but unknown id is still rejected, so a stale scope cannot slip
+        // through on the back of this allowance.
+        let unknown = ChatComposerScopeRequest {
+            workspace_path: workspace.clone(),
+            conversation_id: "conversation-that-does-not-exist".to_string(),
+        };
+        assert!(fixture
+            .store
+            .load_configuration(&fixture.db, &workspace, &unknown)
+            .is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn load_configuration_succeeds_with_no_provider_configured() -> Result<()> {
+        // Reproduces a fresh install after migration 024: zero Providers, zero
+        // Models, and a NULL default. The read path must answer with an empty
+        // catalog so the composer can guide the user to Provider settings; an
+        // error here surfaces as "conversation context failed to load".
+        let root = tempfile::tempdir()?;
+        let db = AppDatabase::open_at(root.path().join("data"))?;
+        let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
+        let store = ChatComposerStore::new();
+        let workspace = root
+            .path()
+            .join("workspace")
+            .to_string_lossy()
+            .into_owned();
+        let conversation_id = db.with_chat_history_mut(|conn| {
+            conversation_store
+                .create(conn, &workspace, None)
+                .map(|conversation| conversation.id)
+        })?;
+        let input = ChatComposerScopeRequest {
+            workspace_path: workspace.clone(),
+            conversation_id: conversation_id.clone(),
+        };
+
+        let configuration = store.load_configuration(&db, &workspace, &input)?;
+
+        assert!(configuration.models.is_empty());
+        assert_eq!(configuration.default_model_id, "");
+        assert_eq!(configuration.default_context.model_id, "");
+        Ok(())
+    }
+
+    #[test]
     fn load_configuration_projects_enabled_catalog_and_default_context() -> Result<()> {
         let fixture = Fixture::new()?;
         let workspace = fixture.workspace();
@@ -739,9 +807,10 @@ mod tests {
         assert_eq!(configuration.workspace_path, workspace);
         assert_eq!(configuration.conversation_id, conversation_id);
         // Seeded enabled models: claude-sonnet (anthropic), gpt-5-codex (openai),
-        // gemini-pro (google). claude-opus + local-code are filtered out.
+        // gemini-pro (google), local-code (local-gateway). claude-opus is the
+        // only disabled Model in the fixture.
         let model_ids: Vec<&str> = configuration.models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(model_ids, ["claude-sonnet", "gpt-5-codex", "gemini-pro"]);
+        assert_eq!(model_ids, ["claude-sonnet", "gpt-5-codex", "gemini-pro", "local-code"]);
         // No keystore credentials in a fresh fixture: every model is listed but
         // none is usable, so the aggregate default is echoed unchanged.
         assert!(configuration

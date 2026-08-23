@@ -24,6 +24,7 @@ describe('agent settings domain', () => {
       'claude-sonnet',
       'gpt-5-codex',
       'gemini-pro',
+      'local-code',
     ]);
     const clone = cloneAgentSettingsSnapshot(snapshot);
     clone.templates[0].displayName = 'Changed';
@@ -34,9 +35,11 @@ describe('agent settings domain', () => {
 
   it('projects an explicit fallback without changing the preferred Model', () => {
     const providers = createProviderModelSettingsFixture();
-    const openAi = providers.providers.find((provider) => provider.id === 'openai');
-    if (!openAi) throw new Error('OpenAI fixture missing');
-    openAi.enabled = false;
+    const gptModel = providers.providers
+      .find((provider) => provider.id === 'openai')
+      ?.models.find((model) => model.id === 'gpt-5-codex');
+    if (!gptModel) throw new Error('GPT-5 Codex fixture missing');
+    gptModel.enabled = false;
     const snapshot = projectAgentSettingsSnapshot(createAgentSettingsFixture(), providers);
     const template = snapshot.templates.find((candidate) => candidate.id === 'implementation-specialist');
 

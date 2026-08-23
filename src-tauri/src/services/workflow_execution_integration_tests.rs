@@ -48,6 +48,7 @@ impl Fixture {
     fn new() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let db = AppDatabase::open_at(root.path().join("data"))?;
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
         let skill_store = SkillLibraryStore::new(db.data_dir());
         skill_store.initialize()?;
         let workspace_dir = root.path().join("workspace");
@@ -542,6 +543,7 @@ fn pipeline_lifecycle_recovers_after_reopen_and_seeds_legacy() -> Result<()> {
     let legacy_pipeline_id;
     {
         let db = AppDatabase::open_at(data_dir.clone())?;
+        crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
         let ledger = PipelineLedgerStore::new(db.chat_history_path());
 
         // Full chain to applied before the "restart".

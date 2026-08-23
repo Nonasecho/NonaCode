@@ -183,13 +183,14 @@ describe('MockStageWorkflowStore', () => {
     })).toThrow('not found');
     expect(stageStore.read('/workspace')).toEqual(before);
 
+    const geminiModel = providerStore.read().providers
+      .find((provider) => provider.id === 'google')?.models
+      .find((model) => model.id === 'gemini-pro');
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     expect(() => stageStore.mutate({
       action: 'remove-stage',
@@ -238,13 +239,14 @@ describe('MockStageWorkflowStore', () => {
 
   it('projects fallback and restore without changing authored workflow revision', () => {
     const { stageStore, providerStore } = createStores();
+    const geminiModel = providerStore.read().providers
+      .find((provider) => provider.id === 'google')?.models
+      .find((model) => model.id === 'gemini-pro');
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: false,
+      model: { ...geminiModel!, enabled: false },
     });
     expect(stageStore.read('/workspace').stages.find((stage) => stage.id === 'research')).toMatchObject({
       preferredModelId: 'gemini-pro',
@@ -252,12 +254,10 @@ describe('MockStageWorkflowStore', () => {
       modelBindingStatus: 'fallback',
     });
     providerStore.mutate({
-      action: 'update-provider',
+      action: 'upsert-model',
       expectedRevision: 2,
       providerId: 'google',
-      displayName: 'Google',
-      baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      model: { ...geminiModel!, enabled: true },
     });
     const restored = stageStore.read('/workspace');
     expect(restored.stages.find((stage) => stage.id === 'research')).toMatchObject({
@@ -277,7 +277,7 @@ describe('MockStageWorkflowStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      protocol: 'openai-completions',
     });
     expect(() => stageStore.mutate({
       action: 'remove-stage',
@@ -314,7 +314,7 @@ describe('MockStageWorkflowStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      enabled: true,
+      protocol: 'openai-completions',
     });
     expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/workspace')).not.toThrow();
     expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/other')).toThrow(

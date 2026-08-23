@@ -209,6 +209,9 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/020_system_tool_settings_hooks.sql")),
         M::up(include_str!("config/021_app_settings.sql")),
         M::up(include_str!("config/022_provider_model_capacity.sql")),
+        M::up(include_str!("config/023_provider_model_protocol.sql")),
+        M::up(include_str!("config/024_provider_model_empty_default.sql")),
+        M::up(include_str!("config/025_provider_remove_enabled.sql")),
     ])
 }
 
@@ -739,7 +742,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -1055,7 +1058,7 @@ mod tests {
             .expect("read seeded organizer history revision");
         assert_eq!(history_revision, 1);
 
-        let (revision, default_model_id): (i64, String) = conn
+        let (revision, default_model_id): (i64, Option<String>) = conn
             .query_row(
                 "SELECT revision, default_model_id
                  FROM provider_model_settings_state WHERE singleton_id = 1",
@@ -1064,7 +1067,9 @@ mod tests {
             )
             .expect("read seeded provider settings state");
         assert_eq!(revision, 1);
-        assert_eq!(default_model_id, "claude-sonnet");
+        // Migration 024 removes the Provider/Model fixtures, so a fresh
+        // database starts with nothing configured and no default Model.
+        assert_eq!(default_model_id, None);
         let provider_count: i64 = conn
             .query_row("SELECT COUNT(*) FROM provider_model_provider", [], |row| {
                 row.get(0)
@@ -1075,34 +1080,16 @@ mod tests {
                 row.get(0)
             })
             .expect("count seeded models");
-        assert_eq!(provider_count, 4);
-        assert_eq!(model_count, 5);
-        let seeded_capacities = conn
-            .prepare(
-                "SELECT id, context_window, max_tokens
-                 FROM provider_model_model ORDER BY id",
-            )
-            .expect("prepare seeded provider model capacities")
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<i64>>(1)?,
-                    row.get::<_, Option<i64>>(2)?,
-                ))
-            })
-            .expect("query seeded provider model capacities")
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .expect("collect seeded provider model capacities");
-        assert_eq!(
-            seeded_capacities,
-            vec![
-                ("claude-opus".to_owned(), Some(200_000), Some(32_000)),
-                ("claude-sonnet".to_owned(), Some(200_000), Some(8_192)),
-                ("gemini-pro".to_owned(), Some(1_000_000), Some(64_000)),
-                ("gpt-5-codex".to_owned(), Some(400_000), Some(128_000)),
-                ("local-code".to_owned(), Some(128_000), Some(16_000)),
-            ]
-        );
+        assert_eq!(provider_count, 0);
+        assert_eq!(model_count, 0);
+        // The capacity columns added by migration 022 survive migration 024.
+        assert!(column_exists(
+            &conn,
+            "provider_model_model",
+            "context_window"
+        ));
+        assert!(column_exists(&conn, "provider_model_model", "max_tokens"));
+        assert!(column_exists(&conn, "provider_model_provider", "protocol"));
         let (agent_revision, default_orchestrator_id): (i64, String) = conn
             .query_row(
                 "SELECT revision, default_orchestrator_id
@@ -1214,7 +1201,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1282,6 +1269,20 @@ mod tests {
         )
         .expect("customize config v2 provider revision");
 
+        // Migration 024 deletes seed Providers that were never given a
+        // credential, so the row whose survival this test asserts is stopped
+        // at v9 (where provider_credential first exists) and marked as
+        // configured before the upgrade continues.
+        config_migrations()
+            .to_version(&mut conn, 9)
+            .expect("upgrade config v2 fixture to v9");
+        conn.execute(
+            "INSERT INTO provider_credential (provider_id, ciphertext, nonce, updated_at)
+             VALUES ('anthropic', X'01', X'02', '2026-08-22T00:00:00Z')",
+            [],
+        )
+        .expect("configure the preserved v2 provider");
+
         config_migrations()
             .to_latest(&mut conn)
             .expect("upgrade config v2 fixture to latest");
@@ -1326,10 +1327,27 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
+        // The remaining unconfigured seed Providers are cleared by 024.
+        let preserved_provider_ids = conn
+            .prepare("SELECT id FROM provider_model_provider ORDER BY id ASC")
+            .expect("prepare preserved provider query")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query preserved providers")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect preserved providers");
+        assert_eq!(preserved_provider_ids, ["anthropic"]);
+        let preserved_default: Option<String> = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read preserved default model");
+        assert_eq!(preserved_default.as_deref(), Some("claude-sonnet"));
         assert_eq!(agent_template_count, 5);
         assert_eq!(agent_revision, 1);
         assert_eq!(default_orchestrator_id, "orchestrator-main");
@@ -1381,7 +1399,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1433,16 +1451,12 @@ mod tests {
             .is_err());
 
         config_migrations()
-            .to_latest(&mut conn)
-            .expect("upgrade config v8 fixture to latest");
-
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .expect("read upgraded config version");
-        assert_eq!(version, 22);
+            .to_version(&mut conn, 9)
+            .expect("upgrade config v8 fixture to v9");
         assert!(table_exists(&conn, "provider_credential"));
 
-        // All seeded providers/models survive the table rebuild.
+        // All seeded providers/models survive the v9 table rebuild. This is
+        // asserted at v9 because migration 024 later clears the seeds.
         let provider_count: i64 = conn
             .query_row("SELECT COUNT(*) FROM provider_model_provider", [], |row| {
                 row.get(0)
@@ -1495,6 +1509,30 @@ mod tests {
             )
             .expect("count cascade-deleted credential rows");
         assert_eq!(credential_count, 0);
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v8 fixture to latest");
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 25);
+        // Every remaining seed Provider is unconfigured, so 024 clears them
+        // all and drops the dangling default.
+        let remaining_providers: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_provider", [], |row| {
+                row.get(0)
+            })
+            .expect("count providers after 024");
+        let remaining_default: Option<String> = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read default model after 024");
+        assert_eq!(remaining_providers, 0);
+        assert_eq!(remaining_default, None);
     }
 
     #[test]
@@ -1521,7 +1559,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1605,7 +1643,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1700,7 +1738,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1797,7 +1835,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1913,7 +1951,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -2019,7 +2057,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
@@ -2084,7 +2122,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 22);
+        assert_eq!(version, 25);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v18'",
@@ -2126,6 +2164,144 @@ mod tests {
                 "INSERT INTO tunnel_workspace_state (
                     workspace_path_key, revision, tunnel_json, updated_at
                  ) VALUES ('fixture-v18-bad-json', 1, 'not-json', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn config_v22_fixture_upgrades_to_v23_adding_provider_protocol() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 22)
+            .expect("create config v22 fixture");
+
+        config_migrations()
+            .to_version(&mut conn, 23)
+            .expect("upgrade config v22 fixture to v23");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 23);
+
+        let mut statement = conn
+            .prepare("SELECT id, protocol FROM provider_model_provider ORDER BY id ASC")
+            .expect("prepare provider protocol query");
+        let protocols: Vec<(String, String)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("query provider protocols")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect provider protocols");
+        assert_eq!(
+            protocols,
+            vec![
+                ("anthropic".to_owned(), "anthropic-messages".to_owned()),
+                ("google".to_owned(), "openai-completions".to_owned()),
+                ("local-gateway".to_owned(), "openai-completions".to_owned()),
+                ("openai".to_owned(), "openai-completions".to_owned()),
+            ]
+        );
+
+        // The CHECK constraint rejects any value outside the allow-list.
+        assert!(conn
+            .execute(
+                "UPDATE provider_model_provider SET protocol = 'invalid-protocol'
+                 WHERE id = 'openai'",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn config_v23_fixture_upgrades_to_v24_clearing_unconfigured_seed_providers() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 23)
+            .expect("create config v23 fixture");
+        // Only 'anthropic' was ever given a credential, so only it counts as
+        // configured by the user.
+        conn.execute(
+            "INSERT INTO provider_credential (provider_id, ciphertext, nonce, updated_at)
+             VALUES ('anthropic', X'01', X'02', '2026-08-22T00:00:00Z')",
+            [],
+        )
+        .expect("configure the anthropic seed provider");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v23 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 25);
+
+        let provider_ids = conn
+            .prepare("SELECT id FROM provider_model_provider ORDER BY id ASC")
+            .expect("prepare surviving provider query")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query surviving providers")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect surviving providers");
+        let model_ids = conn
+            .prepare("SELECT id FROM provider_model_model ORDER BY id ASC")
+            .expect("prepare surviving model query")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query surviving models")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect surviving models");
+        assert_eq!(provider_ids, ["anthropic"]);
+        assert_eq!(model_ids, ["claude-opus", "claude-sonnet"]);
+        // The configured provider keeps its credential row.
+        let credential_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM provider_credential WHERE provider_id = 'anthropic'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count preserved credential rows");
+        assert_eq!(credential_count, 1);
+        // The default still resolves, because its owning provider survived.
+        let default_model_id: Option<String> = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read default model after upgrade");
+        assert_eq!(default_model_id.as_deref(), Some("claude-sonnet"));
+
+        // The rebuilt state table accepts NULL: "no default Model" is legal.
+        conn.execute(
+            "UPDATE provider_model_settings_state SET default_model_id = NULL
+             WHERE singleton_id = 1",
+            [],
+        )
+        .expect("default_model_id is nullable after migration 024");
+        let cleared_default: Option<String> = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read cleared default model");
+        assert_eq!(cleared_default, None);
+        // The remaining invariants of the rebuilt table still hold.
+        assert!(conn
+            .execute(
+                "UPDATE provider_model_settings_state SET default_model_id = 'missing-model'
+                 WHERE singleton_id = 1",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "UPDATE provider_model_settings_state SET revision = 0 WHERE singleton_id = 1",
                 [],
             )
             .is_err());
