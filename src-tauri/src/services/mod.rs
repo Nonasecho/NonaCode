@@ -31,6 +31,7 @@ mod memory_integration_tests;
 pub mod lifecycle;
 pub mod memory;
 pub mod memory_organizer;
+pub mod provider_http;
 pub mod provider_model_settings;
 pub mod scm;
 pub mod security;

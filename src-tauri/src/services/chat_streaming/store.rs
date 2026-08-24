@@ -28,6 +28,7 @@ use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use tauri::ipc::Channel;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::{
@@ -84,12 +85,18 @@ pub(crate) struct ChatStreamingInner {
 /// One entry in the run map: the scope keys + the lifecycle operation id used
 /// to cancel the stream. The handle itself is held by the supervisor; we only
 /// retain the id so `stop_response` can call `supervisor.cancel(id)`.
+///
+/// `completion` carries the terminal `ChatStreamingResultDto` once the
+/// supervised stream finishes. It is a `watch` channel so both the
+/// start/retry command (which resolves only at a terminal state) and a
+/// concurrent stop can observe the same terminal value.
 #[derive(Debug, Clone)]
 struct ActiveRunEntry {
     workspace_path: String,
     conversation_id: String,
     assistant_message_id: String,
     operation_id: Option<Uuid>,
+    completion: watch::Receiver<Option<ChatStreamingResultDto>>,
 }
 
 #[derive(Debug)]
@@ -153,8 +160,11 @@ impl ChatStreamingInner {
     // -----------------------------------------------------------------------
 
     /// Start a new assistant response. Creates the assistant message, persists
-    /// it as `pending`, spawns the supervised provider stream, and returns the
-    /// initial message. Channel events are emitted from the supervised task.
+    /// it as `pending`, spawns the supervised provider stream, and resolves
+    /// with the finalized (terminal) message once the stream completes, stops,
+    /// or fails. Channel events are emitted from the supervised task along the
+    /// way. Resolving at the terminal state matches the frontend contract
+    /// (`startResponse` promises the terminal message).
     pub async fn start_response(
         &self,
         db: &AppDatabase,
@@ -182,19 +192,21 @@ impl ChatStreamingInner {
         self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
         let workspace_path = authorized_workspace;
         let assistant_message_id = Uuid::new_v4().to_string();
+        let (completion_tx, completion_rx) = watch::channel(None);
+        // Keep the caller's receiver up front: a stream that fails instantly
+        // can remove its run-map entry before this command looks it up.
+        let mut completion = completion_rx.clone();
         let reservation = self.reserve_run(ActiveRunEntry {
             workspace_path: workspace_path.to_string(),
             conversation_id: conversation_id.to_string(),
             assistant_message_id: assistant_message_id.clone(),
             operation_id: None,
+            completion: completion_rx,
         })?;
 
-        // 1. Resolve the trigger message + capture its content for the request.
-        let trigger = self
-            .load_trigger_message(db, conversation_id, trigger_message_id)?
+        // 1. Validate the trigger and resolve provider settings.
+        self.load_trigger_message(db, conversation_id, trigger_message_id)?
             .ok_or_else(|| ServiceError::not_found("message", "Trigger user message not found"))?;
-
-        // 2. Resolve provider settings → provider base_url + kind + model owner.
         let resolved = self.resolve_provider(db, &input.model_id)?;
 
         // 3. Load the decrypted credential.
@@ -202,8 +214,16 @@ impl ChatStreamingInner {
             ServiceError::validation("credential", "Provider credential is not configured")
         })?;
 
-        // 4. Build + persist the pending assistant message.
+        // 4. Build the complete visible request surface before appending the
+        // pending assistant placeholder. This keeps request history aligned
+        // with the checkpoint boundary used by the context budget.
         let conn = db.chat_history_conn();
+        let request_messages = build_request_messages(
+            &conn,
+            conversation_id,
+            trigger_message_id,
+            None,
+        )?;
         let now = Utc::now().to_rfc3339();
         let sequence = next_sequence(&conn, conversation_id)?;
         let run_id = Uuid::new_v4().to_string();
@@ -250,9 +270,10 @@ impl ChatStreamingInner {
                 workspace_path.to_string(),
                 conversation_id.to_string(),
                 assistant_message_id.clone(),
-                resolved.provider_request(api_key, trigger.content),
+                resolved.provider_request(api_key, request_messages),
                 resolved.kind,
                 channel,
+                completion_tx,
             )
             .await
         {
@@ -278,11 +299,9 @@ impl ChatStreamingInner {
         };
         reservation.commit(operation_id);
 
-        Ok(ChatStreamingResultDto {
-            workspace_path: workspace_path.to_string(),
-            conversation_id: conversation_id.to_string(),
-            message: message_dto,
-        })
+        // 6. Resolve at the terminal state so the caller sees the same
+        //    completed/stopped/failed message the last channel event carried.
+        wait_for_terminal(&mut completion).await
     }
 
     // -----------------------------------------------------------------------
@@ -291,9 +310,8 @@ impl ChatStreamingInner {
 
     /// Request cooperative cancellation of an active stream. The supervised
     /// task observes the cancel signal, persists a `stopped` snapshot, emits a
-    /// `Stopped` event, and returns. This method returns the message at the
-    /// time stop was requested.
-    pub fn stop_response(
+    /// `Stopped` event, and this command resolves with that terminal message.
+    pub async fn stop_response(
         &self,
         db: &AppDatabase,
         authorized_workspace: &str,
@@ -325,21 +343,34 @@ impl ChatStreamingInner {
                 ServiceError::not_found("message", "Active assistant response not found")
             })?;
 
-        // Request cooperative cancellation; the stream task finalizes + emits.
+        // Request cooperative cancellation; the stream task finalizes + emits,
+        // then resolves this command through the completion channel.
         let operation_id = entry.operation_id.ok_or_else(|| {
             ServiceError::conflict("scope", "Assistant response is still starting")
         })?;
         self.supervisor.cancel(operation_id);
 
-        // Read the current message snapshot (status may still be active here).
-        let conn = db.chat_history_conn();
-        let message = read_assistant_message(&conn, conversation_id, assistant_message_id)?
-            .ok_or_else(|| ServiceError::not_found("message", "Assistant response not found"))?;
-        Ok(ChatStreamingResultDto {
-            workspace_path: workspace_path.to_string(),
-            conversation_id: conversation_id.to_string(),
-            message: to_message_dto(workspace_path, conversation_id, &message),
-        })
+        // The stopper races the task's own termination (e.g. the provider
+        // stream finished on its own); either way the completion channel
+        // resolves with the terminal message.
+        let mut completion = entry.completion;
+        match wait_for_terminal(&mut completion).await {
+            Ok(result) => Ok(result),
+            Err(_) => {
+                // The supervised task exited without publishing a terminal
+                // result (shutdown/panic). Fall back to the persisted message.
+                let conn = db.chat_history_conn();
+                let message = read_assistant_message(&conn, conversation_id, assistant_message_id)?
+                    .ok_or_else(|| {
+                        ServiceError::not_found("message", "Assistant response not found")
+                    })?;
+                Ok(ChatStreamingResultDto {
+                    workspace_path: workspace_path.to_string(),
+                    conversation_id: conversation_id.to_string(),
+                    message: to_message_dto(workspace_path, conversation_id, &message),
+                })
+            }
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -375,11 +406,14 @@ impl ChatStreamingInner {
         }
         self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
         let workspace_path = authorized_workspace;
+        let (completion_tx, completion_rx) = watch::channel(None);
+        let mut completion = completion_rx.clone();
         let reservation = self.reserve_run(ActiveRunEntry {
             workspace_path: workspace_path.to_string(),
             conversation_id: conversation_id.to_string(),
             assistant_message_id: assistant_message_id.to_string(),
             operation_id: None,
+            completion: completion_rx,
         })?;
 
         let conn = db.chat_history_conn();
@@ -401,13 +435,16 @@ impl ChatStreamingInner {
 
         let trigger_message_id = snapshot.trigger_message_id.clone();
         let model_id = snapshot.model_id.clone();
-        let trigger = self
-            .load_trigger_message(db, conversation_id, &trigger_message_id)?
-            .ok_or_else(|| ServiceError::not_found("message", "Trigger user message not found"))?;
         let resolved = self.resolve_provider(db, &model_id)?;
         let api_key = Keystore::load_credential(db, &resolved.provider_id)?.ok_or_else(|| {
             ServiceError::validation("credential", "Provider credential is not configured")
         })?;
+        let request_messages = build_request_messages(
+            &conn,
+            conversation_id,
+            &trigger_message_id,
+            Some(assistant_message_id),
+        )?;
 
         // Reset the snapshot for a fresh attempt.
         let now = Utc::now().to_rfc3339();
@@ -438,9 +475,10 @@ impl ChatStreamingInner {
                 workspace_path.to_string(),
                 conversation_id.to_string(),
                 assistant_message_id.to_string(),
-                resolved.provider_request(api_key, trigger.content),
+                resolved.provider_request(api_key, request_messages),
                 resolved.kind,
                 channel,
+                completion_tx,
             )
             .await
         {
@@ -458,11 +496,8 @@ impl ChatStreamingInner {
         };
         reservation.commit(operation_id);
 
-        Ok(ChatStreamingResultDto {
-            workspace_path: workspace_path.to_string(),
-            conversation_id: conversation_id.to_string(),
-            message: message_dto,
-        })
+        // Resolve at the terminal state, mirroring `start_response`.
+        wait_for_terminal(&mut completion).await
     }
 
     // -----------------------------------------------------------------------
@@ -537,6 +572,7 @@ impl ChatStreamingInner {
         request: ProviderRequest,
         kind: ProviderAdapterKind,
         channel: Channel<StreamEventDto>,
+        completion: watch::Sender<Option<ChatStreamingResultDto>>,
     ) -> Result<Uuid> {
         let supervisor = self.supervisor.clone();
         let runs = Arc::clone(&self.runs);
@@ -556,7 +592,7 @@ impl ChatStreamingInner {
                     let request = request.clone();
                     async move {
                         let _cleanup = cleanup;
-                        run_stream(
+                        let result = run_stream(
                             conn,
                             workspace_path,
                             conversation_id,
@@ -567,6 +603,9 @@ impl ChatStreamingInner {
                             channel,
                         )
                         .await;
+                        // Publish the terminal result (or None when the run
+                        // could not finalize) so the awaiting command resolves.
+                        let _ = completion.send(result.ok());
                     }
                 },
             )
@@ -677,10 +716,14 @@ impl ChatStreamingInner {
                 .iter()
                 .any(|model| model.id == model_id && model.enabled)
             {
-                let kind = if provider.id == "anthropic" {
-                    ProviderAdapterKind::Anthropic
-                } else {
-                    ProviderAdapterKind::OpenAi
+                // The adapter is selected by the configured protocol, not the
+                // provider id: a custom provider speaking `anthropic-messages`
+                // must use the Messages API shape, and `openai-responses` must
+                // target `/responses`.
+                let kind = match provider.protocol.as_str() {
+                    "anthropic-messages" => ProviderAdapterKind::Anthropic,
+                    "openai-responses" => ProviderAdapterKind::Responses,
+                    _ => ProviderAdapterKind::OpenAi,
                 };
                 return Ok(ResolvedProvider {
                     provider_id: provider.id.clone(),
@@ -694,10 +737,11 @@ impl ChatStreamingInner {
     }
 }
 
-/// Which provider adapter to drive, derived from the provider id.
+/// Which provider adapter to drive, derived from the provider protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProviderAdapterKind {
     OpenAi,
+    Responses,
     Anthropic,
 }
 
@@ -711,15 +755,13 @@ struct ResolvedProvider {
 }
 
 impl ResolvedProvider {
-    fn provider_request(&self, api_key: String, trigger_content: String) -> ProviderRequest {
+    fn provider_request(&self, api_key: String, messages: Vec<ProviderMessage>) -> ProviderRequest {
         ProviderRequest {
             base_url: self.base_url.clone(),
             api_key,
             model: self.model.clone(),
-            messages: vec![ProviderMessage {
-                role: "user".to_string(),
-                content: trigger_content,
-            }],
+            messages,
+            system: None,
             mode: "agent".to_string(),
         }
     }
@@ -728,8 +770,9 @@ impl ResolvedProvider {
 /// The supervised stream body. Drives the provider adapter, persists each
 /// delta, and emits Channel events. Always finalizes the assistant message
 /// (completed / stopped / failed) before returning so the persisted state is
-/// never left hanging.
-#[allow(clippy::too_many_arguments, unused_assignments)]
+/// never left hanging, and returns the finalized message so the awaiting
+/// command can resolve with the terminal result.
+#[allow(clippy::too_many_arguments)]
 async fn run_stream(
     conn: Arc<Mutex<Connection>>,
     workspace_path: String,
@@ -739,13 +782,11 @@ async fn run_stream(
     kind: ProviderAdapterKind,
     cancel_signal: CancelSignal,
     channel: Channel<StreamEventDto>,
-) {
+) -> Result<ChatStreamingResultDto> {
     // Share the watch receiver so the provider adapter can select on cancel.
     let cancel_rx = cancel_signal.share();
-    let mut final_content = String::new();
-    let mut last_usage: Option<(i64, i64, i64)> = None;
-    let mut terminal_status = PersistedAssistantStatus::Completed;
-    let mut terminal_error: Option<String> = None;
+    let final_content;
+    let last_usage;
 
     // The chunk callback captures accumulation state by reference. Because the
     // adapter takes `impl Fn + Send` (not `FnMut`), we route through interior
@@ -838,6 +879,9 @@ async fn run_stream(
 
     let result = match kind {
         ProviderAdapterKind::OpenAi => provider::stream_openai(request, cancel_rx, on_chunk).await,
+        ProviderAdapterKind::Responses => {
+            provider::stream_responses(request, cancel_rx, on_chunk).await
+        }
         ProviderAdapterKind::Anthropic => {
             provider::stream_anthropic(request, cancel_rx, on_chunk).await
         }
@@ -845,7 +889,14 @@ async fn run_stream(
 
     {
         let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
-        settle_terminal_state(&mut state, cancel_signal.is_cancelled(), result.is_err());
+        settle_terminal_state(
+            &mut state,
+            cancel_signal.is_cancelled(),
+            // The adapter error is a code-owned label (never the HTTP body),
+            // so it can surface directly — a generic label would hide whether
+            // the failure was transport, HTTP 401, HTTP 404, ...
+            result.as_ref().err().map(|error| error.to_string()),
+        );
     }
 
     final_content = accumulated
@@ -853,11 +904,10 @@ async fn run_stream(
         .unwrap_or_else(|p| p.into_inner())
         .clone();
     last_usage = *last_usage_state.lock().unwrap_or_else(|p| p.into_inner());
-    {
+    let (terminal_status, terminal_error) = {
         let state = terminal.lock().unwrap_or_else(|p| p.into_inner());
-        terminal_status = state.0;
-        terminal_error = state.1.clone();
-    }
+        (state.0, state.1.clone())
+    };
 
     // Finalize: persist terminal status + emit the matching event.
     let finalized = update_assistant(
@@ -869,32 +919,60 @@ async fn run_stream(
         last_usage,
         terminal_error.clone(),
     );
-    if let Some(message) =
-        finalized.or_else(|| read_one_message(&conn, &conversation_id, &assistant_message_id))
-    {
-        let kind_event = match terminal_status {
-            PersistedAssistantStatus::Completed => ChatStreamingUpdateKindDto::Completed,
-            PersistedAssistantStatus::Stopped => ChatStreamingUpdateKindDto::Stopped,
-            _ => ChatStreamingUpdateKindDto::Failed,
-        };
-        let _ = channel.send(StreamEventDto {
-            kind: kind_event,
-            message: to_message_dto(&workspace_path, &conversation_id, &message),
-        });
+    let message = finalized
+        .or_else(|| read_one_message(&conn, &conversation_id, &assistant_message_id));
+    let Some(message) = message else {
+        // The finalized message could not be read back; report the failure so
+        // the awaiting command surfaces an error instead of hanging.
+        return Err(anyhow!("assistant response could not be finalized"));
+    };
+    let kind_event = match terminal_status {
+        PersistedAssistantStatus::Completed => ChatStreamingUpdateKindDto::Completed,
+        PersistedAssistantStatus::Stopped => ChatStreamingUpdateKindDto::Stopped,
+        _ => ChatStreamingUpdateKindDto::Failed,
+    };
+    let message_dto = to_message_dto(&workspace_path, &conversation_id, &message);
+    let _ = channel.send(StreamEventDto {
+        kind: kind_event,
+        message: message_dto.clone(),
+    });
+    Ok(ChatStreamingResultDto {
+        workspace_path,
+        conversation_id,
+        message: message_dto,
+    })
+}
+
+/// Resolves once the supervised stream publishes its terminal result. Returns
+/// an error when every sender is dropped without a terminal value (shutdown or
+/// an unpersisted failure), letting callers fall back to the persisted state.
+async fn wait_for_terminal(
+    completion: &mut watch::Receiver<Option<ChatStreamingResultDto>>,
+) -> Result<ChatStreamingResultDto> {
+    loop {
+        if let Some(result) = completion.borrow().clone() {
+            return Ok(result);
+        }
+        if completion.changed().await.is_err() {
+            return Err(anyhow!("streaming operation ended without a terminal result"));
+        }
     }
 }
 
 fn settle_terminal_state(
     state: &mut (PersistedAssistantStatus, Option<String>),
     cancelled: bool,
-    provider_failed: bool,
+    provider_error: Option<String>,
 ) {
     if cancelled {
         state.0 = PersistedAssistantStatus::Stopped;
         state.1 = None;
-    } else if provider_failed {
+    } else if let Some(error) = provider_error {
         state.0 = PersistedAssistantStatus::Failed;
-        state.1 = Some("provider stream failed".to_string());
+        // The adapter error labels are owned by this crate (e.g.
+        // "provider stream request failed", "provider stream returned http
+        // status 401"); keeping them gives the UI an actionable cause.
+        state.1 = Some(error);
     }
 }
 
@@ -1116,6 +1194,106 @@ fn read_segment_zero(
     }
 }
 
+/// Build the model-visible conversation surface for a new attempt.
+///
+/// A completed checkpoint replaces all messages up to its boundary with one
+/// durable summary message. The current trigger is always placed last (and is
+/// removed from its sequence position first), while an in-flight/empty
+/// assistant placeholder is excluded. This mirrors dsh's `deriveMessages()`
+/// rule: only the visible surface is sent to the provider.
+fn build_request_messages(
+    conn: &Arc<Mutex<Connection>>,
+    conversation_id: &str,
+    trigger_message_id: &str,
+    excluded_message_id: Option<&str>,
+) -> Result<Vec<ProviderMessage>> {
+    // Read transcript and checkpoint under the same database lock so a
+    // concurrent compaction cannot pair an old message surface with a newer
+    // boundary (or vice versa).
+    let (messages, boundary, summary): (Vec<PersistedChatMessage>, i64, Option<String>) = {
+        let guard = lock_conn(conn)?;
+        let messages_json: Option<String> = guard
+            .query_row(
+                "SELECT messages_json FROM chatHistorySegment
+                 WHERE conversation_id = ?1 AND segment_index = 0",
+                params![conversation_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .context("query request transcript")?;
+        let messages = match messages_json {
+            Some(json) if !json.trim().is_empty() => {
+                serde_json::from_str(&json).context("parse request transcript")?
+            }
+            _ => Vec::new(),
+        };
+        let checkpoint = guard
+            .query_row(
+                "SELECT compacted_through_sequence, summary
+                 FROM chat_context_checkpoint
+                 WHERE conversation_id = ?1 AND status = 'completed'
+                 ORDER BY generation DESC LIMIT 1",
+                params![conversation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .context("query latest chat context checkpoint")?
+            .unwrap_or((0, None));
+        (messages, checkpoint.0, checkpoint.1)
+    };
+
+    let trigger = messages
+        .iter()
+        .find(|message| message.id == trigger_message_id && message.role == PersistedChatRole::User)
+        .ok_or_else(|| ServiceError::not_found("message", "Trigger user message not found"))?;
+
+    let mut result = Vec::new();
+    if let Some(summary) = summary.filter(|value| !value.trim().is_empty()) {
+        result.push(ProviderMessage {
+            role: "user".to_string(),
+            content: format!("[Compacted conversation context]\n{summary}"),
+        });
+    }
+
+    for message in messages.iter().filter(|message| {
+        message.sequence > boundary
+            && message.id != trigger_message_id
+            && excluded_message_id != Some(message.id.as_str())
+            && !message.content.trim().is_empty()
+    }) {
+        let role = match message.role {
+            PersistedChatRole::User => "user",
+            PersistedChatRole::Assistant => {
+                // Empty/active assistant placeholders are never model-visible.
+                let active = message.assistant.as_ref().is_some_and(|snapshot| {
+                    matches!(
+                        snapshot.status,
+                        PersistedAssistantStatus::Pending
+                            | PersistedAssistantStatus::Thinking
+                            | PersistedAssistantStatus::Streaming
+                            | PersistedAssistantStatus::AwaitingApproval
+                            | PersistedAssistantStatus::ToolRunning
+                    )
+                });
+                if active {
+                    continue;
+                }
+                "assistant"
+            }
+        };
+        result.push(ProviderMessage {
+            role: role.to_string(),
+            content: message.content.clone(),
+        });
+    }
+
+    result.push(ProviderMessage {
+        role: "user".to_string(),
+        content: trigger.content.clone(),
+    });
+    Ok(result)
+}
+
 /// Read one assistant message by id from segment 0.
 fn read_assistant_message(
     conn: &Arc<Mutex<Connection>>,
@@ -1220,6 +1398,18 @@ mod tests {
         }
     }
 
+    /// Builds a run-map entry for tests; the completion channel is inert.
+    fn test_run_entry(assistant_message_id: &str) -> ActiveRunEntry {
+        let (_, completion) = tokio::sync::watch::channel(None);
+        ActiveRunEntry {
+            workspace_path: "/workspace".to_owned(),
+            conversation_id: "conversation".to_owned(),
+            assistant_message_id: assistant_message_id.to_owned(),
+            operation_id: None,
+            completion,
+        }
+    }
+
     #[test]
     fn upsert_and_update_assistant_message_round_trips_through_transcript_store() -> Result<()> {
         let fixture = Fixture::new()?;
@@ -1315,6 +1505,100 @@ mod tests {
     }
 
     #[test]
+    fn request_surface_includes_history_and_places_trigger_once() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let messages = vec![
+            PersistedChatMessage {
+                id: "u1".to_string(),
+                role: PersistedChatRole::User,
+                content: "first".to_string(),
+                created_at: now.clone(),
+                sequence: 1,
+                assistant: None,
+            },
+            PersistedChatMessage {
+                id: "a1".to_string(),
+                role: PersistedChatRole::Assistant,
+                content: "answer".to_string(),
+                created_at: now.clone(),
+                sequence: 2,
+                assistant: Some(PersistedAssistantSnapshot {
+                    trigger_message_id: "u1".to_string(),
+                    run_id: "run".to_string(),
+                    attempt: 1,
+                    status: PersistedAssistantStatus::Completed,
+                    thinking: String::new(),
+                    model_id: "gpt-5-codex".to_string(),
+                    mode_id: PersistedComposerModeId::Agent,
+                    usage: None,
+                    started_at: now.clone(),
+                    updated_at: now.clone(),
+                    ended_at: Some(now.clone()),
+                    error: None,
+                    tool_calls: None,
+                }),
+            },
+            PersistedChatMessage {
+                id: "u2".to_string(),
+                role: PersistedChatRole::User,
+                content: "second".to_string(),
+                created_at: now.clone(),
+                sequence: 3,
+                assistant: None,
+            },
+        ];
+        {
+            let guard = lock_conn(&conn)?;
+            guard.execute(
+                "INSERT INTO chatHistorySegment
+                 (conversation_id, segment_index, segment_id, summary_json, messages_json,
+                  message_count, created_at, updated_at)
+                 VALUES (?1, 0, ?2, '[]', ?3, ?4, ?5, ?5)
+                 ON CONFLICT(conversation_id, segment_index) DO UPDATE SET
+                   messages_json = excluded.messages_json,
+                   message_count = excluded.message_count,
+                   updated_at = excluded.updated_at",
+                params![
+                    conversation_id,
+                    format!("segment-0-{conversation_id}"),
+                    serde_json::to_string(&messages)?,
+                    messages.len() as i64,
+                    now,
+                ],
+            )?;
+        }
+        let request = build_request_messages(&conn, &conversation_id, "u2", None)?;
+        assert_eq!(
+            request.iter().map(|message| message.content.as_str()).collect::<Vec<_>>(),
+            vec!["first", "answer", "second"]
+        );
+        assert_eq!(request.iter().filter(|message| message.content == "second").count(), 1);
+
+        // A completed checkpoint replaces the compacted prefix with its
+        // summary; only post-boundary messages remain live.
+        {
+            let guard = lock_conn(&conn)?;
+            guard.execute(
+                "INSERT INTO chat_context_checkpoint
+                 (id, cwd_key, conversation_id, generation, trigger, status,
+                  compacted_through_sequence, before_tokens, after_tokens, summary,
+                  retained_facts_json, sources_json, started_at, ended_at, error)
+                 VALUES (?1, 'fixture', ?2, 1, 'manual', 'completed', 2,
+                         100, 20, 'prior facts', '[]', '[]', ?3, ?3, NULL)",
+                params!["checkpoint-1", conversation_id, now],
+            )?;
+        }
+        let compacted = build_request_messages(&conn, &conversation_id, "u2", None)?;
+        assert_eq!(compacted.len(), 2);
+        assert!(compacted[0].content.contains("prior facts"));
+        assert_eq!(compacted[1].content, "second");
+        Ok(())
+    }
+
+    #[test]
     fn resolve_provider_classifies_anthropic_by_id() -> Result<()> {
         let fixture = Fixture::new()?;
         let resolved = fixture
@@ -1406,18 +1690,8 @@ mod tests {
     #[test]
     fn run_reservation_closes_the_scope_race_before_spawn() -> Result<()> {
         let fixture = Fixture::new()?;
-        let first = fixture.inner.reserve_run(ActiveRunEntry {
-            workspace_path: "/workspace".to_owned(),
-            conversation_id: "conversation".to_owned(),
-            assistant_message_id: "assistant-1".to_owned(),
-            operation_id: None,
-        })?;
-        let second = fixture.inner.reserve_run(ActiveRunEntry {
-            workspace_path: "/workspace".to_owned(),
-            conversation_id: "conversation".to_owned(),
-            assistant_message_id: "assistant-2".to_owned(),
-            operation_id: None,
-        });
+        let first = fixture.inner.reserve_run(test_run_entry("assistant-1"))?;
+        let second = fixture.inner.reserve_run(test_run_entry("assistant-2"));
         assert!(matches!(
             second
                 .expect_err("a second response must be rejected while the first is starting")
@@ -1427,12 +1701,7 @@ mod tests {
         drop(first);
         assert!(fixture
             .inner
-            .reserve_run(ActiveRunEntry {
-                workspace_path: "/workspace".to_owned(),
-                conversation_id: "conversation".to_owned(),
-                assistant_message_id: "assistant-3".to_owned(),
-                operation_id: None,
-            })
+            .reserve_run(test_run_entry("assistant-3"))
             .is_ok());
         Ok(())
     }
@@ -1441,15 +1710,12 @@ mod tests {
     fn run_cleanup_releases_scope_after_supervised_exit() -> Result<()> {
         let fixture = Fixture::new()?;
         let assistant_message_id = "assistant-cleanup".to_owned();
-        fixture.inner.runs.lock().unwrap().insert(
-            assistant_message_id.clone(),
-            ActiveRunEntry {
-                workspace_path: "/workspace".to_owned(),
-                conversation_id: "conversation".to_owned(),
-                assistant_message_id: assistant_message_id.clone(),
-                operation_id: Some(Uuid::new_v4()),
-            },
-        );
+        fixture
+            .inner
+            .runs
+            .lock()
+            .unwrap()
+            .insert(assistant_message_id.clone(), test_run_entry(&assistant_message_id));
         {
             let _cleanup = RunCleanup {
                 runs: Arc::clone(&fixture.inner.runs),
@@ -1466,7 +1732,7 @@ mod tests {
     #[test]
     fn cancelled_provider_stream_is_persisted_as_stopped() {
         let mut state = (PersistedAssistantStatus::Completed, None);
-        settle_terminal_state(&mut state, true, false);
+        settle_terminal_state(&mut state, true, Some("provider stream read failed".to_string()));
         assert_eq!(state.0, PersistedAssistantStatus::Stopped);
         assert_eq!(state.1, None);
     }
@@ -1474,9 +1740,18 @@ mod tests {
     #[test]
     fn transport_failure_is_persisted_as_failed_even_without_error_chunk() {
         let mut state = (PersistedAssistantStatus::Completed, None);
-        settle_terminal_state(&mut state, false, true);
+        settle_terminal_state(
+            &mut state,
+            false,
+            Some("provider stream returned http status 401".to_string()),
+        );
         assert_eq!(state.0, PersistedAssistantStatus::Failed);
-        assert_eq!(state.1.as_deref(), Some("provider stream failed"));
+        // The concrete adapter label surfaces so the UI can tell a transport
+        // failure from an HTTP 401 / 404.
+        assert_eq!(
+            state.1.as_deref(),
+            Some("provider stream returned http status 401")
+        );
     }
 
     #[test]

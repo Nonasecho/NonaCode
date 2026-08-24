@@ -55,6 +55,10 @@ export function mapChatContextScopeStateIpc(value: unknown): ChatContextScopeSta
     sources: mapChatContextSourceSnapshotArrayIpc(expectArray(dto, 'sources', context), context),
     activeCheckpoint: readNullableCheckpoint(dto, 'activeCheckpoint', context),
     checkpoints: mapChatContextCheckpointArrayIpc(expectArray(dto, 'checkpoints', context), context),
+    // Older backends do not send the flag; absent means "configured".
+    contextWindowKnown: dto.contextWindowKnown === undefined
+      ? true
+      : expectBoolean(dto, 'contextWindowKnown', context),
   };
 }
 

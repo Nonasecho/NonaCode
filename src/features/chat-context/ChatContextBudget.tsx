@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -32,10 +32,32 @@ export function ChatContextBudget({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setOpen(false);
   }, [state?.workspacePath, state?.conversationId]);
+
+  // 展开后点击卡片外任意位置即可收回；捕获阶段监听，保证先于其他
+  // 点击处理器关闭弹层。
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const root = rootRef.current;
+      if (root && event.target instanceof Node && !root.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [open]);
 
   if (!state) {
     return (
@@ -51,9 +73,11 @@ export function ChatContextBudget({
   const retry = chatContextStateHasFailed(state);
   const compacting = chatContextStateIsCompacting(state);
   const compactDisabled = actionDisabled || actionPending || compacting;
+  // 模型未配置 contextWindow 时 maxTokens 是回退估算，用 ≈ 标注并在卡片中提示。
+  const windowConfigured = state.contextWindowKnown !== false;
 
   return (
-    <div className="relative shrink-0">
+    <div className="relative shrink-0" ref={rootRef}>
       <button
         className={`flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-[10px] font-medium ${statusTone.button}`}
         onClick={() => setOpen((current) => !current)}
@@ -62,7 +86,7 @@ export function ChatContextBudget({
         aria-expanded={open}
       >
         {compacting ? <Loader2 size={12} className="animate-spin" /> : <Gauge size={12} />}
-        <span>{state.budget.usedTokens} / {state.budget.maxTokens}</span>
+        <span className="tabular-nums">{state.budget.usedTokens} / {windowConfigured ? '' : '≈'}{state.budget.maxTokens}</span>
         <ChevronDown size={11} className={`transition ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -93,6 +117,13 @@ export function ChatContextBudget({
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 [scrollbar-width:thin]">
+            {!windowConfigured ? (
+              <p className="mb-3 flex items-start gap-2 rounded-[7px] border border-sky-200 bg-sky-50 px-3 py-2 text-[10px] leading-4 text-sky-800">
+                <Gauge size={13} className="mt-0.5 shrink-0" />
+                {t('chat.context.windowUnknown', { fallback: state.budget.maxTokens })}
+              </p>
+            ) : null}
+
             {state.automaticCompactionPending ? (
               <p className="mb-3 flex items-start gap-2 rounded-[7px] border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] leading-4 text-amber-800">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />

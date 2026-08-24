@@ -36,6 +36,7 @@ import {
   chatResponseActionInput,
   isActiveChatAssistantStatus,
   isRetryableChatAssistantStatus,
+  isTerminalChatAssistantStatus,
   startChatResponseInput,
   type ChatStreamingUpdate,
 } from '../domain/chatStreaming';
@@ -3367,9 +3368,20 @@ export function AppShell({
       return;
     }
     setLiveAssistantMessage(cloneChatMessage(update.message));
-    setResponseActive(true);
     setChatStreamingError(null);
-  }, [isCurrentChatScope]);
+    const status = update.message.assistant?.status;
+    if (status !== undefined && isTerminalChatAssistantStatus(status)) {
+      // 终端事件（completed/stopped/failed）必须立刻释放输入框：外层
+      // start/stop/retry 的 Promise 可能已经先行结束，不再有人负责复位
+      // responseActive，否则一次失败就会让对话框永久禁用。
+      setResponseActive(false);
+      setTranscriptRefreshVersion((current) => current + 1);
+      // 刷新 context 预算（终端态可能带有最新的 usage 数据）。
+      loadChatContextScope(workspacePath, conversationId).catch(() => undefined);
+    } else {
+      setResponseActive(true);
+    }
+  }, [isCurrentChatScope, loadChatContextScope]);
 
   const drainQueuedTurns = useCallback((workspacePath: string, conversationId: string) => {
     if (!isCurrentChatScope(workspacePath, conversationId)) return;

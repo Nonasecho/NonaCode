@@ -118,6 +118,7 @@ export function createChatContextScopeStateFixture(
     sources: sources.map((source) => ({ ...source })),
     activeCheckpoint: canonical.activeCheckpoint ? cloneCheckpoint(canonical.activeCheckpoint) : null,
     checkpoints: canonical.checkpoints.map(cloneCheckpoint),
+    contextWindowKnown: true,
   };
 }
 

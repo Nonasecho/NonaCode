@@ -2,7 +2,6 @@ import type { ChatStreamingService } from '../../contracts/ChatStreamingService'
 import {
   chatAssistantErrorMatchesStatus,
   chatStreamingUpdateMatchesStatus,
-  isStoppedChatAssistantStatus,
   isTerminalChatAssistantStatus,
   type ChatResponseActionInput,
   type ChatStreamingListener,
@@ -67,8 +66,10 @@ export class ChatStreamingController {
         return null;
       }
       validateChatStreamingResult(result, input, input.assistantMessageId);
-      if (!result.message.assistant || !isStoppedChatAssistantStatus(result.message.assistant.status)) {
-        throw new AppError('IPC_ERROR', 'Chat streaming stop returned a non-stopped response');
+      // Any terminal status is accepted: the stream may have finished on its
+      // own while the stop request was in flight.
+      if (!result.message.assistant || !isTerminalChatAssistantStatus(result.message.assistant.status)) {
+        throw new AppError('IPC_ERROR', 'Chat streaming stop returned a non-terminal response');
       }
       return result;
     } catch (error) {

@@ -65,6 +65,12 @@ export interface ChatContextScopeState extends ChatComposerScopeInput {
   sources: ChatContextSourceSnapshot[];
   activeCheckpoint: ChatContextCheckpoint | null;
   checkpoints: ChatContextCheckpoint[];
+  /**
+   * `budget.maxTokens` 是否来自模型配置的真实上下文窗口。`false` 表示
+   * 模型未设置 contextWindow，上限是回退估算值（UI 需标注为约数）。
+   * 缺省视为 true，兼容旧 payload。
+   */
+  contextWindowKnown?: boolean;
 }
 
 export interface ChatContextCompactionInput extends ChatComposerScopeInput {

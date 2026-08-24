@@ -71,6 +71,8 @@ export interface ChatContextScopeStateIpcDto {
   sources: ChatContextSourceSnapshotIpcDto[];
   activeCheckpoint: ChatContextCheckpointIpcDto | null;
   checkpoints: ChatContextCheckpointIpcDto[];
+  /** Older desktop builds omitted this field; the mapper treats it as known. */
+  contextWindowKnown?: boolean;
 }
 
 /**

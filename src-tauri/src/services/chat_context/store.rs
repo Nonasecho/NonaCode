@@ -21,8 +21,8 @@ use super::{
     ChatContextCompactionResultDto, ChatContextCompactionTriggerDto,
     ChatContextCompactionUpdateDto, ChatContextCompactionUpdateKindDto,
     ChatContextInjectionStatusDto, ChatContextScopeStateDto, ChatContextSourceKindDto,
-    ChatContextSourceSnapshotDto, ChatContextStatusDto, ChatContextStore, CRITICAL_AT_TOKENS,
-    MAX_TOKENS, RESERVED_TOKENS, SYSTEM_SOURCE_TOKENS, WARNING_AT_TOKENS,
+    ChatContextSourceSnapshotDto, ChatContextStatusDto, ChatContextStore, MAX_TOKENS,
+    MIN_CONTEXT_WINDOW, RESERVED_TOKENS, SYSTEM_SOURCE_TOKENS,
 };
 use crate::{
     db::AppDatabase,
@@ -38,18 +38,91 @@ use crate::{
     },
 };
 
-/// Token estimate for a chat message. Assistant messages prefer the real
-/// `usage.total_tokens` from the provider; user messages fall back to the
-/// ~4-bytes-per-token heuristic.
-fn message_tokens(message: &PersistedChatMessage) -> i64 {
-    match message.role {
-        PersistedChatRole::Assistant => message
+/// Heuristic token estimate (~4 bytes per token) for messages without real
+/// provider usage.
+fn estimate_message_tokens(message: &PersistedChatMessage) -> i64 {
+    (message.content.len() / 4) as i64
+}
+
+/// Token footprint of the live (post-boundary) conversation history.
+///
+/// Prefers the real provider usage of the last assistant reply that carries
+/// it — `input + output` is exactly the context the provider saw for that
+/// request — and then adds heuristic estimates for any newer messages. This
+/// replaces the old "sum every assistant `total_tokens`" math, which counted
+/// the whole input context once per reply and inflated the budget rapidly.
+fn history_tokens(messages: &[PersistedChatMessage], boundary: i64) -> i64 {
+    let visible: Vec<&PersistedChatMessage> = messages
+        .iter()
+        .filter(|message| message.sequence > boundary)
+        .collect();
+    let last_usage = visible.iter().rev().find_map(|message| {
+        message
             .assistant
             .as_ref()
             .and_then(|snapshot| snapshot.usage.as_ref())
-            .map(|usage| usage.total_tokens)
-            .unwrap_or_else(|| (message.content.len() / 4) as i64),
-        PersistedChatRole::User => (message.content.len() / 4) as i64,
+            .map(|usage| (message.sequence, usage.input_tokens + usage.output_tokens))
+    });
+    match last_usage {
+        Some((sequence, tokens)) => {
+            let newer: i64 = visible
+                .iter()
+                .filter(|message| message.sequence > sequence)
+                .map(|message| estimate_message_tokens(message))
+                .sum();
+            tokens + newer
+        }
+        None => visible.iter().map(|message| estimate_message_tokens(message)).sum(),
+    }
+}
+
+/// Resolves the context window (budget `max_tokens`) for the conversation's
+/// active model: the model of the latest assistant reply when known, else the
+/// configured default model. Returns the window and whether it came from a
+/// real model configuration (`false` means the fallback profile is in use).
+fn resolve_context_window(
+    provider_snapshot: Option<&crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot>,
+    messages: &[PersistedChatMessage],
+) -> (i64, bool) {
+    let Some(snapshot) = provider_snapshot else {
+        return (MAX_TOKENS, false);
+    };
+    let model_id = messages
+        .iter()
+        .rev()
+        .find_map(|message| {
+            message
+                .assistant
+                .as_ref()
+                .map(|assistant| assistant.model_id.trim().to_string())
+                .filter(|model_id| !model_id.is_empty())
+        })
+        .unwrap_or_else(|| snapshot.default_model_id.clone());
+    if model_id.is_empty() {
+        return (MAX_TOKENS, false);
+    }
+    let configured_window = |id: &str| {
+        snapshot.providers.iter().find_map(|provider| {
+            provider
+                .models
+                .iter()
+                .find(|model| model.id == id)
+                .and_then(|model| model.context_window)
+                .filter(|window| *window > 0)
+        })
+    };
+    let model_is_known = snapshot
+        .providers
+        .iter()
+        .any(|provider| provider.models.iter().any(|model| model.id == model_id));
+    let window = if model_is_known {
+        configured_window(&model_id)
+    } else {
+        configured_window(&snapshot.default_model_id)
+    };
+    match window {
+        Some(window) => (window.max(MIN_CONTEXT_WINDOW), true),
+        None => (MAX_TOKENS, false),
     }
 }
 
@@ -94,6 +167,15 @@ fn load_segment_zero_messages(
         _ => Vec::new(),
     };
     Ok(messages)
+}
+
+/// Loads the provider/model settings snapshot for budget sizing. A missing or
+/// unreadable snapshot (fresh install edge cases) falls back to `None`, which
+/// selects the default context-window profile.
+fn load_provider_snapshot_optional(
+    db: &AppDatabase,
+) -> Option<crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot> {
+    db.with_config(load_provider_snapshot).ok()
 }
 
 /// Sum of `estimated_tokens` across all queue items for a scope.
@@ -300,25 +382,31 @@ fn source_snapshot(
 
 /// Derives the budget health from used tokens (excludes compacting/failed).
 fn derive_status(budget: &ChatContextBudgetDto) -> ChatContextStatusDto {
-    if budget.used_tokens >= CRITICAL_AT_TOKENS {
+    if budget.used_tokens >= budget.critical_at_tokens {
         ChatContextStatusDto::Critical
-    } else if budget.used_tokens >= WARNING_AT_TOKENS {
+    } else if budget.used_tokens >= budget.warning_at_tokens {
         ChatContextStatusDto::Warning
     } else {
         ChatContextStatusDto::Healthy
     }
 }
 
-/// Builds a budget envelope, enforcing `remaining === max(0, max - used - reserved)`.
-fn make_budget(used_tokens: i64, projected_queued_tokens: i64) -> ChatContextBudgetDto {
-    let remaining = (MAX_TOKENS - used_tokens - RESERVED_TOKENS).max(0);
+/// Builds a budget envelope scaled to the model's context window, enforcing
+/// `remaining === max(0, max - used - reserved)` and the domain relations
+/// `warning < critical <= max`, `reserved <= max`.
+fn make_budget(used_tokens: i64, projected_queued_tokens: i64, max_tokens: i64) -> ChatContextBudgetDto {
+    let max_tokens = max_tokens.max(MIN_CONTEXT_WINDOW);
+    let warning_at_tokens = max_tokens * 60 / 100;
+    let critical_at_tokens = max_tokens * 80 / 100;
+    let reserved_tokens = RESERVED_TOKENS.min(max_tokens / 4);
+    let remaining = (max_tokens - used_tokens - reserved_tokens).max(0);
     ChatContextBudgetDto {
-        max_tokens: MAX_TOKENS,
+        max_tokens,
         used_tokens,
         remaining_tokens: remaining,
-        reserved_tokens: RESERVED_TOKENS,
-        warning_at_tokens: WARNING_AT_TOKENS,
-        critical_at_tokens: CRITICAL_AT_TOKENS,
+        reserved_tokens,
+        warning_at_tokens,
+        critical_at_tokens,
         projected_queued_tokens,
     }
 }
@@ -406,6 +494,7 @@ impl ChatContextStore {
         let conversation_id = require_text(conversation_id, "conversation_id", "conversation ID")?;
         let cwd_key = workspace_path_key(&workspace_path)?;
         let scope_key = Self::scope_key(&workspace_path, &conversation_id);
+        let provider_snapshot = load_provider_snapshot_optional(db);
 
         db.with_chat_history(|conn| {
             self.project_scope_state(
@@ -414,13 +503,15 @@ impl ChatContextStore {
                 &workspace_path,
                 &conversation_id,
                 &scope_key,
+                provider_snapshot.as_ref(),
             )
         })
     }
 
     /// Core projection. Reads segment 0, the latest completed checkpoint
     /// boundary, the queue token sum, and the checkpoint history; assembles the
-    /// 6-source list and the budget; resolves the status from the active flight
+    /// 6-source list and the budget (scaled to the active model's context
+    /// window); resolves the status from the active flight
     /// / active checkpoint / budget.
     fn project_scope_state(
         &self,
@@ -429,6 +520,7 @@ impl ChatContextStore {
         workspace_path: &str,
         conversation_id: &str,
         scope_key: &str,
+        provider_snapshot: Option<&crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot>,
     ) -> Result<ChatContextScopeStateDto> {
         ensure_conversation_exists(conn, cwd_key, conversation_id)?;
         let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
@@ -438,11 +530,7 @@ impl ChatContextStore {
             .map(|checkpoint| checkpoint.compacted_through_sequence)
             .unwrap_or(0);
 
-        let history_tokens: i64 = messages
-            .iter()
-            .filter(|message| message.sequence > boundary)
-            .map(message_tokens)
-            .sum();
+        let history = history_tokens(&messages, boundary);
 
         let checkpoint_tokens = completed
             .as_ref()
@@ -450,12 +538,14 @@ impl ChatContextStore {
             .unwrap_or(0);
         let sources = ChatContextSourceKindDto::ORDER
             .iter()
-            .map(|kind| source_snapshot(*kind, history_tokens, checkpoint_tokens))
+            .map(|kind| source_snapshot(*kind, history, checkpoint_tokens))
             .collect::<Vec<_>>();
         let used_tokens: i64 = sources.iter().map(|source| source.tokens).sum();
 
         let queued_tokens = projected_queued_tokens(conn, cwd_key, conversation_id)?;
-        let budget = make_budget(used_tokens, queued_tokens);
+        let (context_window, context_window_known) =
+            resolve_context_window(provider_snapshot, &messages);
+        let budget = make_budget(used_tokens, queued_tokens, context_window);
 
         let checkpoints = load_all_checkpoints(conn, cwd_key, conversation_id)?;
         let generation = latest_generation(&checkpoints);
@@ -505,6 +595,7 @@ impl ChatContextStore {
             sources,
             active_checkpoint,
             checkpoints,
+            context_window_known,
         })
     }
 
@@ -536,6 +627,7 @@ impl ChatContextStore {
         self.assert_idle(db, &cwd_key, &conversation_id)?;
 
         // 2. Snapshot the pre-compaction state and the latest message sequence.
+        let provider_snapshot = load_provider_snapshot_optional(db);
         let (before_state, latest_sequence) = db.with_chat_history(|conn| {
             let state = self.project_scope_state(
                 conn,
@@ -543,6 +635,7 @@ impl ChatContextStore {
                 &workspace_path,
                 &conversation_id,
                 &scope_key,
+                provider_snapshot.as_ref(),
             )?;
             let messages = load_segment_zero_messages(conn, &cwd_key, &conversation_id)?;
             let latest = messages
@@ -611,6 +704,7 @@ impl ChatContextStore {
                 &workspace_path,
                 &conversation_id,
                 &scope_key,
+                provider_snapshot.as_ref(),
             )
         }) {
             Ok(state) => state,
@@ -667,6 +761,7 @@ impl ChatContextStore {
                 &workspace_path,
                 &conversation_id,
                 &scope_key,
+                provider_snapshot.as_ref(),
             )
         }) {
             Ok(state) => state,
@@ -703,6 +798,7 @@ impl ChatContextStore {
         let conversation_id = require_text(conversation_id, "conversation_id", "conversation ID")?;
         let cwd_key = workspace_path_key(&workspace_path)?;
         let scope_key = Self::scope_key(&workspace_path, &conversation_id);
+        let provider_snapshot = load_provider_snapshot_optional(db);
 
         let state = db.with_chat_history(|conn| {
             self.project_scope_state(
@@ -711,6 +807,7 @@ impl ChatContextStore {
                 &workspace_path,
                 &conversation_id,
                 &scope_key,
+                provider_snapshot.as_ref(),
             )
         })?;
 
@@ -871,19 +968,30 @@ fn fallback_summary(compacted_messages: i64) -> String {
 }
 
 /// Issues a non-streaming chat completion to the provider and returns the
-/// assistant text. Routes by provider id: `anthropic` uses the Messages API,
-/// everything else uses the OpenAI Chat Completions shape.
+/// assistant text. Routes by the provider's configured protocol (matching the
+/// streaming adapters): `anthropic-messages` uses the Messages API,
+/// `openai-responses` targets `/responses`, and everything else uses the
+/// OpenAI Chat Completions shape.
 async fn non_streaming_complete(
     provider: &ProviderDefinition,
     model: &str,
     api_key: &str,
     prompt: &str,
 ) -> Result<String> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .user_agent(crate::services::provider_http::PROVIDER_USER_AGENT)
+        .build()
+        .map_err(|_| anyhow!("summarize client could not be created"))?;
     let base = provider.base_url.trim_end_matches('/');
-    let summary = match provider.id.as_str() {
-        "anthropic" => {
-            let url = format!("{base}/v1/messages");
+    match provider.protocol.as_str() {
+        "anthropic-messages" => {
+            let url = if base.ends_with("/messages") {
+                base.to_string()
+            } else if base.ends_with("/v1") {
+                format!("{base}/messages")
+            } else {
+                format!("{base}/v1/messages")
+            };
             let body = serde_json::json!({
                 "model": model,
                 "max_tokens": 1024,
@@ -900,25 +1008,71 @@ async fn non_streaming_complete(
                 .map_err(|_| anyhow!("summarize request failed"))?;
             let status = response.status();
             if !status.is_success() {
-                let _ = response.bytes().await;
                 return Err(anyhow!(
-                    "summarize returned http status {}",
-                    status.as_u16()
+                    "{}",
+                    crate::services::provider_http::http_error_label(
+                        "summarize", status, response,
+                    )
+                    .await
                 ));
             }
             let payload: AnthropicCompletion = response
                 .json()
                 .await
                 .map_err(|_| anyhow!("summarize response was invalid"))?;
-            payload
+            Ok(payload
                 .content
                 .iter()
                 .filter_map(|block| block.text.clone())
                 .collect::<Vec<_>>()
-                .join("")
+                .join(""))
+        }
+        "openai-responses" => {
+            let url = if base.ends_with("/responses") {
+                base.to_string()
+            } else {
+                format!("{base}/responses")
+            };
+            let body = serde_json::json!({
+                "model": model,
+                "input": prompt,
+            });
+            let response = client
+                .post(&url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| anyhow!("summarize request failed"))?;
+            let status = response.status();
+            if !status.is_success() {
+                return Err(anyhow!(
+                    "{}",
+                    crate::services::provider_http::http_error_label(
+                        "summarize", status, response,
+                    )
+                    .await
+                ));
+            }
+            let payload: ResponsesCompletion = response
+                .json()
+                .await
+                .map_err(|_| anyhow!("summarize response was invalid"))?;
+            Ok(payload
+                .output
+                .iter()
+                .flat_map(|item| item.content.iter())
+                .filter_map(|part| part.text.clone())
+                .collect::<Vec<_>>()
+                .join(""))
         }
         _ => {
-            let url = format!("{base}/chat/completions");
+            let url = if base.ends_with("/chat/completions") {
+                base.to_string()
+            } else {
+                format!("{base}/chat/completions")
+            };
             let body = serde_json::json!({
                 "model": model,
                 "messages": [{ "role": "user", "content": prompt }],
@@ -933,24 +1087,25 @@ async fn non_streaming_complete(
                 .map_err(|_| anyhow!("summarize request failed"))?;
             let status = response.status();
             if !status.is_success() {
-                let _ = response.bytes().await;
                 return Err(anyhow!(
-                    "summarize returned http status {}",
-                    status.as_u16()
+                    "{}",
+                    crate::services::provider_http::http_error_label(
+                        "summarize", status, response,
+                    )
+                    .await
                 ));
             }
             let payload: OpenAiCompletion = response
                 .json()
                 .await
                 .map_err(|_| anyhow!("summarize response was invalid"))?;
-            payload
+            Ok(payload
                 .choices
                 .first()
                 .and_then(|choice| choice.message.content.clone())
-                .unwrap_or_default()
+                .unwrap_or_default())
         }
-    };
-    Ok(summary)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -982,6 +1137,26 @@ struct AnthropicContentBlock {
     #[serde(rename = "type", default)]
     #[allow(dead_code)]
     type_: String,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+/// Non-streaming OpenAI Responses payload: text is spread over
+/// `output[].content[].text` blocks.
+#[derive(Debug, Deserialize)]
+struct ResponsesCompletion {
+    #[serde(default)]
+    output: Vec<ResponsesOutputItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResponsesOutputItem {
+    #[serde(default)]
+    content: Vec<ResponsesContentPart>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResponsesContentPart {
     #[serde(default)]
     text: Option<String>,
 }
@@ -1297,6 +1472,47 @@ mod tests {
         })
     }
 
+    /// Rewrites the model_id of the last assistant message in segment 0 so a
+    /// test can point a conversation at a differently configured model.
+    fn rewrite_last_assistant_model(
+        db: &AppDatabase,
+        conversation_id: &str,
+        model_id: &str,
+    ) -> Result<()> {
+        db.with_chat_history_mut(|conn| {
+            let json: String = conn
+                .query_row(
+                    "SELECT messages_json FROM chatHistorySegment
+                     WHERE conversation_id = ?1 AND segment_index = 0",
+                    params![conversation_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .context("segment 0 must exist")?;
+            let mut messages: Vec<PersistedChatMessage> = serde_json::from_str(&json)?;
+            let last_assistant = messages
+                .iter_mut()
+                .rev()
+                .find(|message| message.role == PersistedChatRole::Assistant)
+                .context("an assistant message must exist")?;
+            if let Some(snapshot) = last_assistant.assistant.as_mut() {
+                snapshot.model_id = model_id.to_string();
+            }
+            let serialized = serde_json::to_string(&messages)?;
+            conn.execute(
+                "UPDATE chatHistorySegment
+                 SET messages_json = ?2, updated_at = ?3
+                 WHERE conversation_id = ?1 AND segment_index = 0",
+                params![
+                    conversation_id,
+                    serialized,
+                    chrono::Utc::now().to_rfc3339()
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
     #[test]
     fn get_scope_state_projects_tokens_and_budget_is_consistent() -> Result<()> {
         let fixture = Fixture::new()?;
@@ -1329,26 +1545,80 @@ mod tests {
             ChatContextSourceKindDto::ORDER.to_vec()
         );
 
-        // History tokens: user message content len/4 + assistant usage.total_tokens (42).
-        let user_content = "Hello world message";
-        let expected_user_tokens = (user_content.len() / 4) as i64;
+        // History tokens prefer real usage: the assistant reply reports
+        // input 21 + output 21 = 42, which already includes the user turn
+        // that was sent with the request.
         let history_source = state
             .sources
             .iter()
             .find(|source| source.kind == ChatContextSourceKindDto::History)
             .expect("history source");
-        assert_eq!(history_source.tokens, 42 + expected_user_tokens);
+        assert_eq!(history_source.tokens, 42);
+
+        // The budget scales to the model's context window (claude-sonnet
+        // fixture: 200_000), with thresholds at 60% / 80%.
+        assert_eq!(state.budget.max_tokens, 200_000);
+        assert_eq!(state.budget.warning_at_tokens, 120_000);
+        assert_eq!(state.budget.critical_at_tokens, 160_000);
+        // claude-sonnet carries a configured window, so the limit is real.
+        assert!(state.context_window_known);
 
         // Budget invariant: used === sum(sources), remaining === max(0, max-used-reserved).
         let sum_sources: i64 = state.sources.iter().map(|source| source.tokens).sum();
         assert_eq!(state.budget.used_tokens, sum_sources);
         assert_eq!(
             state.budget.remaining_tokens,
-            (MAX_TOKENS - state.budget.used_tokens - RESERVED_TOKENS).max(0)
+            (state.budget.max_tokens - state.budget.used_tokens - state.budget.reserved_tokens)
+                .max(0)
         );
         assert_eq!(state.budget.projected_queued_tokens, 0);
         assert!(state.active_checkpoint.is_none());
         assert!(state.checkpoints.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn unconfigured_context_window_falls_back_and_is_flagged() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        // Add a model without a context window and make it the conversation's
+        // active model through the assistant reply's model_id.
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpsertModel {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                model: crate::services::provider_model_settings::store::ModelDraft {
+                    id: "muse-spark".to_owned(),
+                    label: "Muse Spark".to_owned(),
+                    description: "Window-less fixture model".to_owned(),
+                    context_window: None,
+                    max_tokens: Some(4_096),
+                    enabled: true,
+                },
+            },
+        )?;
+        fixture.send_user(&workspace, &conversation_id, "hi")?;
+        append_assistant_with_usage(
+            &fixture.db,
+            &conversation_id,
+            2,
+            10,
+            PersistedAssistantStatus::Failed,
+        )?;
+        // Point the assistant at the window-less model.
+        rewrite_last_assistant_model(&fixture.db, &conversation_id, "muse-spark")?;
+
+        let state = fixture
+            .store
+            .get_scope_state(&fixture.db, &workspace, &conversation_id)?;
+        // Fallback profile is used and the projection flags it so the UI can
+        // show an estimate marker instead of a real limit.
+        assert!(!state.context_window_known);
+        assert_eq!(state.budget.max_tokens, MAX_TOKENS);
         Ok(())
     }
 
@@ -1691,11 +1961,11 @@ mod tests {
 
     #[test]
     fn budget_remaining_is_max_zero_when_used_exceeds_capacity() -> Result<()> {
-        let budget = make_budget(MAX_TOKENS, 0);
+        let budget = make_budget(MAX_TOKENS, 0, MAX_TOKENS);
         // used = MAX_TOKENS => remaining = max(0, MAX - MAX - reserved) = 0.
         assert_eq!(budget.remaining_tokens, 0);
 
-        let over = make_budget(MAX_TOKENS + 500, 0);
+        let over = make_budget(MAX_TOKENS + 500, 0, MAX_TOKENS);
         assert_eq!(over.remaining_tokens, 0);
         assert_eq!(over.used_tokens, MAX_TOKENS + 500);
         Ok(())
@@ -1703,14 +1973,85 @@ mod tests {
 
     #[test]
     fn derive_status_thresholds_match_profile() {
-        let healthy = make_budget(WARNING_AT_TOKENS - 1, 0);
+        // Thresholds are 60% / 80% of the model's context window.
+        let warning_at = MAX_TOKENS * 60 / 100;
+        let critical_at = MAX_TOKENS * 80 / 100;
+
+        let healthy = make_budget(warning_at - 1, 0, MAX_TOKENS);
         assert_eq!(derive_status(&healthy), ChatContextStatusDto::Healthy);
 
-        let warning = make_budget(WARNING_AT_TOKENS, 0);
+        let warning = make_budget(warning_at, 0, MAX_TOKENS);
         assert_eq!(derive_status(&warning), ChatContextStatusDto::Warning);
 
-        let critical = make_budget(CRITICAL_AT_TOKENS, 0);
+        let critical = make_budget(critical_at, 0, MAX_TOKENS);
         assert_eq!(derive_status(&critical), ChatContextStatusDto::Critical);
+    }
+
+    #[test]
+    fn budget_scales_to_the_model_context_window() {
+        // claude-sonnet in the provider fixture carries a 200_000 window.
+        let budget = make_budget(1_000, 0, 200_000);
+        assert_eq!(budget.max_tokens, 200_000);
+        assert_eq!(budget.warning_at_tokens, 120_000);
+        assert_eq!(budget.critical_at_tokens, 160_000);
+        assert_eq!(budget.reserved_tokens, 1024);
+
+        // Small windows clamp reserved tokens to a quarter of the window.
+        let tiny = make_budget(100, 0, 1_024);
+        assert_eq!(tiny.reserved_tokens, 256);
+        assert_eq!(tiny.warning_at_tokens, 614);
+        assert_eq!(tiny.critical_at_tokens, 819);
+    }
+
+    #[test]
+    fn history_tokens_prefer_real_usage_over_per_reply_totals() {
+        let mut user = PersistedChatMessage {
+            id: "u1".to_string(),
+            role: PersistedChatRole::User,
+            content: "Hello world message".to_string(),
+            created_at: String::new(),
+            sequence: 1,
+            assistant: None,
+        };
+        let assistant = PersistedChatMessage {
+            id: "a1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: "Hi".to_string(),
+            created_at: String::new(),
+            sequence: 2,
+            assistant: Some(
+                crate::services::transcript::store::PersistedAssistantSnapshot {
+                    trigger_message_id: "u1".to_string(),
+                    run_id: "run-1".to_string(),
+                    attempt: 1,
+                    status: PersistedAssistantStatus::Completed,
+                    thinking: String::new(),
+                    model_id: "claude-sonnet".to_string(),
+                    mode_id: crate::services::transcript::store::PersistedComposerModeId::Agent,
+                    usage: Some(
+                        crate::services::transcript::store::PersistedAssistantUsage {
+                            input_tokens: 21,
+                            output_tokens: 21,
+                            total_tokens: 42,
+                            elapsed_ms: 0,
+                        },
+                    ),
+                    started_at: String::new(),
+                    updated_at: String::new(),
+                    ended_at: None,
+                    error: None,
+                    tool_calls: None,
+                },
+            ),
+        };
+        // Real usage (input + output) already covers the user turn that was
+        // sent with the request, so history = 42 — not 42 + user estimate.
+        assert_eq!(history_tokens(&[user.clone(), assistant.clone()], 0), 42);
+
+        // Messages after the last usage-bearing reply are estimated on top.
+        user.sequence = 3;
+        let later_user_est = estimate_message_tokens(&user);
+        assert_eq!(history_tokens(&[assistant, user], 0), 42 + later_user_est);
     }
 
     #[test]

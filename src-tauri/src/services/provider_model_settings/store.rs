@@ -303,6 +303,7 @@ impl ProviderModelSettingsStore {
 
         let endpoint = discovery_endpoint(&input.provider_id, &input.base_url)?;
         let client = reqwest::Client::builder()
+            .user_agent(crate::services::provider_http::PROVIDER_USER_AGENT)
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .context("create provider discovery client")?;
@@ -311,7 +312,11 @@ impl ProviderModelSettingsStore {
         } else {
             None
         };
-        let effective_credential = input.credential.as_deref().or(stored_credential.as_deref());
+        let effective_credential = input
+            .credential
+            .as_deref()
+            .map(str::trim)
+            .or(stored_credential.as_deref());
         let mut request = client.get(endpoint);
         if let Some(credential) = effective_credential.filter(|value| !value.is_empty()) {
             if input.provider_id == "anthropic" {
@@ -352,7 +357,10 @@ impl ProviderModelSettingsStore {
                 secret,
                 ..
             } => {
-                let (ciphertext, nonce) = Keystore::encrypt(secret)?;
+                // Trim before storing: a pasted key with a trailing newline
+                // would otherwise produce a malformed Authorization header and
+                // the provider would answer 401/403 forever.
+                let (ciphertext, nonce) = Keystore::encrypt(secret.trim())?;
                 Some((provider_id.clone(), Some((ciphertext, nonce))))
             }
             ProviderModelMutationInput::ClearCredential { provider_id, .. } => {
@@ -1537,8 +1545,30 @@ fn parse_discovery_response(value: Value) -> Result<ProviderModelDiscoveryResult
             .or_else(|| item.get("name"))
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
-        let context_window = discovery_capacity(item, &["contextWindow", "context_window"]);
-        let max_tokens = discovery_capacity(item, &["maxTokens", "max_tokens", "outputTokenLimit"]);
+        let context_window = discovery_capacity(
+            item,
+            &[
+                "contextWindow",
+                "context_window",
+                // OpenRouter exposes the window as `context_length`.
+                "context_length",
+                // Gateway-specific spellings seen in the wild.
+                "max_context_length",
+                "max_model_len",
+                "max_context_tokens",
+            ],
+        );
+        let max_tokens = discovery_capacity(
+            item,
+            &[
+                "maxTokens",
+                "max_tokens",
+                // Gemini's OpenAI-compatible `/models` uses `outputTokenLimit`.
+                "outputTokenLimit",
+                "max_completion_tokens",
+                "max_output_tokens",
+            ],
+        );
         models.push(ProviderModelDiscoveryCandidate {
             id: id.to_owned(),
             label,
@@ -1551,7 +1581,15 @@ fn parse_discovery_response(value: Value) -> Result<ProviderModelDiscoveryResult
 
 fn discovery_capacity(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<i64> {
     keys.iter()
-        .find_map(|key| object.get(*key).and_then(Value::as_i64))
+        .find_map(|key| {
+            object.get(*key).and_then(|value| {
+                // Numbers directly; numeric strings ("128000") too — some
+                // gateways serialize capacities as strings.
+                value
+                    .as_i64()
+                    .or_else(|| value.as_str().and_then(|text| text.trim().parse::<i64>().ok()))
+            })
+        })
         .filter(|value| *value > 0 && *value <= MAX_MODEL_CAPACITY)
 }
 
@@ -1693,6 +1731,26 @@ mod tests {
             "models": [{"name": "model-a", "label": "Model A"}]
         }))?;
         assert_eq!(models_key.models[0].id, "model-a");
+        Ok(())
+    }
+
+    #[test]
+    fn parses_gateway_capacity_aliases_and_string_values() -> Result<()> {
+        let result = parse_discovery_response(json!({
+            "data": [
+                // OpenRouter-style `context_length`.
+                {"id": "a", "context_length": 200000, "max_completion_tokens": 8192},
+                // String-serialized capacities seen on some gateways.
+                {"id": "b", "context_window": "131072", "max_output_tokens": "4096"},
+                // vLLM-style `max_model_len`.
+                {"id": "c", "max_model_len": 32768}
+            ]
+        }))?;
+        assert_eq!(result.models[0].context_window, Some(200_000));
+        assert_eq!(result.models[0].max_tokens, Some(8_192));
+        assert_eq!(result.models[1].context_window, Some(131_072));
+        assert_eq!(result.models[1].max_tokens, Some(4_096));
+        assert_eq!(result.models[2].context_window, Some(32_768));
         Ok(())
     }
 

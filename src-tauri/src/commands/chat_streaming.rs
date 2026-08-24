@@ -25,8 +25,8 @@ use crate::{
 };
 
 /// Start a new assistant response. Events stream over `on_event`; the command
-/// resolves once the run has been registered (the supervised task continues in
-/// the background and finalizes the message).
+/// resolves once the run reaches a terminal state (completed / stopped /
+/// failed) with the finalized message.
 #[tauri::command]
 pub async fn chat_streaming_start(
     input: StartChatResponseRequest,
@@ -61,6 +61,7 @@ pub async fn chat_streaming_stop(
             &input.conversation_id,
             &input.assistant_message_id,
         )
+        .await
         .map_err(|error| CommandError::from_anyhow("chat_streaming_stop", error))
 }
 

@@ -166,6 +166,9 @@ pub struct ChatContextCheckpointDto {
 }
 
 /// Full scope projection: budget, 6 sources, active checkpoint, and history.
+/// `context_window_known` reports whether `budget.max_tokens` came from the
+/// model's configured context window (true) or the fallback profile (false),
+/// so the UI can flag an estimate instead of a real limit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatContextScopeStateDto {
@@ -178,6 +181,12 @@ pub struct ChatContextScopeStateDto {
     pub sources: Vec<ChatContextSourceSnapshotDto>,
     pub active_checkpoint: Option<ChatContextCheckpointDto>,
     pub checkpoints: Vec<ChatContextCheckpointDto>,
+    #[serde(default = "default_context_window_known")]
+    pub context_window_known: bool,
+}
+
+fn default_context_window_known() -> bool {
+    true
 }
 
 /// A compaction progress update pushed over the Tauri Channel. Mirrors
@@ -298,12 +307,14 @@ impl ChatContextStore {
     }
 }
 
-// Budget profile constants. These match the Mock fixture profile: max 8192,
-// reserved 1024, warning at 5200, critical at 6400.
+// Budget profile constants. The budget envelope scales to the active model's
+// configured context window; MAX_TOKENS is the conservative fallback when the
+// model or its window is unknown. Warning/critical thresholds are derived at
+// 60% / 80% of the window, and reserved tokens are clamped to a quarter of
+// the window so `remaining` stays meaningful for small models.
 const MAX_TOKENS: i64 = 8192;
+const MIN_CONTEXT_WINDOW: i64 = 1024;
 const RESERVED_TOKENS: i64 = 1024;
-const WARNING_AT_TOKENS: i64 = 5200;
-const CRITICAL_AT_TOKENS: i64 = 6400;
 
 // Fixed token estimate for the system prompt source. History tokens are
 // computed from the live transcript; the other five are UX placeholders until
