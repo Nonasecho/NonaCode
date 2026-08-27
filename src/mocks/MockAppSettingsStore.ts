@@ -19,6 +19,8 @@ import { AppError } from '../shared/types';
 export class MockAppSettingsStore {
   private settingsSnapshot: AppSettingsSnapshot;
   private updateSnapshot: AppUpdateSnapshot;
+  /** Mock-only proxy password (mirrors the keystore row); never snapshotted. */
+  private proxyPassword: string | null = null;
 
   constructor(private readonly runtime: ScenarioRuntimeLike) {
     this.settingsSnapshot = createAppSettingsFixture();
@@ -53,6 +55,51 @@ export class MockAppSettingsStore {
       case 'set-confirm-before-quit':
         next.general.confirmBeforeQuit = input.enabled;
         break;
+      case 'set-network': {
+        // Mirror the Rust apply semantics: split a URL-embedded password,
+        // persist the sanitized URL (username kept, password stripped), and
+        // apply the tri-state password field. The password itself stays in
+        // mock-private state and never enters the snapshot.
+        const mode = input.mode;
+        const trimmedUrl = input.url.trim();
+        let sanitizedUrl = '';
+        let embeddedPassword: string | null = null;
+        if (mode === 'custom') {
+          try {
+            const parsed = new URL(trimmedUrl);
+            embeddedPassword = parsed.password || null;
+            const userinfo = parsed.username ? `${parsed.username}@` : '';
+            const port = parsed.port ? `:${parsed.port}` : '';
+            sanitizedUrl = `${parsed.protocol}//${userinfo}${parsed.hostname}${port}`;
+          } catch {
+            throw new AppError('VALIDATION_ERROR', '应用网络代理地址无效');
+          }
+        }
+        const explicitPassword = input.password === undefined || input.password === null
+          ? null
+          : input.password.trim();
+        if (explicitPassword === null) {
+          if (embeddedPassword !== null) {
+            this.proxyPassword = embeddedPassword;
+            next.network.proxyCredential = {
+              status: 'configured',
+              updatedAt: this.runtime.isoNow(),
+            };
+          }
+        } else if (explicitPassword === '') {
+          this.proxyPassword = null;
+          next.network.proxyCredential = { status: 'missing', updatedAt: null };
+        } else {
+          this.proxyPassword = explicitPassword;
+          next.network.proxyCredential = {
+            status: 'configured',
+            updatedAt: this.runtime.isoNow(),
+          };
+        }
+        next.network.proxyMode = mode;
+        next.network.proxyUrl = sanitizedUrl;
+        break;
+      }
     }
     next.revision += 1;
     const resultError = appSettingsSnapshotValidationError(next);
@@ -114,5 +161,6 @@ export class MockAppSettingsStore {
   reset(): void {
     this.settingsSnapshot = createAppSettingsFixture();
     this.updateSnapshot = createAppUpdateFixture();
+    this.proxyPassword = null;
   }
 }

@@ -13,12 +13,24 @@ export interface AppSettingsCapabilitiesIpcDto {
   language: string;
   general: string;
   about: string;
+  network: string;
 }
 
 export interface AppGeneralSettingsIpcDto {
   restoreLastSession: boolean;
   desktopNotifications: boolean;
   confirmBeforeQuit: boolean;
+}
+
+export interface AppProxyCredentialStateIpcDto {
+  status: 'missing' | 'configured';
+  updatedAt: string | null;
+}
+
+export interface AppNetworkSettingsIpcDto {
+  proxyMode: 'system' | 'custom' | 'direct';
+  proxyUrl: string;
+  proxyCredential: AppProxyCredentialStateIpcDto;
 }
 
 export interface AppAboutInfoIpcDto {
@@ -38,6 +50,7 @@ export interface AppSettingsSnapshotIpcDto {
   language: string;
   general: AppGeneralSettingsIpcDto;
   about: AppAboutInfoIpcDto;
+  network: AppNetworkSettingsIpcDto;
 }
 
 export type AppSettingsMutationActionIpc =
@@ -45,7 +58,8 @@ export type AppSettingsMutationActionIpc =
   | 'set-language'
   | 'set-restore-last-session'
   | 'set-desktop-notifications'
-  | 'set-confirm-before-quit';
+  | 'set-confirm-before-quit'
+  | 'set-network';
 
 /**
  * Shared App settings mutation wire shape: `action` discriminates and only
@@ -58,6 +72,9 @@ export interface AppSettingsMutationIpcArgs extends Record<string, unknown> {
     theme?: string;
     language?: string;
     enabled?: boolean;
+    mode?: string;
+    url?: string;
+    password?: string | null;
   };
 }
 

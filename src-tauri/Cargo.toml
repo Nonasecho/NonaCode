@@ -30,7 +30,10 @@ futures-util = "0.3"
 gix = { version = "0.86", default-features = false, features = ["status", "revision", "excludes", "sha1"] }
 # reqwest: HTTP client for LLM provider streaming (Task 5.3.1).
 # rustls-tls avoids native OpenSSL on Windows; stream enables SSE bytes_stream.
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+# system-proxy is normally a reqwest default but default-features = false
+# drops it; without it clients ignore the OS proxy (e.g. Clash on Windows) and
+# region-restricted providers answer 403 (RegionError).
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "system-proxy", "socks"] }
 rusqlite = { version = "0.32", features = ["backup", "bundled"] }
 rusqlite_migration = "1"
 serde = { version = "1", features = ["derive"] }

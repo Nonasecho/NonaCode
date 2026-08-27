@@ -41,6 +41,55 @@ describe('MockAppSettingsStore', () => {
     expect(settings.revision).toBe(4);
   });
 
+  it('applies set-network with password splitting and tri-state semantics', () => {
+    const runtime = new ScenarioRuntime({ delayMs: 0 });
+    const store = new MockAppSettingsStore(runtime);
+
+    // URL-embedded password: sanitized URL, credential flips to configured.
+    let settings = store.mutateSettings({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://corp-user:hunter2@192.168.3.19:8080',
+      expectedRevision: 1,
+    });
+    expect(settings.revision).toBe(2);
+    expect(settings.network).toMatchObject({
+      proxyMode: 'custom',
+      proxyUrl: 'http://corp-user@192.168.3.19:8080',
+    });
+    expect(settings.network.proxyCredential.status).toBe('configured');
+    expect(JSON.stringify(settings)).not.toContain('hunter2');
+
+    // Keep (no password field): the credential survives a URL-only update.
+    settings = store.mutateSettings({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://192.168.3.19:8081',
+      expectedRevision: 2,
+    });
+    expect(settings.network.proxyUrl).toBe('http://192.168.3.19:8081');
+    expect(settings.network.proxyCredential.status).toBe('configured');
+
+    // Clear (empty password): the credential resets to missing.
+    settings = store.mutateSettings({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://192.168.3.19:8081',
+      password: '',
+      expectedRevision: 3,
+    });
+    expect(settings.network.proxyCredential).toMatchObject({ status: 'missing', updatedAt: null });
+
+    // Non-custom modes wipe the URL.
+    settings = store.mutateSettings({
+      action: 'set-network',
+      mode: 'direct',
+      url: '',
+      expectedRevision: 4,
+    });
+    expect(settings.network).toMatchObject({ proxyMode: 'direct', proxyUrl: '' });
+  });
+
   it('rejects stale mutations atomically', () => {
     const store = createStore();
     expect(() => store.mutateSettings({

@@ -212,6 +212,8 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/023_provider_model_protocol.sql")),
         M::up(include_str!("config/024_provider_model_empty_default.sql")),
         M::up(include_str!("config/025_provider_remove_enabled.sql")),
+        M::up(include_str!("config/026_proxy_credential.sql")),
+        M::up(include_str!("config/027_model_protocol_override.sql")),
     ])
 }
 
@@ -742,7 +744,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -1006,6 +1008,23 @@ mod tests {
                 [],
             )
             .is_err());
+        // The keystore-protected proxy password singleton (migration 026)
+        // rejects non-empty-text-less rows and non-singleton ids.
+        assert!(table_exists(&conn, "proxy_credential"));
+        assert!(conn
+            .execute(
+                "INSERT INTO proxy_credential (singleton_id, ciphertext, nonce, updated_at)
+                 VALUES (1, X'00', X'00', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_ok());
+        assert!(conn
+            .execute(
+                "INSERT INTO proxy_credential (singleton_id, ciphertext, nonce, updated_at)
+                 VALUES (2, X'00', X'00', '2026-08-16T00:00:00.000Z')",
+                [],
+            )
+            .is_err());
         // The ClawHub catalog is lazily seeded by the store, so the schema
         // test only asserts the tables exist and the state starts empty.
         let clawhub_state_count: i64 = conn
@@ -1090,6 +1109,7 @@ mod tests {
         ));
         assert!(column_exists(&conn, "provider_model_model", "max_tokens"));
         assert!(column_exists(&conn, "provider_model_provider", "protocol"));
+        assert!(column_exists(&conn, "provider_model_model", "protocol"));
         let (agent_revision, default_orchestrator_id): (i64, String) = conn
             .query_row(
                 "SELECT revision, default_orchestrator_id
@@ -1201,7 +1221,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1327,7 +1347,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1399,7 +1419,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1516,7 +1536,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         // Every remaining seed Provider is unconfigured, so 024 clears them
         // all and drops the dangling default.
         let remaining_providers: i64 = conn
@@ -1559,7 +1579,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1643,7 +1663,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1738,7 +1758,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1835,7 +1855,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1951,7 +1971,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -2057,7 +2077,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
@@ -2122,7 +2142,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v18'",
@@ -2239,7 +2259,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 25);
+        assert_eq!(version, 27);
 
         let provider_ids = conn
             .prepare("SELECT id FROM provider_model_provider ORDER BY id ASC")
@@ -2302,6 +2322,65 @@ mod tests {
         assert!(conn
             .execute(
                 "UPDATE provider_model_settings_state SET revision = 0 WHERE singleton_id = 1",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn config_v26_fixture_upgrades_to_v27_adding_model_protocol_override() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 26)
+            .expect("create config v26 fixture");
+        conn.execute(
+            "INSERT INTO provider_model_provider (
+                id, sort_order, kind, display_name, base_url, protocol, credential_status
+             ) VALUES ('relay', 0, 'custom', 'Relay', 'https://relay.example.com/v1',
+                       'openai-completions', 'missing')",
+            [],
+        )
+        .expect("seed a relay provider");
+        conn.execute(
+            "INSERT INTO provider_model_model (id, provider_id, sort_order, label, description, enabled)
+             VALUES ('model-a', 'relay', 0, 'Model A', '', 1)",
+            [],
+        )
+        .expect("seed a relay model");
+
+        config_migrations()
+            .to_version(&mut conn, 27)
+            .expect("upgrade config v26 fixture to v27");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 27);
+
+        // Existing models inherit the provider protocol (NULL = follow).
+        let model_protocol: Option<String> = conn
+            .query_row(
+                "SELECT protocol FROM provider_model_model WHERE id = 'model-a'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read model protocol after upgrade");
+        assert_eq!(model_protocol, None);
+
+        // The CHECK constraint accepts the allow-list and rejects anything else.
+        assert!(conn
+            .execute(
+                "UPDATE provider_model_model SET protocol = 'openai-responses'
+                 WHERE id = 'model-a'",
+                [],
+            )
+            .is_ok());
+        assert!(conn
+            .execute(
+                "UPDATE provider_model_model SET protocol = 'invalid-protocol'
+                 WHERE id = 'model-a'",
                 [],
             )
             .is_err());

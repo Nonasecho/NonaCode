@@ -302,11 +302,12 @@ impl ProviderModelSettingsStore {
         }
 
         let endpoint = discovery_endpoint(&input.provider_id, &input.base_url)?;
-        let client = reqwest::Client::builder()
-            .user_agent(crate::services::provider_http::PROVIDER_USER_AGENT)
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .context("create provider discovery client")?;
+        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
+        let client = crate::services::provider_http::provider_client(
+            &proxy,
+            Some(std::time::Duration::from_secs(15)),
+        )
+        .context("create provider discovery client")?;
         let stored_credential = if input.credential.is_none() {
             load_stored_discovery_credential(db, &input.provider_id, &input.base_url)?
         } else {

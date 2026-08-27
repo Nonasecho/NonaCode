@@ -8,9 +8,11 @@ import {
   cloneRetriableAppSettingsMutation,
   createAppGeneralMutation,
   createAppLanguageMutation,
+  createAppNetworkMutation,
   createAppThemeMutation,
   type AppGeneralSettings,
   type AppLanguage,
+  type AppNetworkProxyMode,
   type AppSettingsMutationInput,
   type AppSettingsSnapshot,
   type AppTheme,
@@ -222,6 +224,16 @@ export function useAppSettingsState(
     return mutateSettings(createAppGeneralMutation(current.revision, key, enabled));
   }, [mutateSettings]);
 
+  const setNetworkProxy = useCallback((
+    mode: AppNetworkProxyMode,
+    url: string,
+    password?: string | null,
+  ) => {
+    const current = settingsSnapshotRef.current;
+    if (!current) return Promise.resolve(false);
+    return mutateSettings(createAppNetworkMutation(current.revision, mode, url, password));
+  }, [mutateSettings]);
+
   const retrySettingsMutation = useCallback(() => {
     const retry = settingsRetryRef.current;
     const current = settingsSnapshotRef.current;
@@ -379,6 +391,7 @@ export function useAppSettingsState(
     setTheme,
     setLanguage,
     setGeneralPreference,
+    setNetworkProxy,
     retrySettingsMutation,
     checkForUpdates,
     downloadUpdate,
@@ -398,6 +411,8 @@ function settingsFeedback(input: AppSettingsMutationInput, t: Translate): string
     case 'set-desktop-notifications':
     case 'set-confirm-before-quit':
       return t('appSettings.feedback.general');
+    case 'set-network':
+      return t('appSettings.feedback.network');
   }
 }
 

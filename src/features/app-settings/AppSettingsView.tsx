@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   AlertTriangle,
   Bell,
   CheckCircle2,
   Download,
+  Globe,
   Info,
   Languages,
   LoaderCircle,
@@ -20,7 +22,13 @@ import {
 import {
   APP_GENERAL_PRESENTATIONS,
   APP_LANGUAGE_PRESENTATIONS,
+  APP_NETWORK_PROXY_MODE_PRESENTATIONS,
   APP_THEME_PRESENTATIONS,
+  appSettingsMutationValidationError,
+  createAppNetworkMutation,
+  isCustomNetworkProxyMode,
+  type AppNetworkProxyMode,
+  type AppSettingsSnapshot,
   type AppTheme,
 } from '../../domain/appSettings';
 import type { AppSettingsState } from '../../shared/appSettingsState';
@@ -199,6 +207,10 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   </label>
                 ))}
               </div>
+            </section>
+
+            <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-network-heading">
+              <NetworkProxySection settings={settings} state={state} busy={busy} />
             </section>
 
             <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-about-heading">
@@ -456,6 +468,186 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * 网络代理卡片：模式单选（系统/自定义/直连）+ 代理地址（支持
+ * `user:pass@host` 内嵌凭据）+ write-only 密码（留空=保持）。本地表单态
+ * 从快照同步（保存成功后 revision 变化触发重置），密码永不回显。
+ */
+function NetworkProxySection({
+  settings,
+  state,
+  busy,
+}: {
+  settings: AppSettingsSnapshot;
+  state: AppSettingsState;
+  busy: boolean;
+}) {
+  const { t } = useI18n();
+  const network = settings.network;
+  const persisted = settings.capabilities.persistence === 'config';
+  const [mode, setMode] = useState<AppNetworkProxyMode>(network.proxyMode);
+  const [url, setUrl] = useState(network.proxyUrl);
+  const [password, setPassword] = useState('');
+  const [clearPassword, setClearPassword] = useState(false);
+  // Re-sync the local form whenever the committed snapshot changes (load,
+  // save, retry) — the committed URL is always the sanitized form.
+  useEffect(() => {
+    setMode(network.proxyMode);
+    setUrl(network.proxyUrl);
+    setPassword('');
+    setClearPassword(false);
+  }, [settings.revision, network.proxyMode, network.proxyUrl]);
+
+  const effectivePassword: string | null | undefined = clearPassword
+    ? ''
+    : password.trim().length > 0
+      ? password
+      : undefined;
+  const custom = isCustomNetworkProxyMode(mode);
+  const draft = createAppNetworkMutation(
+    settings.revision,
+    mode,
+    custom ? url : '',
+    effectivePassword,
+  );
+  const draftError = appSettingsMutationValidationError(draft);
+  const credentialConfigured = network.proxyCredential.status === 'configured';
+
+  return (
+    <>
+      <SectionHeading
+        id="app-network-heading"
+        icon={Globe}
+        title={t('appSettings.network.section')}
+        description={persisted
+          ? t('appSettings.network.persistedDescription')
+          : t('appSettings.network.mockDescription')}
+      />
+      <div
+        className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3"
+        role="radiogroup"
+        aria-label={t('appSettings.network.modeAria')}
+      >
+        {APP_NETWORK_PROXY_MODE_PRESENTATIONS.map((option) => {
+          const selected = mode === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              className={[
+                'min-w-0 border px-3 py-2 text-left transition',
+                selected
+                  ? 'border-sky-400 bg-sky-50 text-sky-900'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+              ].join(' ')}
+              disabled={busy}
+              onClick={() => setMode(option.value)}
+            >
+              <span className="block text-[11px] font-semibold">
+                {t(`appSettings.network.mode.${option.value}`)}
+              </span>
+              <span className="mt-1 block break-words text-[10px] leading-4 text-slate-500">
+                {t(`appSettings.network.mode.${option.value}Description`)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <label className="mt-3 block text-[11px] font-semibold text-slate-600">
+        {t('appSettings.network.urlLabel')}
+        <input
+          className="settings-input mt-1.5 font-mono"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          disabled={busy || !custom}
+          placeholder={t('appSettings.network.urlPlaceholder')}
+          spellCheck={false}
+          autoComplete="off"
+          data-testid="app-network-proxy-url"
+        />
+      </label>
+      <p className="mt-1.5 text-[10px] leading-4 text-slate-500">
+        {t('appSettings.network.urlHint')}
+      </p>
+
+      <label className="mt-3 block text-[11px] font-semibold text-slate-600">
+        {t('appSettings.network.passwordLabel')}
+        <input
+          className="settings-input mt-1.5"
+          type="password"
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            if (event.target.value.length > 0) setClearPassword(false);
+          }}
+          disabled={busy || clearPassword}
+          placeholder={clearPassword || !credentialConfigured
+            ? t('appSettings.network.passwordOptionalPlaceholder')
+            : t('appSettings.network.passwordKeepPlaceholder')}
+          autoComplete="new-password"
+          data-testid="app-network-proxy-password"
+        />
+      </label>
+
+      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+        <span className={[
+          'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] font-semibold',
+          credentialConfigured
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            : 'border-slate-200 bg-slate-50 text-slate-500',
+        ].join(' ')}>
+          <span
+            className={['h-1.5 w-1.5 rounded-full', credentialConfigured ? 'bg-emerald-500' : 'bg-slate-400'].join(' ')}
+            aria-hidden
+          />
+          {credentialConfigured
+            ? t('appSettings.network.credential.configured')
+            : t('appSettings.network.credential.missing')}
+        </span>
+        {credentialConfigured && !clearPassword ? (
+          <button
+            type="button"
+            className="settings-mini-button"
+            disabled={busy}
+            onClick={() => {
+              setClearPassword(true);
+              setPassword('');
+            }}
+          >
+            {t('appSettings.network.credential.clear')}
+          </button>
+        ) : null}
+        {clearPassword ? (
+          <span className="text-[10px] text-slate-500">{t('appSettings.network.credential.clearPending')}</span>
+        ) : null}
+        <span className="min-w-0 flex-1" />
+        <button
+          type="button"
+          className="settings-primary-button"
+          disabled={busy || draftError !== null}
+          onClick={() => void state.setNetworkProxy(
+            mode,
+            custom ? url : '',
+            effectivePassword,
+          )}
+          data-testid="app-network-proxy-save"
+        >
+          {busy ? <LoaderCircle size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+          {t('appSettings.network.save')}
+        </button>
+      </div>
+      {draftError !== null ? (
+        <p className="mt-2 break-words text-[10px] leading-4 text-rose-600" role="alert">
+          {draftError}
+        </p>
+      ) : null}
+    </>
   );
 }
 

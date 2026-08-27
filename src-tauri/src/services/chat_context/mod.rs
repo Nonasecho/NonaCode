@@ -308,11 +308,13 @@ impl ChatContextStore {
 }
 
 // Budget profile constants. The budget envelope scales to the active model's
-// configured context window; MAX_TOKENS is the conservative fallback when the
-// model or its window is unknown. Warning/critical thresholds are derived at
-// 60% / 80% of the window, and reserved tokens are clamped to a quarter of
-// the window so `remaining` stays meaningful for small models.
-const MAX_TOKENS: i64 = 8192;
+// configured context window; MAX_TOKENS is the default assumed window when the
+// model or its window is unknown (256k matches the typical modern default;
+// `context_window_known` stays false so the UI still marks it as an estimate).
+// Warning/critical thresholds are derived at 60% / 80% of the window, and
+// reserved tokens are clamped to a quarter of the window so `remaining` stays
+// meaningful for small models.
+const MAX_TOKENS: i64 = 256_000;
 const MIN_CONTEXT_WINDOW: i64 = 1024;
 const RESERVED_TOKENS: i64 = 1024;
 

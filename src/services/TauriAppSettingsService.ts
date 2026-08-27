@@ -38,6 +38,8 @@ export class TauriAppSettingsService implements AppSettingsService {
  * Closed projection of a caller-owned app settings mutation onto the declared
  * wire shape. Unknown properties (including any stray `secret` field) never
  * reach invoke, and only the fields required by the action are present.
+ * `set-network` is the one action that legitimately carries a credential
+ * (the proxy password); it is forwarded only for that action.
  */
 function projectAppSettingsMutation(input: AppSettingsMutationInput): {
   action: AppSettingsMutationInput['action'];
@@ -45,6 +47,9 @@ function projectAppSettingsMutation(input: AppSettingsMutationInput): {
   theme?: string;
   language?: string;
   enabled?: boolean;
+  mode?: string;
+  url?: string;
+  password?: string | null;
 } {
   const base = {
     action: input.action,
@@ -59,6 +64,8 @@ function projectAppSettingsMutation(input: AppSettingsMutationInput): {
     case 'set-desktop-notifications':
     case 'set-confirm-before-quit':
       return { ...base, enabled: input.enabled };
+    case 'set-network':
+      return { ...base, mode: input.mode, url: input.url, password: input.password };
     default:
       return assertNeverAppSettingsAction(input);
   }

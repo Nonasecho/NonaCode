@@ -27,6 +27,11 @@ function appSettingsSnapshotPayload(overrides: Record<string, unknown> = {}): Re
       license: 'Internal Mock product surface',
       boundary: '本页面展示应用与版本信息；不连接网络或修改桌面应用。',
     },
+    network: {
+      proxyMode: 'custom',
+      proxyUrl: 'http://corp-user@192.168.3.19:8080',
+      proxyCredential: { status: 'configured', updatedAt: '2026-08-16T09:30:00.000Z' },
+    },
     ...overrides,
   };
 }
@@ -87,6 +92,46 @@ describe('TauriAppSettingsService', () => {
       { input: { action: 'set-restore-last-session', expectedRevision: 1, enabled: false } },
       { input: { action: 'set-desktop-notifications', expectedRevision: 1, enabled: false } },
       { input: { action: 'set-confirm-before-quit', expectedRevision: 1, enabled: true } },
+    ]);
+  });
+
+  it('projects set-network onto its closed DTO with the tri-state password', async () => {
+    const service = new TauriAppSettingsService();
+    invokeMock.mockResolvedValue(appSettingsSnapshotPayload());
+
+    await service.mutateSettings({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://corp-user:hunter2@192.168.3.19:8080',
+      password: 'explicit-password',
+      expectedRevision: 1,
+    });
+    await service.mutateSettings({
+      action: 'set-network',
+      mode: 'direct',
+      url: '',
+      expectedRevision: 2,
+    });
+    await service.mutateSettings({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://192.168.3.19:8080',
+      password: '',
+      expectedRevision: 3,
+    });
+
+    expect(invokeMock.mock.calls.map((call) => call[1])).toEqual([
+      {
+        input: {
+          action: 'set-network',
+          expectedRevision: 1,
+          mode: 'custom',
+          url: 'http://corp-user:hunter2@192.168.3.19:8080',
+          password: 'explicit-password',
+        },
+      },
+      { input: { action: 'set-network', expectedRevision: 2, mode: 'direct', url: '', password: undefined } },
+      { input: { action: 'set-network', expectedRevision: 3, mode: 'custom', url: 'http://192.168.3.19:8080', password: '' } },
     ]);
   });
 

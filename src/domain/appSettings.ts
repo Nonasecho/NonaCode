@@ -7,11 +7,12 @@ export interface AppSettingsCapabilities {
   language: 'simulated' | 'persisted';
   general: 'simulated' | 'persisted';
   about: 'simulated' | 'real';
+  network: 'simulated' | 'persisted';
 }
 
 /**
  * Mock 路由的能力投影（会话内存）：adapter=mock-scenario、persistence=
- * session-only；theme/language/general/about 均为 simulated（会话内设置，
+ * session-only；theme/language/general/about/network 均为 simulated（会话内设置，
  * 不持久化、不调用宿主能力）。
  */
 export const APP_SETTINGS_CAPABILITIES: AppSettingsCapabilities = {
@@ -21,11 +22,12 @@ export const APP_SETTINGS_CAPABILITIES: AppSettingsCapabilities = {
   language: 'simulated',
   general: 'simulated',
   about: 'simulated',
+  network: 'simulated',
 } as const;
 
 /**
  * Tauri 真实路由的能力投影（Task 10.1.1）：config DB application-scoped
- * 单例持久化（adapter=tauri、persistence=config）；theme/language/general
+ * 单例持久化（adapter=tauri、persistence=config）；theme/language/general/network
  * 偏好与 about 信息为真实后端数据（persisted/real）。与 Rust
  * `app_settings::store::app_settings_capabilities` 一致，由
  * `TauriAppSettingsService.loadSettings/mutateSettings` 同步返回。
@@ -37,6 +39,7 @@ export const appSettingsTauriCapabilities: AppSettingsCapabilities = {
   language: 'persisted',
   general: 'persisted',
   about: 'real',
+  network: 'persisted',
 } as const;
 
 export interface AppUpdateCapabilities {
@@ -77,11 +80,31 @@ export type AppEffectiveTheme = 'light' | 'dark';
 export type AppLanguage = 'zh-CN' | 'en-US';
 export type AppReleaseChannel = 'stable' | 'beta' | 'dev';
 export type AppUpdateStatus = 'available' | 'up-to-date' | 'ready';
+export type AppNetworkProxyMode = 'system' | 'custom' | 'direct';
 
 export interface AppGeneralSettings {
   restoreLastSession: boolean;
   desktopNotifications: boolean;
   confirmBeforeQuit: boolean;
+}
+
+/**
+ * 代理凭据状态（镜像 Rust `AppProxyCredentialStateDto`）：只回状态元数据，
+ * 密码本身仅存 keystore 加密表，永不回传前端。
+ */
+export interface AppProxyCredentialState {
+  status: 'missing' | 'configured';
+  updatedAt: string | null;
+}
+
+/**
+ * 网络代理设置（镜像 Rust `AppNetworkSettingsDto`）：`proxyUrl` 为脱敏形式
+ * （保留用户名、剥离密码）。
+ */
+export interface AppNetworkSettings {
+  proxyMode: AppNetworkProxyMode;
+  proxyUrl: string;
+  proxyCredential: AppProxyCredentialState;
 }
 
 export interface AppAboutInfo {
@@ -101,6 +124,7 @@ export interface AppSettingsSnapshot {
   language: AppLanguage;
   general: AppGeneralSettings;
   about: AppAboutInfo;
+  network: AppNetworkSettings;
 }
 
 export type AppSettingsMutationInput =
@@ -127,6 +151,18 @@ export type AppSettingsMutationInput =
   | {
     action: 'set-confirm-before-quit';
     enabled: boolean;
+    expectedRevision: number;
+  }
+  | {
+    /**
+     * `url` 允许内嵌 `user:pass@` 形式（后端拆分后持久化脱敏 URL）；密码
+     * 三态：`undefined`/null = 保持，`''` = 清除，非空 = 设置（显式密码
+     * 优先于 URL 内嵌密码）。
+     */
+    action: 'set-network';
+    mode: AppNetworkProxyMode;
+    url: string;
+    password?: string | null;
     expectedRevision: number;
   };
 
@@ -179,6 +215,20 @@ export const APP_GENERAL_PRESENTATIONS: ReadonlyArray<{
   { key: 'confirmBeforeQuit' },
 ];
 
+export const APP_NETWORK_PROXY_MODE_PRESENTATIONS: ReadonlyArray<{
+  value: AppNetworkProxyMode;
+}> = [
+  { value: 'system' },
+  { value: 'custom' },
+  { value: 'direct' },
+];
+
+/** 代理 URL 的 UTF-16 上界，与 Rust `MAX_PROXY_URL_UTF16` 一致。 */
+export const APP_PROXY_URL_MAX_LENGTH = 512;
+
+/** 代理密码的 UTF-16 上界，与 Rust `MAX_PROXY_PASSWORD_UTF16` 一致。 */
+export const APP_PROXY_PASSWORD_MAX_LENGTH = 256;
+
 export function resolveAppTheme(theme: AppTheme, systemTheme: AppEffectiveTheme = 'light'): AppEffectiveTheme {
   return theme === 'system' ? systemTheme : theme;
 }
@@ -189,6 +239,10 @@ export function cloneAppSettingsSnapshot(snapshot: AppSettingsSnapshot): AppSett
     capabilities: { ...snapshot.capabilities },
     general: { ...snapshot.general },
     about: { ...snapshot.about },
+    network: {
+      ...snapshot.network,
+      proxyCredential: { ...snapshot.network.proxyCredential },
+    },
   };
 }
 
@@ -235,6 +289,20 @@ export function createAppGeneralMutation(
   }
 }
 
+export function createAppNetworkMutation(
+  expectedRevision: number,
+  mode: AppNetworkProxyMode,
+  url: string,
+  password?: string | null,
+): Extract<AppSettingsMutationInput, { action: 'set-network' }> {
+  return { action: 'set-network', mode, url, password, expectedRevision };
+}
+
+/** custom 模式才需要代理地址（UI 层禁止内嵌 'custom' 字面量）。 */
+export function isCustomNetworkProxyMode(mode: AppNetworkProxyMode): boolean {
+  return mode === 'custom';
+}
+
 export function appSettingsMutationValidationError(value: unknown): string | null {
   if (!isRecord(value) || !isPositiveRevision(value.expectedRevision)) {
     return '应用设置变更输入无效';
@@ -248,9 +316,52 @@ export function appSettingsMutationValidationError(value: unknown): string | nul
     case 'set-desktop-notifications':
     case 'set-confirm-before-quit':
       return typeof value.enabled === 'boolean' ? null : '应用通用设置值无效';
+    case 'set-network':
+      return appNetworkMutationValidationError(value);
     default:
       return '应用设置变更动作无效';
   }
+}
+
+/**
+ * `set-network` 输入校验，与 Rust `validate_network_mutation` 平行：mode
+ * 枚举；custom 必须带合法代理 URL（http/https/socks5、非空 host、UTF-16
+ * ≤512，允许内嵌 user:pass@）；非 custom 模式 URL 必须为空；密码三态且
+ * UTF-16 ≤256。
+ */
+function appNetworkMutationValidationError(value: Record<string, unknown>): string | null {
+  if (!isAppNetworkProxyMode(value.mode)) return '应用网络代理模式无效';
+  const url = typeof value.url === 'string' ? value.url.trim() : '';
+  if (value.mode === 'custom') {
+    if (url.length === 0) return '应用网络代理地址必填';
+    if (url.length > APP_PROXY_URL_MAX_LENGTH || !isProxyUrlShape(url)) {
+      return '应用网络代理地址无效';
+    }
+  } else if (url.length !== 0) {
+    return '应用网络代理地址必须为空';
+  }
+  if (value.password !== undefined && value.password !== null) {
+    if (typeof value.password !== 'string') return '应用网络代理密码无效';
+    if (value.password.trim().length > APP_PROXY_PASSWORD_MAX_LENGTH) {
+      return '应用网络代理密码无效';
+    }
+  }
+  return null;
+}
+
+/** 代理 URL 形状校验（与 Rust `parse_proxy_url` 平行）。 */
+function isProxyUrlShape(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'socks5:')
+      && url.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function isAppNetworkProxyMode(value: unknown): value is AppNetworkProxyMode {
+  return value === 'system' || value === 'custom' || value === 'direct';
 }
 
 export function appUpdateCommandInputValidationError(value: unknown): string | null {
@@ -281,6 +392,49 @@ export function appSettingsSnapshotValidationError(value: unknown): string | nul
     || !boundedText(value.about.boundary, 1, 240)
     || !isReleaseChannel(value.about.channel)) {
     return '应用关于信息无效';
+  }
+  if (appNetworkSnapshotValidationError(value.network) !== null) {
+    return '应用网络代理设置无效';
+  }
+  return null;
+}
+
+/**
+ * 快照 network 块校验，与 Rust `validate_app_network` 平行：mode 枚举；
+ * custom 模式要求脱敏 URL 合法且不含密码 userinfo；非 custom 模式 URL
+ * 必须为空；凭据状态枚举且 `updatedAt` 与 configured 精确对应。
+ */
+function appNetworkSnapshotValidationError(value: unknown): string | null {
+  if (!isRecord(value)) return '应用网络代理设置无效';
+  if (!isAppNetworkProxyMode(value.proxyMode)) return '应用网络代理模式无效';
+  if (typeof value.proxyUrl !== 'string') return '应用网络代理地址无效';
+  if (value.proxyMode === 'custom') {
+    const url = value.proxyUrl;
+    if (url.length === 0
+      || url !== url.trim()
+      || url.length > APP_PROXY_URL_MAX_LENGTH
+      || !isProxyUrlShape(url)) {
+      return '应用网络代理地址无效';
+    }
+    try {
+      if (new URL(url).password !== '') return '应用网络代理地址不得携带密码';
+    } catch {
+      return '应用网络代理地址无效';
+    }
+  } else if (value.proxyUrl !== '') {
+    return '应用网络代理地址必须为空';
+  }
+  const credential = value.proxyCredential;
+  if (!isRecord(credential)) return '应用网络代理凭据无效';
+  if (credential.status !== 'missing' && credential.status !== 'configured') {
+    return '应用网络代理凭据无效';
+  }
+  const configured = credential.status === 'configured';
+  if (configured !== (credential.updatedAt !== null)) {
+    return '应用网络代理凭据状态不一致';
+  }
+  if (credential.updatedAt !== null && !isCanonicalIsoTimestamp(credential.updatedAt)) {
+    return '应用网络代理凭据时间无效';
   }
   return null;
 }
@@ -424,7 +578,8 @@ function appSettingsCapabilitiesValid(value: unknown): boolean {
     && (value.language === 'simulated' || value.language === 'persisted')
     && (value.general === 'simulated' || value.general === 'persisted')
     && (value.about === 'simulated' || value.about === 'real')
-    && Object.keys(value).length === 6;
+    && (value.network === 'simulated' || value.network === 'persisted')
+    && Object.keys(value).length === 7;
 }
 
 function isPositiveRevision(value: unknown): value is number {

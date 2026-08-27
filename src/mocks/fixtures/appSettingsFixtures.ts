@@ -37,6 +37,11 @@ export function createAppSettingsFixture(): AppSettingsSnapshot {
       confirmBeforeQuit: false,
     },
     about: { ...appAboutFixture },
+    network: {
+      proxyMode: 'system',
+      proxyUrl: '',
+      proxyCredential: { status: 'missing', updatedAt: null },
+    },
   };
 }
 

@@ -1,6 +1,7 @@
 import type {
   AppGeneralSettings,
   AppLanguage,
+  AppNetworkProxyMode,
   AppSettingsMutationInput,
   AppSettingsSnapshot,
   AppTheme,
@@ -31,6 +32,15 @@ export interface AppSettingsState {
   setTheme: (theme: AppTheme) => Promise<boolean>;
   setLanguage: (language: AppLanguage) => Promise<boolean>;
   setGeneralPreference: (key: keyof AppGeneralSettings, enabled: boolean) => Promise<boolean>;
+  /**
+   * 保存网络代理设置：`password` 三态（undefined=保持、null=保持、''=清除、
+   * 非空=设置）。
+   */
+  setNetworkProxy: (
+    mode: AppNetworkProxyMode,
+    url: string,
+    password?: string | null,
+  ) => Promise<boolean>;
   retrySettingsMutation: () => void;
   checkForUpdates: () => Promise<boolean>;
   downloadUpdate: () => Promise<boolean>;

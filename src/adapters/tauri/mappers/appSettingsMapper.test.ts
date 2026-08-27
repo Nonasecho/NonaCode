@@ -14,6 +14,7 @@ function appSettingsSnapshotPayload(
   language: string;
   general: Record<string, unknown>;
   about: Record<string, unknown>;
+  network: Record<string, unknown>;
 } {
   return {
     revision: 2,
@@ -33,6 +34,11 @@ function appSettingsSnapshotPayload(
       build: 'mock-desktop-2026.07',
       license: 'Internal Mock product surface',
       boundary: '本页面展示应用与版本信息；不连接网络或修改桌面应用。',
+    },
+    network: {
+      proxyMode: 'custom',
+      proxyUrl: 'http://corp-user@192.168.3.19:8080',
+      proxyCredential: { status: 'configured', updatedAt: '2026-08-16T09:30:00.000Z' },
     },
     ...overrides,
   };
@@ -57,6 +63,12 @@ describe('mapAppSettingsSnapshotIpc', () => {
     expect(mapped).not.toBe(payload);
     expect(mapped.general).not.toBe(payload.general);
     expect(mapped.about).not.toBe(payload.about);
+    expect(mapped.network).not.toBe(payload.network);
+    expect(mapped.network).toMatchObject({
+      proxyMode: 'custom',
+      proxyUrl: 'http://corp-user@192.168.3.19:8080',
+      proxyCredential: { status: 'configured', updatedAt: '2026-08-16T09:30:00.000Z' },
+    });
     expect(mapped.capabilities).toEqual({ ...appSettingsTauriCapabilities });
   });
 
@@ -132,5 +144,41 @@ describe('mapAppSettingsSnapshotIpc', () => {
       theme: 'system',
       effectiveTheme: 'dark',
     })).toThrow(/App settings snapshot/);
+  });
+
+  it('rejects malformed network blocks including password-bearing urls', () => {
+    // A proxy URL carrying a password userinfo must never pass validation.
+    expect(() => mapAppSettingsSnapshotIpc({
+      ...appSettingsSnapshotPayload(),
+      network: {
+        proxyMode: 'custom',
+        proxyUrl: 'http://corp-user:hunter2@192.168.3.19:8080',
+        proxyCredential: { status: 'configured', updatedAt: '2026-08-16T09:30:00.000Z' },
+      },
+    })).toThrow(AppError);
+
+    expect(() => mapAppSettingsSnapshotIpc({
+      ...appSettingsSnapshotPayload(),
+      network: { ...appSettingsSnapshotPayload().network, proxyMode: 'proxy' },
+    })).toThrow(AppError);
+
+    expect(() => mapAppSettingsSnapshotIpc({
+      ...appSettingsSnapshotPayload(),
+      network: { proxyMode: 'system', proxyUrl: 'http://192.168.3.19:8080', proxyCredential: { status: 'missing', updatedAt: null } },
+    })).toThrow(AppError);
+
+    expect(() => mapAppSettingsSnapshotIpc({
+      ...appSettingsSnapshotPayload(),
+      network: {
+        proxyMode: 'custom',
+        proxyUrl: 'http://192.168.3.19:8080',
+        proxyCredential: { status: 'configured', updatedAt: null },
+      },
+    })).toThrow(AppError);
+
+    expect(() => mapAppSettingsSnapshotIpc({
+      ...appSettingsSnapshotPayload(),
+      network: null,
+    })).toThrow(AppError);
   });
 });

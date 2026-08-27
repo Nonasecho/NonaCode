@@ -10,7 +10,7 @@ import { I18nProvider } from '../../i18n';
 import { AppSettingsView } from './AppSettingsView';
 
 describe('AppSettingsView', () => {
-  it('renders typed theme, language, general, about, and update controls', () => {
+  it('renders typed theme, language, general, about, network, and update controls', () => {
     const state = createState();
     render(<AppSettingsView state={state} />);
     const view = screen.getByTestId('app-settings-view');
@@ -18,13 +18,57 @@ describe('AppSettingsView', () => {
     expect(within(view).getByRole('heading', { name: '外观' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: '界面语言' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: '通用' })).toBeInTheDocument();
+    expect(within(view).getByRole('heading', { name: '网络代理' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: '关于 NonaCode' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: '应用更新' })).toBeInTheDocument();
     expect(within(view).getByRole('radio', { name: /跟随系统/ })).toHaveAttribute('aria-checked', 'true');
     expect(within(view).getByLabelText('语言')).toHaveValue('zh-CN');
     expect(within(view).getByRole('checkbox', { name: /启动时恢复上次会话/ })).toBeChecked();
+    expect(within(view).getByRole('radio', { name: /系统代理/ })).toHaveAttribute('aria-checked', 'true');
+    expect(within(view).getByTestId('app-network-proxy-url')).toBeDisabled();
+    expect(within(view).getByText('凭据未配置')).toBeInTheDocument();
     expect(within(view).getByText('0.1.0')).toBeInTheDocument();
     expect(within(view).getByText('Mock Settings Refresh')).toBeInTheDocument();
+  });
+
+  it('edits and saves the custom network proxy', () => {
+    const state = createState();
+    render(<AppSettingsView state={state} />);
+
+    fireEvent.click(screen.getByRole('radio', { name: /自定义/ }));
+    const url = screen.getByTestId('app-network-proxy-url');
+    expect(url).toBeEnabled();
+    fireEvent.change(url, { target: { value: 'http://corp-user:hunter2@192.168.3.19:8080' } });
+    fireEvent.change(screen.getByTestId('app-network-proxy-password'), {
+      target: { value: 'explicit-password' },
+    });
+    fireEvent.click(screen.getByTestId('app-network-proxy-save'));
+
+    expect(state.setNetworkProxy).toHaveBeenCalledWith(
+      'custom',
+      'http://corp-user:hunter2@192.168.3.19:8080',
+      'explicit-password',
+    );
+  });
+
+  it('keeps the network save disabled until the custom url is valid', () => {
+    const state = createState();
+    render(<AppSettingsView state={state} />);
+
+    fireEvent.click(screen.getByRole('radio', { name: /自定义/ }));
+    expect(screen.getByTestId('app-network-proxy-save')).toBeDisabled();
+    expect(screen.getByText('应用网络代理地址必填')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('app-network-proxy-url'), {
+      target: { value: 'ftp://proxy.example.test' },
+    });
+    expect(screen.getByTestId('app-network-proxy-save')).toBeDisabled();
+
+    // Switching to direct clears the requirement.
+    fireEvent.click(screen.getByRole('radio', { name: /直连/ }));
+    expect(screen.getByTestId('app-network-proxy-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('app-network-proxy-save'));
+    expect(state.setNetworkProxy).toHaveBeenCalledWith('direct', '', undefined);
   });
 
   it('forwards user intent through typed callbacks', () => {
@@ -179,6 +223,7 @@ describe('AppSettingsView', () => {
     expect(within(view).getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: 'Interface language' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: 'General' })).toBeInTheDocument();
+    expect(within(view).getByRole('heading', { name: 'Network proxy' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: 'About NonaCode' })).toBeInTheDocument();
     expect(within(view).getByRole('heading', { name: 'Application updates' })).toBeInTheDocument();
     expect(within(view).getByLabelText('Language')).toHaveValue('zh-CN');
@@ -209,6 +254,7 @@ function createState(overrides: Partial<AppSettingsState> = {}): AppSettingsStat
     setTheme: vi.fn().mockResolvedValue(true),
     setLanguage: vi.fn().mockResolvedValue(true),
     setGeneralPreference: vi.fn().mockResolvedValue(true),
+    setNetworkProxy: vi.fn().mockResolvedValue(true),
     retrySettingsMutation: vi.fn(),
     checkForUpdates: vi.fn().mockResolvedValue(true),
     downloadUpdate: vi.fn().mockResolvedValue(true),

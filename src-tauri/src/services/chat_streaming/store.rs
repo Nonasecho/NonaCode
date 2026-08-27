@@ -208,6 +208,7 @@ impl ChatStreamingInner {
         self.load_trigger_message(db, conversation_id, trigger_message_id)?
             .ok_or_else(|| ServiceError::not_found("message", "Trigger user message not found"))?;
         let resolved = self.resolve_provider(db, &input.model_id)?;
+        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
 
         // 3. Load the decrypted credential.
         let api_key = Keystore::load_credential(db, &resolved.provider_id)?.ok_or_else(|| {
@@ -270,7 +271,7 @@ impl ChatStreamingInner {
                 workspace_path.to_string(),
                 conversation_id.to_string(),
                 assistant_message_id.clone(),
-                resolved.provider_request(api_key, request_messages),
+                resolved.provider_request(api_key, request_messages, proxy),
                 resolved.kind,
                 channel,
                 completion_tx,
@@ -434,8 +435,15 @@ impl ChatStreamingInner {
         }
 
         let trigger_message_id = snapshot.trigger_message_id.clone();
-        let model_id = snapshot.model_id.clone();
-        let resolved = self.resolve_provider(db, &model_id)?;
+        // A retry re-runs the turn with the conversation's CURRENT model —
+        // the provider-settings default, exactly what a fresh send would
+        // resolve (per-scope composer selections are not persisted). Reusing
+        // the failed attempt's model would trap a conversation forever on a
+        // model that was swapped out, disabled, or region-blocked.
+        let provider_snapshot = db.with_config(load_snapshot)?;
+        let resolved = Self::resolve_retry_provider(&provider_snapshot)?;
+        let model_id = resolved.model.clone();
+        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
         let api_key = Keystore::load_credential(db, &resolved.provider_id)?.ok_or_else(|| {
             ServiceError::validation("credential", "Provider credential is not configured")
         })?;
@@ -446,12 +454,15 @@ impl ChatStreamingInner {
             Some(assistant_message_id),
         )?;
 
-        // Reset the snapshot for a fresh attempt.
+        // Reset the snapshot for a fresh attempt. The model id moves to the
+        // retried model so the transcript and future retries reflect what
+        // actually runs.
         let now = Utc::now().to_rfc3339();
         let new_run_id = Uuid::new_v4().to_string();
         snapshot.run_id = new_run_id;
         snapshot.attempt += 1;
         snapshot.status = PersistedAssistantStatus::Pending;
+        snapshot.model_id = model_id;
         snapshot.thinking.clear();
         snapshot.usage = None;
         snapshot.started_at = now.clone();
@@ -475,7 +486,7 @@ impl ChatStreamingInner {
                 workspace_path.to_string(),
                 conversation_id.to_string(),
                 assistant_message_id.to_string(),
-                resolved.provider_request(api_key, request_messages),
+                resolved.provider_request(api_key, request_messages, proxy),
                 resolved.kind,
                 channel,
                 completion_tx,
@@ -706,6 +717,16 @@ impl ChatStreamingInner {
         Self::resolve_provider_from_snapshot(&snapshot, model_id)
     }
 
+    /// The provider a retry re-runs against: resolved from the
+    /// provider-settings DEFAULT model — the same model a fresh send would
+    /// use — never the failed attempt's recorded model, so a swapped-out,
+    /// disabled, or region-blocked model cannot trap a conversation.
+    fn resolve_retry_provider(
+        provider_snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
+    ) -> Result<ResolvedProvider> {
+        Self::resolve_provider_from_snapshot(provider_snapshot, &provider_snapshot.default_model_id)
+    }
+
     fn resolve_provider_from_snapshot(
         snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
         model_id: &str,
@@ -755,7 +776,12 @@ struct ResolvedProvider {
 }
 
 impl ResolvedProvider {
-    fn provider_request(&self, api_key: String, messages: Vec<ProviderMessage>) -> ProviderRequest {
+    fn provider_request(
+        &self,
+        api_key: String,
+        messages: Vec<ProviderMessage>,
+        proxy: crate::services::provider_http::ProviderProxy,
+    ) -> ProviderRequest {
         ProviderRequest {
             base_url: self.base_url.clone(),
             api_key,
@@ -763,6 +789,7 @@ impl ResolvedProvider {
             messages,
             system: None,
             mode: "agent".to_string(),
+            proxy,
         }
     }
 }
@@ -943,8 +970,23 @@ async fn run_stream(
     })
 }
 
-/// Resolves once the supervised stream publishes its terminal result. Returns
-/// an error when every sender is dropped without a terminal value (shutdown or
+/// Elapsed wall time between the attempt's `started_at` and its terminal
+/// `ended_at`, in whole milliseconds. Unparseable or inverted clocks degrade
+/// to 0 rather than surfacing a negative duration.
+fn elapsed_milliseconds(started_at: &str, ended_at: Option<&str>) -> i64 {
+    let Some(ended_at) = ended_at else {
+        return 0;
+    };
+    let (Ok(started), Ok(ended)) = (
+        chrono::DateTime::parse_from_rfc3339(started_at),
+        chrono::DateTime::parse_from_rfc3339(ended_at),
+    ) else {
+        return 0;
+    };
+    (ended - started).num_milliseconds().max(0)
+}
+
+/// Resolves once the supervised stream publishes its terminal result. Returns/// an error when every sender is dropped without a terminal value (shutdown or
 /// an unpersisted failure), letting callers fall back to the persisted state.
 async fn wait_for_terminal(
     completion: &mut watch::Receiver<Option<ChatStreamingResultDto>>,
@@ -1068,11 +1110,18 @@ fn update_assistant(
                 snapshot.ended_at = None;
             }
             if let Some((input, output, total)) = usage {
+                // Providers report token counts but never wall time in their
+                // usage frames, so the elapsed time is derived from the
+                // attempt's own timestamps (set at spawn / terminal write).
+                let elapsed_ms = elapsed_milliseconds(
+                    &snapshot.started_at,
+                    snapshot.ended_at.as_deref(),
+                );
                 snapshot.usage = Some(PersistedAssistantUsage {
                     input_tokens: input,
                     output_tokens: output,
                     total_tokens: total,
-                    elapsed_ms: 0,
+                    elapsed_ms,
                 });
             }
             if let Some(err) = &error {
@@ -1433,9 +1482,10 @@ mod tests {
         let sent = composer.send_message(&fixture.db, &workspace, &send_request)?;
         let trigger_id = sent.message.id.clone();
 
-        // Insert an assistant message directly.
+        // Insert an assistant message directly. The snapshot's started_at is
+        // backdated 3s so the derived elapsed time is assertable at finalize.
         let assistant_message_id = Uuid::new_v4().to_string();
-        let now = Utc::now().to_rfc3339();
+        let now = (Utc::now() - chrono::Duration::seconds(3)).to_rfc3339();
         let message = PersistedChatMessage {
             id: assistant_message_id.clone(),
             role: PersistedChatRole::Assistant,
@@ -1501,7 +1551,28 @@ mod tests {
         let usage = snapshot.usage.as_ref().expect("usage");
         assert_eq!(usage.total_tokens, 30);
         assert!(snapshot.ended_at.is_some());
+        // The elapsed time is derived from the attempt timestamps (the
+        // placeholder was written 2.5s before the terminal write).
+        assert!(usage.elapsed_ms >= 2_400, "elapsed was {}", usage.elapsed_ms);
         Ok(())
+    }
+
+    #[test]
+    fn elapsed_milliseconds_derives_from_attempt_timestamps() {
+        let started = "2026-08-27T07:30:00.000+00:00";
+        // Terminal write 3.25s later.
+        assert_eq!(
+            elapsed_milliseconds(started, Some("2026-08-27T07:30:03.250+00:00")),
+            3_250
+        );
+        // Still streaming (no end yet), garbage, and inverted clocks all
+        // degrade to 0.
+        assert_eq!(elapsed_milliseconds(started, None), 0);
+        assert_eq!(elapsed_milliseconds(started, Some("not a timestamp")), 0);
+        assert_eq!(
+            elapsed_milliseconds("2026-08-27T07:30:00.000+00:00", Some(started)),
+            0
+        );
     }
 
     #[test]
@@ -1623,6 +1694,59 @@ mod tests {
             err.downcast_ref::<ServiceError>(),
             Some(ServiceError::Validation { field, .. }) if *field == "modelId"
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn retry_uses_the_current_default_model_not_the_failed_attempts_model() -> Result<()> {
+        let fixture = Fixture::new()?;
+        // The fixture default is claude-sonnet; point the default at
+        // gpt-5-codex to simulate the user switching models after a failure.
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::SetDefaultModel {
+                expected_revision: 1,
+                model_id: "gpt-5-codex".to_owned(),
+            },
+        )?;
+        let snapshot = fixture.db.with_config(load_snapshot)?;
+        let resolved = ChatStreamingInner::resolve_retry_provider(&snapshot)?;
+        // The retry resolves the NEW default, never the recorded attempt model.
+        assert_eq!(resolved.model, "gpt-5-codex");
+        assert_eq!(resolved.provider_id, "openai");
+        Ok(())
+    }
+
+    #[test]
+    fn retry_falls_back_when_the_default_model_is_disabled() -> Result<()> {
+        let fixture = Fixture::new()?;
+        // Disabling the default model makes the provider store normalize the
+        // default onto the first enabled model; the retry must follow that
+        // fallback instead of failing on (or silently reusing) the disabled
+        // model.
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpsertModel {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                model: crate::services::provider_model_settings::store::ModelDraft {
+                    id: "claude-sonnet".to_owned(),
+                    label: "Claude Sonnet".to_owned(),
+                    description: "Balanced reasoning and implementation".to_owned(),
+                    context_window: Some(200_000),
+                    max_tokens: Some(8_192),
+                    enabled: false,
+                },
+            },
+        )?;
+        let snapshot = fixture.db.with_config(load_snapshot)?;
+        assert_eq!(snapshot.default_model_id, "gpt-5-codex");
+        let resolved = ChatStreamingInner::resolve_retry_provider(&snapshot)?;
+        assert_eq!(resolved.model, "gpt-5-codex");
         Ok(())
     }
 

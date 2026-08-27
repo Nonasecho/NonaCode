@@ -907,7 +907,8 @@ impl ChatContextStore {
 
         // 4. Build the summarize prompt and issue a non-streaming completion.
         let prompt = build_summarize_prompt(&transcript);
-        let summary = non_streaming_complete(provider, &model.id, &api_key, &prompt)
+        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
+        let summary = non_streaming_complete(provider, &model.id, &api_key, &prompt, &proxy)
             .await
             .context("summarize completion failed")?;
         let tokens = (summary.len() / 4) as i64;
@@ -977,10 +978,9 @@ async fn non_streaming_complete(
     model: &str,
     api_key: &str,
     prompt: &str,
+    proxy: &crate::services::provider_http::ProviderProxy,
 ) -> Result<String> {
-    let client = reqwest::Client::builder()
-        .user_agent(crate::services::provider_http::PROVIDER_USER_AGENT)
-        .build()
+    let client = crate::services::provider_http::provider_client(proxy, None)
         .map_err(|_| anyhow!("summarize client could not be created"))?;
     let base = provider.base_url.trim_end_matches('/');
     match provider.protocol.as_str() {

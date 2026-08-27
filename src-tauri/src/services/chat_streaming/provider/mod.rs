@@ -21,15 +21,16 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::services::chat_streaming::sse::{parse_sse_buffer, SseFrame};
-use crate::services::provider_http::{http_error_label, PROVIDER_USER_AGENT};
+use crate::services::provider_http::{
+    http_error_label, transport_error_label, ProviderProxy,
+};
 
-/// Builds the shared streaming client: a real `User-Agent` is mandatory —
-/// CDN-fronted providers (Cloudflare) answer a headerless client with 403.
-fn streaming_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(PROVIDER_USER_AGENT)
-        .build()
-        .map_err(|_| anyhow!("provider client could not be created"))
+/// Builds the shared streaming client from the resolved proxy policy: a real
+/// `User-Agent` is mandatory — CDN-fronted providers (Cloudflare) answer a
+/// headerless client with 403 — and the app-level proxy (system / custom /
+/// direct) routes the connection.
+fn streaming_client(proxy: &ProviderProxy) -> Result<reqwest::Client> {
+    crate::services::provider_http::provider_client(proxy, None)
 }
 
 /// Normalized chunk emitted to the streaming store callback.
@@ -58,7 +59,9 @@ pub(super) struct ProviderMessage {
 }
 
 /// Fully-resolved provider request: the adapter has the base URL, decrypted key,
-/// model id, and the conversation messages already in hand.
+/// model id, the conversation messages, and the resolved proxy policy already
+/// in hand (the supervised task cannot reach the config DB, so the proxy is
+/// resolved up front and carried here).
 #[derive(Debug, Clone)]
 pub(super) struct ProviderRequest {
     pub base_url: String,
@@ -72,6 +75,9 @@ pub(super) struct ProviderRequest {
     /// request; reserved for system-prompt routing in a follow-up.
     #[allow(dead_code)]
     pub mode: String,
+    /// Proxy policy for the outbound connection. Carries no password: auth
+    /// is applied inside the reqwest proxy at client build time.
+    pub proxy: ProviderProxy,
 }
 
 /// Stream from an OpenAI-compatible Chat Completions endpoint. `on_chunk` is
@@ -83,7 +89,7 @@ pub(super) async fn stream_openai(
     mut cancel: watch::Receiver<bool>,
     on_chunk: impl Fn(ProviderChunk) + Send,
 ) -> Result<()> {
-    let client = streaming_client()?;
+    let client = streaming_client(&req.proxy)?;
     let url = openai_chat_url(&req.base_url);
     let body = openai_chat_body(&req);
 
@@ -97,8 +103,8 @@ pub(super) async fn stream_openai(
             .json(&body)
             .send() => match result {
                 Ok(r) => r,
-                Err(_) => {
-                    return Err(anyhow!("provider stream request failed"));
+                Err(error) => {
+                    return Err(anyhow!("{}", transport_error_label("provider stream", &error)));
                 }
             },
     };
@@ -154,7 +160,7 @@ pub(super) async fn stream_anthropic(
     mut cancel: watch::Receiver<bool>,
     on_chunk: impl Fn(ProviderChunk) + Send,
 ) -> Result<()> {
-    let client = streaming_client()?;
+    let client = streaming_client(&req.proxy)?;
     let url = anthropic_messages_url(&req.base_url);
     let body = anthropic_body(&req);
 
@@ -169,8 +175,8 @@ pub(super) async fn stream_anthropic(
             .json(&body)
             .send() => match result {
                 Ok(r) => r,
-                Err(_) => {
-                    return Err(anyhow!("provider stream request failed"));
+                Err(error) => {
+                    return Err(anyhow!("{}", transport_error_label("provider stream", &error)));
                 }
             },
     };
@@ -249,7 +255,7 @@ pub(super) async fn stream_responses(
     mut cancel: watch::Receiver<bool>,
     on_chunk: impl Fn(ProviderChunk) + Send,
 ) -> Result<()> {
-    let client = streaming_client()?;
+    let client = streaming_client(&req.proxy)?;
     let url = openai_responses_url(&req.base_url);
     let body = responses_body(&req);
 
@@ -263,8 +269,8 @@ pub(super) async fn stream_responses(
             .json(&body)
             .send() => match result {
                 Ok(r) => r,
-                Err(_) => {
-                    return Err(anyhow!("provider stream request failed"));
+                Err(error) => {
+                    return Err(anyhow!("{}", transport_error_label("provider stream", &error)));
                 }
             },
     };
@@ -866,6 +872,7 @@ mod tests {
             }],
             system: system.map(str::to_string),
             mode: "agent".to_string(),
+            proxy: ProviderProxy::default(),
         }
     }
 

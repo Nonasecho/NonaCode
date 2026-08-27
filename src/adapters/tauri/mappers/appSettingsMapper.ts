@@ -23,10 +23,13 @@ const CAPABILITY_THEME = ['simulated', 'persisted'] as const;
 const CAPABILITY_LANGUAGE = ['simulated', 'persisted'] as const;
 const CAPABILITY_GENERAL = ['simulated', 'persisted'] as const;
 const CAPABILITY_ABOUT = ['simulated', 'real'] as const;
+const CAPABILITY_NETWORK = ['simulated', 'persisted'] as const;
 const APP_THEMES = ['system', 'light', 'dark'] as const;
 const APP_EFFECTIVE_THEMES = ['light', 'dark'] as const;
 const APP_LANGUAGES = ['zh-CN', 'en-US'] as const;
 const APP_RELEASE_CHANNELS = ['stable', 'beta', 'dev'] as const;
+const APP_PROXY_MODES = ['system', 'custom', 'direct'] as const;
+const APP_PROXY_CREDENTIAL_STATUSES = ['missing', 'configured'] as const;
 
 export function mapAppSettingsSnapshotIpc(value: unknown): AppSettingsSnapshot {
   const context = 'App settings snapshot';
@@ -41,6 +44,7 @@ export function mapAppSettingsSnapshotIpc(value: unknown): AppSettingsSnapshot {
     language: expectEnum(dto, 'language', APP_LANGUAGES, context),
     general: mapAppGeneralSettings(expectRecordField(dto, 'general', context)),
     about: mapAppAboutInfo(expectRecordField(dto, 'about', context)),
+    network: mapAppNetworkSettings(expectRecordField(dto, 'network', context)),
   };
   const validationError = appSettingsSnapshotValidationError(result);
   if (validationError) throw invalidDomain(context, validationError);
@@ -53,7 +57,7 @@ function mapAppSettingsCapabilities(value: unknown): AppSettingsCapabilities {
   // The exact capability key set is fixed and code-owned (mirroring the
   // domain's exact-key fail-closed rule); unknown keys are rejected before the
   // known fields are projected.
-  if (Object.keys(dto).length !== 6) {
+  if (Object.keys(dto).length !== 7) {
     throw invalidDomain(context, 'capability keys are invalid');
   }
   const capabilities = {
@@ -63,6 +67,7 @@ function mapAppSettingsCapabilities(value: unknown): AppSettingsCapabilities {
     language: expectEnum(dto, 'language', CAPABILITY_LANGUAGE, context),
     general: expectEnum(dto, 'general', CAPABILITY_GENERAL, context),
     about: expectEnum(dto, 'about', CAPABILITY_ABOUT, context),
+    network: expectEnum(dto, 'network', CAPABILITY_NETWORK, context),
   };
   // The wire may only carry one of the two known variants (Mock vs Tauri),
   // matching the Rust projection and the domain's capability validator.
@@ -75,7 +80,8 @@ function mapAppSettingsCapabilities(value: unknown): AppSettingsCapabilities {
     && variant.theme === capabilities.theme
     && variant.language === capabilities.language
     && variant.general === capabilities.general
-    && variant.about === capabilities.about)) {
+    && variant.about === capabilities.about
+    && variant.network === capabilities.network)) {
     throw invalidDomain(context, 'capabilities variant is invalid');
   }
   return capabilities;
@@ -89,6 +95,30 @@ function mapAppGeneralSettings(value: unknown): AppSettingsSnapshot['general'] {
     desktopNotifications: expectBoolean(dto, 'desktopNotifications', context),
     confirmBeforeQuit: expectBoolean(dto, 'confirmBeforeQuit', context),
   };
+}
+
+function mapAppNetworkSettings(value: unknown): AppSettingsSnapshot['network'] {
+  const context = 'App network settings';
+  const dto = expectRecord(value, context);
+  const credential = expectRecordField(dto, 'proxyCredential', context);
+  return {
+    proxyMode: expectEnum(dto, 'proxyMode', APP_PROXY_MODES, context),
+    proxyUrl: expectString(dto, 'proxyUrl', context),
+    proxyCredential: {
+      status: expectEnum(credential, 'status', APP_PROXY_CREDENTIAL_STATUSES, context),
+      updatedAt: expectStringOrNull(credential, 'updatedAt', context),
+    },
+  };
+}
+
+function expectStringOrNull(
+  dto: Record<string, unknown>,
+  key: string,
+  context: string,
+): string | null {
+  const value = dto[key];
+  if (value === null) return null;
+  return expectString(dto, key, context);
 }
 
 function mapAppAboutInfo(value: unknown): AppSettingsSnapshot['about'] {

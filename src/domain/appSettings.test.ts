@@ -69,6 +69,7 @@ describe('app settings domain', () => {
       language: 'simulated',
       general: 'simulated',
       about: 'simulated',
+      network: 'simulated',
     });
     expect(appSettingsTauriCapabilities).toMatchObject({
       adapter: 'tauri',
@@ -77,6 +78,7 @@ describe('app settings domain', () => {
       language: 'persisted',
       general: 'persisted',
       about: 'real',
+      network: 'persisted',
     });
     expect(appSettingsSnapshotValidationError({
       ...fixture,
@@ -90,6 +92,77 @@ describe('app settings domain', () => {
       ...fixture,
       capabilities: { ...APP_SETTINGS_CAPABILITIES, persistence: 'file' },
     })).toContain('能力');
+  });
+
+  it('validates set-network mutation inputs and sanitized snapshot urls', () => {
+    // Custom mode with an embedded credential is valid input.
+    expect(appSettingsMutationValidationError({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://corp-user:hunter2@192.168.3.19:8080',
+      password: undefined,
+      expectedRevision: 1,
+    })).toBeNull();
+    // Bad mode / missing url / bad scheme / url on a non-custom mode.
+    expect(appSettingsMutationValidationError({
+      action: 'set-network',
+      mode: 'proxy',
+      url: '',
+      expectedRevision: 1,
+    })).toContain('模式');
+    expect(appSettingsMutationValidationError({
+      action: 'set-network',
+      mode: 'custom',
+      url: '  ',
+      expectedRevision: 1,
+    })).toContain('必填');
+    expect(appSettingsMutationValidationError({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'ftp://proxy.example.test',
+      expectedRevision: 1,
+    })).toContain('地址');
+    expect(appSettingsMutationValidationError({
+      action: 'set-network',
+      mode: 'system',
+      url: 'http://proxy.example.test',
+      expectedRevision: 1,
+    })).toContain('为空');
+    // Oversized password.
+    expect(appSettingsMutationValidationError({
+      action: 'set-network',
+      mode: 'custom',
+      url: 'http://proxy.example.test',
+      password: 'x'.repeat(257),
+      expectedRevision: 1,
+    })).toContain('密码');
+
+    // Snapshot validation: a sanitized custom URL passes…
+    expect(appSettingsSnapshotValidationError({
+      ...createAppSettingsFixture(),
+      network: {
+        proxyMode: 'custom',
+        proxyUrl: 'http://corp-user@192.168.3.19:8080',
+        proxyCredential: { status: 'configured', updatedAt: '2026-08-16T09:30:00.000Z' },
+      },
+    })).toBeNull();
+    // …but a password-bearing persisted URL and a status/timestamp mismatch fail.
+    expect(appSettingsSnapshotValidationError({
+      ...createAppSettingsFixture(),
+      network: {
+        proxyMode: 'custom',
+        proxyUrl: 'http://corp-user:hunter2@192.168.3.19:8080',
+        proxyCredential: { status: 'configured', updatedAt: '2026-08-16T09:30:00.000Z' },
+      },
+    })).toContain('网络代理');
+    expect(appSettingsSnapshotValidationError({
+      ...createAppSettingsFixture(),
+      network: {
+        proxyMode: 'custom',
+        proxyUrl: 'http://192.168.3.19:8080',
+        proxyCredential: { status: 'configured', updatedAt: null },
+      },
+    })).toContain('网络代理');
   });
 
   it('validates exhaustive revisioned mutation inputs', () => {

@@ -49,7 +49,7 @@ export function CustomProviderForm({
         <input
           className="settings-input"
           value={draft.baseUrl}
-          placeholder="https://api.example.com/v1"
+          placeholder={t('settings.providers.field.baseUrlPlaceholder')}
           onChange={(event) => onChange((current) => ({ ...current, baseUrl: event.target.value }))}
           disabled={busy}
         />
