@@ -45,7 +45,6 @@ describe('ProviderModelSettingsController', () => {
       providerId: 'google',
       displayName: 'Google',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(mutation).toMatchObject({ revision: 1 });
@@ -96,13 +95,13 @@ describe('ProviderModelSettingsController', () => {
       providerId: 'anthropic',
       baseUrl: 'https://api.anthropic.com/v1',
     });
-    second.resolve({ models: [{ id: 'new-model', label: 'New model', contextWindow: 128_000, maxTokens: 8_192 }] });
+    second.resolve({ models: [{ id: 'new-model', label: 'New model', contextWindow: 128_000, maxTokens: 8_192, protocolSuggestion: null }] });
     const result = await current;
     expect(result).toEqual({
-      models: [{ id: 'new-model', label: 'New model', contextWindow: 128_000, maxTokens: 8_192 }],
+      models: [{ id: 'new-model', label: 'New model', contextWindow: 128_000, maxTokens: 8_192, protocolSuggestion: null }],
     });
     result!.models[0].id = 'mutated';
-    first.resolve({ models: [{ id: 'stale-model', label: null }] });
+    first.resolve({ models: [{ id: 'stale-model', label: null, protocolSuggestion: null }] });
     await expect(stale).resolves.toBeNull();
     expect(service.discoverModels).toHaveBeenNthCalledWith(1, {
       providerId: 'anthropic',
@@ -153,8 +152,7 @@ describe('ProviderModelSettingsController', () => {
       expectedRevision: 1,
       providerId: 'anthropic',
       displayName: 'Anthropic',
-      baseUrl: 'https://api.anthropic.com',
-      protocol: 'openai-completions' as const,
+      baseUrl: 'https://api.anthropic.com' as const,
       enabled: true,
     };
 

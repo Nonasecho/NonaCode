@@ -1,15 +1,21 @@
 import type {
+  ModelProtocol,
+  ModelProtocolSuggestion,
+  ModelProtocolSuggestionSource,
   ProviderCredentialSource,
   ProviderCredentialStatus,
   ProviderDefinition,
   ProviderKind,
   ProviderModelDefinition,
+  ProviderModelDiscoveryCandidate,
+  ProviderModelDiscoveryResult,
   ProviderModelImportIssue,
   ProviderModelImportPreview,
   ProviderModelSettingsSnapshot,
 } from '../../../domain/providerModelSettings';
 import {
-  PROVIDER_PROTOCOLS,
+  MODEL_PROTOCOLS,
+  MODEL_PROTOCOL_SUGGESTION_SOURCES,
   providerModelImportPreviewValidationError,
   providerModelSettingsSnapshotValidationError,
 } from '../../../domain/providerModelSettings';
@@ -28,6 +34,9 @@ import {
 } from './validation';
 
 const PROVIDER_KINDS = ['built-in', 'custom'] as const satisfies readonly ProviderKind[];
+const MODEL_PROTOCOL_VALUES = MODEL_PROTOCOLS as readonly ModelProtocol[];
+const SUGGESTION_SOURCES =
+  MODEL_PROTOCOL_SUGGESTION_SOURCES as readonly ModelProtocolSuggestionSource[];
 const CREDENTIAL_STATUSES = [
   'missing',
   'configured',
@@ -112,7 +121,6 @@ function mapProvider(value: unknown, index: number): ProviderDefinition {
     kind: expectEnum(dto, 'kind', PROVIDER_KINDS, context),
     displayName: expectString(dto, 'displayName', context),
     baseUrl: expectString(dto, 'baseUrl', context),
-    protocol: expectEnum(dto, 'protocol', PROVIDER_PROTOCOLS, context),
     credential: mapCredential(expectRecordField(dto, 'credential', context), index),
     models: expectArray(dto, 'models', context).map((model, modelIndex) =>
       mapModel(model, index, modelIndex)),
@@ -150,6 +158,41 @@ function mapModel(
     contextWindow: expectNullableNumber(dto, 'contextWindow', context),
     maxTokens: expectNullableNumber(dto, 'maxTokens', context),
     enabled: expectBoolean(dto, 'enabled', context),
+    // Fail closed: a missing/unknown model protocol is a corrupted payload,
+    // never a signal to fall back to OpenAI Completions.
+    protocol: expectEnum(dto, 'protocol', MODEL_PROTOCOL_VALUES, context),
+  };
+}
+
+/** Maps a discovery listing: candidates plus their local catalog suggestions. */
+export function mapProviderModelDiscoveryResultIpc(value: unknown): ProviderModelDiscoveryResult {
+  const context = 'provider model discovery result';
+  const dto = expectRecord(value, context);
+  return {
+    models: expectArray(dto, 'models', context).map((candidate, index) =>
+      mapDiscoveryCandidate(candidate, index)),
+  };
+}
+
+function mapDiscoveryCandidate(value: unknown, index: number): ProviderModelDiscoveryCandidate {
+  const context = `provider model discovery candidate ${index}`;
+  const dto = expectRecord(value, context);
+  const suggestion = dto.protocolSuggestion;
+  return {
+    id: expectString(dto, 'id', context),
+    label: expectNullableString(dto, 'label', context),
+    contextWindow: expectNullableNumber(dto, 'contextWindow', context),
+    maxTokens: expectNullableNumber(dto, 'maxTokens', context),
+    protocolSuggestion: suggestion === null ? null : mapProtocolSuggestion(suggestion, context),
+  };
+}
+
+function mapProtocolSuggestion(value: unknown, context: string): ModelProtocolSuggestion {
+  const dto = expectRecord(value, `${context} protocol suggestion`);
+  return {
+    protocol: expectEnum(dto, 'protocol', MODEL_PROTOCOL_VALUES, context),
+    source: expectEnum(dto, 'source', SUGGESTION_SOURCES, context),
+    catalogVersion: expectString(dto, 'catalogVersion', context),
   };
 }
 

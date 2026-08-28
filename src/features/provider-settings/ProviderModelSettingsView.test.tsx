@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type {
+  ProviderModelDiscoveryResult,
   ProviderModelImportPreview,
   ProviderModelMutationInput,
 } from '../../domain/providerModelSettings';
@@ -73,6 +74,7 @@ describe('ProviderModelSettingsView', () => {
     const addModel = screen.getByRole('form', { name: '添加 Model 表单' });
     fireEvent.change(within(addModel).getByLabelText('Model ID'), { target: { value: 'openai-team-model' } });
     fireEvent.change(within(addModel).getByLabelText('显示名称'), { target: { value: 'OpenAI Team Model' } });
+    fireEvent.change(within(addModel).getByLabelText('模型协议'), { target: { value: 'openai-responses' } });
     fireEvent.submit(addModel);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'upsert-model',
@@ -83,7 +85,7 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
     const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
     fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Team Provider' } });
-    fireEvent.change(within(addProvider).getByLabelText('API地址'), { target: { value: 'https://team.example.test/v1' } });
+    fireEvent.change(within(addProvider).getByLabelText('API 根地址'), { target: { value: 'https://team.example.test/v1' } });
     fireEvent.submit(addProvider);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'create-provider',
@@ -99,7 +101,7 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
     const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
     fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Team Provider' } });
-    fireEvent.change(within(addProvider).getByLabelText('API地址'), { target: { value: 'https://team.example.test/v1' } });
+    fireEvent.change(within(addProvider).getByLabelText('API 根地址'), { target: { value: 'https://team.example.test/v1' } });
     fireEvent.change(within(addProvider).getByLabelText('API密钥'), { target: { value: 'team-provider-secret' } });
     fireEvent.submit(addProvider);
 
@@ -115,29 +117,69 @@ describe('ProviderModelSettingsView', () => {
     expect(screen.queryByDisplayValue('team-provider-secret')).not.toBeInTheDocument();
   });
 
-  it('includes the selected API protocol in create/update provider mutation payloads', async () => {
+  it('keeps provider payloads protocol-free and puts the protocol on each model', async () => {
     const onMutate = vi.fn().mockResolvedValue(true);
     render(<ProviderModelSettingsView {...props({ onMutate })} />);
 
     fireEvent.click(screen.getByRole('button', { name: /OpenAI/ }));
     const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
-    fireEvent.change(within(providerForm).getByLabelText('API 协议'), { target: { value: 'openai-responses' } });
+    // Provider forms carry no protocol selector at all.
+    expect(within(providerForm).queryByLabelText('模型协议')).not.toBeInTheDocument();
+    fireEvent.change(within(providerForm).getByLabelText('API 根地址'), { target: { value: 'https://proxy.example.test/v1' } });
     fireEvent.submit(providerForm);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'update-provider',
       providerId: 'openai',
-      protocol: 'openai-responses',
+      baseUrl: 'https://proxy.example.test/v1',
     })));
+    expect(onMutate).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'update-provider', protocol: expect.anything() }),
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
-    const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
-    fireEvent.change(within(addProvider).getByLabelText('显示名称'), { target: { value: 'Team Provider' } });
-    fireEvent.change(within(addProvider).getByLabelText('API地址'), { target: { value: 'https://team.example.test/v1' } });
-    fireEvent.change(within(addProvider).getByLabelText('API 协议'), { target: { value: 'anthropic-messages' } });
-    fireEvent.submit(addProvider);
+    // The model form requires an explicit protocol per model.
+    fireEvent.click(screen.getByRole('button', { name: '添加 Model' }));
+    const addModel = screen.getByRole('form', { name: '添加 Model 表单' });
+    fireEvent.change(within(addModel).getByLabelText('Model ID'), { target: { value: 'gpt-5.2-turbo' } });
+    fireEvent.change(within(addModel).getByLabelText('显示名称'), { target: { value: 'GPT 5.2' } });
+    fireEvent.submit(addModel);
+    expect(await screen.findByRole('alert')).toHaveTextContent('请选择该 Model 使用的协议');
+    expect(onMutate).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'upsert-model' }));
+
+    fireEvent.change(within(addModel).getByLabelText('模型协议'), { target: { value: 'openai-responses' } });
+    fireEvent.submit(addModel);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'create-provider',
-      provider: expect.objectContaining({ id: 'team-provider', protocol: 'anthropic-messages' }),
+      action: 'upsert-model',
+      providerId: 'openai',
+      model: expect.objectContaining({ id: 'gpt-5.2-turbo', protocol: 'openai-responses' }),
+    })));
+  });
+
+  it('prefills the protocol from the catalog on model-id blur and lets the user override it', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    const onSuggestModelProtocol = vi.fn().mockResolvedValue({
+      protocol: 'anthropic-messages',
+      source: 'provider-model-exact',
+      catalogVersion: 'v1-test',
+    });
+    render(<ProviderModelSettingsView {...props({ onMutate, onSuggestModelProtocol })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
+    fireEvent.click(screen.getByRole('button', { name: '添加 Model' }));
+    const addModel = screen.getByRole('form', { name: '添加 Model 表单' });
+    const idInput = within(addModel).getByLabelText('Model ID');
+    fireEvent.change(idInput, { target: { value: 'claude-sonnet-4-5' } });
+    fireEvent.blur(idInput);
+
+    expect(onSuggestModelProtocol).toHaveBeenCalledWith('anthropic', 'claude-sonnet-4-5');
+    await waitFor(() => expect(within(addModel).getByLabelText('模型协议')).toHaveValue('anthropic-messages'));
+    // The catalog prefill is visible and attributable.
+    expect(within(addModel).getByText(/已根据内置模型目录预选/)).toBeInTheDocument();
+
+    // The user override wins over the prefill.
+    fireEvent.change(within(addModel).getByLabelText('模型协议'), { target: { value: 'openai-completions' } });
+    fireEvent.submit(addModel);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'upsert-model',
+      model: expect.objectContaining({ id: 'claude-sonnet-4-5', protocol: 'openai-completions' }),
     })));
   });
 
@@ -150,13 +192,13 @@ describe('ProviderModelSettingsView', () => {
     expect(anthropic).toHaveAttribute('aria-pressed', 'true');
     const card = screen.getByRole('form', { name: 'Provider 设置表单' });
     expect(within(card).getByLabelText('API密钥')).toBeInTheDocument();
-    expect(within(card).getByLabelText('API地址')).toHaveValue('https://api.anthropic.com');
+    expect(within(card).getByLabelText('API 根地址')).toHaveValue('https://api.anthropic.com');
     expect(screen.getByRole('region', { name: 'Model 设置' })).toHaveTextContent('Claude Sonnet');
 
     fireEvent.click(screen.getByRole('button', { name: '选择提供方 OpenAI' }));
     expect(screen.getByRole('button', { name: '选择提供方 Anthropic' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getAllByRole('form', { name: 'Provider 设置表单' })).toHaveLength(1);
-    expect(screen.getByLabelText('API地址')).toHaveValue('https://api.openai.com/v1');
+    expect(screen.getByLabelText('API 根地址')).toHaveValue('https://api.openai.com/v1');
 
     // Clicking the same row keeps the editor open.
     fireEvent.click(screen.getByRole('button', { name: '选择提供方 OpenAI' }));
@@ -175,7 +217,7 @@ describe('ProviderModelSettingsView', () => {
     render(<ProviderModelSettingsView {...props({ onMutate })} />);
     fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
     const providerForm = await screen.findByRole('form', { name: 'Provider 设置表单' });
-    fireEvent.change(within(providerForm).getByLabelText('API地址'), { target: { value: 'not-a-url' } });
+    fireEvent.change(within(providerForm).getByLabelText('API 根地址'), { target: { value: 'not-a-url' } });
     fireEvent.submit(providerForm);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('请检查 Provider 字段');
@@ -311,11 +353,16 @@ describe('ProviderModelSettingsView', () => {
     const onMutate = vi.fn().mockResolvedValue(true);
     const onDiscoverModels = vi.fn().mockResolvedValue({
       models: [
-        { id: 'claude-sonnet', label: 'Existing', contextWindow: 999_000, maxTokens: 99_000 },
-        { id: 'vendor/new-model', label: 'New Model', contextWindow: 256_000, maxTokens: 32_000 },
-        { id: 'vendor/new-model', label: 'Duplicate New Model', contextWindow: 256_000, maxTokens: 32_000 },
-        { id: 'invalid model id', label: 'Invalid Model', contextWindow: 256_000, maxTokens: 32_000 },
-        { id: 'manual/model', label: 'Manual Model', contextWindow: 1_000_000, maxTokens: 32_000 },
+        {
+          id: 'claude-sonnet', label: 'Existing', contextWindow: 999_000, maxTokens: 99_000,
+          protocolSuggestion: {
+            protocol: 'anthropic-messages', source: 'provider-catalog-uniform', catalogVersion: 'v1-test',
+          },
+        },
+        { id: 'vendor/new-model', label: 'New Model', contextWindow: 256_000, maxTokens: 32_000, protocolSuggestion: null },
+        { id: 'vendor/new-model', label: 'Duplicate New Model', contextWindow: 256_000, maxTokens: 32_000, protocolSuggestion: null },
+        { id: 'invalid model id', label: 'Invalid Model', contextWindow: 256_000, maxTokens: 32_000, protocolSuggestion: null },
+        { id: 'manual/model', label: 'Manual Model', contextWindow: 1_000_000, maxTokens: 32_000, protocolSuggestion: null },
       ],
     });
     render(<ProviderModelSettingsView {...props({ onMutate, onDiscoverModels })} />);
@@ -327,13 +374,15 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.change(within(addModel).getByLabelText('显示名称'), { target: { value: 'Manual Model' } });
     fireEvent.change(within(addModel).getByLabelText('上下文窗口'), { target: { value: '1M' } });
     fireEvent.change(within(addModel).getByLabelText('最大输出 Token'), { target: { value: '32K' } });
+    // Manual entry requires an explicit protocol choice.
+    fireEvent.change(within(addModel).getByLabelText('模型协议'), { target: { value: 'openai-completions' } });
     fireEvent.submit(addModel);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'upsert-model',
       model: expect.objectContaining({ contextWindow: 1_000_000, maxTokens: 32_000 }),
     })));
 
-    fireEvent.change(screen.getByLabelText('API地址'), {
+    fireEvent.change(screen.getByLabelText('API 根地址'), {
       target: { value: 'https://proxy.example.test/v1' },
     });
     fireEvent.change(screen.getByLabelText('API密钥'), {
@@ -350,10 +399,33 @@ describe('ProviderModelSettingsView', () => {
     expect(screen.getByRole('checkbox', { name: /New Model/ })).toBeChecked();
     expect(screen.getAllByRole('checkbox', { name: /New Model/ })).toHaveLength(1);
     expect(screen.queryByRole('checkbox', { name: /Invalid Model/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '添加已选模型' }));
+    // The catalog suggestion is visible and preselected on the existing model.
+    expect(screen.getByText(/来自模型目录/)).toBeInTheDocument();
+
+    // Adoption is blocked while a picked candidate has no protocol...
+    const adoptButton = screen.getByRole('button', { name: '添加已选模型' });
+    expect(adoptButton).toBeDisabled();
+    // ...and proceeds once the user chooses one for the unprefilled candidate.
+    const newModelRow = screen.getByRole('checkbox', { name: /New Model/ }).closest('label') as HTMLElement;
+    const newModelProtocolSelect = newModelRow.querySelector('select') as HTMLSelectElement;
+    fireEvent.change(newModelProtocolSelect, { target: { value: 'openai-responses' } });
+    expect(newModelProtocolSelect).toHaveValue('openai-responses');
+    // The manually added model is picked too (the snapshot prop is static in
+    // this harness), so every picked candidate needs a protocol choice.
+    const manualRow = screen.getByRole('checkbox', { name: /Manual Model/ }).closest('label') as HTMLElement;
+    fireEvent.change(manualRow.querySelector('select') as HTMLSelectElement, {
+      target: { value: 'openai-completions' },
+    });
+    await waitFor(() => expect(adoptButton).toBeEnabled());
+    fireEvent.click(adoptButton);
     await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
       action: 'upsert-model',
-      model: expect.objectContaining({ id: 'vendor/new-model', contextWindow: 256_000, maxTokens: 32_000 }),
+      model: expect.objectContaining({
+        id: 'vendor/new-model',
+        contextWindow: 256_000,
+        maxTokens: 32_000,
+        protocol: 'openai-responses',
+      }),
     })));
     expect(onMutate).not.toHaveBeenCalledWith(expect.objectContaining({
       model: expect.objectContaining({ id: 'claude-sonnet', contextWindow: 999_000 }),
@@ -361,7 +433,7 @@ describe('ProviderModelSettingsView', () => {
   });
 
   it('drops a discovery result after switching providers', async () => {
-    let resolveDiscovery!: (result: { models: Array<{ id: string; label: string | null }> }) => void;
+    let resolveDiscovery!: (result: ProviderModelDiscoveryResult) => void;
     const onDiscoverModels = vi.fn().mockReturnValue(new Promise((resolve) => {
       resolveDiscovery = resolve;
     }));
@@ -370,18 +442,16 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: '发现模型' }));
     fireEvent.click(screen.getByRole('button', { name: '选择提供方 OpenAI' }));
 
-    resolveDiscovery({ models: [{ id: 'late-model', label: 'Late model' }] });
+    resolveDiscovery({ models: [{ id: 'late-model', label: 'Late model', protocolSuggestion: null }] });
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: '发现的模型' })).not.toBeInTheDocument();
       expect(screen.queryByText('late-model')).not.toBeInTheDocument();
     });
   });
 
-  it('rejects a Model ID that the current provider does not expose', async () => {
+  it('blocks an unclassified manual model until a protocol is chosen (no listing gate)', async () => {
     const onMutate = vi.fn().mockResolvedValue(true);
-    const onDiscoverModels = vi.fn().mockResolvedValue({
-      models: [{ id: 'claude-sonnet', label: 'Claude Sonnet' }],
-    });
+    const onDiscoverModels = vi.fn();
     render(<ProviderModelSettingsView {...props({ onMutate, onDiscoverModels })} />);
     fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }));
     fireEvent.click(screen.getByRole('button', { name: '添加 Model' }));
@@ -390,9 +460,18 @@ describe('ProviderModelSettingsView', () => {
     fireEvent.change(within(addModel).getByLabelText('显示名称'), { target: { value: 'Dummy' } });
     fireEvent.submit(addModel);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('当前提供方没有这个 Model ID');
+    expect(await screen.findByRole('alert')).toHaveTextContent('请选择该 Model 使用的协议');
     expect(onMutate).not.toHaveBeenCalled();
-    expect(onDiscoverModels).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'anthropic' }));
+    // Unknown model ids are hand-added with an explicit protocol instead of
+    // being gated on a discovery listing.
+    expect(onDiscoverModels).not.toHaveBeenCalled();
+
+    fireEvent.change(within(addModel).getByLabelText('模型协议'), { target: { value: 'openai-completions' } });
+    fireEvent.submit(addModel);
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'upsert-model',
+      model: expect.objectContaining({ id: 'dddd', protocol: 'openai-completions' }),
+    })));
   });
 });
 

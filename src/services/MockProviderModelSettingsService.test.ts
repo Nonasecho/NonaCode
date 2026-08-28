@@ -19,7 +19,6 @@ describe('MockProviderModelSettingsService', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(runtime.getEvents()).toEqual([
@@ -66,7 +65,6 @@ describe('MockProviderModelSettingsService', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       enabled: true,
     })).rejects.toThrow('save failed');
     expect(store.read().revision).toBe(1);

@@ -1,10 +1,12 @@
 //! Chat Streaming vertical slice (Task 5.3.1).
 //!
-//! Real LLM streaming core: SSE parsing, provider adapters (OpenAI +
-//! Anthropic), in-memory run-state management, and the assistant-message
-//! write-back path. All persisted message JSON conforms to
-//! `PersistedChatMessage` (`services::transcript::store`) and its chat-history
-//! data contract so the transcript reader decodes what this slice produces.
+//! Real LLM streaming core: run-state management and the assistant-message
+//! write-back path around the shared provider adapters in
+//! `services::provider_api` (OpenAI Completions, OpenAI Responses, Anthropic
+//! Messages — selected by each Model's own protocol). All persisted message
+//! JSON conforms to `PersistedChatMessage` (`services::transcript::store`)
+//! and its chat-history data contract so the transcript reader decodes what
+//! this slice produces.
 //!
 //! Wire DTOs mirror `src/domain/chatStreaming.ts` and `src/domain/chatTools.ts`
 //! (camelCase) one-to-one. Tool approval gates (`decide_tool_call`,
@@ -13,9 +15,7 @@
 //! calls — and marked `TODO` for the follow-up that adds the streaming-loop
 //! tool-request + oneshot gate.
 
-pub(crate) mod provider;
-mod sse;
-mod store;
+pub(crate) mod store;
 
 pub use store::ChatStreamingStore;
 

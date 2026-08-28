@@ -3,8 +3,24 @@ import type { ReactNode } from 'react';
 import type { ProviderDefinition } from '../../domain/providerModelSettings';
 import { useI18n } from '../../i18n';
 
-export function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
-  return <label className={['block text-[11px] font-semibold text-slate-600', className].join(' ')}><span className="mb-1.5 block">{label}</span>{children}</label>;
+export function Field({
+  label,
+  className = '',
+  help,
+  children,
+}: {
+  label: string;
+  className?: string;
+  /** Optional hint rendered OUTSIDE the label so it never pollutes the accessible name. */
+  help?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={className}>
+      <label className="block text-[11px] font-semibold text-slate-600"><span className="mb-1.5 block">{label}</span>{children}</label>
+      {help ? <p className="mt-1 text-[11px] font-normal text-neutral-500">{help}</p> : null}
+    </div>
+  );
 }
 
 export function CredentialIcon({ status }: { status: ProviderDefinition['credential']['status'] }) {

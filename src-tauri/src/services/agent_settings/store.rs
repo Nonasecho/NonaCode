@@ -1729,7 +1729,12 @@ mod tests {
             .providers
             .iter()
             .find(|provider| provider.id == "google")
-            .and_then(|provider| provider.models.iter().find(|model| model.id == "gemini-pro"))
+            .and_then(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.id == "gemini-pro")
+            })
             .expect("seeded Gemini model");
         // Providers no longer carry an enabled/disabled toggle; disable the
         // preferred Model directly to exercise the same fallback projection.
@@ -1745,6 +1750,7 @@ mod tests {
                     context_window: gemini.context_window,
                     max_tokens: gemini.max_tokens,
                     enabled: false,
+                    protocol: crate::model_protocol_catalog::ModelProtocol::OpenAiCompletions,
                 },
             },
         )?;
@@ -1915,7 +1921,6 @@ mod tests {
                 kind: "custom".to_owned(),
                 display_name: "Test Provider".to_owned(),
                 base_url: "https://example.invalid".to_owned(),
-                protocol: "openai-completions".to_owned(),
                 credential: ProviderCredentialState {
                     status: "missing".to_owned(),
                     source: None,
@@ -1929,6 +1934,7 @@ mod tests {
                     context_window: None,
                     max_tokens: None,
                     enabled: true,
+                    protocol: crate::model_protocol_catalog::ModelProtocol::OpenAiCompletions,
                 }],
             }],
         };

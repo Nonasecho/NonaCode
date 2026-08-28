@@ -1,5 +1,4 @@
 import type { FormEvent } from 'react';
-import { PROVIDER_PROTOCOLS } from '../../domain/providerModelSettings';
 import { type NewProviderDraft } from '../../domain/providerModelSettingsForm';
 import { useI18n } from '../../i18n';
 import { Field } from './ProviderSettingsShared';
@@ -17,10 +16,9 @@ export interface CustomProviderFormProps {
 }
 
 /**
- * Create card for a Provider. It asks only for what the user actually knows —
- * a name, an endpoint, a protocol, and (optionally) an API key up front — and
- * derives the identifier from the name behind the scenes, without asking the
- * user to think about it.
+ * Create card for a Provider. A Provider owns only shared connection facts —
+ * a name, the API ROOT address and (optionally) an API key; the wire protocol
+ * is chosen per Model, so there is no protocol selector here.
  */
 export function CustomProviderForm({
   draft,
@@ -45,7 +43,7 @@ export function CustomProviderForm({
           disabled={busy}
         />
       </Field>
-      <Field label={t('settings.providers.field.baseUrl')}>
+      <Field label={t('settings.providers.field.baseUrl')} help={t('settings.providers.field.baseUrlHelp')}>
         <input
           className="settings-input"
           value={draft.baseUrl}
@@ -67,19 +65,6 @@ export function CustomProviderForm({
         />
       </Field>
       {credentialError ? <p className="text-[11px] text-rose-600" role="alert">{credentialError}</p> : null}
-      <Field label={t('settings.providers.field.protocol')}>
-        <select
-          className="settings-input"
-          value={draft.protocol}
-          onChange={(event) => onChange((current) => ({
-            ...current,
-            protocol: event.target.value as NewProviderDraft['protocol'],
-          }))}
-          disabled={busy}
-        >
-          {PROVIDER_PROTOCOLS.map((protocol) => <option key={protocol} value={protocol}>{protocol}</option>)}
-        </select>
-      </Field>
       {error ? <p className="text-[11px] text-rose-600" role="alert">{error}</p> : null}
       <div className="flex justify-end gap-2">
         <button type="button" className="settings-secondary-button" onClick={onCancel} disabled={busy}>

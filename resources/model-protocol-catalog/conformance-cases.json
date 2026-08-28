@@ -1,0 +1,75 @@
+{
+  "comment": "Shared model-protocol-catalog conformance cases. The Rust suite (src-tauri/src/model_protocol_catalog.rs) and the TypeScript suite (src/domain/modelProtocolCatalog.test.ts) both execute every case against their own resolver, so the two implementations cannot drift. Inputs are chosen against the real v1 catalog snapshot.",
+  "cases": [
+    {
+      "name": "exact provider and model hit",
+      "providerId": "anthropic",
+      "modelId": "claude-sonnet-4-5",
+      "expectedProtocol": "anthropic-messages",
+      "expectedSource": "provider-model-exact"
+    },
+    {
+      "name": "uniform provider catalog covers unknown model",
+      "providerId": "deepseek",
+      "modelId": "deepseek-chat-v4-new",
+      "expectedProtocol": "openai-completions",
+      "expectedSource": "provider-catalog-uniform"
+    },
+    {
+      "name": "mixed provider catalog yields no suggestion for unknown model",
+      "providerId": "xai",
+      "modelId": "grok-future",
+      "expectedProtocol": null,
+      "expectedSource": null
+    },
+    {
+      "name": "unsupported single api never maps to a suggestion",
+      "providerId": "google",
+      "modelId": "gemini-2.5-pro",
+      "expectedProtocol": null,
+      "expectedSource": null
+    },
+    {
+      "name": "unknown provider uses global model consensus",
+      "providerId": "my-relay",
+      "modelId": "claude-sonnet-4-5",
+      "expectedProtocol": "anthropic-messages",
+      "expectedSource": "global-model-consensus"
+    },
+    {
+      "name": "case-sensitive provider matching",
+      "providerId": "Anthropic",
+      "modelId": "claude-sonnet-4-5",
+      "expectedProtocol": "anthropic-messages",
+      "expectedSource": "global-model-consensus"
+    },
+    {
+      "name": "case-sensitive model matching falls back to uniform",
+      "providerId": "anthropic",
+      "modelId": "Claude-Sonnet-4-5",
+      "expectedProtocol": "anthropic-messages",
+      "expectedSource": "provider-catalog-uniform"
+    },
+    {
+      "name": "globally conflicting model ids yield no suggestion",
+      "providerId": "my-relay",
+      "modelId": "claude-fable-5",
+      "expectedProtocol": null,
+      "expectedSource": null
+    },
+    {
+      "name": "model id unknown everywhere yields no suggestion",
+      "providerId": "my-relay",
+      "modelId": "conflicting-everywhere-model",
+      "expectedProtocol": null,
+      "expectedSource": null
+    },
+    {
+      "name": "whitespace is never trimmed",
+      "providerId": "my-relay",
+      "modelId": "claude-sonnet-4-5 ",
+      "expectedProtocol": null,
+      "expectedSource": null
+    }
+  ]
+}

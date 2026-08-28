@@ -712,7 +712,6 @@ describe('Tauri service transport boundaries', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic Updated',
       baseUrl: 'https://api.anthropic.com',
-      protocol: 'openai-completions' as const,
     };
     const sourceText = '{"version":1,"providers":[]}';
     invokeMock
@@ -743,7 +742,24 @@ describe('Tauri service transport boundaries', () => {
     const service = new TauriProviderModelSettingsService();
     invokeMock.mockResolvedValueOnce({
       models: [
-        { id: 'vendor/model', label: 'Vendor model', contextWindow: 256_000, maxTokens: 32_000 },
+        {
+          id: 'vendor/model',
+          label: 'Vendor model',
+          contextWindow: 256_000,
+          maxTokens: 32_000,
+          protocolSuggestion: {
+            protocol: 'openai-completions',
+            source: 'global-model-consensus',
+            catalogVersion: 'v1-earendil-works-pi-ai-0.84.2',
+          },
+        },
+        {
+          id: 'vendor/unknown',
+          label: null,
+          contextWindow: null,
+          maxTokens: null,
+          protocolSuggestion: null,
+        },
       ],
     });
 
@@ -753,7 +769,24 @@ describe('Tauri service transport boundaries', () => {
       credential: 'temporary-secret',
     })).resolves.toEqual({
       models: [
-        { id: 'vendor/model', label: 'Vendor model', contextWindow: 256_000, maxTokens: 32_000 },
+        {
+          id: 'vendor/model',
+          label: 'Vendor model',
+          contextWindow: 256_000,
+          maxTokens: 32_000,
+          protocolSuggestion: {
+            protocol: 'openai-completions',
+            source: 'global-model-consensus',
+            catalogVersion: 'v1-earendil-works-pi-ai-0.84.2',
+          },
+        },
+        {
+          id: 'vendor/unknown',
+          label: null,
+          contextWindow: null,
+          maxTokens: null,
+          protocolSuggestion: null,
+        },
       ],
     });
 
@@ -773,6 +806,7 @@ describe('Tauri service transport boundaries', () => {
     invokeMock
       .mockResolvedValueOnce(snapshot)
       .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce(snapshot)
       .mockResolvedValueOnce(preview)
       .mockResolvedValueOnce(snapshot);
 
@@ -782,7 +816,6 @@ describe('Tauri service transport boundaries', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic',
       baseUrl: 'https://api.anthropic.com',
-      protocol: 'openai-completions',
       sourceText: 'must-not-cross-ipc',
       secret: 'must-not-cross-ipc',
     } as never);
@@ -793,6 +826,18 @@ describe('Tauri service transport boundaries', () => {
         id: 'custom-provider',
         displayName: 'Custom Provider',
         baseUrl: 'https://custom.example.test',
+        secret: 'nested-must-not-cross-ipc',
+      },
+    } as never);
+    await service.mutateSettings({
+      action: 'upsert-model',
+      expectedRevision: 1,
+      providerId: 'custom-provider',
+      model: {
+        id: 'custom-model',
+        label: 'Custom Model',
+        description: '',
+        enabled: true,
         protocol: 'openai-completions',
         secret: 'nested-must-not-cross-ipc',
       },
@@ -817,7 +862,6 @@ describe('Tauri service transport boundaries', () => {
           providerId: 'anthropic',
           displayName: 'Anthropic',
           baseUrl: 'https://api.anthropic.com',
-          protocol: 'openai-completions',
         },
       }],
       ['provider_model_settings_mutate', {
@@ -828,6 +872,19 @@ describe('Tauri service transport boundaries', () => {
             id: 'custom-provider',
             displayName: 'Custom Provider',
             baseUrl: 'https://custom.example.test',
+          },
+        },
+      }],
+      ['provider_model_settings_mutate', {
+        input: {
+          action: 'upsert-model',
+          expectedRevision: 1,
+          providerId: 'custom-provider',
+          model: {
+            id: 'custom-model',
+            label: 'Custom Model',
+            description: '',
+            enabled: true,
             protocol: 'openai-completions',
           },
         },

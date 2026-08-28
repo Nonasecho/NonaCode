@@ -1,6 +1,7 @@
 import type { ChatComposerModelCatalog } from '../domain/chatComposer';
 import type {
   ApplyProviderModelImportInput,
+  ModelProtocol,
   ProviderDefinition,
   ProviderKind,
   ProviderModelDefinition,
@@ -9,11 +10,10 @@ import type {
   ProviderModelImportPreview,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
-  ProviderProtocol,
 } from '../domain/providerModelSettings';
 import {
   MAX_PROVIDER_IMPORT_LENGTH,
-  PROVIDER_PROTOCOLS,
+  MODEL_PROTOCOLS,
   cloneProviderModelImportPreview,
   cloneProviderModelSettingsSnapshot,
   providerModelImportPreviewValidationError,
@@ -21,6 +21,7 @@ import {
   providerModelSettingsSnapshotValidationError,
   projectProviderModelComposerCatalog,
 } from '../domain/providerModelSettings';
+import { suggestModelProtocolFromCurrentCatalog } from '../domain/modelProtocolCatalog';
 import { createProviderModelSettingsFixture } from './fixtures/providerModelSettingsFixtures';
 import type { ScenarioRuntimeLike } from './scenarioRuntime';
 import { AppError } from '../shared/types';
@@ -37,6 +38,8 @@ interface ImportedModel {
   contextWindow: number | null;
   maxTokens: number | null;
   enabled: boolean;
+  /** Optional in the document; missing values are materialized from the catalog. */
+  protocol: ModelProtocol | null;
 }
 
 interface ImportedProvider {
@@ -44,7 +47,6 @@ interface ImportedProvider {
   kind: ProviderKind;
   displayName: string;
   baseUrl: string;
-  protocol: ProviderProtocol;
   credentialPresent: boolean;
   models: ImportedModel[];
 }
@@ -199,7 +201,6 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
           providerChanged = true;
         }
         providerChanged = assignIfChanged(provider, 'baseUrl', importedProvider.baseUrl) || providerChanged;
-        providerChanged = assignIfChanged(provider, 'protocol', importedProvider.protocol) || providerChanged;
       }
 
       if (importedProvider.credentialPresent && provider.credential.status !== 'configured') {
@@ -217,9 +218,23 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
         if (modelOwner && modelOwner.id !== provider.id) {
           throw new AppError('VALIDATION_ERROR', `Imported Model belongs to another Provider: ${importedModel.id}`);
         }
+        // Missing model protocols are materialized from the same catalog the
+        // real backend uses; unresolvable ones block the import.
+        const protocol = importedModel.protocol
+          ?? suggestModelProtocolFromCurrentCatalog(provider.id, importedModel.id)?.protocol
+          ?? null;
+        if (!protocol) {
+          conflicts.push(issue(
+            'model-protocol-unresolved',
+            'The model has no protocol and the catalog cannot suggest one; set protocol explicitly.',
+            provider.id,
+            importedModel.id,
+          ));
+          continue;
+        }
         const existingModel = provider.models.find((model) => model.id === importedModel.id) ?? null;
         if (!existingModel) {
-          provider.models.push({ ...importedModel, providerId: provider.id });
+          provider.models.push({ ...importedModel, protocol, providerId: provider.id });
           counts.modelsCreated += 1;
           providerChanged = true;
           continue;
@@ -230,6 +245,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
         modelChanged = assignIfChanged(existingModel, 'contextWindow', importedModel.contextWindow) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'maxTokens', importedModel.maxTokens) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'enabled', importedModel.enabled) || modelChanged;
+        modelChanged = assignIfChanged(existingModel, 'protocol', protocol) || modelChanged;
         if (modelChanged) {
           counts.modelsUpdated += 1;
           providerChanged = true;
@@ -323,7 +339,6 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       kind: 'custom',
       displayName: input.displayName,
       baseUrl: input.baseUrl,
-      protocol: input.protocol,
       credential: { status: 'missing', source: null, updatedAt: null },
       models: [],
     });
@@ -339,7 +354,6 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     }
     provider.displayName = input.displayName;
     provider.baseUrl = input.baseUrl;
-    provider.protocol = input.protocol;
   }
 
   private removeProvider(snapshot: ProviderModelSettingsSnapshot, providerId: string): void {
@@ -367,6 +381,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       model.contextWindow = input.contextWindow;
       model.maxTokens = input.maxTokens;
       model.enabled = input.enabled;
+      model.protocol = input.protocol;
       return;
     }
     provider.models.push({ ...input, providerId });
@@ -479,13 +494,14 @@ function parseImportDocument(sourceText: string): ImportedDocument {
     if (!Array.isArray(providerValue.models)) {
       throw new AppError('VALIDATION_ERROR', `Imported Provider fields are invalid: ${id}`);
     }
-    if (
-      Object.prototype.hasOwnProperty.call(providerValue, 'protocol')
-      && !PROVIDER_PROTOCOLS.includes(providerValue.protocol as ProviderProtocol)
-    ) {
-      throw new AppError('VALIDATION_ERROR', `Imported Provider protocol is invalid: ${id}`);
+    // The import contract no longer has a Provider-level protocol: a document
+    // carrying one is rejected instead of being aliased or migrated.
+    if (Object.prototype.hasOwnProperty.call(providerValue, 'protocol')) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Imported Provider protocol has been removed; set protocol on each model: ${id}`,
+      );
     }
-    const protocol = (providerValue.protocol as ProviderProtocol | undefined) ?? 'openai-completions';
     const credentialPresent = Object.prototype.hasOwnProperty.call(providerValue, 'credential')
       && typeof providerValue.credential === 'string'
       && providerValue.credential.trim().length > 0
@@ -510,6 +526,11 @@ function parseImportDocument(sourceText: string): ImportedDocument {
       }
       const contextWindow = optionalCapacity(modelValue.contextWindow, 'Imported Model context window');
       const maxTokens = optionalCapacity(modelValue.maxTokens, 'Imported Model max tokens');
+      // Optional but must be supported when present; missing values are
+      // resolved against the catalog during staging.
+      const protocol = modelValue.protocol === undefined
+        ? null
+        : parseModelProtocol(modelValue.protocol, modelId);
       return {
         id: modelId,
         label,
@@ -517,6 +538,7 @@ function parseImportDocument(sourceText: string): ImportedDocument {
         contextWindow,
         maxTokens,
         enabled: modelValue.enabled,
+        protocol,
       };
     });
     return {
@@ -524,7 +546,6 @@ function parseImportDocument(sourceText: string): ImportedDocument {
       kind: providerValue.kind,
       displayName,
       baseUrl,
-      protocol,
       credentialPresent,
       models,
     };
@@ -541,10 +562,16 @@ function createImportedProvider(input: ImportedProvider): ProviderDefinition {
     kind: 'custom',
     displayName: input.displayName,
     baseUrl: input.baseUrl,
-    protocol: input.protocol,
     credential: { status: 'missing', source: null, updatedAt: null },
     models: [],
   };
+}
+
+function parseModelProtocol(value: unknown, modelId: string): ModelProtocol {
+  if (typeof value !== 'string' || !MODEL_PROTOCOLS.includes(value as ModelProtocol)) {
+    throw new AppError('VALIDATION_ERROR', `Imported Model protocol is invalid: ${modelId}`);
+  }
+  return value as ModelProtocol;
 }
 
 function emptyImportCounts(): ProviderModelImportCounts {

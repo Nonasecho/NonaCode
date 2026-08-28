@@ -81,13 +81,13 @@ describe('providerModelSettings domain', () => {
       action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'anthropic',
-      model: { id: 'model-new', label: 'New model', description: '', enabled: true },
+      model: { id: 'model-new', label: 'New model', description: '', enabled: true, protocol: 'openai-completions' },
     });
     expect(retry).toEqual({
       action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'anthropic',
-      model: { id: 'model-new', label: 'New model', description: '', enabled: true },
+      model: { id: 'model-new', label: 'New model', description: '', enabled: true, protocol: 'openai-completions' },
     });
   });
 

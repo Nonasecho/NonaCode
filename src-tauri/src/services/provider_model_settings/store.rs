@@ -13,6 +13,9 @@ use uuid::Uuid;
 
 use crate::{
     db::AppDatabase,
+    model_protocol_catalog::{
+        current_catalog, suggest_model_protocol, ModelProtocol, ModelProtocolSuggestion,
+    },
     services::{error::ServiceError, keystore::Keystore},
 };
 
@@ -27,11 +30,11 @@ const MIN_CREDENTIAL_LENGTH: usize = 8;
 const MAX_CREDENTIAL_LENGTH: usize = 4_096;
 const MAX_IMPORT_LENGTH: usize = 100_000;
 const MAX_IMPORT_PREVIEWS: usize = 64;
-const PROVIDER_PROTOCOLS: &[&str] = &[
-    "openai-completions",
-    "openai-responses",
-    "anthropic-messages",
-];
+/// Base URLs are API ROOT addresses: the protocol adapter appends
+/// `/chat/completions`, `/responses` or the Anthropic Messages endpoint
+/// itself. A full inference endpoint would corrupt the other protocols
+/// sharing the same Provider, so the known suffixes are rejected up front.
+const BASE_URL_ENDPOINT_SUFFIXES: &[&str] = &["/chat/completions", "/responses", "/messages"];
 
 #[derive(Debug, Default)]
 pub struct ProviderModelSettingsStore {
@@ -62,7 +65,6 @@ pub struct ProviderDefinition {
     pub kind: String,
     pub display_name: String,
     pub base_url: String,
-    pub protocol: String,
     pub credential: ProviderCredentialState,
     pub models: Vec<ProviderModelDefinition>,
 }
@@ -85,6 +87,9 @@ pub struct ProviderModelDefinition {
     pub context_window: Option<i64>,
     pub max_tokens: Option<i64>,
     pub enabled: bool,
+    /// The wire protocol this Model speaks. Every saved Model has one; the
+    /// owning Provider only shares the connection (root address + credential).
+    pub protocol: ModelProtocol,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -106,7 +111,6 @@ pub enum ProviderModelMutationInput {
         display_name: String,
         #[serde(rename = "baseUrl")]
         base_url: String,
-        protocol: String,
     },
     #[serde(rename = "remove-provider")]
     RemoveProvider {
@@ -162,7 +166,6 @@ pub struct ProviderDraft {
     pub id: String,
     pub display_name: String,
     pub base_url: String,
-    pub protocol: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -174,6 +177,7 @@ pub struct ModelDraft {
     pub context_window: Option<i64>,
     pub max_tokens: Option<i64>,
     pub enabled: bool,
+    pub protocol: ModelProtocol,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -191,6 +195,9 @@ pub struct ProviderModelDiscoveryCandidate {
     pub label: Option<String>,
     pub context_window: Option<i64>,
     pub max_tokens: Option<i64>,
+    /// Local catalog prefill, never the result of protocol probing: the
+    /// `/models` listing carries ids and capacities only.
+    pub protocol_suggestion: Option<ModelProtocolSuggestion>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -262,7 +269,6 @@ struct ImportedProvider {
     kind: String,
     display_name: String,
     base_url: String,
-    protocol: String,
     credential_present: bool,
     models: Vec<ImportedModel>,
 }
@@ -275,6 +281,10 @@ struct ImportedModel {
     context_window: Option<i64>,
     max_tokens: Option<i64>,
     enabled: bool,
+    /// Explicit protocol from the import document. Missing values are
+    /// materialized from the catalog before staging; unresolvable ones
+    /// reject the import.
+    protocol: Option<ModelProtocol>,
 }
 
 impl ProviderModelSettingsStore {
@@ -301,7 +311,7 @@ impl ProviderModelSettingsStore {
             }
         }
 
-        let endpoint = discovery_endpoint(&input.provider_id, &input.base_url)?;
+        let endpoint = discovery_endpoint(&input.base_url)?;
         let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
         let client = crate::services::provider_http::provider_client(
             &proxy,
@@ -320,13 +330,12 @@ impl ProviderModelSettingsStore {
             .or(stored_credential.as_deref());
         let mut request = client.get(endpoint);
         if let Some(credential) = effective_credential.filter(|value| !value.is_empty()) {
-            if input.provider_id == "anthropic" {
-                request = request
-                    .header("x-api-key", credential)
-                    .header("anthropic-version", "2023-06-01");
-            } else {
-                request = request.bearer_auth(credential);
-            }
+            // The listing is always the OpenAI-compatible `/models` shape with
+            // bearer auth: discovery must not guess protocols (or auth styles)
+            // from the provider id. Native-Anthropic roots that do not serve
+            // this shape simply yield a listing failure, and the user adds
+            // models manually with a catalog suggestion.
+            request = request.bearer_auth(credential);
         }
         let response = request
             .send()
@@ -342,7 +351,32 @@ impl ProviderModelSettingsStore {
             .json()
             .await
             .context("decode provider model discovery response")?;
-        parse_discovery_response(payload)
+        let mut result = parse_discovery_response(payload)?;
+        // The listing only proves ids and capacities; protocol suggestions
+        // come exclusively from the local versioned catalog.
+        let catalog = current_catalog();
+        for candidate in &mut result.models {
+            candidate.protocol_suggestion =
+                suggest_model_protocol(catalog, &input.provider_id, &candidate.id);
+        }
+        Ok(result)
+    }
+
+    /// Catalog-only protocol suggestion for models added by hand: the same
+    /// deterministic resolver discovery uses, exposed for the model form's
+    /// prefill (shown to the user, overridable, materialized on save).
+    pub fn suggest_model_protocol_for(
+        &self,
+        provider_id: &str,
+        model_id: &str,
+    ) -> Result<Option<ModelProtocolSuggestion>> {
+        validate_provider_id(provider_id)?;
+        validate_model_id(model_id)?;
+        Ok(suggest_model_protocol(
+            current_catalog(),
+            provider_id,
+            model_id,
+        ))
     }
 
     pub fn mutate_settings(
@@ -538,13 +572,11 @@ impl ProviderModelMutationInput {
                 provider_id,
                 display_name,
                 base_url,
-                protocol,
                 ..
             } => {
                 validate_provider_id(provider_id)?;
                 validate_display_name(display_name)?;
-                validate_base_url(base_url)?;
-                validate_protocol(protocol)
+                validate_base_url(base_url)
             }
             Self::RemoveProvider { provider_id, .. }
             | Self::ClearCredential { provider_id, .. } => validate_provider_id(provider_id),
@@ -598,7 +630,6 @@ fn apply_mutation(
                 kind: "custom".to_owned(),
                 display_name: provider.display_name,
                 base_url: provider.base_url,
-                protocol: provider.protocol,
                 credential: missing_credential(),
                 models: Vec::new(),
             });
@@ -607,7 +638,6 @@ fn apply_mutation(
             provider_id,
             display_name,
             base_url,
-            protocol,
             ..
         } => {
             let provider = require_provider_mut(snapshot, &provider_id)?;
@@ -616,7 +646,6 @@ fn apply_mutation(
             }
             provider.display_name = display_name;
             provider.base_url = base_url;
-            provider.protocol = protocol;
         }
         ProviderModelMutationInput::RemoveProvider { provider_id, .. } => {
             let provider = require_provider(snapshot, &provider_id)?;
@@ -644,6 +673,9 @@ fn apply_mutation(
                 existing.context_window = model.context_window;
                 existing.max_tokens = model.max_tokens;
                 existing.enabled = model.enabled;
+                // Editing the protocol only affects future requests: in-flight
+                // streams keep the route snapshot they were started with.
+                existing.protocol = model.protocol;
             } else {
                 provider.models.push(ProviderModelDefinition {
                     id: model.id,
@@ -653,6 +685,7 @@ fn apply_mutation(
                     context_window: model.context_window,
                     max_tokens: model.max_tokens,
                     enabled: model.enabled,
+                    protocol: model.protocol,
                 });
             }
         }
@@ -739,7 +772,6 @@ fn stage_import(
                     kind: "custom".to_owned(),
                     display_name: imported.display_name.clone(),
                     base_url: imported.base_url.clone(),
-                    protocol: imported.protocol.clone(),
                     credential: missing_credential(),
                     models: Vec::new(),
                 });
@@ -757,7 +789,6 @@ fn stage_import(
             provider_changed |=
                 assign_if_changed(&mut provider.display_name, imported.display_name);
             provider_changed |= assign_if_changed(&mut provider.base_url, imported.base_url);
-            provider_changed |= assign_if_changed(&mut provider.protocol, imported.protocol);
             if imported.credential_present && provider.credential.status != "configured" {
                 provider.credential = ProviderCredentialState {
                     status: "configured".to_owned(),
@@ -769,12 +800,36 @@ fn stage_import(
             }
         }
 
+        let catalog = current_catalog();
+        let imported_provider_id = imported.id.clone();
         for imported_model in imported.models {
             if let Some(owner) = find_model_owner(&staged, &imported_model.id) {
-                if owner.id != imported.id {
+                if owner.id != imported_provider_id {
                     return validation("sourceText");
                 }
             }
+            // A missing model protocol is materialized from the same
+            // deterministic catalog resolver migration 028 uses; the user's
+            // explicit value always wins. Models the catalog cannot classify
+            // reject the import instead of inheriting anything.
+            let protocol = match imported_model.protocol {
+                Some(protocol) => protocol,
+                None => {
+                    match suggest_model_protocol(catalog, &imported_provider_id, &imported_model.id)
+                    {
+                        Some(suggestion) => suggestion.protocol,
+                        None => {
+                            conflicts.push(import_issue(
+                            "model-protocol-unresolved",
+                            "The model has no protocol and the catalog cannot suggest one; set protocol explicitly.",
+                            Some(imported_provider_id.clone()),
+                            Some(imported_model.id),
+                        ));
+                            continue;
+                        }
+                    }
+                }
+            };
             let provider = &mut staged.providers[provider_index];
             if let Some(model) = provider
                 .models
@@ -790,6 +845,7 @@ fn stage_import(
                 model_changed |=
                     assign_if_changed(&mut model.max_tokens, imported_model.max_tokens);
                 model_changed |= assign_if_changed(&mut model.enabled, imported_model.enabled);
+                model_changed |= assign_if_changed(&mut model.protocol, protocol);
                 if model_changed {
                     counts.models_updated += 1;
                     provider_changed = true;
@@ -799,12 +855,13 @@ fn stage_import(
             } else {
                 provider.models.push(ProviderModelDefinition {
                     id: imported_model.id,
-                    provider_id: imported.id.clone(),
+                    provider_id: imported_provider_id.clone(),
                     label: imported_model.label,
                     description: imported_model.description,
                     context_window: imported_model.context_window,
                     max_tokens: imported_model.max_tokens,
                     enabled: imported_model.enabled,
+                    protocol,
                 });
                 counts.models_created += 1;
                 provider_changed = true;
@@ -886,14 +943,16 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
         validate_display_name(&display_name)?;
         let base_url = import_string(provider.get("baseUrl"))?;
         validate_base_url(&base_url)?;
-        let protocol = match provider.get("protocol") {
-            None => "openai-completions".to_owned(),
-            Some(_) => {
-                let protocol = import_string(provider.get("protocol"))?;
-                validate_protocol(&protocol)?;
-                protocol
-            }
-        };
+        // The import contract is the new model-owned-protocol shape: a
+        // Provider-level protocol field is a removed concept and is rejected
+        // outright instead of being aliased or silently migrated.
+        if provider.get("protocol").is_some() {
+            return Err(ServiceError::validation(
+                "sourceText",
+                "provider protocol has been removed; set protocol on each model",
+            )
+            .into());
+        }
         let credential_present = match provider.get("credential") {
             None => false,
             Some(Value::String(secret))
@@ -931,6 +990,26 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
                 })?;
             let context_window = import_capacity(model.get("contextWindow"))?;
             let max_tokens = import_capacity(model.get("maxTokens"))?;
+            // Optional but, when present, must be one of the supported
+            // protocols — an unknown value rejects the import rather than
+            // falling back to a default.
+            let protocol = match model.get("protocol") {
+                None => None,
+                Some(value) => {
+                    let text = value.as_str().ok_or_else(|| {
+                        ServiceError::validation(
+                            "sourceText",
+                            "provider import model protocol is invalid",
+                        )
+                    })?;
+                    Some(ModelProtocol::parse(text).ok_or_else(|| {
+                        ServiceError::validation(
+                            "sourceText",
+                            "provider import model protocol is invalid",
+                        )
+                    })?)
+                }
+            };
             models.push(ImportedModel {
                 id: model_id,
                 label,
@@ -938,6 +1017,7 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
                 context_window,
                 max_tokens,
                 enabled: model_enabled,
+                protocol,
             });
         }
         providers.push(ImportedProvider {
@@ -945,7 +1025,6 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
             kind,
             display_name,
             base_url,
-            protocol,
             credential_present,
             models,
         });
@@ -980,7 +1059,7 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
 
     let mut provider_statement = connection
         .prepare(
-            "SELECT id, kind, display_name, base_url, protocol,
+            "SELECT id, kind, display_name, base_url,
                     credential_status, credential_source, credential_updated_at
              FROM provider_model_provider ORDER BY sort_order ASC",
         )
@@ -993,7 +1072,8 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
 
     let mut model_statement = connection
         .prepare(
-            "SELECT id, provider_id, label, description, context_window, max_tokens, enabled
+            "SELECT id, provider_id, label, description, context_window, max_tokens, enabled,
+                    protocol
              FROM provider_model_model ORDER BY provider_id ASC, sort_order ASC",
         )
         .context("prepare provider model query")?;
@@ -1027,17 +1107,17 @@ fn read_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderDefini
         kind: row.get(1)?,
         display_name: row.get(2)?,
         base_url: row.get(3)?,
-        protocol: row.get(4)?,
         credential: ProviderCredentialState {
-            status: row.get(5)?,
-            source: row.get(6)?,
-            updated_at: row.get(7)?,
+            status: row.get(4)?,
+            source: row.get(5)?,
+            updated_at: row.get(6)?,
         },
         models: Vec::new(),
     })
 }
 
 fn read_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderModelDefinition> {
+    let protocol_text: String = row.get(7)?;
     Ok(ProviderModelDefinition {
         id: row.get(0)?,
         provider_id: row.get(1)?,
@@ -1046,6 +1126,15 @@ fn read_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderModelDefi
         context_window: row.get(4)?,
         max_tokens: row.get(5)?,
         enabled: row.get::<_, i64>(6)? != 0,
+        // Fail closed: an unknown stored protocol is a corrupted row, never
+        // a signal to guess OpenAI Completions.
+        protocol: ModelProtocol::parse(&protocol_text).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                7,
+                rusqlite::types::Type::Text,
+                format!("unknown model protocol: {protocol_text}").into(),
+            )
+        })?,
     })
 }
 
@@ -1083,16 +1172,15 @@ fn persist_snapshot(
         transaction
             .execute(
                 "INSERT INTO provider_model_provider (
-                    id, sort_order, kind, display_name, base_url, protocol,
+                    id, sort_order, kind, display_name, base_url,
                     credential_status, credential_source, credential_updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     provider.id,
                     provider_order as i64,
                     provider.kind,
                     provider.display_name,
                     provider.base_url,
-                    provider.protocol,
                     provider.credential.status,
                     provider.credential.source,
                     provider.credential.updated_at,
@@ -1104,8 +1192,8 @@ fn persist_snapshot(
                 .execute(
                     "INSERT INTO provider_model_model (
                         id, provider_id, sort_order, label, description,
-                        context_window, max_tokens, enabled
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        context_window, max_tokens, enabled, protocol
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                     params![
                         model.id,
                         provider.id,
@@ -1115,6 +1203,7 @@ fn persist_snapshot(
                         model.context_window,
                         model.max_tokens,
                         i64::from(model.enabled),
+                        model.protocol.as_str(),
                     ],
                 )
                 .context("insert provider model row")?;
@@ -1209,7 +1298,6 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
         }
         validate_display_name(&provider.display_name)?;
         validate_base_url(&provider.base_url)?;
-        validate_protocol(&provider.protocol)?;
         validate_credential(&provider.credential)?;
         for model in &provider.models {
             validate_model_id(&model.id)?;
@@ -1220,6 +1308,9 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
             validate_model_description(&model.description)?;
             validate_model_capacity(model.context_window)?;
             validate_model_capacity(model.max_tokens)?;
+            // `protocol` is the typed `ModelProtocol` enum: representation
+            // guarantees it is one of the supported protocols. There is
+            // intentionally no default or inheritance to validate against.
             if model.id == snapshot.default_model_id && model.enabled {
                 default_enabled = true;
             }
@@ -1325,15 +1416,7 @@ fn require_provider_mut<'a>(
 fn validate_provider_draft(provider: &ProviderDraft) -> Result<()> {
     validate_provider_id(&provider.id)?;
     validate_display_name(&provider.display_name)?;
-    validate_base_url(&provider.base_url)?;
-    validate_protocol(&provider.protocol)
-}
-
-fn validate_protocol(value: &str) -> Result<()> {
-    if !PROVIDER_PROTOCOLS.contains(&value) {
-        return validation("protocol");
-    }
-    Ok(())
+    validate_base_url(&provider.base_url)
 }
 
 fn validate_model_draft(model: &ModelDraft) -> Result<()> {
@@ -1401,7 +1484,17 @@ fn validate_base_url(value: &str) -> Result<()> {
     let protocol_valid = parsed
         .as_ref()
         .is_some_and(|url| matches!(url.scheme(), "http" | "https"));
-    if !canonical_bounded(value, MAX_PROVIDER_BASE_URL_LENGTH, false) || !protocol_valid {
+    // The base URL is an API ROOT: each protocol adapter appends its own
+    // endpoint (`/chat/completions`, `/responses`, `/v1/messages`). A full
+    // inference endpoint would corrupt sibling protocols on the same
+    // Provider, so the known endpoint suffixes are rejected up front.
+    let endpoint_suffix = BASE_URL_ENDPOINT_SUFFIXES
+        .iter()
+        .any(|suffix| value.trim_end_matches('/').ends_with(suffix));
+    if !canonical_bounded(value, MAX_PROVIDER_BASE_URL_LENGTH, false)
+        || !protocol_valid
+        || endpoint_suffix
+    {
         return validation("baseUrl");
     }
     Ok(())
@@ -1479,15 +1572,10 @@ fn import_capacity(value: Option<&Value>) -> Result<Option<i64>> {
     Ok(Some(capacity))
 }
 
-fn discovery_endpoint(provider_id: &str, base_url: &str) -> Result<Url> {
+fn discovery_endpoint(base_url: &str) -> Result<Url> {
     let mut endpoint = Url::parse(base_url).context("parse provider discovery URL")?;
     let path = endpoint.path().trim_end_matches('/');
     if !path.ends_with("/models") {
-        let path = if provider_id == "anthropic" && path.is_empty() {
-            "/v1"
-        } else {
-            path
-        };
         endpoint.set_path(&format!("{path}/models"));
     }
     Ok(endpoint)
@@ -1575,6 +1663,9 @@ fn parse_discovery_response(value: Value) -> Result<ProviderModelDiscoveryResult
             label,
             context_window,
             max_tokens,
+            // Attached by `discover_models` from the local catalog; the
+            // listing itself never carries protocol information.
+            protocol_suggestion: None,
         });
     }
     Ok(ProviderModelDiscoveryResult { models })
@@ -1586,9 +1677,11 @@ fn discovery_capacity(object: &serde_json::Map<String, Value>, keys: &[&str]) ->
             object.get(*key).and_then(|value| {
                 // Numbers directly; numeric strings ("128000") too — some
                 // gateways serialize capacities as strings.
-                value
-                    .as_i64()
-                    .or_else(|| value.as_str().and_then(|text| text.trim().parse::<i64>().ok()))
+                value.as_i64().or_else(|| {
+                    value
+                        .as_str()
+                        .and_then(|text| text.trim().parse::<i64>().ok())
+                })
             })
         })
         .filter(|value| *value > 0 && *value <= MAX_MODEL_CAPACITY)
@@ -1639,7 +1732,8 @@ fn now_iso() -> String {
 /// Test-only helper that restores the Provider/Model fixture migration 002
 /// used to seed and migration 024 now removes. Production databases start
 /// empty, so every test that needs a usable Model asks for this fixture
-/// explicitly instead of depending on migration seeds.
+/// explicitly instead of depending on migration seeds. Every model carries an
+/// explicit protocol, matching the migration 028 schema.
 #[cfg(test)]
 pub(crate) fn seed_provider_fixture(db: &AppDatabase) -> Result<()> {
     db.with_config_mut(|connection| {
@@ -1649,34 +1743,36 @@ pub(crate) fn seed_provider_fixture(db: &AppDatabase) -> Result<()> {
         transaction
             .execute_batch(
                 "INSERT INTO provider_model_provider (
-                    id, sort_order, kind, display_name, base_url, protocol,
+                    id, sort_order, kind, display_name, base_url,
                     credential_status, credential_source, credential_updated_at
                  ) VALUES
                     ('anthropic', 0, 'built-in', 'Anthropic', 'https://api.anthropic.com',
-                     'anthropic-messages', 'configured', 'fixture', '2026-07-18T08:00:00.000Z'),
+                     'configured', 'fixture', '2026-07-18T08:00:00.000Z'),
                     ('openai', 1, 'built-in', 'OpenAI', 'https://api.openai.com/v1',
-                     'openai-completions', 'needs-attention', 'fixture',
-                     '2026-07-18T08:05:00.000Z'),
+                     'needs-attention', 'fixture', '2026-07-18T08:05:00.000Z'),
                     ('google', 2, 'built-in', 'Google',
-                     'https://generativelanguage.googleapis.com', 'openai-completions',
+                     'https://generativelanguage.googleapis.com',
                      'missing', NULL, NULL),
                     ('local-gateway', 3, 'custom', 'Local Gateway', 'http://127.0.0.1:11434/v1',
-                     'openai-completions', 'missing', NULL, NULL);
+                     'missing', NULL, NULL);
 
                  INSERT INTO provider_model_model (
                     id, provider_id, sort_order, label, description,
-                    context_window, max_tokens, enabled
+                    context_window, max_tokens, enabled, protocol
                  ) VALUES
                     ('claude-sonnet', 'anthropic', 0, 'Claude Sonnet',
-                     'Balanced reasoning and implementation', 200000, 8192, 1),
+                     'Balanced reasoning and implementation', 200000, 8192, 1,
+                     'anthropic-messages'),
                     ('claude-opus', 'anthropic', 1, 'Claude Opus',
-                     'Deep analysis for complex changes', 200000, 32000, 0),
+                     'Deep analysis for complex changes', 200000, 32000, 0,
+                     'anthropic-messages'),
                     ('gpt-5-codex', 'openai', 0, 'GPT-5 Codex',
-                     'Code-focused agent work', 400000, 128000, 1),
+                     'Code-focused agent work', 400000, 128000, 1, 'openai-responses'),
                     ('gemini-pro', 'google', 0, 'Gemini Pro',
-                     'Long-context analysis', 1000000, 64000, 1),
+                     'Long-context analysis', 1000000, 64000, 1, 'openai-completions'),
                     ('local-code', 'local-gateway', 0, 'Local Code',
-                     'Offline-compatible coding fixture', 128000, 16000, 1);
+                     'Offline-compatible coding fixture', 128000, 16000, 1,
+                     'openai-completions');
 
                  UPDATE provider_model_settings_state
                  SET default_model_id = 'claude-sonnet'
@@ -1701,10 +1797,306 @@ mod tests {
         seed_provider_fixture, ApplyProviderModelImportInput, ModelDraft, ProviderDraft,
         ProviderModelImportInput, ProviderModelMutationInput, ProviderModelSettingsStore,
     };
+    use crate::model_protocol_catalog::{ModelProtocol, ModelProtocolSuggestionSource};
     use crate::{
         db::AppDatabase,
         services::{error::ServiceError, keystore::Keystore},
     };
+
+    #[test]
+    fn base_urls_must_be_api_roots_not_full_endpoints() -> Result<()> {
+        let fixture = Fixture::new()?;
+        for endpoint in [
+            "https://gateway.example.com/v1/chat/completions",
+            "https://gateway.example.com/v1/responses",
+            "https://api.anthropic.com/v1/messages",
+        ] {
+            let error = fixture
+                .store
+                .mutate_settings(
+                    &fixture.db,
+                    ProviderModelMutationInput::UpdateProvider {
+                        expected_revision: 1,
+                        provider_id: "anthropic".to_owned(),
+                        display_name: "Anthropic".to_owned(),
+                        base_url: endpoint.to_owned(),
+                    },
+                )
+                .expect_err("full inference endpoints must be rejected as base URLs");
+            assert!(
+                matches!(
+                    error.downcast_ref::<ServiceError>(),
+                    Some(ServiceError::Validation { field, .. }) if *field == "baseUrl"
+                ),
+                "expected baseUrl validation failure for {endpoint}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn model_protocols_round_trip_through_persistence() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let snapshot = fixture.store.load_settings(&fixture.db)?;
+        // The seeded fixture carries one protocol per model, including two
+        // different protocols under the same shared-address provider pair.
+        let sonnet = snapshot
+            .providers
+            .iter()
+            .find(|provider| provider.id == "anthropic")
+            .and_then(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.id == "claude-sonnet")
+            })
+            .expect("sonnet");
+        assert_eq!(sonnet.protocol, ModelProtocol::AnthropicMessages);
+        let reloaded = fixture.store.load_settings(&fixture.db)?;
+        assert_eq!(reloaded, snapshot);
+
+        // Editing a model protocol persists and survives another reload.
+        let updated = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpsertModel {
+                expected_revision: snapshot.revision,
+                provider_id: "openai".to_owned(),
+                model: ModelDraft {
+                    id: "gpt-5-codex".to_owned(),
+                    label: "GPT-5 Codex".to_owned(),
+                    description: "Code-focused agent work".to_owned(),
+                    context_window: Some(400_000),
+                    max_tokens: Some(128_000),
+                    enabled: true,
+                    protocol: ModelProtocol::OpenAiCompletions,
+                },
+            },
+        )?;
+        let codex = updated
+            .providers
+            .iter()
+            .find(|provider| provider.id == "openai")
+            .and_then(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.id == "gpt-5-codex")
+            })
+            .expect("codex");
+        assert_eq!(codex.protocol, ModelProtocol::OpenAiCompletions);
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, updated);
+        Ok(())
+    }
+
+    #[test]
+    fn upserting_a_model_without_a_valid_protocol_fails_deserialization() -> Result<()> {
+        // Deserialization fails before any store interaction, so no fixture
+        // database is needed.
+        let raw = json!({
+            "action": "upsert-model",
+            "expectedRevision": 1,
+            "providerId": "openai",
+            "model": {
+                "id": "protocol-less-model",
+                "label": "Protocol Less",
+                "description": "",
+                "enabled": true
+            }
+        });
+        let parsed: Result<ProviderModelMutationInput, serde_json::Error> =
+            serde_json::from_value(raw);
+        assert!(
+            parsed.is_err(),
+            "a model without protocol must not deserialize"
+        );
+        let invalid = json!({
+            "action": "upsert-model",
+            "expectedRevision": 1,
+            "providerId": "openai",
+            "model": {
+                "id": "invalid-protocol-model",
+                "label": "Invalid",
+                "description": "",
+                "enabled": true,
+                "protocol": "azure-openai-responses"
+            }
+        });
+        let invalid_parsed: Result<ProviderModelMutationInput, serde_json::Error> =
+            serde_json::from_value(invalid);
+        assert!(
+            invalid_parsed.is_err(),
+            "unknown protocols must fail closed"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn catalog_suggestions_surface_provider_and_model_context() -> Result<()> {
+        let store = ProviderModelSettingsStore::new();
+        // Exact catalog hit for a known provider + model.
+        let exact = store
+            .suggest_model_protocol_for("anthropic", "claude-sonnet-4-5")?
+            .expect("exact catalog hit");
+        assert_eq!(exact.protocol, ModelProtocol::AnthropicMessages);
+        assert_eq!(
+            exact.source,
+            ModelProtocolSuggestionSource::ProviderModelExact
+        );
+        // Unknown model under a single-API catalog provider.
+        let uniform = store
+            .suggest_model_protocol_for("deepseek", "deepseek-chat-v4")?
+            .expect("uniform provider catalog");
+        assert_eq!(
+            uniform.source,
+            ModelProtocolSuggestionSource::ProviderCatalogUniform
+        );
+        // Custom provider + globally unique model id.
+        let consensus = store
+            .suggest_model_protocol_for("my-relay", "claude-sonnet-4-5")?
+            .expect("global consensus");
+        assert_eq!(
+            consensus.source,
+            ModelProtocolSuggestionSource::GlobalModelConsensus
+        );
+        // Mixed catalog provider + unknown model: no suggestion.
+        assert!(store
+            .suggest_model_protocol_for("xai", "grok-future")?
+            .is_none());
+        // Unresolvable anywhere: no suggestion.
+        assert!(store
+            .suggest_model_protocol_for("my-relay", "mystery-model")?
+            .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn import_rejects_provider_protocol_and_materializes_model_protocols() -> Result<()> {
+        let fixture = Fixture::new()?;
+
+        // A Provider-level protocol field is a removed concept: rejected.
+        let legacy = fixture
+            .store
+            .preview_import(
+                &fixture.db,
+                ProviderModelImportInput {
+                    source_text: json!({
+                        "version": 1,
+                        "providers": [{
+                            "id": "legacy-provider",
+                            "kind": "custom",
+                            "displayName": "Legacy",
+                            "baseUrl": "https://legacy.example.test/v1",
+                            "protocol": "openai-completions",
+                            "models": []
+                        }]
+                    })
+                    .to_string(),
+                },
+            )
+            .expect_err("provider protocol must be rejected");
+        assert!(legacy
+            .to_string()
+            .contains("provider protocol has been removed"));
+
+        // A known model without a protocol is materialized from the catalog
+        // (global consensus for a custom provider).
+        let materialized = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [{
+                        "id": "relay-provider",
+                        "kind": "custom",
+                        "displayName": "Relay",
+                        "baseUrl": "https://relay.example.test/v1",
+                        "models": [
+                            {"id": "claude-sonnet-4-5", "label": "Sonnet", "description": "", "enabled": true}
+                        ]
+                    }]
+                })
+                .to_string(),
+            },
+        )?;
+        assert!(materialized.can_apply);
+        let applied = fixture.store.apply_import(
+            &fixture.db,
+            ApplyProviderModelImportInput {
+                preview_id: materialized.id,
+                expected_revision: 1,
+            },
+        )?;
+        let sonnet = applied
+            .providers
+            .iter()
+            .find(|provider| provider.id == "relay-provider")
+            .and_then(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.id == "claude-sonnet-4-5")
+            })
+            .expect("materialized model");
+        assert_eq!(sonnet.protocol, ModelProtocol::AnthropicMessages);
+
+        // An unknown model without a protocol cannot be resolved: the import
+        // is rejected with provider + model context.
+        let unresolved = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [{
+                        "id": "relay-provider",
+                        "kind": "custom",
+                        "displayName": "Relay",
+                        "baseUrl": "https://relay.example.test/v1",
+                        "models": [
+                            {"id": "mystery-model", "label": "Mystery", "description": "", "enabled": true}
+                        ]
+                    }]
+                })
+                .to_string(),
+            },
+        )?;
+        assert!(!unresolved.can_apply);
+        assert_eq!(unresolved.conflicts.len(), 1);
+        assert_eq!(unresolved.conflicts[0].code, "model-protocol-unresolved");
+        assert_eq!(
+            unresolved.conflicts[0].provider_id.as_deref(),
+            Some("relay-provider")
+        );
+        assert_eq!(
+            unresolved.conflicts[0].model_id.as_deref(),
+            Some("mystery-model")
+        );
+
+        // An invalid model protocol value rejects the document outright.
+        let invalid = fixture
+            .store
+            .preview_import(
+                &fixture.db,
+                ProviderModelImportInput {
+                    source_text: json!({
+                        "version": 1,
+                        "providers": [{
+                            "id": "relay-provider",
+                            "kind": "custom",
+                            "displayName": "Relay",
+                            "baseUrl": "https://relay.example.test/v1",
+                            "models": [
+                                {"id": "bad-protocol-model", "label": "Bad", "description": "",
+                                 "enabled": true, "protocol": "azure-openai-responses"}
+                            ]
+                        }]
+                    })
+                    .to_string(),
+                },
+            )
+            .expect_err("invalid model protocol must be rejected");
+        assert!(invalid.to_string().contains("model protocol is invalid"));
+        Ok(())
+    }
 
     #[test]
     fn parses_openai_and_provider_discovery_shapes_with_capacity_metadata() -> Result<()> {
@@ -1763,17 +2155,19 @@ mod tests {
     }
 
     #[test]
-    fn builds_provider_specific_discovery_endpoints() -> Result<()> {
+    fn builds_the_fixed_openai_compatible_discovery_endpoint() -> Result<()> {
+        // Discovery is protocol-agnostic and never special-cases a provider
+        // id: the listing is always `{root}/models` with bearer auth.
         assert_eq!(
-            discovery_endpoint("anthropic", "https://api.anthropic.com")?.as_str(),
-            "https://api.anthropic.com/v1/models"
+            discovery_endpoint("https://api.anthropic.com")?.as_str(),
+            "https://api.anthropic.com/models"
         );
         assert_eq!(
-            discovery_endpoint("anthropic", "https://proxy.example.test/v1/")?.as_str(),
+            discovery_endpoint("https://proxy.example.test/v1/")?.as_str(),
             "https://proxy.example.test/v1/models"
         );
         assert_eq!(
-            discovery_endpoint("openai", "https://api.openai.com/v1")?.as_str(),
+            discovery_endpoint("https://api.openai.com/v1")?.as_str(),
             "https://api.openai.com/v1/models"
         );
         Ok(())
@@ -1825,7 +2219,6 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic Proxy Path".to_owned(),
                 base_url: "https://api.anthropic.com/compatible/v1".to_owned(),
-                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         assert_eq!(
@@ -1841,7 +2234,6 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Untrusted Anthropic Proxy".to_owned(),
                 base_url: "https://untrusted.example.test/v1".to_owned(),
-                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         let provider = changed_origin
@@ -1929,7 +2321,6 @@ mod tests {
                     id: "test-provider".to_owned(),
                     display_name: "Test Provider".to_owned(),
                     base_url: "https://example.invalid/v1".to_owned(),
-                    protocol: "openai-completions".to_owned(),
                 },
             },
         )?;
@@ -1940,7 +2331,6 @@ mod tests {
                 provider_id: "test-provider".to_owned(),
                 display_name: "Updated Provider".to_owned(),
                 base_url: "https://example.invalid/v2".to_owned(),
-                protocol: "openai-completions".to_owned(),
             },
         )?;
         let with_model = fixture.store.mutate_settings(
@@ -1955,6 +2345,7 @@ mod tests {
                     context_window: Some(128_000),
                     max_tokens: Some(16_000),
                     enabled: true,
+                    protocol: ModelProtocol::OpenAiCompletions,
                 },
             },
         )?;
@@ -1994,7 +2385,6 @@ mod tests {
                 provider_id: "test-provider".to_owned(),
                 display_name: "Credential Preserved".to_owned(),
                 base_url: "https://example.invalid/v2".to_owned(),
-                protocol: "openai-completions".to_owned(),
             },
         )?;
         assert_eq!(
@@ -2045,7 +2435,6 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic".to_owned(),
                 base_url: "https://api.anthropic.com".to_owned(),
-                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         assert_eq!(no_op.revision, 1);
@@ -2090,7 +2479,6 @@ mod tests {
                         id: "anthropic".to_owned(),
                         display_name: "Duplicate".to_owned(),
                         base_url: "https://duplicate.example.test".to_owned(),
-                        protocol: "anthropic-messages".to_owned(),
                     },
                 },
             )
@@ -2130,6 +2518,7 @@ mod tests {
                         context_window: None,
                         max_tokens: None,
                         enabled: true,
+                        protocol: ModelProtocol::AnthropicMessages,
                     },
                 },
             )
@@ -2170,6 +2559,7 @@ mod tests {
                             context_window: model.context_window,
                             max_tokens: model.max_tokens,
                             enabled: false,
+                            protocol: model.protocol,
                         },
                     },
                 )?
@@ -2189,6 +2579,7 @@ mod tests {
                     context_window: Some(1_000_000),
                     max_tokens: Some(64_000),
                     enabled: false,
+                    protocol: ModelProtocol::OpenAiCompletions,
                 },
             },
         )?;
@@ -2229,7 +2620,6 @@ mod tests {
                     provider_id: "anthropic".to_owned(),
                     display_name: "Anthropic Persisted".to_owned(),
                     base_url: "https://api.anthropic.com".to_owned(),
-                    protocol: "anthropic-messages".to_owned(),
                 },
             )?;
             assert_eq!(updated.revision, 2);
@@ -2261,7 +2651,6 @@ mod tests {
                     provider_id: "anthropic".to_owned(),
                     display_name: "Anthropic".to_owned(),
                     base_url: "https://".to_owned(),
-                    protocol: "anthropic-messages".to_owned(),
                 },
             )
             .expect_err("syntactically invalid URL must be rejected");
@@ -2279,7 +2668,6 @@ mod tests {
                     provider_id: "anthropic".to_owned(),
                     display_name: "😀".repeat(41),
                     base_url: "https://api.anthropic.com".to_owned(),
-                    protocol: "anthropic-messages".to_owned(),
                 },
             )
             .expect_err("UTF-16 length limit must match TypeScript");
@@ -2317,7 +2705,8 @@ mod tests {
                     "id": "imported-model",
                     "label": "Imported Model",
                     "description": "Imported description",
-                    "enabled": true
+                    "enabled": true,
+                    "protocol": "openai-completions"
                 }]
             }],
             "defaultModelId": "imported-model"
@@ -2401,7 +2790,8 @@ mod tests {
                             "id": "retained-model",
                             "label": "Retained Model",
                             "description": "Retained preview model",
-                            "enabled": true
+                            "enabled": true,
+                            "protocol": "openai-completions"
                         }]
                     }]
                 })
@@ -2418,7 +2808,6 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic".to_owned(),
                 base_url: "https://api.anthropic.com".to_owned(),
-                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         assert_eq!(no_op.revision, 1);
@@ -2454,7 +2843,6 @@ mod tests {
                 provider_id: "anthropic".to_owned(),
                 display_name: "Anthropic Updated".to_owned(),
                 base_url: "https://api.anthropic.com".to_owned(),
-                protocol: "anthropic-messages".to_owned(),
             },
         )?;
         fixture
@@ -2523,7 +2911,6 @@ mod tests {
                     id: "first-provider".to_owned(),
                     display_name: "First Provider".to_owned(),
                     base_url: "https://example.invalid/v1".to_owned(),
-                    protocol: "openai-completions".to_owned(),
                 },
             },
         )?;
@@ -2540,6 +2927,7 @@ mod tests {
                     context_window: None,
                     max_tokens: None,
                     enabled: true,
+                    protocol: ModelProtocol::OpenAiCompletions,
                 },
             },
         )?;

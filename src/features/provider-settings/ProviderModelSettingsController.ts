@@ -1,6 +1,7 @@
 import type { ProviderModelSettingsService } from '../../contracts/ProviderModelSettingsService';
 import type {
   ApplyProviderModelImportInput,
+  ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
   ProviderModelDiscoveryInput,
@@ -89,6 +90,20 @@ export class ProviderModelSettingsController {
       if (epoch !== this.discoveryEpoch) return null;
       throw error;
     }
+  }
+
+  /** Catalog-only protocol prefill for manually typed model ids. */
+  async suggestModelProtocol(
+    providerId: string,
+    modelId: string,
+  ): Promise<ModelProtocolSuggestion | null> {
+    if (!providerId.trim() || !modelId.trim()) {
+      throw new AppError('VALIDATION_ERROR', 'Model protocol suggestion input is invalid');
+    }
+    if (!this.service.suggestModelProtocol) {
+      throw new AppError('UNSUPPORTED_OPERATION', 'Model protocol suggestions are unavailable');
+    }
+    return this.service.suggestModelProtocol(providerId, modelId);
   }
 
   async previewImport(

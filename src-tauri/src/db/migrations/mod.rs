@@ -214,7 +214,125 @@ pub fn config_migrations() -> Migrations<'static> {
         M::up(include_str!("config/025_provider_remove_enabled.sql")),
         M::up(include_str!("config/026_proxy_credential.sql")),
         M::up(include_str!("config/027_model_protocol_override.sql")),
+        M::up_with_hook(
+            include_str!("config/028_model_owned_protocol.sql"),
+            backfill_model_protocols_from_catalog,
+        ),
     ])
+}
+
+/// Migration 028 hook: salvage NULL-protocol models through the locked v1
+/// catalog snapshot, then drop the shadow tables.
+///
+/// A model survives only when the deterministic resolver (`provider-model-
+/// exact`, `provider-catalog-uniform` or `global-model-consensus`) yields a
+/// supported protocol. Everything else is removed — the old Provider protocol
+/// never participates — and a default reference to a removed model is
+/// cleared. Providers, base URLs and credentials are untouched.
+fn backfill_model_protocols_from_catalog(tx: &Transaction<'_>) -> HookResult {
+    use rusqlite::params;
+
+    /// One shadow-table row awaiting a protocol decision:
+    /// (id, provider_id, sort_order, label, description, context_window,
+    /// max_tokens, enabled).
+    type UnresolvedModelRow = (
+        String,
+        String,
+        i64,
+        String,
+        String,
+        Option<i64>,
+        Option<i64>,
+        i64,
+    );
+
+    let catalog = crate::model_protocol_catalog::migration_028_catalog();
+    let unresolved: Vec<UnresolvedModelRow> = {
+        let mut statement = tx.prepare(
+            "SELECT id, provider_id, sort_order, label, description,
+                    context_window, max_tokens, enabled
+             FROM provider_model_model__migration028
+             WHERE protocol IS NULL
+             ORDER BY provider_id ASC, sort_order ASC",
+        )?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+
+    for (id, provider_id, sort_order, label, description, context_window, max_tokens, enabled) in
+        unresolved
+    {
+        let Some(suggestion) =
+            crate::model_protocol_catalog::suggest_model_protocol(catalog, &provider_id, &id)
+        else {
+            // The catalog cannot classify this model: it is dropped. The
+            // user re-adds it with an explicit protocol.
+            tracing::warn!(
+                target: "db::migrations",
+                operation = "migration028_backfill",
+                status = "model_dropped",
+                provider_id = %provider_id,
+                model_id = %id,
+            );
+            continue;
+        };
+        tx.execute(
+            "INSERT INTO provider_model_model (
+                id, provider_id, sort_order, label, description,
+                context_window, max_tokens, enabled, protocol
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                provider_id,
+                sort_order,
+                label,
+                description,
+                context_window,
+                max_tokens,
+                enabled,
+                suggestion.protocol.as_str(),
+            ],
+        )?;
+    }
+
+    // Restore defaults whose model survived via the catalog backfill.
+    tx.execute(
+        "UPDATE provider_model_settings_state
+         SET default_model_id = (
+             SELECT shadow.default_model_id
+             FROM provider_model_settings_state__migration028 shadow
+             WHERE shadow.singleton_id = provider_model_settings_state.singleton_id
+         )
+         WHERE EXISTS (
+             SELECT 1
+             FROM provider_model_settings_state__migration028 shadow
+             WHERE shadow.singleton_id = provider_model_settings_state.singleton_id
+               AND shadow.default_model_id IS NOT NULL
+               AND shadow.default_model_id IN (SELECT id FROM provider_model_model)
+         )",
+        [],
+    )?;
+
+    tx.execute_batch(
+        "DROP TABLE provider_model_model__migration028;
+         DROP TABLE provider_model_provider__migration028;
+         DROP TABLE provider_model_settings_state__migration028;
+         DROP TABLE provider_credential__migration028;",
+    )?;
+    Ok(())
 }
 
 pub fn memory_migrations() -> Migrations<'static> {
@@ -744,7 +862,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
@@ -1108,8 +1226,42 @@ mod tests {
             "context_window"
         ));
         assert!(column_exists(&conn, "provider_model_model", "max_tokens"));
-        assert!(column_exists(&conn, "provider_model_provider", "protocol"));
+        // Migration 028 completes the model-owned protocol schema: the
+        // Provider table has no protocol column and the model protocol is
+        // NOT NULL with the three-value CHECK.
+        assert!(!column_exists(&conn, "provider_model_provider", "protocol"));
         assert!(column_exists(&conn, "provider_model_model", "protocol"));
+        conn.execute(
+            "INSERT INTO provider_model_provider (
+                id, sort_order, kind, display_name, base_url, credential_status
+             ) VALUES ('schema-check-provider', 0, 'custom', 'Schema Check',
+                       'https://schema-check.example.test', 'missing')",
+            [],
+        )
+        .expect("seed provider for model schema checks");
+        assert!(conn
+            .execute(
+                "INSERT INTO provider_model_model (
+                    id, provider_id, sort_order, label, description,
+                    context_window, max_tokens, enabled, protocol
+                 ) VALUES (
+                    'protocol-less', 'schema-check-provider', 0, 'X', '', NULL, NULL, 1, NULL
+                 )",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute(
+                "INSERT INTO provider_model_model (
+                    id, provider_id, sort_order, label, description,
+                    context_window, max_tokens, enabled, protocol
+                 ) VALUES (
+                    'bad-protocol', 'schema-check-provider', 0, 'X', '', NULL, NULL, 1,
+                    'azure-openai-responses'
+                 )",
+                [],
+            )
+            .is_err());
         let (agent_revision, default_orchestrator_id): (i64, String) = conn
             .query_row(
                 "SELECT revision, default_orchestrator_id
@@ -1221,7 +1373,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1347,7 +1499,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1419,7 +1571,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1536,7 +1688,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         // Every remaining seed Provider is unconfigured, so 024 clears them
         // all and drops the dangling default.
         let remaining_providers: i64 = conn
@@ -1579,7 +1731,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1663,7 +1815,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1758,7 +1910,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -1855,7 +2007,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -1971,7 +2123,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -2077,7 +2229,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
@@ -2142,7 +2294,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v18'",
@@ -2259,7 +2411,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
 
         let provider_ids = conn
             .prepare("SELECT id FROM provider_model_provider ORDER BY id ASC")
@@ -2384,6 +2536,188 @@ mod tests {
                 [],
             )
             .is_err());
+    }
+
+    /// Shared seeding for migration 028 tests: one custom relay provider with
+    /// an explicit-protocol model, a catalog-resolvable NULL-protocol model
+    /// and an unresolvable NULL-protocol model; one built-in anthropic
+    /// provider with an exact catalog hit; one openai provider whose catalog
+    /// is mixed so an unknown model cannot be salvaged.
+    fn seed_v27_protocol_fixture(conn: &Connection) {
+        conn.execute(
+            "INSERT INTO provider_model_provider (
+                id, sort_order, kind, display_name, base_url, protocol, credential_status
+             ) VALUES
+                ('relay', 0, 'custom', 'Relay', 'https://relay.example.com/v1',
+                 'anthropic-messages', 'missing'),
+                ('anthropic', 1, 'built-in', 'Anthropic', 'https://api.anthropic.com',
+                 'anthropic-messages', 'missing'),
+                ('xai', 2, 'built-in', 'xAI', 'https://api.x.ai/v1',
+                 'openai-completions', 'missing')",
+            [],
+        )
+        .expect("seed v27 providers");
+        conn.execute(
+            "INSERT INTO provider_model_model (
+                id, provider_id, sort_order, label, description, enabled, protocol
+             ) VALUES
+                ('relay-explicit', 'relay', 0, 'Relay Explicit', '', 1, 'openai-responses'),
+                ('claude-sonnet-4-5', 'relay', 1, 'Sonnet via Relay', '', 1, NULL),
+                ('mystery-model', 'relay', 2, 'Mystery', '', 1, NULL),
+                ('claude-opus-4-5', 'anthropic', 0, 'Opus', '', 1, NULL),
+                ('grok-future', 'xai', 0, 'Future', '', 1, NULL)",
+            [],
+        )
+        .expect("seed v27 models");
+        conn.execute(
+            "INSERT INTO provider_credential (provider_id, ciphertext, nonce, updated_at)
+             VALUES ('relay', X'01', X'02', '2026-08-27T00:00:00Z')",
+            [],
+        )
+        .expect("seed v27 relay credential");
+    }
+
+    #[test]
+    fn config_v27_fixture_upgrades_to_v28_materializing_model_protocols() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 27)
+            .expect("create config v27 fixture");
+        seed_v27_protocol_fixture(&conn);
+        // The default is a NULL-protocol model that only the catalog can
+        // classify ('relay' is not a catalog provider, so the global model
+        // consensus applies): it survives and the default is restored.
+        conn.execute(
+            "UPDATE provider_model_settings_state SET default_model_id = 'claude-sonnet-4-5'
+             WHERE singleton_id = 1",
+            [],
+        )
+        .expect("point the default at a backfillable model");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v27 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        assert_eq!(version, 28);
+
+        // Provider protocol column is gone; providers and credentials stay.
+        assert!(!column_exists(&conn, "provider_model_provider", "protocol"));
+        let provider_ids = conn
+            .prepare("SELECT id FROM provider_model_provider ORDER BY id ASC")
+            .expect("prepare provider query")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query providers")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect providers");
+        assert_eq!(provider_ids, ["anthropic", "relay", "xai"]);
+        let relay_credential: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM provider_credential WHERE provider_id = 'relay'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count relay credential");
+        assert_eq!(relay_credential, 1);
+
+        // Explicit protocols round-trip verbatim; the old provider protocol
+        // value ('anthropic-messages' on 'relay') is NOT copied onto
+        // 'relay-explicit'.
+        let protocol: String = conn
+            .query_row(
+                "SELECT protocol FROM provider_model_model WHERE id = 'relay-explicit'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read explicit model protocol");
+        assert_eq!(protocol, "openai-responses");
+
+        // Catalog backfill: global consensus for the relay's known model,
+        // exact hit for the built-in anthropic model.
+        let sonnet: String = conn
+            .query_row(
+                "SELECT protocol FROM provider_model_model WHERE id = 'claude-sonnet-4-5'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read backfilled sonnet protocol");
+        assert_eq!(sonnet, "anthropic-messages");
+        let opus: String = conn
+            .query_row(
+                "SELECT protocol FROM provider_model_model WHERE id = 'claude-opus-4-5'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read backfilled opus protocol");
+        assert_eq!(opus, "anthropic-messages");
+
+        // Unresolvable models are dropped: unknown id on a custom relay, and
+        // an unknown model under the mixed openai catalog.
+        let remaining: Vec<String> = conn
+            .prepare("SELECT id FROM provider_model_model ORDER BY id ASC")
+            .expect("prepare model query")
+            .query_map([], |row| row.get(0))
+            .expect("query models")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect models");
+        assert_eq!(
+            remaining,
+            ["claude-opus-4-5", "claude-sonnet-4-5", "relay-explicit"]
+        );
+
+        // The default survives because its model was salvaged.
+        let default_model_id: Option<String> = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read default model");
+        assert_eq!(default_model_id.as_deref(), Some("claude-sonnet-4-5"));
+    }
+
+    #[test]
+    fn config_v27_fixture_clears_defaults_of_unsalvageable_models() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 27)
+            .expect("create config v27 fixture");
+        seed_v27_protocol_fixture(&conn);
+        conn.execute(
+            "UPDATE provider_model_settings_state SET default_model_id = 'mystery-model'
+             WHERE singleton_id = 1",
+            [],
+        )
+        .expect("point the default at an unresolvable model");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v27 fixture to latest");
+
+        let default_model_id: Option<String> = conn
+            .query_row(
+                "SELECT default_model_id FROM provider_model_settings_state WHERE singleton_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read cleared default model");
+        // The model was dropped by the catalog backfill, so the dangling
+        // reference is cleared instead of blocking the migration.
+        assert_eq!(default_model_id, None);
+        let mystery: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM provider_model_model WHERE id = 'mystery-model'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count mystery model");
+        assert_eq!(mystery, 0);
     }
 
     #[test]

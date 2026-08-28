@@ -12,7 +12,6 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
-use serde::Deserialize;
 use tauri::ipc::Channel;
 use uuid::Uuid;
 
@@ -29,10 +28,8 @@ use crate::{
     services::{
         conversation::store::ensure_conversation_exists,
         error::ServiceError,
-        keystore::Keystore,
-        provider_model_settings::store::{
-            load_snapshot as load_provider_snapshot, ProviderDefinition, ProviderModelDefinition,
-        },
+        provider_api::{ProviderApis, ResolvedModelRoute},
+        provider_model_settings::store::load_snapshot as load_provider_snapshot,
         transcript::store::{PersistedAssistantStatus, PersistedChatMessage, PersistedChatRole},
         workspace::path::workspace_path_key,
     },
@@ -72,7 +69,10 @@ fn history_tokens(messages: &[PersistedChatMessage], boundary: i64) -> i64 {
                 .sum();
             tokens + newer
         }
-        None => visible.iter().map(|message| estimate_message_tokens(message)).sum(),
+        None => visible
+            .iter()
+            .map(|message| estimate_message_tokens(message))
+            .sum(),
     }
 }
 
@@ -81,7 +81,9 @@ fn history_tokens(messages: &[PersistedChatMessage], boundary: i64) -> i64 {
 /// configured default model. Returns the window and whether it came from a
 /// real model configuration (`false` means the fallback profile is in use).
 fn resolve_context_window(
-    provider_snapshot: Option<&crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot>,
+    provider_snapshot: Option<
+        &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
+    >,
     messages: &[PersistedChatMessage],
 ) -> (i64, bool) {
     let Some(snapshot) = provider_snapshot else {
@@ -394,7 +396,11 @@ fn derive_status(budget: &ChatContextBudgetDto) -> ChatContextStatusDto {
 /// Builds a budget envelope scaled to the model's context window, enforcing
 /// `remaining === max(0, max - used - reserved)` and the domain relations
 /// `warning < critical <= max`, `reserved <= max`.
-fn make_budget(used_tokens: i64, projected_queued_tokens: i64, max_tokens: i64) -> ChatContextBudgetDto {
+fn make_budget(
+    used_tokens: i64,
+    projected_queued_tokens: i64,
+    max_tokens: i64,
+) -> ChatContextBudgetDto {
     let max_tokens = max_tokens.max(MIN_CONTEXT_WINDOW);
     let warning_at_tokens = max_tokens * 60 / 100;
     let critical_at_tokens = max_tokens * 80 / 100;
@@ -520,7 +526,9 @@ impl ChatContextStore {
         workspace_path: &str,
         conversation_id: &str,
         scope_key: &str,
-        provider_snapshot: Option<&crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot>,
+        provider_snapshot: Option<
+            &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
+        >,
     ) -> Result<ChatContextScopeStateDto> {
         ensure_conversation_exists(conn, cwd_key, conversation_id)?;
         let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
@@ -725,25 +733,37 @@ impl ChatContextStore {
             &checkpoint,
         );
 
-        // 5. Run the summarize step. Boundary = latest_sequence (everything up to
-        //    and including it is eligible for compaction). A failure falls back
-        //    to a fixed template; the checkpoint still completes.
+        // 5. Run the summarize step. Boundary = latest_sequence (everything up
+        //    to and including it is eligible for compaction). A transport
+        //    failure falls back to a fixed template and the checkpoint still
+        //    completes; a configuration failure (no usable default model,
+        //    missing credential, unresolvable route) is exposed instead of
+        //    being silently swallowed by the fallback.
         let summarize = self
             .summarize_history(db, &cwd_key, &conversation_id, latest_sequence)
             .await;
-        let summary = summarize.as_ref().map(|outcome| outcome.summary.clone()).unwrap_or_else(|err| {
-            tracing::warn!(target: "chat_context", operation = "compact", status = "summarize_fallback", error = %err);
-            fallback_summary(latest_sequence)
-        });
-        let after_tokens = summarize
-            .as_ref()
-            .map(|outcome| outcome.tokens)
-            .unwrap_or_else(|_| (summary.len() / 4) as i64);
-        let retained_facts = summarize
-            .as_ref()
-            .ok()
-            .and_then(|outcome| outcome.retained_facts.clone())
-            .unwrap_or_default();
+        let (summary, after_tokens, retained_facts) = match summarize {
+            Ok(outcome) => (
+                outcome.summary,
+                outcome.tokens,
+                outcome.retained_facts.unwrap_or_default(),
+            ),
+            Err(SummarizeError::Transport(error)) => {
+                tracing::warn!(target: "chat_context", operation = "compact", status = "summarize_fallback", error = %error);
+                let summary = fallback_summary(latest_sequence);
+                let after_tokens = (summary.len() / 4) as i64;
+                (summary, after_tokens, Vec::new())
+            }
+            Err(SummarizeError::Config(error)) => {
+                mark_checkpoint_failed(
+                    db,
+                    &checkpoint_id,
+                    "Chat context compaction is not configured for an LLM summarize",
+                )?;
+                flight_guard.mark_terminal();
+                return Err(error);
+            }
+        };
 
         // 6. Finalize the checkpoint as completed.
         checkpoint.status = ChatContextCheckpointStatusDto::Completed;
@@ -866,51 +886,62 @@ impl ChatContextStore {
     }
 
     /// Runs the LLM summarize step over the messages at or below `boundary`.
-    /// Resolves the default provider/model + credential, builds a summarize
-    /// prompt, and issues a non-streaming chat completion. Any failure (no
-    /// credential, provider misconfigured, transport error) is surfaced as an
-    /// `Err` so the caller can fall back to the fixed template.
+    ///
+    /// The default model's route (provider connection + the model's own
+    /// protocol + credential + proxy) is resolved through the shared
+    /// [`ProviderApis`] layer, so compaction and streaming always agree on
+    /// the wire protocol. Failures are classified:
+    /// [`SummarizeError::Config`] (no usable default model, missing
+    /// credential, unresolvable route) must surface to the caller instead of
+    /// being silently replaced by the fixed template, while
+    /// [`SummarizeError::Transport`] (network interruption, upstream
+    /// unavailability) keeps the degrade-to-template behavior.
     async fn summarize_history(
         &self,
         db: &AppDatabase,
         cwd_key: &str,
         conversation_id: &str,
         boundary: i64,
-    ) -> Result<SummarizeOutcome> {
+    ) -> Result<SummarizeOutcome, SummarizeError> {
         // 1. Load the messages eligible for compaction.
-        let transcript: Vec<(String, String)> = db.with_chat_history(|conn| {
-            ensure_conversation_exists(conn, cwd_key, conversation_id)?;
-            let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
-            Ok(messages
-                .into_iter()
-                .filter(|message| message.sequence <= boundary)
-                .map(|message| {
-                    let role = match message.role {
-                        PersistedChatRole::User => "user",
-                        PersistedChatRole::Assistant => "assistant",
-                    };
-                    (role.to_string(), message.content)
-                })
-                .collect::<Vec<_>>())
-        })?;
+        let transcript: Vec<(String, String)> = db
+            .with_chat_history(|conn| {
+                ensure_conversation_exists(conn, cwd_key, conversation_id)?;
+                let messages = load_segment_zero_messages(conn, cwd_key, conversation_id)?;
+                Ok(messages
+                    .into_iter()
+                    .filter(|message| message.sequence <= boundary)
+                    .map(|message| {
+                        let role = match message.role {
+                            PersistedChatRole::User => "user",
+                            PersistedChatRole::Assistant => "assistant",
+                        };
+                        (role.to_string(), message.content)
+                    })
+                    .collect::<Vec<_>>())
+            })
+            .map_err(SummarizeError::transport)?;
         if transcript.is_empty() {
-            return Err(anyhow!("no messages to summarize"));
+            return Err(SummarizeError::transport(anyhow!(
+                "no messages to summarize"
+            )));
         }
 
-        // 2. Resolve the default provider + model + base URL.
-        let snapshot = db.with_config(load_provider_snapshot)?;
-        let (provider, model) = resolve_default_provider_model(&snapshot)?;
+        // 2. Resolve the default model's route. Everything failing here is a
+        //    configuration error and happens strictly before any network I/O.
+        let snapshot = db
+            .with_config(load_provider_snapshot)
+            .map_err(SummarizeError::transport)?;
+        let route =
+            ResolvedModelRoute::resolve_default(db, &snapshot).map_err(SummarizeError::config)?;
 
-        // 3. Load the decrypted credential.
-        let api_key = Keystore::load_credential(db, &provider.id)?
-            .ok_or_else(|| anyhow!("provider credential is not configured"))?;
-
-        // 4. Build the summarize prompt and issue a non-streaming completion.
+        // 3. Build the summarize prompt and issue a non-streaming completion
+        //    through the same protocol dispatch streaming uses.
         let prompt = build_summarize_prompt(&transcript);
-        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
-        let summary = non_streaming_complete(provider, &model.id, &api_key, &prompt, &proxy)
+        let summary = ProviderApis::complete(&route, &prompt)
             .await
-            .context("summarize completion failed")?;
+            .context("summarize completion failed")
+            .map_err(SummarizeError::transport)?;
         let tokens = (summary.len() / 4) as i64;
         Ok(SummarizeOutcome {
             summary,
@@ -927,24 +958,22 @@ struct SummarizeOutcome {
     retained_facts: Option<Vec<String>>,
 }
 
-/// Resolves the provider + model definition that owns the configured default
-/// model. Errors if the default is missing or its provider is disabled.
-fn resolve_default_provider_model(
-    snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
-) -> Result<(&ProviderDefinition, &ProviderModelDefinition)> {
-    for provider in &snapshot.providers {
-        if let Some(model) = provider
-            .models
-            .iter()
-            .find(|model| model.id == snapshot.default_model_id)
-        {
-            if !model.enabled {
-                return Err(anyhow!("default provider or model is disabled"));
-            }
-            return Ok((provider, model));
-        }
+/// Why the summarize step failed. Configuration errors must be exposed by the
+/// compaction command; only transport errors degrade to the fixed template.
+#[derive(Debug)]
+enum SummarizeError {
+    Config(anyhow::Error),
+    Transport(anyhow::Error),
+}
+
+impl SummarizeError {
+    fn config(error: anyhow::Error) -> Self {
+        Self::Config(error)
     }
-    Err(anyhow!("default model is not configured"))
+
+    fn transport(error: anyhow::Error) -> Self {
+        Self::Transport(error)
+    }
 }
 
 /// Builds the summarize prompt handed to the LLM. The transcript is rendered as
@@ -966,199 +995,6 @@ fn build_summarize_prompt(transcript: &[(String, String)]) -> String {
 /// Fixed-template summary used when the LLM summarize step is unavailable.
 fn fallback_summary(compacted_messages: i64) -> String {
     format!("已压缩 {compacted_messages} 条历史消息")
-}
-
-/// Issues a non-streaming chat completion to the provider and returns the
-/// assistant text. Routes by the provider's configured protocol (matching the
-/// streaming adapters): `anthropic-messages` uses the Messages API,
-/// `openai-responses` targets `/responses`, and everything else uses the
-/// OpenAI Chat Completions shape.
-async fn non_streaming_complete(
-    provider: &ProviderDefinition,
-    model: &str,
-    api_key: &str,
-    prompt: &str,
-    proxy: &crate::services::provider_http::ProviderProxy,
-) -> Result<String> {
-    let client = crate::services::provider_http::provider_client(proxy, None)
-        .map_err(|_| anyhow!("summarize client could not be created"))?;
-    let base = provider.base_url.trim_end_matches('/');
-    match provider.protocol.as_str() {
-        "anthropic-messages" => {
-            let url = if base.ends_with("/messages") {
-                base.to_string()
-            } else if base.ends_with("/v1") {
-                format!("{base}/messages")
-            } else {
-                format!("{base}/v1/messages")
-            };
-            let body = serde_json::json!({
-                "model": model,
-                "max_tokens": 1024,
-                "messages": [{ "role": "user", "content": prompt }],
-            });
-            let response = client
-                .post(&url)
-                .header("x-api-key", api_key)
-                .header("anthropic-version", "2023-06-01")
-                .header("Content-Type", "application/json")
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| anyhow!("summarize request failed"))?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(anyhow!(
-                    "{}",
-                    crate::services::provider_http::http_error_label(
-                        "summarize", status, response,
-                    )
-                    .await
-                ));
-            }
-            let payload: AnthropicCompletion = response
-                .json()
-                .await
-                .map_err(|_| anyhow!("summarize response was invalid"))?;
-            Ok(payload
-                .content
-                .iter()
-                .filter_map(|block| block.text.clone())
-                .collect::<Vec<_>>()
-                .join(""))
-        }
-        "openai-responses" => {
-            let url = if base.ends_with("/responses") {
-                base.to_string()
-            } else {
-                format!("{base}/responses")
-            };
-            let body = serde_json::json!({
-                "model": model,
-                "input": prompt,
-            });
-            let response = client
-                .post(&url)
-                .header("Authorization", format!("Bearer {api_key}"))
-                .header("Content-Type", "application/json")
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| anyhow!("summarize request failed"))?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(anyhow!(
-                    "{}",
-                    crate::services::provider_http::http_error_label(
-                        "summarize", status, response,
-                    )
-                    .await
-                ));
-            }
-            let payload: ResponsesCompletion = response
-                .json()
-                .await
-                .map_err(|_| anyhow!("summarize response was invalid"))?;
-            Ok(payload
-                .output
-                .iter()
-                .flat_map(|item| item.content.iter())
-                .filter_map(|part| part.text.clone())
-                .collect::<Vec<_>>()
-                .join(""))
-        }
-        _ => {
-            let url = if base.ends_with("/chat/completions") {
-                base.to_string()
-            } else {
-                format!("{base}/chat/completions")
-            };
-            let body = serde_json::json!({
-                "model": model,
-                "messages": [{ "role": "user", "content": prompt }],
-            });
-            let response = client
-                .post(&url)
-                .header("Authorization", format!("Bearer {api_key}"))
-                .header("Content-Type", "application/json")
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| anyhow!("summarize request failed"))?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(anyhow!(
-                    "{}",
-                    crate::services::provider_http::http_error_label(
-                        "summarize", status, response,
-                    )
-                    .await
-                ));
-            }
-            let payload: OpenAiCompletion = response
-                .json()
-                .await
-                .map_err(|_| anyhow!("summarize response was invalid"))?;
-            Ok(payload
-                .choices
-                .first()
-                .and_then(|choice| choice.message.content.clone())
-                .unwrap_or_default())
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiCompletion {
-    #[serde(default)]
-    choices: Vec<OpenAiChoice>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiChoice {
-    #[serde(default)]
-    message: OpenAiMessage,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct OpenAiMessage {
-    #[serde(default)]
-    content: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct AnthropicCompletion {
-    #[serde(default)]
-    content: Vec<AnthropicContentBlock>,
-}
-
-#[derive(Debug, Deserialize)]
-struct AnthropicContentBlock {
-    #[serde(rename = "type", default)]
-    #[allow(dead_code)]
-    type_: String,
-    #[serde(default)]
-    text: Option<String>,
-}
-
-/// Non-streaming OpenAI Responses payload: text is spread over
-/// `output[].content[].text` blocks.
-#[derive(Debug, Deserialize)]
-struct ResponsesCompletion {
-    #[serde(default)]
-    output: Vec<ResponsesOutputItem>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ResponsesOutputItem {
-    #[serde(default)]
-    content: Vec<ResponsesContentPart>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ResponsesContentPart {
-    #[serde(default)]
-    text: Option<String>,
 }
 
 /// Inserts a new checkpoint row.
@@ -1503,11 +1339,7 @@ mod tests {
                 "UPDATE chatHistorySegment
                  SET messages_json = ?2, updated_at = ?3
                  WHERE conversation_id = ?1 AND segment_index = 0",
-                params![
-                    conversation_id,
-                    serialized,
-                    chrono::Utc::now().to_rfc3339()
-                ],
+                params![conversation_id, serialized, chrono::Utc::now().to_rfc3339()],
             )?;
             Ok(())
         })
@@ -1598,6 +1430,7 @@ mod tests {
                     context_window: None,
                     max_tokens: Some(4_096),
                     enabled: true,
+                    protocol: crate::model_protocol_catalog::ModelProtocol::AnthropicMessages,
                 },
             },
         )?;

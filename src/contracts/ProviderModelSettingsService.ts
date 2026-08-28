@@ -1,5 +1,6 @@
 import type {
   ApplyProviderModelImportInput,
+  ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
   ProviderModelDiscoveryInput,
@@ -11,6 +12,8 @@ import type {
 export interface ProviderModelSettingsService {
   loadSettings(): Promise<ProviderModelSettingsSnapshot>;
   discoverModels?(input: ProviderModelDiscoveryInput): Promise<ProviderModelDiscoveryResult>;
+  /** Catalog-only protocol prefill for the model form (advisory, overridable). */
+  suggestModelProtocol?(providerId: string, modelId: string): Promise<ModelProtocolSuggestion | null>;
   mutateSettings(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot>;
   previewImport(input: ProviderModelImportInput): Promise<ProviderModelImportPreview>;
   applyImport(input: ApplyProviderModelImportInput): Promise<ProviderModelSettingsSnapshot>;

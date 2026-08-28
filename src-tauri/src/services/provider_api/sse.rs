@@ -9,7 +9,7 @@
 
 /// A parsed SSE frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SseFrame {
+pub struct SseFrame {
     /// `event: <name>` value, if any. `None` for OpenAI-style streams that
     /// only emit `data:` lines.
     pub event: Option<String>,
@@ -30,7 +30,7 @@ pub(super) struct SseFrame {
 /// - A blank line terminates the current frame.
 /// - Lines may end with `\r\n` (CRLF); the trailing `\r` is stripped.
 /// - An unterminated frame (no trailing blank line) is returned in `remaining`.
-pub(super) fn parse_sse_buffer(buffer: &str) -> (Vec<SseFrame>, String) {
+pub fn parse_sse_buffer(buffer: &str) -> (Vec<SseFrame>, String) {
     let mut frames = Vec::new();
     let mut event: Option<String> = None;
     let mut data_lines: Vec<String> = Vec::new();

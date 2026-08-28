@@ -473,11 +473,8 @@ impl MemoryOrganizerStore {
         let provider_snapshot = db.with_config(load_snapshot)?;
         let available = provider_snapshot.providers.iter().any(|p| {
             p.models.iter().any(|m| {
-                    m.enabled
-                        && m.id == model.id
-                        && p.id == model.provider_id
-                        && m.label == model.label
-                })
+                m.enabled && m.id == model.id && p.id == model.provider_id && m.label == model.label
+            })
         });
         if !available {
             return Err(
@@ -963,11 +960,11 @@ fn validate_model_available(
     };
     let available = snapshot.providers.iter().any(|provider| {
         provider.models.iter().any(|candidate| {
-                candidate.enabled
-                    && candidate.id == model.id
-                    && provider.id == model.provider_id
-                    && candidate.label == model.label
-            })
+            candidate.enabled
+                && candidate.id == model.id
+                && provider.id == model.provider_id
+                && candidate.label == model.label
+        })
     });
     if !available {
         return Err(

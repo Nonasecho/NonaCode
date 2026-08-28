@@ -1410,7 +1410,6 @@ describe('createAppServices', () => {
         id: 'team-provider',
         displayName: 'Team Provider',
         baseUrl: 'https://team.example.test/v1',
-        protocol: 'openai-completions',
         enabled: true,
       },
     });
@@ -1423,6 +1422,7 @@ describe('createAppServices', () => {
         label: 'Team Model',
         description: 'Shared catalog model',
         enabled: true,
+        protocol: 'openai-completions',
       },
     });
     await services.providerModelSettings.mutateSettings({

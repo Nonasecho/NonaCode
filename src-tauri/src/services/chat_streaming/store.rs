@@ -35,15 +35,16 @@ use crate::{
     db::AppDatabase,
     services::{
         chat_streaming::{
-            provider::{self, ProviderChunk, ProviderMessage, ProviderRequest},
             to_message_dto, ActiveRun, ChatStreamingResultDto, ChatStreamingUpdateKindDto,
             ChatToolDecisionResultDto, ChatToolScopeStateDto, StartChatResponseRequest,
             StreamEventDto,
         },
         conversation::store::ensure_conversation_exists,
         error::ServiceError,
-        keystore::Keystore,
         lifecycle::{CancelSignal, LifecycleSupervisor, OperationKind},
+        provider_api::{
+            ProviderApis, ProviderChunk, ProviderMessage, ProviderRequest, ResolvedModelRoute,
+        },
         provider_model_settings::store::load_snapshot,
         transcript::store::{
             PersistedAssistantSnapshot, PersistedAssistantStatus, PersistedAssistantUsage,
@@ -204,27 +205,18 @@ impl ChatStreamingInner {
             completion: completion_rx,
         })?;
 
-        // 1. Validate the trigger and resolve provider settings.
+        // 1. Validate the trigger and resolve the model route (provider
+        //    connection + the model's own protocol, credential and proxy).
         self.load_trigger_message(db, conversation_id, trigger_message_id)?
             .ok_or_else(|| ServiceError::not_found("message", "Trigger user message not found"))?;
-        let resolved = self.resolve_provider(db, &input.model_id)?;
-        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
+        let route = self.resolve_route(db, &input.model_id)?;
 
-        // 3. Load the decrypted credential.
-        let api_key = Keystore::load_credential(db, &resolved.provider_id)?.ok_or_else(|| {
-            ServiceError::validation("credential", "Provider credential is not configured")
-        })?;
-
-        // 4. Build the complete visible request surface before appending the
+        // 3. Build the complete visible request surface before appending the
         // pending assistant placeholder. This keeps request history aligned
         // with the checkpoint boundary used by the context budget.
         let conn = db.chat_history_conn();
-        let request_messages = build_request_messages(
-            &conn,
-            conversation_id,
-            trigger_message_id,
-            None,
-        )?;
+        let request_messages =
+            build_request_messages(&conn, conversation_id, trigger_message_id, None)?;
         let now = Utc::now().to_rfc3339();
         let sequence = next_sequence(&conn, conversation_id)?;
         let run_id = Uuid::new_v4().to_string();
@@ -271,8 +263,12 @@ impl ChatStreamingInner {
                 workspace_path.to_string(),
                 conversation_id.to_string(),
                 assistant_message_id.clone(),
-                resolved.provider_request(api_key, request_messages, proxy),
-                resolved.kind,
+                route,
+                ProviderRequest {
+                    messages: request_messages,
+                    system: None,
+                    mode: "agent".to_string(),
+                },
                 channel,
                 completion_tx,
             )
@@ -439,14 +435,11 @@ impl ChatStreamingInner {
         // the provider-settings default, exactly what a fresh send would
         // resolve (per-scope composer selections are not persisted). Reusing
         // the failed attempt's model would trap a conversation forever on a
-        // model that was swapped out, disabled, or region-blocked.
+        // model that was swapped out, disabled, or region-blocked. The route
+        // (protocol included) is frozen for this retry once resolved.
         let provider_snapshot = db.with_config(load_snapshot)?;
-        let resolved = Self::resolve_retry_provider(&provider_snapshot)?;
-        let model_id = resolved.model.clone();
-        let proxy = crate::services::provider_http::ProviderProxy::resolve(db);
-        let api_key = Keystore::load_credential(db, &resolved.provider_id)?.ok_or_else(|| {
-            ServiceError::validation("credential", "Provider credential is not configured")
-        })?;
+        let route = ResolvedModelRoute::resolve_default(db, &provider_snapshot)?;
+        let model_id = route.model_id.clone();
         let request_messages = build_request_messages(
             &conn,
             conversation_id,
@@ -486,8 +479,12 @@ impl ChatStreamingInner {
                 workspace_path.to_string(),
                 conversation_id.to_string(),
                 assistant_message_id.to_string(),
-                resolved.provider_request(api_key, request_messages, proxy),
-                resolved.kind,
+                route,
+                ProviderRequest {
+                    messages: request_messages,
+                    system: None,
+                    mode: "agent".to_string(),
+                },
                 channel,
                 completion_tx,
             )
@@ -580,8 +577,8 @@ impl ChatStreamingInner {
         workspace_path: String,
         conversation_id: String,
         assistant_message_id: String,
+        route: ResolvedModelRoute,
         request: ProviderRequest,
-        kind: ProviderAdapterKind,
         channel: Channel<StreamEventDto>,
         completion: watch::Sender<Option<ChatStreamingResultDto>>,
     ) -> Result<Uuid> {
@@ -600,6 +597,7 @@ impl ChatStreamingInner {
                         runs: Arc::clone(&runs),
                         assistant_message_id: assistant_message_id.clone(),
                     };
+                    let route = route.clone();
                     let request = request.clone();
                     async move {
                         let _cleanup = cleanup;
@@ -608,8 +606,8 @@ impl ChatStreamingInner {
                             workspace_path,
                             conversation_id,
                             assistant_message_id,
+                            route,
                             request,
-                            kind,
                             cancel_signal,
                             channel,
                         )
@@ -712,85 +710,9 @@ impl ChatStreamingInner {
         db.with_chat_history(|conn| ensure_conversation_exists(conn, cwd_key, conversation_id))
     }
 
-    fn resolve_provider(&self, db: &AppDatabase, model_id: &str) -> Result<ResolvedProvider> {
+    fn resolve_route(&self, db: &AppDatabase, model_id: &str) -> Result<ResolvedModelRoute> {
         let snapshot = db.with_config(load_snapshot)?;
-        Self::resolve_provider_from_snapshot(&snapshot, model_id)
-    }
-
-    /// The provider a retry re-runs against: resolved from the
-    /// provider-settings DEFAULT model — the same model a fresh send would
-    /// use — never the failed attempt's recorded model, so a swapped-out,
-    /// disabled, or region-blocked model cannot trap a conversation.
-    fn resolve_retry_provider(
-        provider_snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
-    ) -> Result<ResolvedProvider> {
-        Self::resolve_provider_from_snapshot(provider_snapshot, &provider_snapshot.default_model_id)
-    }
-
-    fn resolve_provider_from_snapshot(
-        snapshot: &crate::services::provider_model_settings::store::ProviderModelSettingsSnapshot,
-        model_id: &str,
-    ) -> Result<ResolvedProvider> {
-        for provider in &snapshot.providers {
-            if provider
-                .models
-                .iter()
-                .any(|model| model.id == model_id && model.enabled)
-            {
-                // The adapter is selected by the configured protocol, not the
-                // provider id: a custom provider speaking `anthropic-messages`
-                // must use the Messages API shape, and `openai-responses` must
-                // target `/responses`.
-                let kind = match provider.protocol.as_str() {
-                    "anthropic-messages" => ProviderAdapterKind::Anthropic,
-                    "openai-responses" => ProviderAdapterKind::Responses,
-                    _ => ProviderAdapterKind::OpenAi,
-                };
-                return Ok(ResolvedProvider {
-                    provider_id: provider.id.clone(),
-                    base_url: provider.base_url.clone(),
-                    model: model_id.to_string(),
-                    kind,
-                });
-            }
-        }
-        Err(ServiceError::validation("modelId", "Assistant response model is not available").into())
-    }
-}
-
-/// Which provider adapter to drive, derived from the provider protocol.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProviderAdapterKind {
-    OpenAi,
-    Responses,
-    Anthropic,
-}
-
-/// Resolved provider settings needed to build a `ProviderRequest`.
-#[derive(Debug, Clone)]
-struct ResolvedProvider {
-    provider_id: String,
-    base_url: String,
-    model: String,
-    kind: ProviderAdapterKind,
-}
-
-impl ResolvedProvider {
-    fn provider_request(
-        &self,
-        api_key: String,
-        messages: Vec<ProviderMessage>,
-        proxy: crate::services::provider_http::ProviderProxy,
-    ) -> ProviderRequest {
-        ProviderRequest {
-            base_url: self.base_url.clone(),
-            api_key,
-            model: self.model.clone(),
-            messages,
-            system: None,
-            mode: "agent".to_string(),
-            proxy,
-        }
+        ResolvedModelRoute::resolve(db, &snapshot, model_id)
     }
 }
 
@@ -805,8 +727,8 @@ async fn run_stream(
     workspace_path: String,
     conversation_id: String,
     assistant_message_id: String,
+    route: ResolvedModelRoute,
     request: ProviderRequest,
-    kind: ProviderAdapterKind,
     cancel_signal: CancelSignal,
     channel: Channel<StreamEventDto>,
 ) -> Result<ChatStreamingResultDto> {
@@ -904,15 +826,11 @@ async fn run_stream(
         }
     };
 
-    let result = match kind {
-        ProviderAdapterKind::OpenAi => provider::stream_openai(request, cancel_rx, on_chunk).await,
-        ProviderAdapterKind::Responses => {
-            provider::stream_responses(request, cancel_rx, on_chunk).await
-        }
-        ProviderAdapterKind::Anthropic => {
-            provider::stream_anthropic(request, cancel_rx, on_chunk).await
-        }
-    };
+    // The single protocol dispatch lives in ProviderApis: the route's model
+    // protocol selects the adapter, and the route snapshot is frozen for the
+    // lifetime of this request (mid-flight protocol edits only affect the
+    // next request).
+    let result = ProviderApis::stream(&route, request, cancel_rx, on_chunk).await;
 
     {
         let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
@@ -946,8 +864,8 @@ async fn run_stream(
         last_usage,
         terminal_error.clone(),
     );
-    let message = finalized
-        .or_else(|| read_one_message(&conn, &conversation_id, &assistant_message_id));
+    let message =
+        finalized.or_else(|| read_one_message(&conn, &conversation_id, &assistant_message_id));
     let Some(message) = message else {
         // The finalized message could not be read back; report the failure so
         // the awaiting command surfaces an error instead of hanging.
@@ -996,7 +914,9 @@ async fn wait_for_terminal(
             return Ok(result);
         }
         if completion.changed().await.is_err() {
-            return Err(anyhow!("streaming operation ended without a terminal result"));
+            return Err(anyhow!(
+                "streaming operation ended without a terminal result"
+            ));
         }
     }
 }
@@ -1113,10 +1033,8 @@ fn update_assistant(
                 // Providers report token counts but never wall time in their
                 // usage frames, so the elapsed time is derived from the
                 // attempt's own timestamps (set at spawn / terminal write).
-                let elapsed_ms = elapsed_milliseconds(
-                    &snapshot.started_at,
-                    snapshot.ended_at.as_deref(),
-                );
+                let elapsed_ms =
+                    elapsed_milliseconds(&snapshot.started_at, snapshot.ended_at.as_deref());
                 snapshot.usage = Some(PersistedAssistantUsage {
                     input_tokens: input,
                     output_tokens: output,
@@ -1399,6 +1317,7 @@ fn require_text<'a>(value: &'a str, field: &'static str, label: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model_protocol_catalog::ModelProtocol;
     use crate::services::conversation::store::ConversationCatalogStore;
     use crate::services::lifecycle::{LifecycleSupervisor, SupervisorConfig};
     use crate::services::transcript::store::ChatTranscriptStore;
@@ -1417,6 +1336,19 @@ mod tests {
             let root = tempfile::tempdir()?;
             let db = AppDatabase::open_at(root.path().join("data"))?;
             crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
+            // Route resolution loads the decrypted credential up front (it
+            // fails closed before any network I/O), so the fixture providers
+            // carry test credentials.
+            crate::services::keystore::Keystore::store_credential(
+                &db,
+                "anthropic",
+                "streaming-fixture-key",
+            )?;
+            crate::services::keystore::Keystore::store_credential(
+                &db,
+                "openai",
+                "streaming-fixture-key",
+            )?;
             let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
             let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
             let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
@@ -1553,7 +1485,11 @@ mod tests {
         assert!(snapshot.ended_at.is_some());
         // The elapsed time is derived from the attempt timestamps (the
         // placeholder was written 2.5s before the terminal write).
-        assert!(usage.elapsed_ms >= 2_400, "elapsed was {}", usage.elapsed_ms);
+        assert!(
+            usage.elapsed_ms >= 2_400,
+            "elapsed was {}",
+            usage.elapsed_ms
+        );
         Ok(())
     }
 
@@ -1643,10 +1579,19 @@ mod tests {
         }
         let request = build_request_messages(&conn, &conversation_id, "u2", None)?;
         assert_eq!(
-            request.iter().map(|message| message.content.as_str()).collect::<Vec<_>>(),
+            request
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
             vec!["first", "answer", "second"]
         );
-        assert_eq!(request.iter().filter(|message| message.content == "second").count(), 1);
+        assert_eq!(
+            request
+                .iter()
+                .filter(|message| message.content == "second")
+                .count(),
+            1
+        );
 
         // A completed checkpoint replaces the compacted prefix with its
         // summary; only post-boundary messages remain live.
@@ -1670,25 +1615,25 @@ mod tests {
     }
 
     #[test]
-    fn resolve_provider_classifies_anthropic_by_id() -> Result<()> {
+    fn resolve_route_uses_the_models_own_protocol() -> Result<()> {
         let fixture = Fixture::new()?;
-        let resolved = fixture
-            .inner
-            .resolve_provider(&fixture.db, "claude-sonnet")?;
+        let resolved = fixture.inner.resolve_route(&fixture.db, "claude-sonnet")?;
         assert_eq!(resolved.provider_id, "anthropic");
-        assert_eq!(resolved.kind, ProviderAdapterKind::Anthropic);
-        let resolved_openai = fixture.inner.resolve_provider(&fixture.db, "gpt-5-codex")?;
+        assert_eq!(resolved.protocol, ModelProtocol::AnthropicMessages);
+        // gpt-5-codex is an openai model whose saved protocol is Responses —
+        // the same provider can host multiple protocols.
+        let resolved_openai = fixture.inner.resolve_route(&fixture.db, "gpt-5-codex")?;
         assert_eq!(resolved_openai.provider_id, "openai");
-        assert_eq!(resolved_openai.kind, ProviderAdapterKind::OpenAi);
+        assert_eq!(resolved_openai.protocol, ModelProtocol::OpenAiResponses);
         Ok(())
     }
 
     #[test]
-    fn resolve_provider_rejects_unknown_model() -> Result<()> {
+    fn resolve_route_rejects_unknown_model() -> Result<()> {
         let fixture = Fixture::new()?;
         let err = fixture
             .inner
-            .resolve_provider(&fixture.db, "missing-model")
+            .resolve_route(&fixture.db, "missing-model")
             .expect_err("unknown model must fail");
         assert!(matches!(
             err.downcast_ref::<ServiceError>(),
@@ -1712,9 +1657,9 @@ mod tests {
             },
         )?;
         let snapshot = fixture.db.with_config(load_snapshot)?;
-        let resolved = ChatStreamingInner::resolve_retry_provider(&snapshot)?;
+        let resolved = ResolvedModelRoute::resolve_default(&fixture.db, &snapshot)?;
         // The retry resolves the NEW default, never the recorded attempt model.
-        assert_eq!(resolved.model, "gpt-5-codex");
+        assert_eq!(resolved.model_id, "gpt-5-codex");
         assert_eq!(resolved.provider_id, "openai");
         Ok(())
     }
@@ -1740,13 +1685,14 @@ mod tests {
                     context_window: Some(200_000),
                     max_tokens: Some(8_192),
                     enabled: false,
+                    protocol: ModelProtocol::AnthropicMessages,
                 },
             },
         )?;
         let snapshot = fixture.db.with_config(load_snapshot)?;
         assert_eq!(snapshot.default_model_id, "gpt-5-codex");
-        let resolved = ChatStreamingInner::resolve_retry_provider(&snapshot)?;
-        assert_eq!(resolved.model, "gpt-5-codex");
+        let resolved = ResolvedModelRoute::resolve_default(&fixture.db, &snapshot)?;
+        assert_eq!(resolved.model_id, "gpt-5-codex");
         Ok(())
     }
 
@@ -1797,12 +1743,13 @@ mod tests {
                     context_window: Some(200_000),
                     max_tokens: Some(8_192),
                     enabled: false,
+                    protocol: ModelProtocol::AnthropicMessages,
                 },
             },
         )?;
         let err = fixture
             .inner
-            .resolve_provider(&fixture.db, "claude-sonnet")
+            .resolve_route(&fixture.db, "claude-sonnet")
             .expect_err("disabled model must not be streamable");
         assert!(matches!(
             err.downcast_ref::<ServiceError>(),
@@ -1834,12 +1781,10 @@ mod tests {
     fn run_cleanup_releases_scope_after_supervised_exit() -> Result<()> {
         let fixture = Fixture::new()?;
         let assistant_message_id = "assistant-cleanup".to_owned();
-        fixture
-            .inner
-            .runs
-            .lock()
-            .unwrap()
-            .insert(assistant_message_id.clone(), test_run_entry(&assistant_message_id));
+        fixture.inner.runs.lock().unwrap().insert(
+            assistant_message_id.clone(),
+            test_run_entry(&assistant_message_id),
+        );
         {
             let _cleanup = RunCleanup {
                 runs: Arc::clone(&fixture.inner.runs),
@@ -1856,7 +1801,11 @@ mod tests {
     #[test]
     fn cancelled_provider_stream_is_persisted_as_stopped() {
         let mut state = (PersistedAssistantStatus::Completed, None);
-        settle_terminal_state(&mut state, true, Some("provider stream read failed".to_string()));
+        settle_terminal_state(
+            &mut state,
+            true,
+            Some("provider stream read failed".to_string()),
+        );
         assert_eq!(state.0, PersistedAssistantStatus::Stopped);
         assert_eq!(state.1, None);
     }

@@ -1,12 +1,39 @@
 export type ProviderKind = 'built-in' | 'custom';
 
-export type ProviderProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
+/**
+ * The wire protocol a Model speaks. Protocol belongs to the Model: the owning
+ * Provider only shares the connection (API root address + credential), so a
+ * single Provider can host Models with different protocols.
+ */
+export type ModelProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
 
-export const PROVIDER_PROTOCOLS: readonly ProviderProtocol[] = [
+export const MODEL_PROTOCOLS: readonly ModelProtocol[] = [
   'openai-completions',
   'openai-responses',
   'anthropic-messages',
 ];
+
+export type ModelProtocolSuggestionSource =
+  | 'provider-model-exact'
+  | 'provider-catalog-uniform'
+  | 'global-model-consensus';
+
+export const MODEL_PROTOCOL_SUGGESTION_SOURCES: readonly ModelProtocolSuggestionSource[] = [
+  'provider-model-exact',
+  'provider-catalog-uniform',
+  'global-model-consensus',
+];
+
+/**
+ * Catalog-derived protocol prefill for a Model form or discovery candidate.
+ * Always advisory: the user can override it, and the value saved on the Model
+ * is what actually runs.
+ */
+export interface ModelProtocolSuggestion {
+  protocol: ModelProtocol;
+  source: ModelProtocolSuggestionSource;
+  catalogVersion: string;
+}
 
 export type ProviderCredentialStatus = 'missing' | 'configured' | 'needs-attention';
 
@@ -32,6 +59,8 @@ export interface ProviderModelDefinition {
   contextWindow?: number | null;
   maxTokens?: number | null;
   enabled: boolean;
+  /** Required: the wire protocol this Model speaks. */
+  protocol: ModelProtocol;
 }
 
 export interface ProviderModelDiscoveryInput {
@@ -45,6 +74,8 @@ export interface ProviderModelDiscoveryCandidate {
   label: string | null;
   contextWindow?: number | null;
   maxTokens?: number | null;
+  /** Local catalog prefill; `null` means the model must be classified by hand. */
+  protocolSuggestion: ModelProtocolSuggestion | null;
 }
 
 export interface ProviderModelDiscoveryResult {
@@ -55,8 +86,8 @@ export interface ProviderDefinition {
   id: string;
   kind: ProviderKind;
   displayName: string;
+  /** API ROOT address: each Model's protocol adapter appends its own endpoint. */
   baseUrl: string;
-  protocol: ProviderProtocol;
   /** @deprecated Provider availability is configuration-driven; ignored by the runtime. */
   enabled?: boolean;
   credential: ProviderCredentialState;
@@ -77,7 +108,6 @@ export interface CreateProviderMutationInput {
     id: string;
     displayName: string;
     baseUrl: string;
-    protocol: ProviderProtocol;
     /** @deprecated accepted for legacy callers and ignored */
     enabled?: boolean;
   };
@@ -89,7 +119,6 @@ export interface UpdateProviderMutationInput {
   providerId: string;
   displayName: string;
   baseUrl: string;
-  protocol: ProviderProtocol;
   /** @deprecated accepted for legacy callers and ignored */
   enabled?: boolean;
 }
@@ -111,6 +140,7 @@ export interface UpsertModelMutationInput {
     contextWindow?: number | null;
     maxTokens?: number | null;
     enabled: boolean;
+    protocol: ModelProtocol;
   };
 }
 
@@ -301,8 +331,7 @@ export function providerModelMutationValidationError(input: ProviderModelMutatio
     case 'update-provider':
       return providerIdValidationError(input.providerId)
         ?? displayNameValidationError(input.displayName)
-        ?? baseUrlValidationError(input.baseUrl)
-        ?? providerProtocolValidationError(input.protocol);
+        ?? baseUrlValidationError(input.baseUrl);
     case 'remove-provider':
     case 'clear-credential':
       return providerIdValidationError(input.providerId);
@@ -370,8 +399,6 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
     if (displayNameError) return displayNameError;
     const urlError = baseUrlValidationError(providerValue.baseUrl);
     if (urlError) return urlError;
-    const protocolError = providerProtocolValidationError(providerValue.protocol);
-    if (protocolError) return protocolError;
     const credentialError = credentialValidationError(providerValue.credential);
     if (credentialError) return credentialError;
     if (!Array.isArray(providerValue.models)) return 'Provider models must be an array';
@@ -391,6 +418,10 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
         ?? modelCapacityValidationError(modelValue.maxTokens);
       if (capacityError) return capacityError;
       if (typeof modelValue.enabled !== 'boolean') return 'Model enabled state must be boolean';
+      // Every persisted Model must carry an explicit, supported protocol:
+      // there is no provider default to inherit and no runtime fallback.
+      const modelProtocolError = modelProtocolValidationError(modelValue.protocol);
+      if (modelProtocolError) return modelProtocolError;
       if (
         modelValue.id === value.defaultModelId
         && modelValue.enabled
@@ -460,17 +491,15 @@ function providerDraftValidationError(value: {
   id: string;
   displayName: string;
   baseUrl: string;
-  protocol: ProviderProtocol;
 }): string | null {
   return providerIdValidationError(value.id)
     ?? displayNameValidationError(value.displayName)
-    ?? baseUrlValidationError(value.baseUrl)
-    ?? providerProtocolValidationError(value.protocol);
+    ?? baseUrlValidationError(value.baseUrl);
 }
 
-function providerProtocolValidationError(value: unknown): string | null {
-  if (!PROVIDER_PROTOCOLS.includes(value as ProviderProtocol)) {
-    return 'Provider API protocol is invalid';
+function modelProtocolValidationError(value: unknown): string | null {
+  if (!MODEL_PROTOCOLS.includes(value as ModelProtocol)) {
+    return 'Model protocol is invalid';
   }
   return null;
 }
@@ -481,12 +510,14 @@ function modelDraftValidationError(value: {
   description: string;
   contextWindow?: number | null;
   maxTokens?: number | null;
+  protocol: ModelProtocol;
 }): string | null {
   return modelIdValidationError(value.id)
     ?? modelLabelValidationError(value.label)
     ?? modelDescriptionValidationError(value.description)
     ?? modelCapacityValidationError(value.contextWindow)
-    ?? modelCapacityValidationError(value.maxTokens);
+    ?? modelCapacityValidationError(value.maxTokens)
+    ?? modelProtocolValidationError(value.protocol);
 }
 
 function providerIdValidationError(value: unknown): string | null {
@@ -518,6 +549,11 @@ function displayNameValidationError(value: unknown): string | null {
   return null;
 }
 
+/** Base URLs are API ROOT addresses: each protocol adapter appends its own
+ * endpoint (`/chat/completions`, `/responses`, `/v1/messages`), so the known
+ * full-endpoint suffixes are rejected up front. */
+const BASE_URL_ENDPOINT_SUFFIXES = ['/chat/completions', '/responses', '/messages'] as const;
+
 function baseUrlValidationError(value: unknown): string | null {
   if (!canonicalText(value) || (value as string).length > MAX_PROVIDER_BASE_URL_LENGTH) {
     return 'Provider Base URL is invalid';
@@ -527,6 +563,9 @@ function baseUrlValidationError(value: unknown): string | null {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'Provider Base URL must use HTTP or HTTPS';
   } catch {
     return 'Provider Base URL is invalid';
+  }
+  if (BASE_URL_ENDPOINT_SUFFIXES.some((suffix) => (value as string).replace(/\/+$/, '').endsWith(suffix))) {
+    return 'Provider Base URL must be an API root, not a full endpoint';
   }
   return null;
 }

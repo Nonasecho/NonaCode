@@ -95,6 +95,7 @@ import {
 } from '../domain/workspaceGit';
 import {
   cloneRetriableProviderModelMutation,
+  type ModelProtocolSuggestion,
   type ProviderModelImportPending,
   type ProviderModelImportPreview,
   type ProviderModelDiscoveryInput,
@@ -730,6 +731,13 @@ export function AppShell({
     const result = await providerModelSettingsController.discoverModels(input);
     return result ?? { models: [] };
   }, [providerModelSettingsController]);
+
+  const suggestModelProtocol = useCallback(async (
+    providerId: string,
+    modelId: string,
+  ): Promise<ModelProtocolSuggestion | null> => (
+    providerModelSettingsController.suggestModelProtocol(providerId, modelId)
+  ), [providerModelSettingsController]);
 
   const cancelProviderSettingsWork = useCallback(() => {
     providerModelSettingsController.cancelAll();
@@ -4039,6 +4047,7 @@ export function AppShell({
                     onApplyImport={applyProviderSettingsImport}
                     onClearImport={clearProviderSettingsImport}
                     onDiscoverModels={discoverProviderModels}
+                    onSuggestModelProtocol={suggestModelProtocol}
                   />
                 </div>
               ) : settingsSection === 'agents' ? (

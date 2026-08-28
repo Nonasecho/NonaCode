@@ -1,0 +1,5279 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "v1-earendil-works-pi-ai-0.84.2",
+  "source": {
+    "package": "@earendil-works/pi-ai",
+    "version": "0.84.2",
+    "generatedAt": 1786701750583
+  },
+  "counts": {
+    "providers": 39,
+    "models": 1267
+  },
+  "contentDigest": "sha256:8a89dc4893a19c2353cd334a09197073133b479201f6fc0562f3e6bee53fa9b5",
+  "providers": [
+    {
+      "id": "amazon-bedrock",
+      "models": [
+        {
+          "id": "amazon.nova-2-lite-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "amazon.nova-lite-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "amazon.nova-micro-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "amazon.nova-pro-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-fable-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-haiku-4-5-20251001-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-opus-4-1-20250805-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-opus-4-5-20251101-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-opus-4-6-v1",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-opus-4-7",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-opus-4-8",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-sonnet-4-6",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "anthropic.claude-sonnet-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-haiku-4-5-20251001-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-opus-4-6-v1",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-opus-4-8",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-opus-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-sonnet-4-6",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "au.anthropic.claude-sonnet-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "deepseek.r1-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "deepseek.v3-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "deepseek.v3.2",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-fable-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-opus-4-5-20251101-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-opus-4-6-v1",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-opus-4-7",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-opus-4-8",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-opus-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-sonnet-4-6",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "eu.anthropic.claude-sonnet-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-fable-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-opus-4-6-v1",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-opus-4-7",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-opus-4-8",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-opus-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-sonnet-4-6",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "global.anthropic.claude-sonnet-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "google.gemma-3-27b-it",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "google.gemma-3-4b-it",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-opus-4-7",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-opus-4-8",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-opus-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-sonnet-4-6",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "jp.anthropic.claude-sonnet-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "meta.llama3-1-70b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "meta.llama3-1-8b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "meta.llama3-3-70b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "meta.llama4-maverick-17b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "meta.llama4-scout-17b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "minimax.minimax-m2",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "minimax.minimax-m2.1",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "minimax.minimax-m2.5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.devstral-2-123b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.magistral-small-2509",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.ministral-3-14b-instruct",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.ministral-3-3b-instruct",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.ministral-3-8b-instruct",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.mistral-large-3-675b-instruct",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.pixtral-large-2502-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.voxtral-mini-3b-2507",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "mistral.voxtral-small-24b-2507",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "moonshot.kimi-k2-thinking",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "moonshotai.kimi-k2.5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "nvidia.nemotron-nano-12b-v2",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "nvidia.nemotron-nano-3-30b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "nvidia.nemotron-nano-9b-v2",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "nvidia.nemotron-super-3-120b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-5.4",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-5.5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-5.6-luna",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-5.6-sol",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-5.6-terra",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-oss-120b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-oss-120b-1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-oss-20b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-oss-20b-1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-oss-safeguard-120b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "openai.gpt-oss-safeguard-20b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-235b-a22b-2507-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-32b-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-coder-30b-a3b-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-coder-480b-a35b-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-coder-next",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-next-80b-a3b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "qwen.qwen3-vl-235b-a22b",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-fable-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-opus-4-1-20250805-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-opus-4-5-20251101-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-opus-4-6-v1",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-opus-4-7",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-opus-4-8",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-opus-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-sonnet-4-6",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.anthropic.claude-sonnet-5",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.deepseek.r1-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.meta.llama4-maverick-17b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "us.meta.llama4-scout-17b-instruct-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "writer.palmyra-x4-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "writer.palmyra-x5-v1:0",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "xai.grok-4.3",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "zai.glm-4.7",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "zai.glm-4.7-flash",
+          "api": "bedrock-converse-stream"
+        },
+        {
+          "id": "zai.glm-5",
+          "api": "bedrock-converse-stream"
+        }
+      ]
+    },
+    {
+      "id": "ant-ling",
+      "models": [
+        {
+          "id": "Ling-2.6-1T",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Ling-2.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Ring-2.6-1T",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "models": [
+        {
+          "id": "claude-fable-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-haiku-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-haiku-4-5-20251001",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-5-20251101",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-8",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-5-20250929",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "azure-openai-responses",
+      "models": [
+        {
+          "id": "gpt-4",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4-turbo",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4.1",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4.1-mini",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4.1-nano",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4o",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4o-2024-05-13",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4o-2024-08-06",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4o-2024-11-20",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-4o-mini",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5-chat-latest",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5-mini",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5-nano",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5-pro",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.1",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.2",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.2-chat-latest",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.2-pro",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.3-chat-latest",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex-spark",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.4",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.4-nano",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.4-pro",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.5",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.5-pro",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "gpt-realtime-2.1",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "o1",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "o1-pro",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "o3",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "o3-mini",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "o3-pro",
+          "api": "azure-openai-responses"
+        },
+        {
+          "id": "o4-mini",
+          "api": "azure-openai-responses"
+        }
+      ]
+    },
+    {
+      "id": "baseten",
+      "models": [
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.7-Code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/Nemotron-120B-A12B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/inkling",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/inkling-small",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5.2-Fast",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "cerebras",
+      "models": [
+        {
+          "id": "gemma-4-31b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-glm-4.7",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-ai-gateway",
+      "models": [
+        {
+          "id": "claude-fable-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-haiku-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-8",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "gpt-4",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4-turbo",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4.1-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4.1-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2-chat-latest",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-chat-latest",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex-spark",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o1-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o3",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o3-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o3-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o4-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "workers-ai/@cf/google/gemma-4-26b-a4b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/ibm-granite/granite-4.0-h-micro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/meta/llama-4-scout-17b-16e-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/moonshotai/kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/moonshotai/kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/nvidia/nemotron-3-120b-a12b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/qwen/qwen3-30b-a3b-fp8",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/zai-org/glm-4.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "workers-ai/@cf/zai-org/glm-5.2",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-workers-ai",
+      "models": [
+        {
+          "id": "@cf/google/gemma-4-26b-a4b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/ibm-granite/granite-4.0-h-micro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/meta/llama-4-scout-17b-16e-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/moonshotai/kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/moonshotai/kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/nvidia/nemotron-3-120b-a12b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/qwen/qwen3-30b-a3b-fp8",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/zai-org/glm-4.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "@cf/zai-org/glm-5.2",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "models": [
+        {
+          "id": "deepseek-v4-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "fireworks",
+      "models": [
+        {
+          "id": "accounts/fireworks/models/deepseek-v4-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/deepseek-v4-flash-0731",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/deepseek-v4-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/deepseek-v4-pro-0813",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/glm-5p2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "accounts/fireworks/models/gpt-oss-120b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/gpt-oss-20b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/inkling",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/kimi-k2p6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/kimi-k2p7-code",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/kimi-k3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "accounts/fireworks/models/minimax-m2p7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/minimax-m3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/muse-glimmer-30b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/qwen3p7-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/models/qwen3p8-max",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/routers/glm-5p2-fast",
+          "api": "openai-completions"
+        },
+        {
+          "id": "accounts/fireworks/routers/kimi-k2p6-fast",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/routers/kimi-k2p6-turbo",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/routers/kimi-k2p7-code-fast",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "accounts/fireworks/routers/kimi-k3-fast",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "github-copilot",
+      "models": [
+        {
+          "id": "claude-fable-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "claude-haiku-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4.7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4.8",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "gemini-3.1-pro-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gemini-3.5-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gemini-3.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gemini-3.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gpt-4.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gpt-5-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "api": "openai-responses"
+        },
+        {
+          "id": "grok-4.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mai-code-1-flash-picker",
+          "api": "openai-responses"
+        },
+        {
+          "id": "mai-code-1.1-flash",
+          "api": "openai-responses"
+        }
+      ]
+    },
+    {
+      "id": "google",
+      "models": [
+        {
+          "id": "deep-research-max-preview-04-2026",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "deep-research-preview-04-2026",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-2.5-computer-use-preview-10-2025",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-2.5-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-2.5-flash-lite",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3-flash-preview",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-flash-lite",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-flash-lite-image",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-flash-lite-preview",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-flash-live-preview",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-pro-preview",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-pro-preview-customtools",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.5-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.5-flash-lite",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.6-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.7-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-flash-latest",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-flash-lite-latest",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-robotics-er-1.6-preview",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemma-4-26b-a4b-it",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemma-4-31b-it",
+          "api": "google-generative-ai"
+        }
+      ]
+    },
+    {
+      "id": "google-vertex",
+      "models": [
+        {
+          "id": "gemini-2.5-flash",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-2.5-flash-lite",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3-flash-preview",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.1-flash-lite",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.1-pro-preview",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.1-pro-preview-customtools",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.5-flash",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.5-flash-lite",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.6-flash",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-3.7-flash",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-flash-latest",
+          "api": "google-vertex"
+        },
+        {
+          "id": "gemini-flash-lite-latest",
+          "api": "google-vertex"
+        }
+      ]
+    },
+    {
+      "id": "groq",
+      "models": [
+        {
+          "id": "llama-3.1-8b-instant",
+          "api": "openai-completions"
+        },
+        {
+          "id": "llama-3.3-70b-versatile",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-safeguard-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.6-27b",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "huggingface",
+      "models": [
+        {
+          "id": "MiniMaxAI/MiniMax-M2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "MiniMaxAI/MiniMax-M2.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "MiniMaxAI/MiniMax-M2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "MiniMaxAI/MiniMax-M2.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "MiniMaxAI/MiniMax-M3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-235B-A22B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-235B-A22B-Thinking-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-30B-A3B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-32B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-Coder-480B-A35B-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-Coder-Next",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-Next-80B-A3B-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3-Next-80B-A3B-Thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.5-122B-A10B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.5-27B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.5-35B-A3B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.5-397B-A17B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.5-9B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.6-27B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.6-35B-A3B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "XiaomiMiMo/MiMo-V2-Flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "XiaomiMiMo/MiMo-V2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "XiaomiMiMo/MiMo-V2.5-Pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-R1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-R1-0528",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V3-0324",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V3.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V3.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-26B-A4B-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-31B-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/Llama-3.1-8B-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/Llama-3.3-70B-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2-Instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2-Instruct-0905",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2-Thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.7-Code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "stepfun-ai/Step-3.5-Flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "stepfun-ai/Step-3.7-Flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "tencent/Hy3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/Inkling",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/Inkling-Small",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.5-Air",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.5V",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-4.7-Flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5.2",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "kimi-coding",
+      "models": [
+        {
+          "id": "k3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "k3-256k",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "kimi-for-coding",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "kimi-for-coding-highspeed",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "minimax",
+      "models": [
+        {
+          "id": "MiniMax-M2.7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "MiniMax-M2.7-highspeed",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "MiniMax-M3",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "minimax-cn",
+      "models": [
+        {
+          "id": "MiniMax-M2.7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "MiniMax-M2.7-highspeed",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "MiniMax-M3",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "mistral",
+      "models": [
+        {
+          "id": "codestral-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "devstral-2512",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "devstral-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "devstral-medium-2507",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "devstral-medium-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "devstral-small-2505",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "devstral-small-2507",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "labs-devstral-small-2512",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "magistral-medium-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "magistral-small",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "ministral-3b-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "ministral-8b-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-large-2411",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-large-2512",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-large-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-medium-2505",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-medium-2508",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-medium-2604",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-medium-3.5",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-medium-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-nemo",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-small-2506",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-small-2603",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "mistral-small-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "open-mistral-7b",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "open-mistral-nemo",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "open-mixtral-8x22b",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "open-mixtral-8x7b",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "pixtral-12b",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "pixtral-large-latest",
+          "api": "mistral-conversations"
+        },
+        {
+          "id": "voxtral-small-latest",
+          "api": "mistral-conversations"
+        }
+      ]
+    },
+    {
+      "id": "moonshotai",
+      "models": [
+        {
+          "id": "kimi-k2-0711-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-0905-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-thinking-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-turbo-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code-highspeed",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k3",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "moonshotai-cn",
+      "models": [
+        {
+          "id": "kimi-k2-0711-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-0905-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-thinking-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2-turbo-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code-highspeed",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k3",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "nvidia",
+      "models": [
+        {
+          "id": "google/gemma-3-12b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-3-4b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/llama-3.1-70b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/llama-3.1-8b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/llama-3.2-11b-vision-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/llama-3.2-90b-vision-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/llama-3.3-70b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimaxai/minimax-m3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-7b-instruct-v0.3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/cosmos-reason2-8b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/llama-3.1-nemotron-70b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/llama-3.1-nemotron-nano-8b-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/llama-3.1-nemotron-ultra-253b-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/llama-3.3-nemotron-super-49b-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-30b-a3b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-super-120b-a12b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-nano-12b-v2-vl",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nvidia-nemotron-nano-9b-v2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "poolside/laguna-xs-2.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "stepfun-ai/step-3.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/inkling",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5.2",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "openai",
+      "models": [
+        {
+          "id": "gpt-4",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4-turbo",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4.1-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4.1-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o-2024-05-13",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o-2024-08-06",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o-2024-11-20",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-4o-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-chat-latest",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2-chat-latest",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-chat-latest",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex-spark",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-realtime-2.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o1-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o3",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o3-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o3-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "o4-mini",
+          "api": "openai-responses"
+        }
+      ]
+    },
+    {
+      "id": "openai-codex",
+      "models": [
+        {
+          "id": "gpt-5.3-codex-spark",
+          "api": "openai-codex-responses"
+        },
+        {
+          "id": "gpt-5.4",
+          "api": "openai-codex-responses"
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "api": "openai-codex-responses"
+        },
+        {
+          "id": "gpt-5.5",
+          "api": "openai-codex-responses"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "openai-codex-responses"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "api": "openai-codex-responses"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "api": "openai-codex-responses"
+        }
+      ]
+    },
+    {
+      "id": "opencode",
+      "models": [
+        {
+          "id": "big-pickle",
+          "api": "openai-completions"
+        },
+        {
+          "id": "claude-fable-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-haiku-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-4-8",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-opus-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-flash-free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gemini-3-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.1-pro",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.5-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.5-flash-lite",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.6-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "gemini-3.7-flash",
+          "api": "google-generative-ai"
+        },
+        {
+          "id": "glm-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gpt-5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.1-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.1-codex-max",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.1-codex-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.2-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-nano",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.4-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.5-pro",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "api": "openai-responses"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "api": "openai-responses"
+        },
+        {
+          "id": "grok-4.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "grok-4.6",
+          "api": "openai-responses"
+        },
+        {
+          "id": "grok-build-0.1",
+          "api": "openai-responses"
+        },
+        {
+          "id": "hy3-free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "laguna-s-2.1-free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax-m2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax-m2.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax-m3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "muse-spark-1.2",
+          "api": "openai-responses"
+        },
+        {
+          "id": "nemotron-3-ultra-free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nemotron-3.5-lightning-free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.5-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "opencode-go",
+      "models": [
+        {
+          "id": "deepseek-v4-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "api": "openai-responses"
+        },
+        {
+          "id": "grok-4.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "hy3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax-m2.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax-m3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-max",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "qwen3.7-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "qwen3.8-max",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "openrouter",
+      "models": [
+        {
+          "id": "ai21/jamba-large-1.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "aion-labs/aion-2.0",
+          "api": "openai-completions"
+        },
+        {
+          "id": "aion-labs/aion-3.0",
+          "api": "openai-completions"
+        },
+        {
+          "id": "aion-labs/aion-3.0-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "amazon/nova-2-lite-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "amazon/nova-lite-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "amazon/nova-micro-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "amazon/nova-premier-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "amazon/nova-pro-v1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-3-haiku",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-fable-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-fable-5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-haiku-4.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-haiku-4.5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.1:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.6:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.7-fast",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.7:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.8",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.8-fast",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-4.8:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-5-fast",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-opus-5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.6:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "anthropic/claude-sonnet-5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "arcee-ai/trinity-large-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "arcee-ai/virtuoso-large",
+          "api": "openai-completions"
+        },
+        {
+          "id": "auto",
+          "api": "openai-completions"
+        },
+        {
+          "id": "bytedance-seed/seed-1.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "bytedance-seed/seed-1.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "bytedance-seed/seed-2-1-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "bytedance-seed/seed-2.0-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "bytedance-seed/seed-2.0-lite",
+          "api": "openai-completions"
+        },
+        {
+          "id": "bytedance-seed/seed-2.0-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "cohere/command-r-08-2024",
+          "api": "openai-completions"
+        },
+        {
+          "id": "cohere/command-r-plus-08-2024",
+          "api": "openai-completions"
+        },
+        {
+          "id": "cohere/north-mini-code:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-chat",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-chat-v3-0324",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-chat-v3.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-r1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-r1-0528",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v3.1-terminus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v3.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v3.2-exp",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v4-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v4-flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek/deepseek-v4-pro-0813",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-flash-lite",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-flash-lite:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-flash:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-pro-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-pro-preview-05-06",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-2.5-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3-flash-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3-flash-preview:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3-pro-image",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.1-flash-lite",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.1-flash-lite-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.1-flash-lite:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.1-pro-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.1-pro-preview-customtools",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.1-pro-preview:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.5-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.5-flash-lite",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.5-flash-lite:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.5-flash:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.6-flash:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemini-3.7-flash:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-3-12b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-3-27b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-26b-a4b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-26b-a4b-it:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-31b-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-31b-it:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "ibm-granite/granite-4.1-8b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "inception/mercury-2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "inclusionai/ling-2.6-1t",
+          "api": "openai-completions"
+        },
+        {
+          "id": "inclusionai/ling-2.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "inclusionai/ling-3.0-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "inclusionai/ring-2.6-1t",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kwaipilot/kat-coder-air-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kwaipilot/kat-coder-pro-v2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kwaipilot/kat-coder-pro-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "liquid/lfm-2.5-2.6b:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meituan/longcat-2.0",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/llama-3.1-70b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/llama-3.1-8b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/llama-3.3-70b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/llama-4-maverick",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/llama-4-scout",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/muse-glimmer-30b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/muse-spark-1.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta/muse-spark-1.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m2.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m2.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "minimax/minimax-m3:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/codestral-2508",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/ministral-14b-2512",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/ministral-3b-2512",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/ministral-8b-2512",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-large",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-large-2407",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-large-2512",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-medium-3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-medium-3-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-medium-3.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-nemo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-saba",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-small-2603",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mistral-small-3.2-24b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/mixtral-8x22b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mistralai/voxtral-small-24b-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2-0905",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k2.7-code:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/kimi-k3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nex-agi/nex-n2-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nex-agi/nex-n2-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-30b-a3b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-30b-a3b:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-super-120b-a12b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-super-120b-a12b:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-lightning",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-lightning:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-nano-12b-v2-vl:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-nano-9b-v2:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-3.5-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-3.5-turbo-0613",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-3.5-turbo-16k",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-3.5-turbo:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4-turbo-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4-turbo:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4.1-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4.1-mini:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4.1-nano",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4.1-nano:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4.1:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o-2024-05-13",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o-2024-08-06",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o-2024-11-20",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o-mini-2024-07-18",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o-mini:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-4o:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-codex:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-mini:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-nano",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-nano:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.1-codex",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.1-codex-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.1-codex-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.1:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.2-chat",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.2-codex",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.2-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.2-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.2:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.3-codex",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4-mini:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4-nano",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4-nano:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.4:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.5-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.5-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-luna",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-luna-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-luna-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-luna:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-sol",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-sol-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-sol-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-sol:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-terra",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-terra-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-terra-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5.6-terra:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-5:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-audio",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-audio-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-chat-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-20b:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-safeguard-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o1:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3-mini-high",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3-mini-high:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3-mini:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3-pro:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o3:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o4-mini",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o4-mini-high",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o4-mini-high:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/o4-mini:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openrouter/auto",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openrouter/auto-beta",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openrouter/free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openrouter/fusion",
+          "api": "openai-completions"
+        },
+        {
+          "id": "poolside/laguna-s-2.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "poolside/laguna-s-2.1:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "poolside/laguna-xs-2.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "poolside/laguna-xs-2.1:free",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen-2.5-72b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen-2.5-7b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen-plus-2025-07-28",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen-plus-2025-07-28:thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-14b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-235b-a22b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-235b-a22b-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-235b-a22b-thinking-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-30b-a3b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-30b-a3b-instruct-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-30b-a3b-thinking-2507",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-32b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-8b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-coder",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-coder-30b-a3b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-coder-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-coder-next",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-coder-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-max-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-next-80b-a3b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-next-80b-a3b-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-235b-a22b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-235b-a22b-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-30b-a3b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-30b-a3b-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-32b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-8b-instruct",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3-vl-8b-thinking",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-122b-a10b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-27b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-35b-a3b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-397b-a17b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-9b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-flash-02-23",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-plus-02-15",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.5-plus-20260420",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.6-27b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.6-35b-a3b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.6-max-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.6-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.7-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.7-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.8-2.4t-a95b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen/qwen3.8-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "rekaai/reka-edge",
+          "api": "openai-completions"
+        },
+        {
+          "id": "relace/relace-search",
+          "api": "openai-completions"
+        },
+        {
+          "id": "sakana/fugu-ultra",
+          "api": "openai-completions"
+        },
+        {
+          "id": "sakana/sakana-namazu",
+          "api": "openai-completions"
+        },
+        {
+          "id": "sao10k/l3.1-euryale-70b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "stepfun/step-3.5-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "stepfun/step-3.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "tencent/hy3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "tencent/hy3-preview",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thedrummer/unslopnemo-12b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/inkling",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/inkling-small",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/inkling:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "upstage/solar-pro-3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "upstage/solar-pro4",
+          "api": "openai-completions"
+        },
+        {
+          "id": "x-ai/grok-4.20",
+          "api": "openai-completions"
+        },
+        {
+          "id": "x-ai/grok-4.3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "x-ai/grok-4.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "x-ai/grok-4.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "x-ai/grok-build-0.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "xiaomi/mimo-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "xiaomi/mimo-v2.5-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.5-air",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.5v",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.6v",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-4.7-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5.2:batch",
+          "api": "openai-completions"
+        },
+        {
+          "id": "z-ai/glm-5v-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~anthropic/claude-fable-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~anthropic/claude-haiku-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~anthropic/claude-opus-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~anthropic/claude-sonnet-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~deepseek/deepseek-v4-flash-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~google/gemini-flash-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~google/gemini-pro-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~moonshotai/kimi-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~openai/gpt-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~openai/gpt-mini-latest",
+          "api": "openai-completions"
+        },
+        {
+          "id": "~x-ai/grok-latest",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "qwen-token-plan",
+      "models": [
+        {
+          "id": "MiniMax-M2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v3.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.8-max",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "qwen-token-plan-cn",
+      "models": [
+        {
+          "id": "MiniMax-M2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v3.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.1",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.8-max",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "qwen-token-plan-individual",
+      "models": [
+        {
+          "id": "deepseek-v4-flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.6-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.7-plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "qwen3.8-max",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "together",
+      "models": [
+        {
+          "id": "MiniMaxAI/MiniMax-M2.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "MiniMaxAI/MiniMax-M3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen2.5-7B-Instruct-Turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.5-9B",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.6-Plus",
+          "api": "openai-completions"
+        },
+        {
+          "id": "Qwen/Qwen3.7-Max",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "api": "openai-completions"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "google/gemma-4-31B-it",
+          "api": "openai-completions"
+        },
+        {
+          "id": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.7-Code",
+          "api": "openai-completions"
+        },
+        {
+          "id": "moonshotai/Kimi-K3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "api": "openai-completions"
+        },
+        {
+          "id": "thinkingmachines/Inkling",
+          "api": "openai-completions"
+        },
+        {
+          "id": "zai-org/GLM-5.2",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "vercel-ai-gateway",
+      "models": [
+        {
+          "id": "alibaba/qwen-3-14b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen-3-235b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen-3-30b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen-3-32b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen-3.6-max-preview",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-235b-a22b-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-coder",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-coder-30b-a3b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-coder-next",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-coder-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-max",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-max-preview",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-max-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-next-80b-a3b-instruct",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-next-80b-a3b-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-vl-235b-a22b-instruct",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-vl-instruct",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3-vl-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.5-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.5-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.6-27b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.6-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.7-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.7-max",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.7-plus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.8-2.4t-a95b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "alibaba/qwen3.8-max",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "amazon/nova-2-lite",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "amazon/nova-lite",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "amazon/nova-micro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "amazon/nova-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-3-haiku",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-fable-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-haiku-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-4",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-4.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-4.7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-4.8",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-4.8-fast",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-opus-5-fast",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-sonnet-4.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "anthropic/claude-sonnet-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "arcee-ai/trinity-large-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "arcee-ai/trinity-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "bytedance/seed-1.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "bytedance/seed-1.8",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "cohere/command-a",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-r1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v3.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v3.1-terminus",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v3.2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v3.2-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v4-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v4-flash-0731",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v4-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "deepseek/deepseek-v4-pro-0813",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-2.5-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-2.5-flash-lite",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-2.5-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3.1-flash-lite",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3.1-pro-preview",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3.5-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3.5-flash-lite",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3.6-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemini-3.7-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemma-4-26b-a4b-it",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "google/gemma-4-31b-it",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "inception/mercury-2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "inception/mercury-coder-small",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "inclusionai/ling-3.0-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "interfaze/interfaze-beta",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "kwaipilot/kat-coder-air-v2.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "kwaipilot/kat-coder-pro-v1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "kwaipilot/kat-coder-pro-v2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "kwaipilot/kat-coder-pro-v2.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/llama-3.1-70b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/llama-3.1-8b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/llama-3.3-70b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/llama-4-maverick",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/llama-4-scout",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/muse-glimmer-30b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/muse-spark-1.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/muse-spark-1.2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "meta/muse-spark-1.2-contributor",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2.1-lightning",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2.5-highspeed",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2.7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m2.7-highspeed",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "minimax/minimax-m3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/codestral",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/devstral-2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/devstral-small-2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/magistral-medium",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/magistral-small",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/ministral-14b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/ministral-3b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/ministral-8b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/mistral-large-3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/mistral-medium",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/mistral-medium-3.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/mistral-nemo",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/mistral-small",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "mistral/pixtral-12b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k2-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k2.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k2.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k2.7-code",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k2.7-code-highspeed",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "moonshotai/kimi-k3-fast",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-30b-a3b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "nvidia/nemotron-3-super-120b-a12b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "nvidia/nemotron-nano-12b-v2-vl",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "nvidia/nemotron-nano-9b-v2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-3.5-turbo",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-4-turbo",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-4.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-4.1-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-4.1-nano",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-4o",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-4o-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5-codex",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5-nano",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.1-codex",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.1-codex-max",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.1-codex-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.1-thinking",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.2-codex",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.2-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.3-codex",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.4",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.4-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.4-nano",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.4-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.5-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.6-luna",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.6-sol",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-5.6-terra",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-oss-120b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-oss-20b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/gpt-oss-safeguard-20b",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/o1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/o3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/o3-deep-research",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/o3-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/o3-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "openai/o4-mini",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "poolside/laguna-s-2.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "poolside/laguna-s-2.1-free",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "sakana/fugu-ultra",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "sakana/namazu",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "stepfun/step-3.5-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "stepfun/step-3.7-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "tencent/hy3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "thinkingmachines/inkling",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "thinkingmachines/inkling-small",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.1-fast-non-reasoning",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.1-fast-reasoning",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.20-multi-agent",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.20-multi-agent-beta",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.20-non-reasoning",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.20-non-reasoning-beta",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.20-reasoning",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.20-reasoning-beta",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.3",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-4.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xai/grok-build-0.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xiaomi/mimo-v2.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "xiaomi/mimo-v2.5-pro",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.5-air",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.5v",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.6",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.6v",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.6v-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.7",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.7-flash",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-4.7-flashx",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-5",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-5-turbo",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-5.1",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-5.2",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-5.2-fast",
+          "api": "anthropic-messages"
+        },
+        {
+          "id": "zai/glm-5v-turbo",
+          "api": "anthropic-messages"
+        }
+      ]
+    },
+    {
+      "id": "xai",
+      "models": [
+        {
+          "id": "grok-4.3",
+          "api": "openai-completions"
+        },
+        {
+          "id": "grok-4.5",
+          "api": "openai-responses"
+        },
+        {
+          "id": "grok-4.6",
+          "api": "openai-completions"
+        },
+        {
+          "id": "grok-build-0.1",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi",
+      "models": [
+        {
+          "id": "mimo-v2-flash",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2-omni",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-pro-ultraspeed",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi-token-plan-ams",
+      "models": [
+        {
+          "id": "mimo-v2-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-pro",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi-token-plan-cn",
+      "models": [
+        {
+          "id": "mimo-v2-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-pro",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi-token-plan-sgp",
+      "models": [
+        {
+          "id": "mimo-v2-pro",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5",
+          "api": "openai-completions"
+        },
+        {
+          "id": "mimo-v2.5-pro",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "zai",
+      "models": [
+        {
+          "id": "glm-4.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2-highspeed",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.3",
+          "api": "openai-completions"
+        }
+      ]
+    },
+    {
+      "id": "zai-coding-cn",
+      "models": [
+        {
+          "id": "glm-4.7",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5-turbo",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.2-highspeed",
+          "api": "openai-completions"
+        },
+        {
+          "id": "glm-5.3",
+          "api": "openai-completions"
+        }
+      ]
+    }
+  ]
+}

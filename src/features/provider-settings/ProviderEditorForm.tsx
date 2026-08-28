@@ -1,7 +1,6 @@
 import type { FormEvent } from 'react';
 import { LoaderCircle, Save, Trash2 } from 'lucide-react';
 import type { ProviderDefinition } from '../../domain/providerModelSettings';
-import { PROVIDER_PROTOCOLS } from '../../domain/providerModelSettings';
 import type { ProviderDraft } from '../../domain/providerModelSettingsForm';
 import { useI18n } from '../../i18n';
 import { Field } from './ProviderSettingsShared';
@@ -24,9 +23,9 @@ export interface ProviderEditorFormProps {
 /**
  * One Provider's configuration for the right-hand editor pane.
  *
- * The API key leads because it is the field a user most often comes here to
- * fill in; name, endpoint, and protocol stay visible beside it so the pane
- * can edit the Provider without a second disclosure.
+ * The Provider owns shared connection facts only — the API ROOT address and
+ * the credential. The wire protocol lives on each Model (see the model list
+ * panel), so this form has no protocol selector.
  */
 export function ProviderEditorForm({
   provider,
@@ -56,7 +55,7 @@ export function ProviderEditorForm({
             disabled={busy}
           />
         </Field>
-        <Field label={t('settings.providers.field.baseUrl')}>
+        <Field label={t('settings.providers.field.baseUrl')} help={t('settings.providers.field.baseUrlHelp')}>
           <input
             className="settings-input"
             value={draft.baseUrl}
@@ -79,19 +78,6 @@ export function ProviderEditorForm({
             />
         </Field>
         {credentialError ? <p className="mt-1 text-[11px] text-rose-600" role="alert">{credentialError}</p> : null}
-        <Field label={t('settings.providers.field.protocol')}>
-          <select
-            className="settings-input"
-            value={draft.protocol}
-            onChange={(event) => onChange((current) => current && ({
-              ...current,
-              protocol: event.target.value as ProviderDraft['protocol'],
-            }))}
-            disabled={busy}
-          >
-            {PROVIDER_PROTOCOLS.map((protocol) => <option key={protocol} value={protocol}>{protocol}</option>)}
-          </select>
-        </Field>
       </div>
 
       {error ? <p className="text-[11px] text-rose-600" role="alert">{error}</p> : null}

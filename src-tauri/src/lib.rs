@@ -1,5 +1,6 @@
 mod commands;
 mod db;
+mod model_protocol_catalog;
 mod services;
 
 use std::{sync::Mutex, time::Duration};
@@ -209,6 +210,7 @@ pub fn run() {
             provider_model_settings::provider_model_settings_load,
             provider_model_settings::provider_model_settings_mutate,
             provider_model_settings::provider_model_settings_discover_models,
+            provider_model_settings::provider_model_settings_suggest_model_protocol,
             provider_model_settings::provider_model_settings_preview_import,
             provider_model_settings::provider_model_settings_apply_import,
             app_settings::app_settings_load,

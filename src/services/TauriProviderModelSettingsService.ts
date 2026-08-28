@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
 import type {
   ApplyProviderModelImportInput,
+  ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
   ProviderModelDiscoveryInput,
@@ -10,10 +11,12 @@ import type {
   ProviderModelSettingsSnapshot,
 } from '../domain/providerModelSettings';
 import {
+  mapProviderModelDiscoveryResultIpc,
   mapProviderModelImportPreviewIpc,
   mapProviderModelSettingsSnapshotIpc,
 } from '../adapters/tauri/mappers/providerModelSettingsMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { MODEL_PROTOCOLS, MODEL_PROTOCOL_SUGGESTION_SOURCES } from '../domain/providerModelSettings';
 
 const PROVIDER_SETTINGS_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Provider settings network operation failed',
@@ -41,7 +44,19 @@ export class TauriProviderModelSettingsService implements ProviderModelSettingsS
           ...(input.credential === undefined ? {} : { credential: input.credential }),
         },
       });
-      return mapProviderModelDiscoveryResult(response);
+      return mapProviderModelDiscoveryResultIpc(response);
+    } catch (error) {
+      throw normalizeProviderSettingsError(error);
+    }
+  }
+
+  async suggestModelProtocol(providerId: string, modelId: string): Promise<ModelProtocolSuggestion | null> {
+    try {
+      const response: unknown = await invoke('provider_model_settings_suggest_model_protocol', {
+        input: { providerId, modelId },
+      });
+      if (response === null) return null;
+      return mapProtocolSuggestion(response, 'model protocol suggestion');
     } catch (error) {
       throw normalizeProviderSettingsError(error);
     }
@@ -102,7 +117,6 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
           id: input.provider.id,
           displayName: input.provider.displayName,
           baseUrl: input.provider.baseUrl,
-          protocol: input.provider.protocol,
         },
       };
     case 'upsert-model':
@@ -117,6 +131,7 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
           contextWindow: input.model.contextWindow,
           maxTokens: input.model.maxTokens,
           enabled: input.model.enabled,
+          protocol: input.model.protocol,
         },
       };
     case 'update-provider':
@@ -126,7 +141,6 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
         providerId: input.providerId,
         displayName: input.displayName,
         baseUrl: input.baseUrl,
-        protocol: input.protocol,
       };
     case 'remove-provider':
       return {
@@ -170,22 +184,26 @@ function assertNever(value: never): never {
   throw new AppError('VALIDATION_ERROR', 'Unknown Provider settings input');
 }
 
-function mapProviderModelDiscoveryResult(value: unknown): ProviderModelDiscoveryResult {
-  if (typeof value !== 'object' || value === null || !('models' in value) || !Array.isArray(value.models)) {
-    throw new AppError('IPC_ERROR', 'Invalid Provider model discovery payload');
+function mapProtocolSuggestion(value: unknown, context: string): ModelProtocolSuggestion {
+  if (typeof value !== 'object' || value === null) {
+    throw new AppError('IPC_ERROR', `Invalid ${context} payload`);
+  }
+  const record = value as Record<string, unknown>;
+  const protocol = record.protocol;
+  const source = record.source;
+  if (
+    typeof protocol !== 'string'
+    || !MODEL_PROTOCOLS.includes(protocol as ModelProtocolSuggestion['protocol'])
+    || typeof source !== 'string'
+    || !MODEL_PROTOCOL_SUGGESTION_SOURCES.includes(source as ModelProtocolSuggestion['source'])
+    || typeof record.catalogVersion !== 'string'
+    || record.catalogVersion.length === 0
+  ) {
+    throw new AppError('IPC_ERROR', `Invalid ${context} payload`);
   }
   return {
-    models: value.models.map((candidate) => {
-      if (typeof candidate !== 'object' || candidate === null || !('id' in candidate) || typeof candidate.id !== 'string') {
-        throw new AppError('IPC_ERROR', 'Invalid Provider model discovery candidate');
-      }
-      const record = candidate as Record<string, unknown>;
-      return {
-        id: candidate.id,
-        label: typeof record.label === 'string' ? record.label : null,
-        contextWindow: typeof record.contextWindow === 'number' ? record.contextWindow : null,
-        maxTokens: typeof record.maxTokens === 'number' ? record.maxTokens : null,
-      };
-    }),
+    protocol: protocol as ModelProtocolSuggestion['protocol'],
+    source: source as ModelProtocolSuggestion['source'],
+    catalogVersion: record.catalogVersion,
   };
 }

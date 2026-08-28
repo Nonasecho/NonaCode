@@ -238,7 +238,6 @@ describe('MockAgentSettingsStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
     });
     expect(() => agentStore.assertIdentityCatalogCurrent(capture)).not.toThrow();
 

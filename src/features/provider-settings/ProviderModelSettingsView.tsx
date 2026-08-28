@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import type {
+  ModelProtocol,
+  ModelProtocolSuggestion,
   ProviderDefinition,
   ProviderModelImportPending,
   ProviderModelImportPreview,
@@ -57,6 +59,8 @@ export interface ProviderModelSettingsViewProps {
   onApplyImport: (previewId: string) => Promise<boolean>;
   onClearImport: () => void;
   onDiscoverModels?: (input: ProviderModelDiscoveryInput) => Promise<ProviderModelDiscoveryResult>;
+  /** Catalog prefill for manually typed model ids (advisory, overridable). */
+  onSuggestModelProtocol?: (providerId: string, modelId: string) => Promise<ModelProtocolSuggestion | null>;
 }
 
 export function ProviderModelSettingsView({
@@ -76,6 +80,7 @@ export function ProviderModelSettingsView({
   onApplyImport,
   onClearImport,
   onDiscoverModels,
+  onSuggestModelProtocol,
 }: ProviderModelSettingsViewProps) {
   const { t } = useI18n();
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
@@ -99,6 +104,8 @@ export function ProviderModelSettingsView({
   const [discoveryCandidates, setDiscoveryCandidates] = useState<ProviderModelDiscoveryCandidate[] | null>(null);
   const [discoveryPicked, setDiscoveryPicked] = useState<Set<string>>(new Set());
   const [catalogCandidates, setCatalogCandidates] = useState<ProviderModelDiscoveryCandidate[] | null>(null);
+  const [discoveryProtocolChoices, setDiscoveryProtocolChoices] = useState<Record<string, ModelProtocol | ''>>({});
+  const [modelProtocolSuggestion, setModelProtocolSuggestion] = useState<ModelProtocolSuggestion | null>(null);
   const discoveryEpochRef = useRef(0);
 
   const selectedProvider = useMemo(() => (
@@ -117,7 +124,7 @@ export function ProviderModelSettingsView({
     setProviderDraft(providerDraftFromDefinition(selectedProvider));
     setProviderFormError(null);
     setConfirmProviderDelete(false);
-  }, [selectedProvider?.baseUrl, selectedProvider?.displayName, selectedProvider?.protocol, selectedProvider?.id]);
+  }, [selectedProvider?.baseUrl, selectedProvider?.displayName, selectedProvider?.id]);
 
   useEffect(() => {
     discoveryEpochRef.current += 1;
@@ -131,6 +138,8 @@ export function ProviderModelSettingsView({
     setDiscoveryPicked(new Set());
     setDiscoveryError(null);
     setCatalogCandidates(null);
+    setDiscoveryProtocolChoices({});
+    setModelProtocolSuggestion(null);
   }, [selectedProvider?.id]);
 
   const busy = mutationPending || importPending !== null || discoveryPending;
@@ -163,8 +172,7 @@ export function ProviderModelSettingsView({
     // credential's expected revision is stepped only when the profile actually
     // differs from what is stored.
     const profileDirty = providerDraft.displayName.trim() !== selectedProvider.displayName
-      || providerDraft.baseUrl.trim() !== selectedProvider.baseUrl
-      || providerDraft.protocol !== selectedProvider.protocol;
+      || providerDraft.baseUrl.trim() !== selectedProvider.baseUrl;
     if (!(await onMutate(input))) return;
     if (!credentialInput) return;
     const succeeded = await onMutate(
@@ -213,32 +221,53 @@ export function ProviderModelSettingsView({
   async function handleModelSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!snapshot || !selectedProvider) return;
-    const creating = editingModelId === '';
+    // The protocol is the model's required call contract: an unchosen
+    // protocol blocks the save with a dedicated message instead of a generic
+    // validation error. Unknown models are added by hand with exactly this
+    // choice — there is no listing-membership gate.
+    if (modelDraft.protocol === '') {
+      setModelFormError(t('settings.providers.validation.modelProtocol'));
+      return;
+    }
     const input = upsertModelMutation(snapshot.revision, selectedProvider.id, modelDraft);
     const validationError = providerModelMutationValidationError(input);
     if (validationError) {
       setModelFormError(t('settings.providers.validation.model'));
       return;
     }
-    if (creating) {
-      const catalog = catalogCandidates ?? await loadProviderCatalog();
-      if (!catalog) return;
-      if (!catalog.some((candidate) => candidate.id === modelDraft.id.trim())) {
-        setModelFormError(t('settings.providers.validation.modelUnknown'));
-        return;
-      }
-    }
     setModelFormError(null);
     if (await onMutate(input)) {
       setEditingModelId(null);
       setModelDraft(createEmptyModelDraft());
+      setModelProtocolSuggestion(null);
     }
   }
 
   function editModel(model: ProviderDefinition['models'][number]) {
     setEditingModelId(model.id);
+    // An existing Model always carries its persisted protocol; catalog
+    // updates never overwrite it silently.
     setModelDraft(modelDraftFromDefinition(model));
     setModelFormError(null);
+    setModelProtocolSuggestion(null);
+  }
+
+  /** Model-id blur on the create form: ask the local catalog for a prefill. */
+  async function handleModelIdBlur() {
+    if (editingModelId !== '' || !selectedProvider) return;
+    const modelId = modelDraft.id.trim();
+    if (!modelId) return;
+    // An explicit user choice always wins over a (possibly stale) prefill.
+    if (modelDraft.protocol !== '') return;
+    if (!onSuggestModelProtocol) {
+      setModelProtocolSuggestion(null);
+      return;
+    }
+    const suggestion = await onSuggestModelProtocol(selectedProvider.id, modelId);
+    setModelProtocolSuggestion(suggestion);
+    setModelDraft((current) => (current.protocol === '' && suggestion
+      ? { ...current, protocol: suggestion.protocol }
+      : current));
   }
 
   async function toggleModel(model: ProviderDefinition['models'][number]) {
@@ -274,8 +303,15 @@ export function ProviderModelSettingsView({
         const id = candidate.id.trim();
         if (!id || candidateIds.has(id)) return accepted;
         const normalized = { ...candidate, id };
+        // Validate with the protocol slot filled: a missing suggestion only
+        // means the user must choose in the dialog, it must not filter the
+        // candidate out.
+        const draft = modelDraftFromDiscoveryCandidate(normalized);
         const validationError = providerModelMutationValidationError(
-          upsertModelMutation(snapshot.revision, selectedProvider.id, modelDraftFromDiscoveryCandidate(normalized)),
+          upsertModelMutation(snapshot.revision, selectedProvider.id, {
+            ...draft,
+            protocol: draft.protocol === '' ? 'openai-completions' : draft.protocol,
+          }),
         );
         if (validationError) return accepted;
         candidateIds.add(id);
@@ -300,6 +336,12 @@ export function ProviderModelSettingsView({
     if (!candidates) return;
     setDiscoveryCandidates(candidates);
     setDiscoveryPicked(new Set(candidates.filter((candidate) => !known.has(candidate.id)).map((candidate) => candidate.id)));
+    // Catalog suggestions preselect the protocol per candidate; the user can
+    // override any of them, and unprefilled candidates start empty.
+    setDiscoveryProtocolChoices(Object.fromEntries(candidates.map((candidate) => [
+      candidate.id,
+      candidate.protocolSuggestion?.protocol ?? '',
+    ])));
     if (candidates.length === 0) setDiscoveryError(t('settings.providers.models.discovery.empty'));
   }
 
@@ -308,16 +350,22 @@ export function ProviderModelSettingsView({
     let expectedRevision = snapshot.revision;
     for (const candidate of discoveryCandidates) {
       if (!discoveryPicked.has(candidate.id) || selectedProvider.models.some((model) => model.id === candidate.id)) continue;
+      // The user's per-row choice is authoritative (prefill or override);
+      // the empty value never reaches the wire because adoption is disabled
+      // while any picked candidate lacks a protocol.
+      const protocol = discoveryProtocolChoices[candidate.id] ?? '';
+      if (protocol === '') continue;
       const input = upsertModelMutation(
         expectedRevision,
         selectedProvider.id,
-        modelDraftFromDiscoveryCandidate(candidate),
+        { ...modelDraftFromDiscoveryCandidate(candidate), protocol },
       );
       if (!(await onMutate(input))) break;
       expectedRevision += 1;
     }
     setDiscoveryCandidates(null);
     setDiscoveryPicked(new Set());
+    setDiscoveryProtocolChoices({});
   }
 
   async function handleImportPreview(event: FormEvent<HTMLFormElement>) {
@@ -443,13 +491,15 @@ export function ProviderModelSettingsView({
                     editingModelId={editingModelId}
                     modelDraft={modelDraft}
                     modelFormError={modelFormError}
+                    modelProtocolSuggestion={editingModelId === '' ? modelProtocolSuggestion : null}
                     onDiscoverModels={handleDiscoverModels}
-                    onAddModel={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); }}
+                    onAddModel={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); setModelProtocolSuggestion(null); }}
                     onSetDefault={setDefaultModel}
                     onToggleModel={toggleModel}
                     onEditModel={editModel}
                     onRemoveModel={removeModel}
                     onModelDraftChange={setModelDraft}
+                    onModelIdBlur={() => void handleModelIdBlur()}
                     onModelSave={handleModelSave}
                     onModelCancel={() => setEditingModelId(null)}
                   />
@@ -488,6 +538,11 @@ export function ProviderModelSettingsView({
             else next.add(candidateId);
             return next;
           })}
+          protocolChoices={discoveryProtocolChoices}
+          onProtocolChoice={(candidateId, protocol) => setDiscoveryProtocolChoices((current) => ({
+            ...current,
+            [candidateId]: protocol,
+          }))}
           onClose={() => setDiscoveryCandidates(null)}
           onAdopt={() => void adoptDiscoveredModels()}
         />

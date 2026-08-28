@@ -434,27 +434,27 @@ impl AppSettingsStore {
         })
     }
 
-/// Restores the deterministic seed state. Idempotent: clearing and
-/// re-seeding produces the same state on every call, mirroring the Mock
-/// store's `reset()` (src/mocks/MockAppSettingsStore.ts). Test/fixture
-/// boundary, not an IPC command.
-pub fn reset(&self, db: &AppDatabase) -> Result<()> {
-    db.with_config_mut(|connection| {
-        let transaction = connection
-            .transaction()
-            .context("start app settings reset transaction")?;
-        transaction
-            .execute("DELETE FROM app_settings_state", [])
-            .context("clear app settings state for reset")?;
-        transaction
-            .execute("DELETE FROM proxy_credential", [])
-            .context("clear proxy credential for reset")?;
-        transaction
-            .commit()
-            .context("commit app settings reset transaction")?;
-        Ok(())
-    })
-}
+    /// Restores the deterministic seed state. Idempotent: clearing and
+    /// re-seeding produces the same state on every call, mirroring the Mock
+    /// store's `reset()` (src/mocks/MockAppSettingsStore.ts). Test/fixture
+    /// boundary, not an IPC command.
+    pub fn reset(&self, db: &AppDatabase) -> Result<()> {
+        db.with_config_mut(|connection| {
+            let transaction = connection
+                .transaction()
+                .context("start app settings reset transaction")?;
+            transaction
+                .execute("DELETE FROM app_settings_state", [])
+                .context("clear app settings state for reset")?;
+            transaction
+                .execute("DELETE FROM proxy_credential", [])
+                .context("clear proxy credential for reset")?;
+            transaction
+                .commit()
+                .context("commit app settings reset transaction")?;
+            Ok(())
+        })
+    }
 }
 
 impl Default for AppSettingsStore {
@@ -592,8 +592,8 @@ fn apply_network_action(
     let mode = input.mode.as_deref().expect("validated mode").to_owned();
     let raw_url = input.url.as_deref().map(str::trim).unwrap_or_default();
     let (sanitized_url, embedded_password) = if mode == "custom" {
-        let parsed = crate::services::provider_http::parse_proxy_url(raw_url)
-            .expect("validated proxy url");
+        let parsed =
+            crate::services::provider_http::parse_proxy_url(raw_url).expect("validated proxy url");
         (parsed.sanitized, parsed.password)
     } else {
         (String::new(), None)
@@ -885,11 +885,7 @@ fn persist_state(
 /// the caller's transaction so the credential row and the settings JSON
 /// block commit atomically (the shared `Keystore` helpers open their own
 /// connection and cannot be nested here).
-fn upsert_proxy_credential(
-    transaction: &Transaction<'_>,
-    password: &str,
-    now: &str,
-) -> Result<()> {
+fn upsert_proxy_credential(transaction: &Transaction<'_>, password: &str, now: &str) -> Result<()> {
     let (ciphertext, nonce) = crate::services::keystore::Keystore::encrypt(password)?;
     transaction
         .execute(
@@ -929,8 +925,13 @@ pub(crate) fn read_network_settings(connection: &Connection) -> AppNetworkSettin
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
         return AppNetworkSettingsDto::default();
     };
-    serde_json::from_value(value.get("network").cloned().unwrap_or(serde_json::Value::Null))
-        .unwrap_or_default()
+    serde_json::from_value(
+        value
+            .get("network")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    )
+    .unwrap_or_default()
 }
 
 // ===========================================================================
@@ -1028,7 +1029,10 @@ fn validate_app_network(network: &AppNetworkSettingsDto) -> Result<()> {
             return validation("snapshot", "App network proxy url is invalid");
         }
     } else if !network.proxy_url.is_empty() {
-        return validation("snapshot", "App network proxy url must be empty for this mode");
+        return validation(
+            "snapshot",
+            "App network proxy url must be empty for this mode",
+        );
     }
     let credential = &network.proxy_credential;
     if !PROXY_CREDENTIAL_STATUSES.contains(&credential.status.as_str()) {
@@ -1036,7 +1040,10 @@ fn validate_app_network(network: &AppNetworkSettingsDto) -> Result<()> {
     }
     let configured = credential.status == "configured";
     if configured != credential.updated_at.is_some() {
-        return validation("snapshot", "App network proxy credential state is inconsistent");
+        return validation(
+            "snapshot",
+            "App network proxy credential state is inconsistent",
+        );
     }
     if let Some(updated_at) = &credential.updated_at {
         if !is_canonical_iso_timestamp(updated_at) {
@@ -1451,11 +1458,19 @@ mod tests {
         // strips the password, and the secret lands in the keystore table.
         let snapshot = store.mutate_settings(
             &db,
-            network_mutation(1, "custom", Some("http://corp-user:hunter2@192.168.3.19:8080"), None),
+            network_mutation(
+                1,
+                "custom",
+                Some("http://corp-user:hunter2@192.168.3.19:8080"),
+                None,
+            ),
         )?;
         assert_eq!(snapshot.revision, 2);
         assert_eq!(snapshot.network.proxy_mode, "custom");
-        assert_eq!(snapshot.network.proxy_url, "http://corp-user@192.168.3.19:8080");
+        assert_eq!(
+            snapshot.network.proxy_url,
+            "http://corp-user@192.168.3.19:8080"
+        );
         assert_eq!(snapshot.network.proxy_credential.status, "configured");
         assert_eq!(
             snapshot.network.proxy_credential.updated_at.as_deref(),
@@ -1496,7 +1511,12 @@ mod tests {
         // Explicit set.
         let snapshot = store.mutate_settings(
             &db,
-            network_mutation(1, "custom", Some("http://192.168.3.19:8080"), Some("first-password")),
+            network_mutation(
+                1,
+                "custom",
+                Some("http://192.168.3.19:8080"),
+                Some("first-password"),
+            ),
         )?;
         assert_eq!(snapshot.network.proxy_credential.status, "configured");
 
@@ -1549,8 +1569,7 @@ mod tests {
         assert_eq!(row_present, 0);
 
         // Non-custom modes wipe the URL and keep the credential untouched.
-        let snapshot =
-            store.mutate_settings(&db, network_mutation(5, "direct", None, None))?;
+        let snapshot = store.mutate_settings(&db, network_mutation(5, "direct", None, None))?;
         assert_eq!(snapshot.network.proxy_mode, "direct");
         assert_eq!(snapshot.network.proxy_url, "");
         Ok(())
@@ -1563,11 +1582,22 @@ mod tests {
             (network_mutation(1, "proxy", None, None), "mode"),
             (network_mutation(1, "custom", None, None), "url"),
             (network_mutation(1, "custom", Some("   "), None), "url"),
-            (network_mutation(1, "custom", Some("ftp://proxy.example.test"), None), "url"),
-            (network_mutation(1, "custom", Some("http://"), None), "url"),
-            (network_mutation(1, "system", Some("http://proxy.example.test"), None), "url"),
             (
-                network_mutation(1, "custom", Some("http://proxy.example.test"), Some("x".repeat(257).as_str())),
+                network_mutation(1, "custom", Some("ftp://proxy.example.test"), None),
+                "url",
+            ),
+            (network_mutation(1, "custom", Some("http://"), None), "url"),
+            (
+                network_mutation(1, "system", Some("http://proxy.example.test"), None),
+                "url",
+            ),
+            (
+                network_mutation(
+                    1,
+                    "custom",
+                    Some("http://proxy.example.test"),
+                    Some("x".repeat(257).as_str()),
+                ),
                 "password",
             ),
         ] {
@@ -1627,7 +1657,12 @@ mod tests {
         // Custom with an inline password: sanitized URL + decrypted password.
         store.mutate_settings(
             &db,
-            network_mutation(1, "custom", Some("http://corp-user:hunter2@192.168.3.19:8080"), None),
+            network_mutation(
+                1,
+                "custom",
+                Some("http://corp-user:hunter2@192.168.3.19:8080"),
+                None,
+            ),
         )?;
         assert_eq!(
             ProviderProxy::resolve(&db),

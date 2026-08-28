@@ -44,7 +44,6 @@ describe('MockProviderModelStore', () => {
         id: 'custom',
         displayName: 'Custom',
         baseUrl: 'https://api.custom.test',
-        protocol: 'openai-completions',
         enabled: true,
       },
     });
@@ -52,7 +51,7 @@ describe('MockProviderModelStore', () => {
       action: 'upsert-model',
       expectedRevision: 2,
       providerId: 'custom',
-      model: { id: 'custom-model', label: 'Custom Model', description: '', enabled: true },
+      model: { id: 'custom-model', label: 'Custom Model', description: '', enabled: true, protocol: 'openai-completions' },
     });
     expect(store.read().defaultModelId).toBe('custom-model');
   });
@@ -70,7 +69,6 @@ describe('MockProviderModelStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(() => store.assertVersionedSnapshotCurrent(captured)).toThrow('changed during the operation');
@@ -87,7 +85,7 @@ describe('MockProviderModelStore', () => {
       action: 'upsert-model',
       expectedRevision: 1,
       providerId: 'anthropic',
-      model: { id: 'claude-sonnet', label: 'Claude Sonnet', description: 'Balanced reasoning and implementation', contextWindow: 200_000, maxTokens: 8_192, enabled: false },
+      model: { id: 'claude-sonnet', label: 'Claude Sonnet', description: 'Balanced reasoning and implementation', contextWindow: 200_000, maxTokens: 8_192, enabled: false, protocol: 'anthropic-messages' },
     });
     expect(disabled.revision).toBe(2);
     expect(disabled.defaultModelId).toBe('gpt-5-codex');
@@ -99,7 +97,6 @@ describe('MockProviderModelStore', () => {
         id: 'team-gateway',
         displayName: 'Team Gateway',
         baseUrl: 'https://gateway.example.test/v1',
-        protocol: 'openai-completions',
         enabled: true,
       },
     });
@@ -114,6 +111,7 @@ describe('MockProviderModelStore', () => {
         label: 'Team Code',
         description: 'Team coding model',
         enabled: true,
+        protocol: 'openai-completions',
       },
     });
     expect(withModel.providers.at(-1)?.models[0].providerId).toBe('team-gateway');
@@ -141,7 +139,6 @@ describe('MockProviderModelStore', () => {
       providerId: 'anthropic',
       displayName: 'Anthropic Proxy Path',
       baseUrl: 'https://api.anthropic.com/compatible/v1',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(sameOrigin.providers[0].credential.status).toBe('configured');
@@ -152,7 +149,6 @@ describe('MockProviderModelStore', () => {
       providerId: 'anthropic',
       displayName: 'Untrusted Anthropic Proxy',
       baseUrl: 'https://untrusted.example.test/v1',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(changedOrigin.providers[0].credential).toEqual({
@@ -170,7 +166,6 @@ describe('MockProviderModelStore', () => {
       providerId: 'anthropic',
       displayName: 'Changed',
       baseUrl: 'https://api.anthropic.com',
-      protocol: 'openai-completions',
     })).toThrow('revision is stale');
     expect(store.read().revision).toBe(1);
 
@@ -261,7 +256,7 @@ describe('MockProviderModelStore', () => {
           enabled: true,
           credential: secret,
           models: [
-            { id: 'team-model', label: 'Team Model', description: 'Imported model', enabled: true },
+            { id: 'team-model', label: 'Team Model', description: 'Imported model', enabled: true, protocol: 'openai-completions' },
           ],
         },
       ],
@@ -287,6 +282,85 @@ describe('MockProviderModelStore', () => {
       updatedAt: '2026-07-18T00:00:00.000Z',
     });
     expect(JSON.stringify(applied)).not.toContain(secret);
+  });
+
+  it('materializes catalog-suggested protocols and rejects unresolvable imports', () => {
+    const { store } = createStore();
+    // Known model without an explicit protocol: the catalog resolves it via
+    // the global consensus (custom provider id is not in the catalog).
+    const materialized = store.previewImport(JSON.stringify({
+      version: 1,
+      providers: [
+        {
+          id: 'relay-provider',
+          kind: 'custom',
+          displayName: 'Relay',
+          baseUrl: 'https://relay.example.test/v1',
+          models: [
+            { id: 'claude-sonnet-4-5', label: 'Sonnet via relay', description: '', enabled: true },
+          ],
+        },
+      ],
+    }));
+    expect(materialized.canApply).toBe(true);
+    const applied = store.applyImport({ previewId: materialized.id, expectedRevision: 1 });
+    const sonnet = applied.providers
+      .find((provider) => provider.id === 'relay-provider')
+      ?.models.find((model) => model.id === 'claude-sonnet-4-5');
+    expect(sonnet?.protocol).toBe('anthropic-messages');
+
+    // Unknown model without a protocol: blocking conflict with full context.
+    const unresolved = store.previewImport(JSON.stringify({
+      version: 1,
+      providers: [
+        {
+          id: 'relay-provider',
+          kind: 'custom',
+          displayName: 'Relay',
+          baseUrl: 'https://relay.example.test/v1',
+          models: [
+            { id: 'mystery-model', label: 'Mystery', description: '', enabled: true },
+          ],
+        },
+      ],
+    }));
+    expect(unresolved.canApply).toBe(false);
+    expect(unresolved.conflicts[0]).toMatchObject({
+      code: 'model-protocol-unresolved',
+      providerId: 'relay-provider',
+      modelId: 'mystery-model',
+    });
+
+    // An invalid model protocol rejects the document outright.
+    expect(() => store.previewImport(JSON.stringify({
+      version: 1,
+      providers: [
+        {
+          id: 'relay-provider',
+          kind: 'custom',
+          displayName: 'Relay',
+          baseUrl: 'https://relay.example.test/v1',
+          models: [
+            { id: 'bad-model', label: 'Bad', description: '', enabled: true, protocol: 'azure-openai-responses' },
+          ],
+        },
+      ],
+    }))).toThrow('Imported Model protocol is invalid');
+
+    // A Provider-level protocol field is a removed concept and is rejected.
+    expect(() => store.previewImport(JSON.stringify({
+      version: 1,
+      providers: [
+        {
+          id: 'relay-provider',
+          kind: 'custom',
+          displayName: 'Relay',
+          baseUrl: 'https://relay.example.test/v1',
+          protocol: 'openai-completions',
+          models: [],
+        },
+      ],
+    }))).toThrow('protocol has been removed');
   });
 
   it('returns blocking conflicts, rejects duplicates, and invalidates stale previews', () => {
@@ -321,7 +395,6 @@ describe('MockProviderModelStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(() => store.applyImport({ previewId: valid.id, expectedRevision: 2 })).toThrow('missing or stale');
@@ -340,15 +413,15 @@ describe('MockProviderModelStore', () => {
         kind: anthropic.kind,
         displayName: anthropic.displayName,
         baseUrl: anthropic.baseUrl,
-        protocol: anthropic.protocol,
         enabled: anthropic.enabled,
-        models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, enabled }) => ({
+        models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, enabled, protocol }) => ({
           id,
           label,
           description,
           contextWindow,
           maxTokens,
           enabled,
+          protocol,
         })),
       }],
     }));
@@ -361,7 +434,6 @@ describe('MockProviderModelStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       enabled: true,
     });
     expect(second.read().providers.find((provider) => provider.id === 'google')?.displayName).toBe('Google');

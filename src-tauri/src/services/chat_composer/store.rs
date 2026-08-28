@@ -743,7 +743,10 @@ mod tests {
             .store
             .load_configuration(&fixture.db, &workspace, &input)?;
 
-        assert_eq!(configuration.conversation_id, super::PENDING_CONVERSATION_ID);
+        assert_eq!(
+            configuration.conversation_id,
+            super::PENDING_CONVERSATION_ID
+        );
         // A real but unknown id is still rejected, so a stale scope cannot slip
         // through on the back of this allowance.
         let unknown = ChatComposerScopeRequest {
@@ -767,11 +770,7 @@ mod tests {
         let db = AppDatabase::open_at(root.path().join("data"))?;
         let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
         let store = ChatComposerStore::new();
-        let workspace = root
-            .path()
-            .join("workspace")
-            .to_string_lossy()
-            .into_owned();
+        let workspace = root.path().join("workspace").to_string_lossy().into_owned();
         let conversation_id = db.with_chat_history_mut(|conn| {
             conversation_store
                 .create(conn, &workspace, None)
@@ -810,7 +809,10 @@ mod tests {
         // gemini-pro (google), local-code (local-gateway). claude-opus is the
         // only disabled Model in the fixture.
         let model_ids: Vec<&str> = configuration.models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(model_ids, ["claude-sonnet", "gpt-5-codex", "gemini-pro", "local-code"]);
+        assert_eq!(
+            model_ids,
+            ["claude-sonnet", "gpt-5-codex", "gemini-pro", "local-code"]
+        );
         // No keystore credentials in a fresh fixture: every model is listed but
         // none is usable, so the aggregate default is echoed unchanged.
         assert!(configuration

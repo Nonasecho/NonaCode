@@ -1,2 +1,6 @@
 allowBuilds:
+  # pi-ai (dev-only catalog source) pulls these transitively; their build
+  # scripts are never needed — the generator only reads package data.
+  '@google/genai': false
   esbuild: true
+  protobufjs: false

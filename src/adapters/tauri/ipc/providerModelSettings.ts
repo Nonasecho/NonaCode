@@ -11,6 +11,7 @@ export interface ProviderModelDefinitionIpcDto {
   description: string;
   contextWindow: number | null;
   maxTokens: number | null;
+  protocol: string;
 }
 
 export interface ProviderDefinitionIpcDto {
@@ -18,10 +19,34 @@ export interface ProviderDefinitionIpcDto {
   kind: string;
   displayName: string;
   baseUrl: string;
-  protocol: string;
   enabled: boolean;
   credential: ProviderCredentialStateIpcDto;
   models: ProviderModelDefinitionIpcDto[];
+}
+
+export interface ModelProtocolSuggestionIpcDto {
+  protocol: string;
+  source: string;
+  catalogVersion: string;
+}
+
+export interface ProviderModelDiscoveryCandidateIpcDto {
+  id: string;
+  label: string | null;
+  contextWindow: number | null;
+  maxTokens: number | null;
+  protocolSuggestion: ModelProtocolSuggestionIpcDto | null;
+}
+
+export interface ProviderModelDiscoveryResultIpcDto {
+  models: ProviderModelDiscoveryCandidateIpcDto[];
+}
+
+export interface ModelProtocolSuggestionIpcArgs extends Record<string, unknown> {
+  input: {
+    providerId: string;
+    modelId: string;
+  };
 }
 
 export interface ProviderModelSettingsSnapshotIpcDto {

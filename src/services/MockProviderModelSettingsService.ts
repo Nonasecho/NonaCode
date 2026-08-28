@@ -1,6 +1,7 @@
 import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
 import type {
   ApplyProviderModelImportInput,
+  ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
   ProviderModelDiscoveryInput,
@@ -11,6 +12,7 @@ import type {
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { createProviderModelDiscoveryFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
+import { suggestModelProtocolFromCurrentCatalog } from '../domain/modelProtocolCatalog';
 
 export class MockProviderModelSettingsService implements ProviderModelSettingsService {
   constructor(
@@ -39,6 +41,15 @@ export class MockProviderModelSettingsService implements ProviderModelSettingsSe
     const provider = this.store.read().providers.find((candidate) => candidate.id === input.providerId);
     if (!provider) throw new Error('Provider is unavailable');
     return createProviderModelDiscoveryFixture(provider);
+  }
+
+  async suggestModelProtocol(providerId: string, modelId: string): Promise<ModelProtocolSuggestion | null> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.suggestModelProtocol', 40);
+    this.store.assertGeneration(generation);
+    // Same catalog and rules as the real backend command: the mock cannot
+    // mask a backend behavior change.
+    return suggestModelProtocolFromCurrentCatalog(providerId, modelId);
   }
 
   async previewImport(input: ProviderModelImportInput): Promise<ProviderModelImportPreview> {

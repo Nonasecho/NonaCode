@@ -4,6 +4,7 @@ import type {
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
 import { cloneProviderModelSettingsSnapshot } from '../../domain/providerModelSettings';
+import { suggestModelProtocolFromCurrentCatalog } from '../../domain/modelProtocolCatalog';
 
 const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
   revision: 1,
@@ -19,7 +20,6 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'built-in',
       displayName: 'Anthropic',
       baseUrl: 'https://api.anthropic.com',
-      protocol: 'anthropic-messages',
       credential: {
         status: 'configured',
         source: 'fixture',
@@ -34,6 +34,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
           contextWindow: 200_000,
           maxTokens: 8_192,
           enabled: true,
+          protocol: 'anthropic-messages',
         },
         {
           id: 'claude-opus',
@@ -43,6 +44,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
           contextWindow: 200_000,
           maxTokens: 32_000,
           enabled: false,
+          protocol: 'anthropic-messages',
         },
       ],
     },
@@ -51,7 +53,6 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'built-in',
       displayName: 'OpenAI',
       baseUrl: 'https://api.openai.com/v1',
-      protocol: 'openai-completions',
       credential: {
         status: 'needs-attention',
         source: 'fixture',
@@ -66,6 +67,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
           contextWindow: 400_000,
           maxTokens: 128_000,
           enabled: true,
+          protocol: 'openai-responses',
         },
       ],
     },
@@ -74,7 +76,6 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'built-in',
       displayName: 'Google',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
       credential: {
         status: 'missing',
         source: null,
@@ -89,6 +90,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
           contextWindow: 1_000_000,
           maxTokens: 64_000,
           enabled: true,
+          protocol: 'openai-completions',
         },
       ],
     },
@@ -97,7 +99,6 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
       kind: 'custom',
       displayName: 'Local Gateway',
       baseUrl: 'http://127.0.0.1:11434/v1',
-      protocol: 'openai-completions',
       credential: {
         status: 'missing',
         source: null,
@@ -112,6 +113,7 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
           contextWindow: 128_000,
           maxTokens: 16_000,
           enabled: true,
+          protocol: 'openai-completions',
         },
       ],
     },
@@ -151,6 +153,11 @@ export function createProviderModelDiscoveryFixture(provider: ProviderDefinition
         contextWindow: 128_000,
         maxTokens: 16_000,
       },
-    ],
+    ].map((candidate) => ({
+      ...candidate,
+      // Same local-catalog enrichment the real backend applies after a
+      // `/models` listing: suggestions only, never protocol probing.
+      protocolSuggestion: suggestModelProtocolFromCurrentCatalog(provider.id, candidate.id),
+    })),
   };
 }

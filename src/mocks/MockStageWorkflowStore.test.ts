@@ -277,7 +277,6 @@ describe('MockStageWorkflowStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
     });
     expect(() => stageStore.mutate({
       action: 'remove-stage',
@@ -314,7 +313,6 @@ describe('MockStageWorkflowStore', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
     });
     expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/workspace')).not.toThrow();
     expect(() => stageStore.assertIdentityCatalogCurrent(capture, '/other')).toThrow(

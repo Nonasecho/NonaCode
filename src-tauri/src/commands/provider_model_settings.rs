@@ -2,6 +2,7 @@ use tauri::State;
 
 use super::error::{CommandError, CommandResult};
 use crate::{
+    model_protocol_catalog::ModelProtocolSuggestion,
     services::provider_model_settings::store::{
         ApplyProviderModelImportInput, ProviderModelDiscoveryInput, ProviderModelDiscoveryResult,
         ProviderModelImportInput, ProviderModelImportPreview, ProviderModelMutationInput,
@@ -9,6 +10,26 @@ use crate::{
     },
     AppState,
 };
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelProtocolSuggestionInput {
+    pub provider_id: String,
+    pub model_id: String,
+}
+
+#[tauri::command]
+pub fn provider_model_settings_suggest_model_protocol(
+    input: ModelProtocolSuggestionInput,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<ModelProtocolSuggestion>> {
+    state
+        .provider_model_settings_store
+        .suggest_model_protocol_for(&input.provider_id, &input.model_id)
+        .map_err(|error| {
+            CommandError::from_anyhow("provider_model_settings_suggest_model_protocol", error)
+        })
+}
 
 #[tauri::command]
 pub fn provider_model_settings_load(

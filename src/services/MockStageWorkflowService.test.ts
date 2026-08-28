@@ -151,7 +151,6 @@ describe('MockStageWorkflowService', () => {
       providerId: 'google',
       displayName: 'Google AI',
       baseUrl: 'https://generativelanguage.googleapis.com',
-      protocol: 'openai-completions',
     });
     mutationRuntime.resolveDelay();
     await expect(pendingMutation).rejects.toThrow('Provider Model catalog changed');

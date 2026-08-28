@@ -22,8 +22,7 @@ use serde_json::Value;
 use crate::db::AppDatabase;
 
 /// The `User-Agent` sent with every outbound provider request.
-pub(crate) const PROVIDER_USER_AGENT: &str =
-    concat!("NonaCode/", env!("CARGO_PKG_VERSION"));
+pub(crate) const PROVIDER_USER_AGENT: &str = concat!("NonaCode/", env!("CARGO_PKG_VERSION"));
 
 /// Proxy modes persisted in the app settings `network` block (mirrors
 /// `AppNetworkSettings['proxyMode']` in src/domain/appSettings.ts). Shared
@@ -137,8 +136,7 @@ impl ProviderProxy {
     /// code-owned warning (never the URL or credential material).
     pub(crate) fn resolve(db: &AppDatabase) -> Self {
         db.with_config(|connection| {
-            let network =
-                crate::services::app_settings::store::read_network_settings(connection);
+            let network = crate::services::app_settings::store::read_network_settings(connection);
             match network.proxy_mode.as_str() {
                 "direct" => Ok(ProviderProxy::Direct),
                 "custom" => {
@@ -182,19 +180,15 @@ fn read_proxy_password(connection: &rusqlite::Connection) -> anyhow::Result<Opti
         .query_row(
             "SELECT ciphertext, nonce FROM proxy_credential WHERE singleton_id = 1",
             [],
-            |row| {
-                Ok((
-                    row.get::<_, Vec<u8>>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                ))
-            },
+            |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?)),
         )
         .optional()?;
     let Some((ciphertext, nonce)) = row else {
         return Ok(None);
     };
     Ok(Some(crate::services::keystore::Keystore::decrypt(
-        &ciphertext, &nonce,
+        &ciphertext,
+        &nonce,
     )?))
 }
 
@@ -220,8 +214,7 @@ pub(crate) fn provider_client(
         } => {
             let mut proxy = reqwest::Proxy::all(url)
                 .map_err(|_| anyhow::anyhow!("provider proxy could not be applied"))?;
-            if let (Some(username), Some(password)) = (username.as_deref(), password.as_deref())
-            {
+            if let (Some(username), Some(password)) = (username.as_deref(), password.as_deref()) {
                 proxy = proxy.basic_auth(username, password);
             }
             builder = builder.proxy(proxy);
@@ -260,7 +253,10 @@ pub(crate) async fn http_error_label(
 ) -> String {
     let body = response.bytes().await.unwrap_or_default();
     match provider_error_detail(&body) {
-        Some(detail) => format!("{operation} returned http status {} ({detail})", status.as_u16()),
+        Some(detail) => format!(
+            "{operation} returned http status {} ({detail})",
+            status.as_u16()
+        ),
         None => format!("{operation} returned http status {}", status.as_u16()),
     }
 }
@@ -313,7 +309,8 @@ mod tests {
 
     #[test]
     fn extracts_error_type_when_code_is_absent() {
-        let body = br#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}"#;
+        let body =
+            br#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}"#;
         assert_eq!(
             provider_error_detail(body).as_deref(),
             Some("invalid_request_error")
@@ -329,7 +326,10 @@ mod tests {
     #[test]
     fn free_text_and_unsanitized_tokens_are_dropped() {
         // Only free text available: must not surface.
-        assert_eq!(provider_error_detail(br#"{"error":{"message":"secret"}}"#), None);
+        assert_eq!(
+            provider_error_detail(br#"{"error":{"message":"secret"}}"#),
+            None
+        );
         // Tokens that sanitize to nothing are dropped.
         assert_eq!(provider_error_detail(br#"{"error":{"code":"!!!"}}"#), None);
         // Non-JSON bodies carry no detail.
@@ -337,7 +337,10 @@ mod tests {
         // The bare token "error" carries no signal either — a body like
         // {"error":{"type":"error"}} renders as a plain status code instead
         // of the useless "http status 500 (error)".
-        assert_eq!(provider_error_detail(br#"{"error":{"type":"error"}}"#), None);
+        assert_eq!(
+            provider_error_detail(br#"{"error":{"type":"error"}}"#),
+            None
+        );
     }
 
     #[test]

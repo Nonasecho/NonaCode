@@ -1,16 +1,15 @@
 import type {
+  ModelProtocol,
   ProviderDefinition,
   ProviderModelDiscoveryCandidate,
   ProviderModelDefinition,
   ProviderModelMutationInput,
-  ProviderProtocol,
 } from './providerModelSettings';
 import { MAX_PROVIDER_ID_LENGTH } from './providerModelSettings';
 
 export interface ProviderDraft {
   displayName: string;
   baseUrl: string;
-  protocol: ProviderProtocol;
 }
 
 /**
@@ -28,10 +27,17 @@ export interface ModelDraft {
   contextWindow: string;
   maxTokens: string;
   enabled: boolean;
+  /**
+   * The form-state protocol slot. `''` means "not chosen yet": the empty
+   * value is the required initial state for unknown models and blocks saving
+   * until the user picks one (or accepts a catalog prefill). It is never a
+   * default protocol.
+   */
+  protocol: ModelProtocol | '';
 }
 
 export function createEmptyProviderDraft(): NewProviderDraft {
-  return { displayName: '', baseUrl: '', protocol: 'openai-completions' };
+  return { displayName: '', baseUrl: '' };
 }
 
 /**
@@ -62,14 +68,15 @@ export function deriveProviderId(displayName: string, taken: readonly string[] =
 }
 
 export function createEmptyModelDraft(): ModelDraft {
-  return { id: '', label: '', description: '', contextWindow: '', maxTokens: '', enabled: true };
+  // The protocol starts empty: it is a required, user-visible choice, and
+  // preselecting Completions would silently misroute unknown models.
+  return { id: '', label: '', description: '', contextWindow: '', maxTokens: '', enabled: true, protocol: '' };
 }
 
 export function providerDraftFromDefinition(provider: ProviderDefinition): ProviderDraft {
   return {
     displayName: provider.displayName,
     baseUrl: provider.baseUrl,
-    protocol: provider.protocol,
   };
 }
 
@@ -81,6 +88,7 @@ export function modelDraftFromDefinition(model: ProviderModelDefinition): ModelD
     contextWindow: formatModelCapacity(model.contextWindow),
     maxTokens: formatModelCapacity(model.maxTokens),
     enabled: model.enabled,
+    protocol: model.protocol,
   };
 }
 
@@ -96,7 +104,6 @@ export function createProviderMutation(
       id: deriveProviderId(draft.displayName.trim(), takenIds),
       displayName: draft.displayName.trim(),
       baseUrl: draft.baseUrl.trim(),
-      protocol: draft.protocol,
     },
   };
 }
@@ -112,7 +119,6 @@ export function updateProviderMutation(
     providerId,
     displayName: draft.displayName.trim(),
     baseUrl: draft.baseUrl.trim(),
-    protocol: draft.protocol,
   };
 }
 
@@ -136,6 +142,11 @@ export function upsertModelMutation(
       contextWindow: parseModelCapacity(draft.contextWindow),
       maxTokens: parseModelCapacity(draft.maxTokens),
       enabled: draft.enabled,
+      // The empty form value rides along so callers can validate the built
+      // mutation (domain validation rejects it before any dispatch); the
+      // backend additionally fails closed during deserialization. It is
+      // never a default.
+      protocol: draft.protocol as ModelProtocol,
     },
   };
 }
@@ -183,6 +194,10 @@ export function modelDraftFromDiscoveryCandidate(candidate: ProviderModelDiscove
     contextWindow: formatModelCapacity(candidate.contextWindow),
     maxTokens: formatModelCapacity(candidate.maxTokens),
     enabled: true,
+    // Catalog prefill: present and overridable, not a silent default. Models
+    // without a suggestion keep the empty value so adoption is blocked until
+    // the user chooses a protocol.
+    protocol: candidate.protocolSuggestion?.protocol ?? '',
   };
 }
 
