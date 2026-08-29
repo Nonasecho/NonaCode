@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ConversationSummary } from '../../domain/conversation';
 import { ConversationCatalogPanel } from './ConversationCatalogPanel';
 
@@ -28,7 +28,6 @@ function createPanelProps(
     error: null,
     hasMore: false,
     statusMessage: '',
-    onCreate: vi.fn(),
     onRefresh: vi.fn(),
     onLoadMore: vi.fn(),
     onSelect: vi.fn(),
@@ -46,10 +45,12 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof Conversation
 }
 
 describe('ConversationCatalogPanel', () => {
-  it('renders loading, empty, and retry states', () => {
+  it('renders loading, empty, and retry states as a nested list', () => {
     const onRefresh = vi.fn();
     const { rerender } = renderPanel({ loading: true, conversations: [], onRefresh });
     expect(screen.getByRole('status', { name: '正在加载会话' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新建会话' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '刷新会话' })).not.toBeInTheDocument();
 
     rerender(
       <ConversationCatalogPanel
@@ -91,17 +92,40 @@ describe('ConversationCatalogPanel', () => {
     expect(onDelete).toHaveBeenCalledWith(conversation);
   });
 
-  it('loads more pages and exposes create/refresh controls', () => {
-    const onCreate = vi.fn();
-    const onRefresh = vi.fn();
+  it('loads more pages from the nested conversation list', () => {
     const onLoadMore = vi.fn();
-    renderPanel({ onCreate, onRefresh, onLoadMore, hasMore: true });
+    renderPanel({ onLoadMore, hasMore: true });
 
-    fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
-    fireEvent.click(screen.getByRole('button', { name: '刷新会话' }));
     fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
-    expect(onCreate).toHaveBeenCalledTimes(1);
-    expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('marquees the first-message preview while the conversation row is hovered', async () => {
+    const longPreview = '移除右侧边栏重复的工具选项，并继续把完整的用户输入滚动展示出来';
+    const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.testid === 'conversation-title-marquee' ? 80 : 360;
+    });
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('conversation-title-marquee-text') ? 360 : 80;
+    });
+
+    renderPanel({
+      conversations: [{ ...conversation, title: 'A conversation', preview: longPreview }],
+    });
+
+    expect(screen.getByText('A conversation')).toBeInTheDocument();
+    expect(screen.queryByText(longPreview)).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(screen.getByRole('listitem'));
+    const text = await screen.findByText(longPreview);
+    await waitFor(() => expect(text).toHaveClass('is-scrolling'));
+    expect(text.style.getPropertyValue('--marquee-distance')).toBe('280px');
+
+    fireEvent.mouseLeave(screen.getByRole('listitem'));
+    expect(screen.getByText('A conversation')).toBeInTheDocument();
+    expect(text).not.toHaveClass('is-scrolling');
+
+    clientWidth.mockRestore();
+    scrollWidth.mockRestore();
   });
 });

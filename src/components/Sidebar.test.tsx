@@ -79,7 +79,7 @@ function renderSidebar(overrides: Partial<React.ComponentProps<typeof Sidebar>> 
   return { props, ...render(<Sidebar {...props} />) };
 }
 
-describe('Sidebar split layout', () => {
+describe('Sidebar workspace conversation tree', () => {
   it('renders compact single-line workspace rows with actions still accessible', () => {
     const { props } = renderSidebar();
 
@@ -100,6 +100,41 @@ describe('Sidebar split layout', () => {
     expect(props.onWorkspaceRemove).toHaveBeenCalledWith(workspaces[1]);
   });
 
+  it('nests the conversation list under the selected workspace only', () => {
+    const { rerender, props } = renderSidebar();
+
+    const catalog = screen.getByRole('region', { name: '会话目录' });
+    expect(catalog).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除右侧边栏重复的工具选项' })).toHaveAttribute('aria-pressed', 'true');
+    expect(catalog.compareDocumentPosition(screen.getByRole('button', { name: 'NonaCode：/mock/workspace' }))
+      & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+
+    rerender(<Sidebar {...props} activeWorkspace={workspaces[1]} conversations={[]} conversationTotal={0} activeConversationId={null} />);
+    expect(screen.queryByRole('button', { name: '移除右侧边栏重复的工具选项' })).not.toBeInTheDocument();
+    expect(screen.getByText('暂无会话')).toBeInTheDocument();
+  });
+
+  it('places an add-conversation control before each workspace delete action', () => {
+    const { props } = renderSidebar();
+
+    fireEvent.click(screen.getByRole('button', { name: '在 NonaCode 新建会话' }));
+    expect(props.onConversationCreate).toHaveBeenCalledWith(workspaces[0]);
+
+    fireEvent.click(screen.getByRole('button', { name: '在 Default Project 新建会话' }));
+    expect(props.onConversationCreate).toHaveBeenCalledWith(workspaces[1]);
+
+    const historyRow = screen.getByRole('button', {
+      name: 'Default Project：/home/user/projects/default-project',
+    }).parentElement as HTMLElement;
+    const add = screen.getByRole('button', { name: '在 Default Project 新建会话' });
+    const remove = screen.getByRole('button', { name: '从列表移除 Default Project' });
+    expect(historyRow.contains(add)).toBe(true);
+    expect(historyRow.contains(remove)).toBe(true);
+    expect(
+      add.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('keeps add, refresh, and row pending feedback scoped to their controls', () => {
     const { props, rerender } = renderSidebar({ mutation: '__add__', interactionDisabled: true });
     const add = screen.getByRole('button', { name: '添加工作空间' });
@@ -112,6 +147,7 @@ describe('Sidebar split layout', () => {
     expect(add).toHaveAttribute('aria-busy', 'true');
     expect(refresh).toHaveAttribute('aria-busy', 'false');
     expect(active).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('button', { name: '在 NonaCode 新建会话' })).toBeDisabled();
 
     rerender(<Sidebar {...props} mutation="__refresh__" />);
     expect(add).toHaveAttribute('aria-busy', 'false');
@@ -124,60 +160,8 @@ describe('Sidebar split layout', () => {
     expect(history).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('exposes an accessible split separator and supports keyboard resizing', () => {
+  it('does not expose a workspace/conversation split separator', () => {
     renderSidebar();
-    const separator = screen.getByRole('separator', { name: '调整工作空间与会话高度' });
-
-    expect(separator).toHaveAttribute('aria-orientation', 'horizontal');
-    expect(separator).toHaveAttribute('aria-valuenow', '50');
-
-    fireEvent.keyDown(separator, { key: 'ArrowDown' });
-    expect(separator).toHaveAttribute('aria-valuenow', '55');
-
-    fireEvent.keyDown(separator, { key: 'ArrowUp' });
-    expect(separator).toHaveAttribute('aria-valuenow', '50');
-
-    fireEvent.keyDown(separator, { key: 'Home' });
-    expect(separator).toHaveAttribute('aria-valuenow', '20');
-
-    fireEvent.keyDown(separator, { key: 'End' });
-    expect(separator).toHaveAttribute('aria-valuenow', '80');
-  });
-
-  it('supports pointer dragging with clamped bounds', () => {
-    renderSidebar();
-    const separator = screen.getByRole('separator', { name: '调整工作空间与会话高度' });
-
-    const container = separator.parentElement as HTMLElement;
-    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
-      top: 100,
-      height: 500,
-      left: 0,
-      right: 272,
-      bottom: 600,
-      width: 272,
-      x: 0,
-      y: 100,
-      toJSON: () => ({}),
-    } as DOMRect);
-
-    fireEvent.pointerDown(separator, { clientY: 225, pointerId: 1 });
-    expect(separator).toHaveAttribute('aria-valuenow', '25');
-
-    fireEvent.pointerMove(separator, { clientY: 475, pointerId: 1 });
-    expect(separator).toHaveAttribute('aria-valuenow', '75');
-
-    // 拖出上下边界时夹紧到 20% / 80%
-    fireEvent.pointerMove(separator, { clientY: 40, pointerId: 1 });
-    expect(separator).toHaveAttribute('aria-valuenow', '20');
-    fireEvent.pointerMove(separator, { clientY: 900, pointerId: 1 });
-    expect(separator).toHaveAttribute('aria-valuenow', '80');
-
-    fireEvent.pointerUp(separator, { pointerId: 1 });
-    expect(separator).toHaveAttribute('aria-valuenow', '80');
-
-    // 指针结束后再次移动不再改变位置
-    fireEvent.pointerMove(separator, { clientY: 200, pointerId: 1 });
-    expect(separator).toHaveAttribute('aria-valuenow', '80');
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   });
 });

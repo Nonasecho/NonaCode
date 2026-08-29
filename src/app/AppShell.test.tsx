@@ -3027,17 +3027,29 @@ describe('AppShell', () => {
     expect(oldConfirm).not.toHaveBeenCalled();
   });
 
-  it('loads the Mock conversation catalog and creates a deterministic conversation', async () => {
-    renderAppShell();
+  it('loads the Mock conversation catalog and starts a pending conversation from the sidebar', async () => {
+    const { services } = renderAppShellWithServices();
+    const createConversation = vi.spyOn(services.conversationCatalog, 'create');
+    const createAndSendMessage = vi.spyOn(services.chatComposer, 'createAndSendMessage');
 
     expect((await screen.findAllByText('Project Architecture Overview')).length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
+    fireEvent.click(screen.getByRole('button', { name: '在 Mock Project 新建会话' }));
 
-    expect((await screen.findAllByText('新建会话')).length).toBeGreaterThanOrEqual(2);
-    expect(
-      screen.getAllByRole('button', { name: '新建会话' }).some((button) => button.getAttribute('aria-pressed') === 'true'),
-    ).toBe(true);
-    expect(await screen.findByText('还没有消息')).toBeInTheDocument();
+    expect(await screen.findByText('今天想从哪里开始？')).toBeInTheDocument();
+    expect(createConversation).not.toHaveBeenCalled();
+    expect(screen.queryByText('还没有消息')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Project Architecture Overview' }).getAttribute('aria-pressed')).not.toBe('true');
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: '移除右侧边栏重复的工具选项' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(createAndSendMessage).toHaveBeenCalledTimes(1));
+    expect(createConversation).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: '移除右侧边栏重复的工具选项' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Project Architecture Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
   });
 
   it('keeps an empty workspace pending, focuses all quick prompts, and atomically creates on first send', async () => {
@@ -3074,7 +3086,7 @@ describe('AppShell', () => {
     expect(createConversation).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: '新建会话' }).some(
+      expect(screen.getAllByRole('button', { name: quickActionFixture[2].prompt }).some(
         (button) => button.getAttribute('aria-pressed') === 'true',
       )).toBe(true);
     });
@@ -3103,7 +3115,7 @@ describe('AppShell', () => {
     expect(createConversation).not.toHaveBeenCalled();
   });
 
-  it('still creates an empty conversation immediately from the explicit sidebar action', async () => {
+  it('keeps the explicit sidebar action pending until the first message is sent', async () => {
     const { services } = renderAppShellWithServices();
     const createConversation = vi.spyOn(services.conversationCatalog, 'create');
     const createAndSendMessage = vi.spyOn(services.chatComposer, 'createAndSendMessage');
@@ -3112,12 +3124,40 @@ describe('AppShell', () => {
       name: 'WindowsProject：D:\\code\\WindowsProject',
     }));
     expect(await screen.findByText('暂无会话')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
+    fireEvent.click(screen.getByRole('button', { name: '在 WindowsProject 新建会话' }));
 
-    await waitFor(() => expect(createConversation).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('今天想从哪里开始？')).toBeInTheDocument();
+    expect(createConversation).not.toHaveBeenCalled();
     expect(createAndSendMessage).not.toHaveBeenCalled();
-    expect((await screen.findAllByText('新建会话')).length).toBeGreaterThanOrEqual(2);
-    expect(await screen.findByText('还没有消息')).toBeInTheDocument();
+    expect(screen.queryByText('还没有消息')).not.toBeInTheDocument();
+
+    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
+    await waitFor(() => expect(textarea).toBeEnabled());
+    fireEvent.change(textarea, { target: { value: '  移除右侧边栏重复的工具选项  ' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(createAndSendMessage).toHaveBeenCalledTimes(1));
+    expect(createConversation).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: '移除右侧边栏重复的工具选项' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+  });
+
+  it('selects a workspace and stays pending from its add-session control', async () => {
+    const { services } = renderAppShellWithServices();
+    const createConversation = vi.spyOn(services.conversationCatalog, 'create');
+    const setActive = vi.spyOn(services.workspace, 'setActive');
+
+    fireEvent.click(await screen.findByRole('button', { name: '在 WindowsProject 新建会话' }));
+
+    await waitFor(() => expect(setActive).toHaveBeenCalledWith('D:\\code\\WindowsProject'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', {
+        name: 'WindowsProject：D:\\code\\WindowsProject',
+      })).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(await screen.findByText('今天想从哪里开始？')).toBeInTheDocument();
+    expect(createConversation).not.toHaveBeenCalled();
+    expect(screen.queryByText('还没有消息')).not.toBeInTheDocument();
   });
 
   it('searches user history and navigates to the original message segment', async () => {

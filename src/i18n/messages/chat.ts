@@ -5,6 +5,7 @@ export const chatMessages: MessageModule = {
   'zh-CN': {
     'chat.conversations.aria': '会话目录',
     'chat.conversations.title': '会话',
+    'chat.conversations.titleCount': '会话 {count}',
     'chat.conversations.refresh': '刷新会话',
     'chat.conversations.create': '新建会话',
     'chat.conversations.retryLoad': '重试会话加载',
@@ -205,6 +206,7 @@ export const chatMessages: MessageModule = {
   'en-US': {
     'chat.conversations.aria': 'Conversation catalog',
     'chat.conversations.title': 'Conversations',
+    'chat.conversations.titleCount': 'Conversations {count}',
     'chat.conversations.refresh': 'Refresh conversations',
     'chat.conversations.create': 'New conversation',
     'chat.conversations.retryLoad': 'Retry loading conversations',

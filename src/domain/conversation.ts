@@ -77,8 +77,30 @@ export function conversationScopedInput(
   return { workspacePath, conversationId };
 }
 
+export const DEFAULT_CONVERSATION_TITLE = '新建会话';
+export const DEFAULT_CONVERSATION_PREVIEW = '从这里开始新的工作记录';
+export const CONVERSATION_TITLE_MAX_CHARS = 40;
+
 export function createConversationInput(workspacePath: string, title?: string): CreateConversationInput {
   return { workspacePath, title };
+}
+
+/** Derive a sidebar title from the first user message. Empty content falls back to the default title. */
+export function conversationTitleFromFirstMessage(content: string): string {
+  const normalized = content.trim().replace(/\s+/g, ' ');
+  if (!normalized) return DEFAULT_CONVERSATION_TITLE;
+  const chars = Array.from(normalized);
+  if (chars.length <= CONVERSATION_TITLE_MAX_CHARS) return normalized;
+  return `${chars.slice(0, CONVERSATION_TITLE_MAX_CHARS).join('').trimEnd()}…`;
+}
+
+/** Full first-message text for sidebar hover marquee; falls back to the title. */
+export function conversationMarqueeText(conversation: Pick<ConversationSummary, 'title' | 'preview'>): string {
+  const preview = conversation.preview.trim();
+  const source = preview && preview !== DEFAULT_CONVERSATION_PREVIEW
+    ? preview
+    : conversation.title;
+  return source.replace(/\s+/g, ' ').trim();
 }
 
 export function renameConversationInput(

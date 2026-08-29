@@ -12,6 +12,21 @@ const DEFAULT_PAGE_SIZE: i64 = 4;
 const MAX_PAGE_SIZE: i64 = 50;
 const DEFAULT_CONVERSATION_TITLE: &str = "新建会话";
 const DEFAULT_CONVERSATION_PREVIEW: &str = "从这里开始新的工作记录";
+const CONVERSATION_TITLE_MAX_CHARS: usize = 40;
+
+pub(crate) fn conversation_title_from_first_message(content: &str) -> String {
+    let normalized = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return DEFAULT_CONVERSATION_TITLE.to_string();
+    }
+    let mut chars = normalized.chars();
+    let title: String = chars.by_ref().take(CONVERSATION_TITLE_MAX_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{title}…")
+    } else {
+        title
+    }
+}
 
 /// Mock parity ordering: pinned first, most recently updated first, id as the
 /// stable tiebreak. Ids are ASCII UUIDs, so BINARY collation matches the
@@ -551,8 +566,29 @@ mod tests {
 
     use rusqlite::{params, Connection};
 
-    use super::ConversationCatalogStore;
+    use super::{conversation_title_from_first_message, ConversationCatalogStore};
     use crate::{db::migrations::chat_history_migrations, services::error::ServiceError};
+
+    #[test]
+    fn conversation_title_from_first_message_trims_and_truncates() {
+        assert_eq!(
+            conversation_title_from_first_message("  移除右侧边栏重复的工具选项  "),
+            "移除右侧边栏重复的工具选项"
+        );
+        assert_eq!(
+            conversation_title_from_first_message("hello\n\nworld"),
+            "hello world"
+        );
+        assert_eq!(conversation_title_from_first_message("   "), "新建会话");
+        let long = format!(
+            "围绕当前功能继续头脑风暴，收敛到可实现的 MVP 步骤并且补充更多细节{}",
+            "。".repeat(20)
+        );
+        let title = conversation_title_from_first_message(&long);
+        assert_eq!(title.chars().count(), 41);
+        assert!(title.ends_with('…'));
+        assert!(title.starts_with("围绕当前功能继续头脑风暴"));
+    }
 
     fn migrated_connection() -> anyhow::Result<Connection> {
         let mut conn = Connection::open_in_memory()?;

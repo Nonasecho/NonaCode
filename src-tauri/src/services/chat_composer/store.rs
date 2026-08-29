@@ -21,8 +21,8 @@ use crate::{
             MAX_COMPOSER_ATTACHMENT_BYTES,
         },
         conversation::store::{
-            create_conversation_in_transaction, ensure_conversation_exists,
-            load_projected_conversation_summary,
+            conversation_title_from_first_message, create_conversation_in_transaction,
+            ensure_conversation_exists, load_projected_conversation_summary,
         },
         error::ServiceError,
         keystore::Keystore,
@@ -191,7 +191,13 @@ impl ChatComposerStore {
             let tx = conn
                 .transaction()
                 .context("failed to start atomic first-message transaction")?;
-            let created = create_conversation_in_transaction(&tx, workspace_path, None)?;
+            let title = conversation_title_from_first_message(content);
+            let created = create_conversation_in_transaction(&tx, workspace_path, Some(&title))?;
+            tx.execute(
+                "UPDATE chatHistory SET preview = ?2 WHERE id = ?1",
+                params![created.id, content],
+            )
+            .context("failed to persist first-message preview")?;
             let message = append_user_message_in_transaction(
                 &tx,
                 &workspace_key,
@@ -945,7 +951,8 @@ mod tests {
             .create_and_send_message(&fixture.db, &workspace, &request)?;
 
         assert_eq!(result.conversation.workspace_path, workspace);
-        assert_eq!(result.conversation.title, "新建会话");
+        assert_eq!(result.conversation.title, "atomic first turn");
+        assert_eq!(result.conversation.preview, "atomic first turn");
         assert_eq!(result.send_result.conversation_id, result.conversation.id);
         assert_eq!(
             result.send_result.message.conversation_id,

@@ -1,11 +1,9 @@
 import type { HealthStatus } from '../domain/health';
-import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
+import type { Workspace } from '../domain/workspace';
 import type { ConversationSummary } from '../domain/conversation';
 import type { AppView } from '../app/AppShell';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ConversationCatalogPanel } from '../features/conversations/ConversationCatalogPanel';
 import {
-  BookOpen,
   Brain,
   Code2,
   Folder,
@@ -14,6 +12,7 @@ import {
   MessageSquareText,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -21,14 +20,6 @@ import {
 } from 'lucide-react';
 import { RailButton, SectionTitle, SidebarButton } from './common';
 import { useI18n } from '../i18n';
-
-const SIDEBAR_SPLIT_MIN_PERCENT = 20;
-const SIDEBAR_SPLIT_MAX_PERCENT = 80;
-const SIDEBAR_SPLIT_KEYBOARD_STEP = 5;
-
-function clampSidebarSplitPercent(value: number): number {
-  return Math.min(SIDEBAR_SPLIT_MAX_PERCENT, Math.max(SIDEBAR_SPLIT_MIN_PERCENT, Math.round(value)));
-}
 
 export function Sidebar({
   collapsed,
@@ -88,7 +79,7 @@ export function Sidebar({
   conversationError: string | null;
   conversationHasMore: boolean;
   conversationStatusMessage: string;
-  onConversationCreate: () => void;
+  onConversationCreate: (workspace: Workspace) => void;
   onConversationRefresh: () => void;
   onConversationLoadMore: () => void;
   onConversationSelect: (conversation: ConversationSummary) => void;
@@ -98,50 +89,6 @@ export function Sidebar({
   onConversationToggleShared: (conversation: ConversationSummary) => void;
 }) {
   const { t } = useI18n();
-  const [splitPercent, setSplitPercent] = useState(50);
-  const splitContainerRef = useRef<HTMLDivElement>(null);
-  const splitDragStateRef = useRef<{ pointerId: number } | null>(null);
-
-  function updateSplitFromClientY(clientY: number) {
-    const container = splitContainerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    if (rect.height <= 0) return;
-    setSplitPercent(clampSidebarSplitPercent(((clientY - rect.top) / rect.height) * 100));
-  }
-
-  function handleSplitPointerDown(event: PointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    splitDragStateRef.current = { pointerId: event.pointerId };
-    updateSplitFromClientY(event.clientY);
-  }
-
-  function handleSplitPointerMove(event: PointerEvent<HTMLDivElement>) {
-    if (splitDragStateRef.current?.pointerId !== event.pointerId) return;
-    updateSplitFromClientY(event.clientY);
-  }
-
-  function handleSplitPointerEnd(event: PointerEvent<HTMLDivElement>) {
-    if (splitDragStateRef.current?.pointerId !== event.pointerId) return;
-    splitDragStateRef.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-  }
-
-  function handleSplitKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    let next: number | null = null;
-    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = splitPercent - SIDEBAR_SPLIT_KEYBOARD_STEP;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = splitPercent + SIDEBAR_SPLIT_KEYBOARD_STEP;
-    if (event.key === 'Home') next = SIDEBAR_SPLIT_MIN_PERCENT;
-    if (event.key === 'End') next = SIDEBAR_SPLIT_MAX_PERCENT;
-    if (next === null) return;
-    event.preventDefault();
-    setSplitPercent(clampSidebarSplitPercent(next));
-  }
-
-  useEffect(() => () => {
-    splitDragStateRef.current = null;
-  }, []);
 
   if (collapsed) {
     return (
@@ -188,44 +135,41 @@ export function Sidebar({
         <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
       </nav>
 
-      <div ref={splitContainerRef} className="mt-1 flex min-h-0 flex-1 flex-col border-t border-slate-100 pt-2.5">
-        <div
-          className="flex min-h-0 flex-col"
-          style={{ flexBasis: `${splitPercent}%` }}
-        >
-          <SectionTitle
-            label={t('components.sidebar.workspace')}
-            count={workspaces.length}
-            addPending={mutation === '__add__'}
-            refreshPending={mutation === '__refresh__'}
-            disabled={interactionDisabled}
-            onAdd={onWorkspaceAdd}
-            onRefresh={onWorkspaceRefresh}
-          />
-          {error ? (
-            <div className="mx-3 mt-2 rounded-[6px] border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] leading-4 text-rose-700">
-              {error}
+      <div className="mt-1 flex min-h-0 flex-1 flex-col border-t border-slate-100 pt-2.5">
+        <SectionTitle
+          label={t('components.sidebar.workspace')}
+          count={workspaces.length}
+          addPending={mutation === '__add__'}
+          refreshPending={mutation === '__refresh__'}
+          disabled={interactionDisabled}
+          onAdd={onWorkspaceAdd}
+          onRefresh={onWorkspaceRefresh}
+        />
+        {error ? (
+          <div className="mx-3 mt-2 rounded-[6px] border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] leading-4 text-rose-700">
+            {error}
+          </div>
+        ) : null}
+        <div className="mt-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-1">
+          {loading ? (
+            <div className="flex h-16 items-center justify-center text-slate-400">
+              <Loader2 className="animate-spin" size={17} />
             </div>
-          ) : null}
-          <div className="mt-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-1">
-            {loading ? (
-              <div className="flex h-16 items-center justify-center text-slate-400">
-                <Loader2 className="animate-spin" size={17} />
-              </div>
-            ) : workspaces.length === 0 ? (
-              <div className="px-3 py-3 text-[12px] text-slate-500">{t('components.sidebar.emptyWorkspace')}</div>
-            ) : (
-              workspaces.map((workspace) => {
-                const isActive = workspace.path === activeWorkspace?.path;
-                const isMissing = workspace.status === 'missing';
-                const isMutating = mutation === workspace.path;
+          ) : workspaces.length === 0 ? (
+            <div className="px-3 py-3 text-[12px] text-slate-500">{t('components.sidebar.emptyWorkspace')}</div>
+          ) : (
+            workspaces.map((workspace) => {
+              const isActive = workspace.path === activeWorkspace?.path;
+              const isMissing = workspace.status === 'missing';
+              const isMutating = mutation === workspace.path;
+              const canCreateConversation = !isMissing && !interactionDisabled;
 
-                return (
+              return (
+                <div key={workspace.id} className="rounded-[8px]">
                   <div
-                    key={workspace.id}
                     className={[
-                      'group flex items-center rounded-[8px] pr-1 transition focus-within:bg-white/80',
-                      isActive ? 'bg-slate-200/80' : 'hover:bg-white/80',
+                      'group flex items-center pr-1 transition focus-within:bg-white/80',
+                      isActive ? 'rounded-[8px] bg-slate-200/80' : 'rounded-[8px] hover:bg-white/80',
                     ].join(' ')}
                   >
                     <button
@@ -260,9 +204,18 @@ export function Sidebar({
                         ) : null}
                       </span>
                     </button>
+                    <button
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 transition hover:bg-white hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => onConversationCreate(workspace)}
+                      disabled={!canCreateConversation}
+                      title={t('components.sidebar.addConversation')}
+                      aria-label={t('components.sidebar.addConversationAria', { name: workspace.name })}
+                    >
+                      <Plus size={14} />
+                    </button>
                     {workspace.kind !== 'default' ? (
                       <button
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => onWorkspaceRemove(workspace)}
                         disabled={interactionDisabled}
                         title={t('components.sidebar.removeWorkspace')}
@@ -272,49 +225,31 @@ export function Sidebar({
                       </button>
                     ) : null}
                   </div>
-                );
-              })
-            )}
-          </div>
+                  {isActive && !isMissing ? (
+                    <ConversationCatalogPanel
+                      conversations={conversations}
+                      total={conversationTotal}
+                      activeConversationId={activeConversationId}
+                      loading={conversationLoading}
+                      loadingMore={conversationLoadingMore}
+                      mutation={conversationMutation}
+                      error={conversationError}
+                      hasMore={conversationHasMore}
+                      statusMessage={conversationStatusMessage}
+                      onRefresh={onConversationRefresh}
+                      onLoadMore={onConversationLoadMore}
+                      onSelect={onConversationSelect}
+                      onRename={onConversationRename}
+                      onDelete={onConversationDelete}
+                      onTogglePinned={onConversationTogglePinned}
+                      onToggleShared={onConversationToggleShared}
+                    />
+                  ) : null}
+                </div>
+              );
+            })
+          )}
         </div>
-
-        <div
-          role="separator"
-          aria-label={t('components.sidebar.resize')}
-          aria-orientation="horizontal"
-          aria-valuemin={SIDEBAR_SPLIT_MIN_PERCENT}
-          aria-valuemax={SIDEBAR_SPLIT_MAX_PERCENT}
-          aria-valuenow={splitPercent}
-          tabIndex={0}
-          className="group relative h-3 shrink-0 cursor-row-resize touch-none outline-none"
-          onPointerDown={handleSplitPointerDown}
-          onPointerMove={handleSplitPointerMove}
-          onPointerUp={handleSplitPointerEnd}
-          onPointerCancel={handleSplitPointerEnd}
-          onKeyDown={handleSplitKeyDown}
-        >
-          <div className="absolute inset-x-8 top-1/2 h-1 -translate-y-1/2 rounded-full bg-slate-300/70 transition group-hover:bg-slate-400 group-focus-visible:bg-sky-400" />
-        </div>
-
-        <ConversationCatalogPanel
-          conversations={conversations}
-          total={conversationTotal}
-          activeConversationId={activeConversationId}
-          loading={conversationLoading}
-          loadingMore={conversationLoadingMore}
-          mutation={conversationMutation}
-          error={conversationError}
-          hasMore={conversationHasMore}
-          statusMessage={conversationStatusMessage}
-          onCreate={onConversationCreate}
-          onRefresh={onConversationRefresh}
-          onLoadMore={onConversationLoadMore}
-          onSelect={onConversationSelect}
-          onRename={onConversationRename}
-          onDelete={onConversationDelete}
-          onTogglePinned={onConversationTogglePinned}
-          onToggleShared={onConversationToggleShared}
-        />
       </div>
 
       <div className="shrink-0 border-t border-slate-200 px-4 py-4">

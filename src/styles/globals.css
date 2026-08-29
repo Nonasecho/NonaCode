@@ -290,3 +290,42 @@ textarea {
   font-weight: 600;
 }
 
+@keyframes conversation-marquee {
+  0%, 12% { transform: translateX(0); }
+  88%, 100% { transform: translateX(calc(-1 * var(--marquee-distance, 0px))); }
+}
+
+.conversation-title-marquee {
+  display: block;
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow: hidden;
+}
+
+.conversation-title-marquee-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Stays a block box on hover: inline-block would join the parent's line box, whose
+   taller strut grows the row and pushes the text down. max-content lets it overflow. */
+.conversation-title-marquee-text.is-hovering {
+  width: max-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.conversation-title-marquee-text.is-scrolling {
+  animation: conversation-marquee var(--marquee-duration, 4s) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-title-marquee-text.is-scrolling {
+    animation: none;
+    transform: none;
+  }
+}
+

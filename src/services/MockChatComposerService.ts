@@ -18,7 +18,8 @@ import {
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { canonicalizeChatSubmission, requireChatText } from '../mocks/chatComposerValidation';
 import { MockProviderModelStore, type ProviderModelCatalogSource } from '../mocks/MockProviderModelStore';
-import { createConversationFixture, DEFAULT_CONVERSATION_TITLE } from '../mocks/fixtures/conversationFixtures';
+import { conversationTitleFromFirstMessage } from '../domain/conversation';
+import { createConversationFixture } from '../mocks/fixtures/conversationFixtures';
 import { MockConversationCatalogState } from './MockConversationCatalogService';
 
 export class MockChatComposerService implements ChatComposerService {
@@ -84,11 +85,15 @@ export class MockChatComposerService implements ChatComposerService {
       conversationId: PENDING_CONVERSATION_ID,
     }, configuration);
     const now = this.runtime.isoNow();
+    // The preview mirrors the backend's first-message write
+    // (`chat_composer::create_and_send_message`), so the sidebar marquee has
+    // the same text in Mock and Tauri runtimes.
     const conversation = createConversationFixture(
       this.runtime.nextId('mock-conversation'),
       workspacePath,
-      DEFAULT_CONVERSATION_TITLE,
+      conversationTitleFromFirstMessage(submission.content),
       now,
+      submission.content,
     );
 
     return this.conversationCatalog.createAtomically(conversation, () => {

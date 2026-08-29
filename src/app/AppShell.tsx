@@ -17,7 +17,6 @@ import type { ToolDockSurfaceCatalog } from '../domain/toolDock';
 import {
   conversationListInput,
   conversationScopedInput,
-  createConversationInput,
   renameConversationInput,
   setConversationPinnedInput,
   setConversationSharedInput,
@@ -368,6 +367,7 @@ export function AppShell({
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversationTotal, setConversationTotal] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [pendingNewConversationPath, setPendingNewConversationPath] = useState<string | null>(null);
   const [conversationNextCursor, setConversationNextCursor] = useState<string | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [conversationCatalogReady, setConversationCatalogReady] = useState(false);
@@ -380,6 +380,7 @@ export function AppShell({
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
+  const pendingNewConversationPathRef = useRef<string | null>(null);
   const cronHandoffProcessingRef = useRef<string | null>(null);
   const selectedPipelineIdRef = useRef<string | null>(null);
   const selectedFilePathRef = useRef<string | null>(null);
@@ -1421,8 +1422,10 @@ export function AppShell({
     ? chatComposerScopeKey(activeWorkspace.path, activeConversation.id)
     : null;
   // 待发模式草稿按 workspace 维度暂存，会话建立后自然切换到会话 scope key。
-  const pendingComposerScopeKey = activeWorkspace && chatRuntimeAvailable
-    && conversationCatalogReady && conversationTotal === 0
+  const pendingComposerScopeKey = activeWorkspace && chatRuntimeAvailable && (
+    pendingNewConversationPath === activeWorkspace.path
+    || (conversationCatalogReady && conversationTotal === 0)
+  )
     ? chatComposerScopeKey(activeWorkspace.path, PENDING_CONVERSATION_ID)
     : null;
   const pendingConversationEnabled = pendingComposerScopeKey !== null;
@@ -2215,6 +2218,10 @@ export function AppShell({
     clearGitProjection(nextActive?.status === 'available' ? nextActive.path : null);
     activeWorkspacePathRef.current = nextActive?.path ?? null;
     activeConversationIdRef.current = null;
+    if (pendingNewConversationPathRef.current !== nextActive?.path) {
+      pendingNewConversationPathRef.current = null;
+      setPendingNewConversationPath(null);
+    }
     pendingConversationSubmissionsRef.current.clear();
     setPipelines([]);
     setPipelineError(null);
@@ -2398,7 +2405,9 @@ export function AppShell({
       setConversations((current) => (loadingMore ? [...current, ...page.items] : page.items));
       setConversationNextCursor(page.nextCursor);
       setConversationTotal(page.total);
-      setActiveConversationId(page.activeConversationId);
+      if (pendingNewConversationPathRef.current !== workspacePath) {
+        setActiveConversationId(page.activeConversationId);
+      }
       setConversationError(null);
       if (!loadingMore) setConversationCatalogReady(true);
     } catch (err) {
@@ -3059,15 +3068,17 @@ export function AppShell({
   }, [applyWorkspaceCatalog, services.workspace, t, workspaceLoading]);
 
   const selectWorkspace = useCallback(
-    async (workspace: Workspace) => {
+    async (workspace: Workspace): Promise<boolean> => {
+      if (workspace.path === workspaceCatalog?.activePath) {
+        return workspace.status === 'available';
+      }
       if (
         workspaceOperationRef.current ||
         pipelineCreationRef.current ||
         workspaceLoading ||
-        workspace.status !== 'available' ||
-        workspace.path === workspaceCatalog?.activePath
+        workspace.status !== 'available'
       ) {
-        return;
+        return false;
       }
 
       workspaceOperationRef.current = true;
@@ -3076,11 +3087,12 @@ export function AppShell({
       setWorkspaceError(null);
       try {
         const catalog = await services.workspace.setActive(workspace.path);
-        applyWorkspaceCatalog(catalog, epoch);
+        return applyWorkspaceCatalog(catalog, epoch);
       } catch (err) {
         if (epoch === catalogRequestEpoch.current) {
           setWorkspaceError(t('shell.error.workspaceSelect'));
         }
+        return false;
       } finally {
         workspaceOperationRef.current = false;
         if (epoch === catalogRequestEpoch.current) {
@@ -3135,7 +3147,7 @@ export function AppShell({
       operation: (workspacePath: string) => Promise<T | null>,
       onSuccess: (result: T, workspacePath: string) => void | Promise<void>,
     ) => {
-      const workspacePath = activeWorkspace?.path;
+      const workspacePath = activeWorkspacePathRef.current;
       if (!workspacePath || conversationMutation) {
         return;
       }
@@ -3157,20 +3169,31 @@ export function AppShell({
         }
       }
     },
-    [activeWorkspace?.path, conversationController, conversationMutation, t],
+    [conversationController, conversationMutation, t],
   );
 
-  const createConversation = useCallback(() => {
-    void runConversationMutation(
-      '__create__',
-      (workspacePath) => conversationController.create(createConversationInput(workspacePath)),
-      async (created, workspacePath) => {
-        setLocatedHistorySegment(null);
-        setActiveConversationId(created.id);
-        await refreshConversations(workspacePath);
-      },
-    );
-  }, [conversationController, refreshConversations, runConversationMutation]);
+  const startPendingConversation = useCallback((workspace?: Workspace) => {
+    void (async () => {
+      const target = workspace;
+      if (!target || target.status !== 'available') {
+        return;
+      }
+
+      pendingNewConversationPathRef.current = target.path;
+      setPendingNewConversationPath(target.path);
+      setLocatedHistorySegment(null);
+      setActiveConversationId(null);
+      setComposerFocusVersion((current) => current + 1);
+
+      if (target.path !== activeWorkspacePathRef.current) {
+        const selected = await selectWorkspace(target);
+        if (!selected && pendingNewConversationPathRef.current === target.path) {
+          pendingNewConversationPathRef.current = null;
+          setPendingNewConversationPath(null);
+        }
+      }
+    })();
+  }, [selectWorkspace]);
 
   // 首条消息由服务端原子创建会话并写入。成功后同步提升全部聊天 scope，
   // 让随后的响应流守卫立即看到真实会话；失败时目录保持不变。
@@ -3197,6 +3220,8 @@ export function AppShell({
       if (!result || activeWorkspacePathRef.current !== workspacePath) return null;
       const { conversation, sendResult } = result;
       const conversationId = conversation.id;
+      pendingNewConversationPathRef.current = null;
+      setPendingNewConversationPath(null);
       activeConversationIdRef.current = conversationId;
       chatTranscriptController.setActiveScope(workspacePath, conversationId);
       chatComposerController.setActiveScope(workspacePath, conversationId);
@@ -3223,6 +3248,8 @@ export function AppShell({
   }, [chatComposerController, chatContextController, chatStreamingController, chatToolApprovalController, chatTranscriptController, chatTurnQueueController, refreshConversations]);
 
   const activateConversationById = useCallback((conversationId: string) => {
+    pendingNewConversationPathRef.current = null;
+    setPendingNewConversationPath(null);
     void runConversationMutation(
       `__select__:${conversationId}`,
       (workspacePath) => conversationController.select(conversationScopedInput(workspacePath, conversationId)),
@@ -3851,7 +3878,7 @@ export function AppShell({
           conversationError={conversationError}
           conversationHasMore={conversationNextCursor !== null}
           conversationStatusMessage={conversationMutation ? t('shell.conversation.updating') : conversationError ?? ''}
-          onConversationCreate={createConversation}
+          onConversationCreate={startPendingConversation}
           onConversationRefresh={() => activeWorkspace && void refreshConversations(activeWorkspace.path)}
           onConversationLoadMore={loadMoreConversations}
           onConversationSelect={selectConversation}

@@ -114,7 +114,8 @@ describe('MockChatComposerService', () => {
     expect(result.conversation).toMatchObject({
       id: 'mock-conversation-1',
       workspacePath: 'D:\\code\\WindowsProject',
-      title: '新建会话',
+      title: 'First atomic message',
+      preview: 'First atomic message',
     });
     expect(result.sendResult).toMatchObject({
       conversationId: result.conversation.id,

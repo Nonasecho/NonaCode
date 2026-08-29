@@ -135,12 +135,13 @@ export function createConversationFixture(
   workspacePath: string,
   title: string,
   now: string,
+  preview: string = DEFAULT_CONVERSATION_PREVIEW,
 ): ConversationSummary {
   return {
     id,
     workspacePath,
     title,
-    preview: DEFAULT_CONVERSATION_PREVIEW,
+    preview,
     createdAt: now,
     updatedAt: now,
     pinned: false,
