@@ -160,7 +160,7 @@ pub struct HookSettingsMutationInputDto {
 // Store
 // ===========================================================================
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SystemToolsStore {
     now: fn() -> DateTime<Utc>,
 }

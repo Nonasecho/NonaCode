@@ -15,7 +15,9 @@ pub use store::ChatComposerStore;
 use serde::{Deserialize, Serialize};
 
 use crate::services::conversation::store::ConversationSummaryDto;
-use crate::services::transcript::store::{PersistedAssistantSnapshot, PersistedChatRole};
+use crate::services::transcript::store::{
+    PersistedAssistantSnapshot, PersistedChatAttachment, PersistedChatRole,
+};
 
 /// Mock/domain parity limits (`src/domain/chatComposer.ts`).
 pub const MAX_CHAT_MESSAGE_LENGTH: usize = 12_000;
@@ -112,6 +114,9 @@ pub struct ChatMessageDto {
     pub sequence: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assistant: Option<PersistedAssistantSnapshot>,
+    /// Image attachments persisted with a user message (item 5b).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<PersistedChatAttachment>>,
 }
 
 /// Wire DTO mirroring `ChatComposerScopeInput` in `chatComposer.ts`.

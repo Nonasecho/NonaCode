@@ -147,6 +147,7 @@ import { ChatTranscriptPanel } from '../features/chat/ChatTranscriptPanel';
 import { ChatComposerController } from '../features/chat-composer/ChatComposerController';
 import { ChatComposer } from '../features/chat-composer/ChatComposer';
 import { ChatStreamingController } from '../features/chat-streaming/ChatStreamingController';
+import { ChatRequestInspectorDevPanel } from '../features/chat-request-inspector/ChatRequestInspectorDevPanel';
 import { ChatToolApprovalController } from '../features/chat-tools/ChatToolApprovalController';
 import { ChatTurnQueueController } from '../features/chat-queue/ChatTurnQueueController';
 import { ChatContextController } from '../features/chat-context/ChatContextController';
@@ -3972,6 +3973,9 @@ export function AppShell({
 
           {activeView === 'mcp' || activeView === 'skills' || activeView === 'memory' ? null : activeView === 'workbench' ? (
             <>
+              {import.meta.env.DEV ? (
+                <ChatRequestInspectorDevPanel message={activeView === 'workbench' ? liveAssistantMessage : null} />
+              ) : null}
               {locatedHistorySegment ? (
                 <LocatedHistorySegment
                   segment={locatedHistorySegment}

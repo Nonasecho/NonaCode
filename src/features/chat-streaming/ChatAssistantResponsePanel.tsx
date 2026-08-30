@@ -7,7 +7,7 @@ import {
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
 import { ChatToolCallPanel } from '../chat-tools/ChatToolCallPanel';
-import { useI18n } from '../../i18n';
+import { useI18n, type Translate } from '../../i18n';
 
 export function ChatAssistantResponsePanel({
   message,
@@ -98,6 +98,25 @@ export function ChatAssistantResponsePanel({
             })}
           </span>
         ) : null}
+        {assistant.requestPayload ? (
+          <span aria-label={t('chat.assistant.requestSummaryAria')}>
+            {t('chat.assistant.requestSummary', {
+              tools: assistant.requestPayload.tools.length,
+              messages: assistant.requestPayload.messages.length,
+              mode: formatModeLabel(assistant.requestPayload.mode, t),
+            })}
+          </span>
+        ) : null}
+        {assistant.stopReason && isTruncationReason(assistant.stopReason) ? (
+          <span
+            className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 font-medium text-amber-700"
+            role="status"
+            aria-live="polite"
+            aria-label={t('chat.assistant.stopReasonAria')}
+          >
+            {t('chat.assistant.stopReason', { reason: assistant.stopReason })}
+          </span>
+        ) : null}
         {retryable && onRetry ? (
           <button
             className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
@@ -119,4 +138,25 @@ function formatDuration(elapsedMs: number): string {
     return `${elapsedMs} ms`;
   }
   return `${(elapsedMs / 1_000).toFixed(1)} s`;
+}
+
+function formatModeLabel(mode: string, t: Translate): string {
+  const key = `chat.assistant.requestMode.${mode}`;
+  const known = t(key);
+  // `t` falls back to the key itself when the key is missing; a known mode
+  // returns its label (agent / plan / ask).
+  if (known !== key) {
+    return known;
+  }
+  return t('chat.assistant.requestMode.unknown', { mode });
+}
+
+/** Whether a provider stop reason marks a truncated (length-limited) turn
+ * (item 2). Mirrors the backend classifier so the UI annotation and the
+ * void-on-truncation decision agree on the same labels. */
+function isTruncationReason(reason: string): boolean {
+  return reason === 'max_tokens' ||
+    reason === 'length' ||
+    reason === 'max_output_tokens' ||
+    reason === 'content_filter';
 }

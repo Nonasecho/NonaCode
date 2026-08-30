@@ -16,6 +16,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
+# bytes: chunk type of reqwest's `bytes_stream` (used by the item 4 idle
+# timeout read-loop helper in provider_api).
+bytes = "1"
+# base64: data-URL encoding of image blocks in the provider adapters (item 5b).
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 # croner: cron expression parsing and next-occurrence projection for the
 # persisted Cron task catalog (Task 7.1.1). Same library family as the
@@ -28,6 +33,10 @@ futures-util = "0.3"
 # Minimal feature set: status (staged/unstaged/untracked/conflicted + dirwalk
 # + index + blob-diff), revision (commit history walk), excludes (.gitignore).
 gix = { version = "0.86", default-features = false, features = ["status", "revision", "excludes", "sha1"] }
+# image: JPEG/PNG/WebP decode + resize for the item 5 image attachment
+# pipeline. Default codecs are enough for the attachment media types
+# (jpeg/png/webp/gif); no extra feature flags.
+image = "0.25"
 # reqwest: HTTP client for LLM provider streaming (Task 5.3.1).
 # rustls-tls avoids native OpenSSL on Windows; stream enables SSE bytes_stream.
 # system-proxy is normally a reqwest default but default-features = false

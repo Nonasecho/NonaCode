@@ -392,7 +392,7 @@ pub struct McpServerToolsResultDto {
 // Store
 // ===========================================================================
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct McpServerStore {
     now: fn() -> DateTime<Utc>,
 }

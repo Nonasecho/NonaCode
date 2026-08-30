@@ -41,6 +41,24 @@ describe('chatTranscriptMapper', () => {
     expect('toolCalls' in (mapped.assistant ?? {})).toBe(false);
   });
 
+  it('maps attachment metadata onto user messages and keeps them absent otherwise', () => {
+    const payload = createChatUserMessagePayload();
+    payload.attachments = [
+      { sha256: 'ab'.repeat(32), name: 'diagram.png', mediaType: 'image/png' },
+      { sha256: 'cd'.repeat(32), name: 'photo.jpg', mediaType: 'image/jpeg' },
+    ];
+    const mapped = mapChatMessageIpc(payload);
+    expect(mapped.attachments).toEqual([
+      { sha256: 'ab'.repeat(32), name: 'diagram.png', mediaType: 'image/png' },
+      { sha256: 'cd'.repeat(32), name: 'photo.jpg', mediaType: 'image/jpeg' },
+    ]);
+    expect(mapped.attachments).not.toBe(payload.attachments);
+    expect(mapped.attachments?.[0]).not.toBe(payload.attachments[0]);
+
+    const plain = mapChatMessageIpc(createChatUserMessagePayload());
+    expect('attachments' in plain).toBe(false);
+  });
+
   it('maps nullable assistant fields as nulls', () => {
     const nullable = assistantPayload((payload) => {
       payload.assistant!.usage = null;

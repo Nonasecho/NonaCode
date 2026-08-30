@@ -1,5 +1,6 @@
 pub mod agent_settings;
 pub mod app_settings;
+pub mod attachment;
 #[cfg(test)]
 mod automation_integration_tests;
 pub mod chat_composer;
@@ -43,6 +44,7 @@ pub mod terminal_jobs;
 #[cfg(test)]
 mod terminal_system_tools_integration_tests;
 pub mod transcript;
+pub mod tool_catalog;
 pub mod tunnel;
 #[cfg(test)]
 mod workflow_execution_integration_tests;

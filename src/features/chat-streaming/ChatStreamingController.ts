@@ -199,6 +199,8 @@ export function validateChatStreamingAssistantMessage(
     (!expectedTrigger || assistant!.triggerMessageId === expectedTrigger) &&
     usageIsValid(assistant!.usage) &&
     chatToolCallsMatchOwner(assistant!.toolCalls, message.id, assistant!.runId, assistant!.attempt) &&
+    requestPayloadIsValid(assistant!.requestPayload) &&
+    stopReasonIsValid(assistant!.stopReason) &&
     (isTerminalChatAssistantStatus(assistant!.status) ? assistant!.endedAt !== null : assistant!.endedAt === null) &&
     chatAssistantErrorMatchesStatus(assistant!.status, assistant!.error);
   if (!valid) {
@@ -215,4 +217,25 @@ function usageIsValid(usage: ChatMessage['assistant'] extends infer _
     usage.totalTokens === usage.inputTokens + usage.outputTokens &&
     Number.isFinite(usage.elapsedMs) && usage.elapsedMs >= 0
   );
+}
+
+function requestPayloadIsValid(
+  payload: ChatMessage['assistant'] extends infer _
+    ? NonNullable<ChatMessage['assistant']>['requestPayload']
+    : never,
+): boolean {
+  if (!payload) return true;
+  return Boolean(payload.mode) &&
+    Array.isArray(payload.tools) &&
+    payload.tools.every((tool) => Boolean(tool.name)) &&
+    Array.isArray(payload.messages) &&
+    payload.messages.every((message) => Boolean(message.role));
+}
+
+/** Optional code-owned label (`max_tokens` / `stop` / ...); a present value
+ * must be non-empty text. */
+function stopReasonIsValid(reason: ChatMessage['assistant'] extends infer _
+  ? NonNullable<ChatMessage['assistant']>['stopReason']
+  : never): boolean {
+  return reason === undefined || reason === null || reason.trim().length > 0;
 }

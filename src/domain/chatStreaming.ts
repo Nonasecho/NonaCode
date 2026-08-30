@@ -19,6 +19,34 @@ export interface ChatAssistantUsage {
   elapsedMs: number;
 }
 
+/** One tool as it appeared in the request surface sent to the provider (item 7a). */
+export interface ChatRequestTool {
+  name: string;
+  description: string;
+  hasSchema: boolean;
+}
+
+/** One message as it appeared in the request surface sent to the provider (item 7a). */
+export interface ChatRequestMessage {
+  role: string;
+  contentExcerpt: string;
+  toolCallCount: number;
+}
+
+/**
+ * A read-only description of the actual request surface sent to the provider
+ * for one assistant run (item 7a). Produced at the request-assembly seam and
+ * persisted on the assistant snapshot, so both the dev inspector (7b) and the
+ * user-facing summary (7c) read the same source of truth.
+ */
+export interface ChatRequestPayload {
+  system: string | null;
+  mode: string;
+  tools: ChatRequestTool[];
+  messages: ChatRequestMessage[];
+  triggerExcerpt: string;
+}
+
 export interface ChatAssistantResponseSnapshot {
   triggerMessageId: string;
   runId: string;
@@ -33,6 +61,13 @@ export interface ChatAssistantResponseSnapshot {
   endedAt: string | null;
   error: string | null;
   toolCalls?: ChatToolCallSnapshot[];
+  requestPayload?: ChatRequestPayload;
+  /**
+   * The provider's termination reason for the final turn (item 2): e.g.
+   * `max_tokens` / `length` / `max_output_tokens` when truncated, `stop` /
+   * `tool_calls` on a normal end, or absent when never reported.
+   */
+  stopReason?: string;
 }
 
 export interface StartChatResponseInput {
@@ -148,6 +183,18 @@ export function cloneChatAssistantUsage(usage: ChatAssistantUsage | null): ChatA
   return usage ? { ...usage } : null;
 }
 
+export function cloneChatRequestPayload(
+  payload: ChatRequestPayload | undefined,
+): ChatRequestPayload | undefined {
+  return payload ? {
+    system: payload.system,
+    mode: payload.mode,
+    tools: payload.tools.map((tool) => ({ ...tool })),
+    messages: payload.messages.map((message) => ({ ...message })),
+    triggerExcerpt: payload.triggerExcerpt,
+  } : undefined;
+}
+
 export function cloneChatAssistantResponse(
   response: ChatAssistantResponseSnapshot | undefined,
 ): ChatAssistantResponseSnapshot | undefined {
@@ -155,5 +202,6 @@ export function cloneChatAssistantResponse(
     ...response,
     usage: cloneChatAssistantUsage(response.usage),
     toolCalls: cloneChatToolCalls(response.toolCalls),
+    requestPayload: cloneChatRequestPayload(response.requestPayload),
   } : undefined;
 }

@@ -7,11 +7,13 @@
 use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
+use std::path::Path;
 use uuid::Uuid;
 
 use crate::{
     db::AppDatabase,
     services::{
+        attachment::store::AttachmentStore,
         chat_composer::{
             ChatComposerAttachmentDto, ChatComposerConfigurationDto, ChatComposerContextDto,
             ChatComposerModeOptionDto, ChatComposerModelCatalogDto, ChatComposerModelOptionDto,
@@ -29,7 +31,7 @@ use crate::{
         provider_model_settings::store::{
             ProviderDefinition, ProviderModelDefinition, ProviderModelSettingsSnapshot,
         },
-        transcript::store::{PersistedChatMessage, PersistedChatRole},
+        transcript::store::{PersistedChatAttachment, PersistedChatMessage, PersistedChatRole},
         workspace::path::workspace_path_key,
     },
 };
@@ -187,6 +189,9 @@ impl ChatComposerStore {
         let accepted_context = validate_context(&input.context, &configuration)?;
         let workspace_key = workspace_path_key(workspace_path)?;
 
+        let attachment_store = AttachmentStore::new(&db.data_dir().join("attachments"));
+        let persisted_attachments = admit_attachments(&attachment_store, &accepted_context.attachments);
+
         db.with_chat_history_mut(|conn| {
             let tx = conn
                 .transaction()
@@ -206,6 +211,7 @@ impl ChatComposerStore {
                 content,
                 &accepted_context,
                 &snapshot,
+                persisted_attachments,
             )?;
             let conversation =
                 load_projected_conversation_summary(&tx, &created.id, workspace_path)?;
@@ -371,6 +377,13 @@ fn append_user_message(
     context: &ChatComposerContextDto,
     snapshot: &ProviderModelSettingsSnapshot,
 ) -> Result<ChatMessageDto> {
+    // Admit the image attachments before the transaction starts: writing the
+    // content-addressed objects is filesystem work that must not run inside
+    // the database transaction (and a failed admission quarantines that
+    // attachment without failing the message).
+    let attachment_store = AttachmentStore::new(&db.data_dir().join("attachments"));
+    let persisted_attachments = admit_attachments(&attachment_store, &context.attachments);
+
     db.with_chat_history_mut(|conn| {
         let tx = conn
             .transaction()
@@ -383,11 +396,44 @@ fn append_user_message(
             content,
             context,
             snapshot,
+            persisted_attachments,
         )?;
         tx.commit()
             .context("failed to commit chat composer append transaction")?;
         Ok(message)
     })
+}
+
+/// Admit each attachment candidate into the content-addressed store,
+/// quarantining failures individually (never failing the whole message).
+/// Only accepted images return refs; everything else is dropped silently.
+fn admit_attachments(
+    store: &AttachmentStore,
+    candidates: &[ChatComposerAttachmentDto],
+) -> Vec<PersistedChatAttachment> {
+    candidates
+        .iter()
+        .filter_map(|candidate| {
+            let path = Path::new(&candidate.path);
+            match store.admit_file(path) {
+                Ok(reference) => Some(PersistedChatAttachment {
+                    sha256: format!("sha256:{}", reference.sha256),
+                    name: candidate.name.clone(),
+                    media_type: reference.media_type.as_mime().to_string(),
+                }),
+                Err(_error) => {
+                    // Quarantined: logged at debug level, dropped from the
+                    // message. The model will see the name in the text
+                    // attachment path (5b) but no image block.
+                    tracing::debug!(
+                        path = %candidate.path,
+                        "attachment admitted as image failed; quarantined"
+                    );
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 fn append_user_message_in_transaction(
@@ -398,6 +444,7 @@ fn append_user_message_in_transaction(
     content: &str,
     context: &ChatComposerContextDto,
     snapshot: &ProviderModelSettingsSnapshot,
+    persisted_attachments: Vec<PersistedChatAttachment>,
 ) -> Result<ChatMessageDto> {
     // 1. Conversation must exist and belong to the workspace.
     let row: Option<(String,)> = tx
@@ -427,6 +474,11 @@ fn append_user_message_in_transaction(
 
     // 4. Build the persisted JSON array. Reuses the transcript store's
     //    PersistedChatMessage so the byte shape matches the read contract.
+    let attachments_field = if persisted_attachments.is_empty() {
+        None
+    } else {
+        Some(persisted_attachments)
+    };
     let messages_json = serialize_segment_messages(tx, conversation_id, |messages| {
         messages.push(PersistedChatMessage {
             id: message_id.clone(),
@@ -435,6 +487,7 @@ fn append_user_message_in_transaction(
             created_at: created_at.clone(),
             sequence: next_sequence,
             assistant: None,
+            attachments: attachments_field.clone(),
         });
     })?;
 
@@ -481,6 +534,7 @@ fn append_user_message_in_transaction(
         created_at,
         sequence: next_sequence,
         assistant: None,
+        attachments: attachments_field,
     })
 }
 

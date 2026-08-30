@@ -2,6 +2,16 @@ import { cloneChatAssistantResponse, type ChatAssistantResponseSnapshot } from '
 
 export type ChatMessageRole = 'user' | 'assistant';
 
+/** A content-addressed image attached to a user message (item 5b). */
+export interface ChatAttachment {
+  /** `sha256:<hex64>` content address into the attachment store. */
+  sha256: string;
+  /** Display name from the attachment candidate. */
+  name: string;
+  /** Canonical media type of the object (`image/png` etc). */
+  mediaType: string;
+}
+
 export interface ChatMessage {
   id: string;
   workspacePath: string;
@@ -11,6 +21,8 @@ export interface ChatMessage {
   createdAt: string;
   sequence: number;
   assistant?: ChatAssistantResponseSnapshot;
+  /** Image attachments carried by this user message (item 5b). */
+  attachments?: ChatAttachment[];
 }
 
 export interface ChatTranscriptInput {

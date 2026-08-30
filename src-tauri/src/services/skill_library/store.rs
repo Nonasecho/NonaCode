@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
     },
 };
 
@@ -51,12 +51,12 @@ const VALIDATION_FIXTURE_INVALID_MESSAGE: &str =
 const VALIDATION_FIXTURE_WARNING_MARKER: &str = "<!-- mock-validation:warning -->";
 const VALIDATION_FIXTURE_INVALID_MARKER: &str = "<!-- mock-validation:invalid -->";
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SkillLibraryStore {
     root: PathBuf,
     package_root: PathBuf,
-    mutation_guard: Mutex<()>,
-    next_mutation_id: AtomicU64,
+    mutation_guard: Arc<Mutex<()>>,
+    next_mutation_id: Arc<AtomicU64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -335,8 +335,8 @@ impl SkillLibraryStore {
         Self {
             root: data_dir.as_ref().join(SKILL_ROOT_DIR),
             package_root: data_dir.as_ref().join(SKILL_PACKAGE_ROOT_DIR),
-            mutation_guard: Mutex::new(()),
-            next_mutation_id: AtomicU64::new(1),
+            mutation_guard: Arc::new(Mutex::new(())),
+            next_mutation_id: Arc::new(AtomicU64::new(1)),
         }
     }
 

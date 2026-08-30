@@ -136,6 +136,62 @@ pub struct PersistedAssistantSnapshot {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<PersistedToolCall>>,
+    /// Read-only snapshot of the actual request surface sent to the provider
+    /// for this run (item 7). Written once per turn at the top of the agent
+    /// loop, so it reflects the final assembled request of the last turn.
+    /// `serde(default)` keeps transcripts written before this field existed
+    /// deserializable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_payload: Option<PersistedRequestPayload>,
+    /// The provider's termination reason for the final turn (item 2): a
+    /// code-owned label such as `max_tokens` / `length` / `max_output_tokens`
+    /// when the turn was truncated, `stop` / `tool_calls` on a normal end, or
+    /// absent when the provider never reported one. `serde(default)` keeps old
+    /// transcripts deserializable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
+}
+
+/// One tool as it appeared in the request surface sent to the provider.
+///
+/// The full JSON Schema is deliberately not persisted: it is large and the
+/// request inspector only needs to show which tools were available. Keeping
+/// the payload small also avoids amplifying the streaming write path (item 3).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedRequestTool {
+    pub name: String,
+    pub description: String,
+    pub has_schema: bool,
+}
+
+/// One message as it appeared in the request surface sent to the provider.
+///
+/// `content_excerpt` is a short prefix so the inspector can identify which
+/// message this was without duplicating the full transcript.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedRequestMessage {
+    pub role: String,
+    pub content_excerpt: String,
+    pub tool_call_count: i64,
+}
+
+/// A read-only description of the actual request surface sent to the provider
+/// for one assistant run (item 7a). Produced at the request-assembly seam and
+/// persisted on the assistant snapshot, so both the dev inspector (7b) and the
+/// user-facing summary (7c) read the same source of truth.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedRequestPayload {
+    /// The system prompt sent (may be `None` for protocols without one).
+    pub system: Option<String>,
+    /// Composer mode sent in the request (`agent` / `plan` / `ask`).
+    pub mode: String,
+    pub tools: Vec<PersistedRequestTool>,
+    pub messages: Vec<PersistedRequestMessage>,
+    /// Short excerpt of the trigger (user) message that started this run.
+    pub trigger_excerpt: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,6 +204,45 @@ pub struct PersistedChatMessage {
     pub sequence: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assistant: Option<PersistedAssistantSnapshot>,
+    /// Attachments persisted with a user message (item 5b). `None` for
+    /// messages written before the field existed (old transcripts parse, with
+    /// no attachments).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<PersistedChatAttachment>>,
+}
+
+impl Default for PersistedChatMessage {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            role: PersistedChatRole::User,
+            content: String::new(),
+            created_at: String::new(),
+            sequence: 0,
+            assistant: None,
+            attachments: None,
+        }
+    }
+}
+
+/// A persisted attachment on a user message: a content-addressed image ref
+/// (points into the attachment store) plus the display name the user attached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedChatAttachment {
+    /// `sha256:<hex64>` content address of the normalized image object.
+    pub sha256: String,
+    /// Display name from the attachment candidate (kept for future UI).
+    pub name: String,
+    /// Canonical media type of the object (`image/png` etc).
+    pub media_type: String,
+}
+
+impl PersistedChatAttachment {
+    /// The pure content-address part stripped of the `sha256:` scheme.
+    pub fn content_address(&self) -> &str {
+        self.sha256.strip_prefix("sha256:").unwrap_or(&self.sha256)
+    }
 }
 
 /// Wire DTO: a persisted message plus the row-derived scope, matching the
@@ -164,6 +259,9 @@ pub struct ChatMessageDto {
     pub sequence: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assistant: Option<PersistedAssistantSnapshot>,
+    /// Image attachments persisted with a user message (item 5b).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<PersistedChatAttachment>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -274,6 +372,7 @@ impl ChatTranscriptStore {
                 created_at: message.created_at,
                 sequence: message.sequence,
                 assistant: message.assistant,
+                attachments: message.attachments,
             })
             .collect();
 
@@ -768,6 +867,173 @@ mod tests {
             // Not a typed business error: surfaces as UNKNOWN_ERROR over IPC.
             assert!(err.downcast_ref::<ServiceError>().is_none());
         }
+        Ok(())
+    }
+
+    /// The request payload rides inside the assistant snapshot JSON (item 7a).
+    /// This test proves a snapshot written with the field round-trips through
+    /// the transcript read path (the same path the frontend consumes), and
+    /// that a legacy snapshot without it still deserializes (`serde(default)`).
+    #[test]
+    fn round_trips_request_payload_through_assistant_snapshot() -> anyhow::Result<()> {
+        let conn = migrated_connection()?;
+        let store = test_store();
+        let workspace = test_workspace("payload");
+        insert_conversation(&conn, &workspace, "conversation-1");
+
+        let with_payload = r#"{
+            "id": "message-assistant",
+            "role": "assistant",
+            "content": "assistant markdown",
+            "createdAt": "2026-07-26T00:00:05+00:00",
+            "sequence": 5,
+            "assistant": {
+                "triggerMessageId": "message-4",
+                "runId": "run-1",
+                "attempt": 2,
+                "status": "completed",
+                "thinking": "thought",
+                "modelId": "gpt-5-codex",
+                "modeId": "plan",
+                "usage": null,
+                "startedAt": "2026-07-26T00:00:04+00:00",
+                "updatedAt": "2026-07-26T00:00:05+00:00",
+                "endedAt": "2026-07-26T00:00:05+00:00",
+                "error": null,
+                "toolCalls": [],
+                "requestPayload": {
+                    "system": "You are NonaCode",
+                    "mode": "plan",
+                    "tools": [
+                        {"name": "filesystem.read", "description": "Read a file", "hasSchema": true},
+                        {"name": "filesystem.write", "description": "Write a file", "hasSchema": true}
+                    ],
+                    "messages": [
+                        {"role": "user", "contentExcerpt": "Compacted conversation context", "toolCallCount": 0},
+                        {"role": "user", "contentExcerpt": "请帮我修这个 bug", "toolCallCount": 0}
+                    ],
+                    "triggerExcerpt": "请帮我修这个 bug"
+                }
+            }
+        }"#;
+        insert_segment(&conn, "conversation-1", 0, &format!("[{with_payload}]"));
+
+        let page = store.list_messages(&conn, &workspace, "conversation-1", None, None)?;
+        let assistant = page
+            .items
+            .iter()
+            .find(|m| m.id == "message-assistant")
+            .expect("assistant message present");
+        let snapshot = assistant.assistant.as_ref().expect("snapshot present");
+        let payload = snapshot.request_payload.as_ref().expect("request payload present");
+        assert_eq!(payload.mode, "plan");
+        assert_eq!(payload.system.as_deref(), Some("You are NonaCode"));
+        assert_eq!(payload.tools.len(), 2);
+        assert_eq!(payload.tools[0].name, "filesystem.read");
+        assert!(payload.tools[0].has_schema);
+        assert_eq!(payload.messages.len(), 2);
+        assert_eq!(payload.messages[1].content_excerpt, "请帮我修这个 bug");
+        assert_eq!(payload.messages[1].tool_call_count, 0);
+        assert_eq!(payload.trigger_excerpt, "请帮我修这个 bug");
+        Ok(())
+    }
+
+    /// A snapshot written before item 7 has no `requestPayload` key; it must
+    /// still deserialize (the field defaults to `None`) rather than corrupting
+    /// the whole segment.
+    #[test]
+    fn legacy_assistant_snapshot_without_request_payload_still_round_trips() -> anyhow::Result<()> {
+        let conn = migrated_connection()?;
+        let store = test_store();
+        let workspace = test_workspace("legacy-payload");
+        insert_conversation(&conn, &workspace, "conversation-1");
+        // `ASSISTANT_MESSAGE` predates the requestPayload field.
+        insert_segment(
+            &conn,
+            "conversation-1",
+            0,
+            &format!("[{ASSISTANT_MESSAGE}]"),
+        );
+        let page = store.list_messages(&conn, &workspace, "conversation-1", None, None)?;
+        let assistant = page
+            .items
+            .iter()
+            .find(|m| m.id == "message-assistant")
+            .expect("assistant message present");
+        let snapshot = assistant.assistant.as_ref().expect("snapshot present");
+        assert!(snapshot.request_payload.is_none());
+        Ok(())
+    }
+
+    /// The provider's stop reason rides inside the assistant snapshot JSON
+    /// (item 2). A snapshot written with the field round-trips through the
+    /// transcript read path, and a legacy snapshot without it still
+    /// deserializes (`serde(default)`).
+    #[test]
+    fn round_trips_stop_reason_through_assistant_snapshot() -> anyhow::Result<()> {
+        let conn = migrated_connection()?;
+        let store = test_store();
+        let workspace = test_workspace("stop-reason");
+        insert_conversation(&conn, &workspace, "conversation-1");
+
+        let with_stop_reason = r#"{
+            "id": "message-assistant",
+            "role": "assistant",
+            "content": "half a refactor",
+            "createdAt": "2026-07-26T00:00:05+00:00",
+            "sequence": 5,
+            "assistant": {
+                "triggerMessageId": "message-4",
+                "runId": "run-1",
+                "attempt": 2,
+                "status": "completed",
+                "thinking": "thought",
+                "modelId": "gpt-5-codex",
+                "modeId": "plan",
+                "usage": null,
+                "startedAt": "2026-07-26T00:00:04+00:00",
+                "updatedAt": "2026-07-26T00:00:05+00:00",
+                "endedAt": "2026-07-26T00:00:05+00:00",
+                "error": null,
+                "toolCalls": [],
+                "stopReason": "max_output_tokens"
+            }
+        }"#;
+        insert_segment(&conn, "conversation-1", 0, &format!("[{with_stop_reason}]"));
+
+        let page = store.list_messages(&conn, &workspace, "conversation-1", None, None)?;
+        let assistant = page
+            .items
+            .iter()
+            .find(|m| m.id == "message-assistant")
+            .expect("assistant message present");
+        let snapshot = assistant.assistant.as_ref().expect("snapshot present");
+        assert_eq!(snapshot.stop_reason.as_deref(), Some("max_output_tokens"));
+        Ok(())
+    }
+
+    /// The legacy `ASSISTANT_MESSAGE` has no `stopReason` key; it must still
+    /// deserialize (`serde(default)`) rather than corrupting the segment.
+    #[test]
+    fn legacy_assistant_snapshot_without_stop_reason_still_round_trips() -> anyhow::Result<()> {
+        let conn = migrated_connection()?;
+        let store = test_store();
+        let workspace = test_workspace("legacy-stop-reason");
+        insert_conversation(&conn, &workspace, "conversation-1");
+        insert_segment(
+            &conn,
+            "conversation-1",
+            0,
+            &format!("[{ASSISTANT_MESSAGE}]"),
+        );
+        let page = store.list_messages(&conn, &workspace, "conversation-1", None, None)?;
+        let assistant = page
+            .items
+            .iter()
+            .find(|m| m.id == "message-assistant")
+            .expect("assistant message present");
+        let snapshot = assistant.assistant.as_ref().expect("snapshot present");
+        assert!(snapshot.stop_reason.is_none());
         Ok(())
     }
 }

@@ -28,7 +28,7 @@ use crate::{
     services::{
         conversation::store::ensure_conversation_exists,
         error::ServiceError,
-        provider_api::{ProviderApis, ResolvedModelRoute},
+        provider_api::{is_truncation_reason, ProviderApis, ResolvedModelRoute, COMPLETE_TIMEOUT},
         provider_model_settings::store::load_snapshot as load_provider_snapshot,
         transcript::store::{PersistedAssistantStatus, PersistedChatMessage, PersistedChatRole},
         workspace::path::workspace_path_key,
@@ -936,15 +936,32 @@ impl ChatContextStore {
             ResolvedModelRoute::resolve_default(db, &snapshot).map_err(SummarizeError::config)?;
 
         // 3. Build the summarize prompt and issue a non-streaming completion
-        //    through the same protocol dispatch streaming uses.
+        //    through the same protocol dispatch streaming uses. A truncated
+        //    summary (length-limited stop reason) is treated as transport
+        //    failure (item 2.4): an incomplete summary permanently pollutes
+        //    the compacted history, so it must not be accepted — degrade to
+        //    the fixed template instead.
         let prompt = build_summarize_prompt(&transcript);
-        let summary = ProviderApis::complete(&route, &prompt)
+        // Item 4: a total 60s deadline on the non-streaming completion. The
+        // caller degrades to its fallback on failure, so a hung provider can
+        // never stall the compaction forever.
+        let outcome = ProviderApis::complete(&route, &prompt, Some(COMPLETE_TIMEOUT))
             .await
             .context("summarize completion failed")
             .map_err(SummarizeError::transport)?;
-        let tokens = (summary.len() / 4) as i64;
+        if outcome
+            .stop_reason
+            .as_deref()
+            .is_some_and(is_truncation_reason)
+        {
+            return Err(SummarizeError::transport(anyhow!(
+                "summarize completion was truncated (stop_reason: {})",
+                outcome.stop_reason.as_deref().unwrap_or("unknown")
+            )));
+        }
+        let tokens = (outcome.text.len() / 4) as i64;
         Ok(SummarizeOutcome {
-            summary,
+            summary: outcome.text,
             tokens,
             retained_facts: None,
         })
@@ -1282,8 +1299,11 @@ mod tests {
                         ended_at: None,
                         error: None,
                         tool_calls: None,
+                        request_payload: None,
+                        stop_reason: None,
                     },
                 ),
+                ..Default::default()
             });
             let serialized = serde_json::to_string(&messages)?;
             let now = chrono::Utc::now().to_rfc3339();
@@ -1845,6 +1865,7 @@ mod tests {
             created_at: String::new(),
             sequence: 1,
             assistant: None,
+            ..Default::default()
         };
         let assistant = PersistedChatMessage {
             id: "a1".to_string(),
@@ -1874,8 +1895,11 @@ mod tests {
                     ended_at: None,
                     error: None,
                     tool_calls: None,
+                    request_payload: None,
+                    stop_reason: None,
                 },
             ),
+            ..Default::default()
         };
         // Real usage (input + output) already covers the user turn that was
         // sent with the request, so history = 42 — not 42 + user estimate.

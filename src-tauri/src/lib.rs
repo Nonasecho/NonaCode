@@ -40,6 +40,7 @@ use services::{
     stage_workflow::store::StageWorkflowStore,
     system_tools::store::SystemToolsStore,
     terminal_jobs::store::TerminalJobsStore,
+    tool_catalog::ToolCatalogStore,
     transcript::store::ChatTranscriptStore,
     tunnel::store::TunnelStore,
     workspace::store::WorkspaceStore,
@@ -126,6 +127,12 @@ pub fn run() {
     ChatContextStore::recover_in_flight(&db).unwrap_or_else(|err| {
         panic!("failed to recover NonaCode chat context: {err:#}");
     });
+    // Downgrade orphaned tool approvals from a previous process (1.5): the
+    // history survives, but no executor exists to answer the gate after a
+    // restart, so those messages become `stopped` instead of hanging forever.
+    ChatStreamingStore::recover_orphaned_approvals(&db).unwrap_or_else(|err| {
+        panic!("failed to recover NonaCode orphaned tool approvals: {err:#}");
+    });
     workspace_store.initialize(&db).unwrap_or_else(|err| {
         panic!("failed to initialize NonaCode workspaces: {err:#}");
     });
@@ -134,12 +141,23 @@ pub fn run() {
     });
 
     let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
-    let chat_streaming_store = ChatStreamingStore::new(supervisor.clone());
+    let system_tools_store = SystemToolsStore::new();
+    // The tool catalog aggregates the three source stores per workspace
+    // (1.1b). It is shared with chat streaming by value: the source stores are
+    // cheap handles and the catalog cache lives behind an Arc in the inner
+    // store. The system-tools store is constructed here (before
+    // chat_streaming) so it can be shared with the aggregate.
+    let tool_catalog_store = ToolCatalogStore::new(
+        skill_library_store.clone(),
+        mcp_server_store.clone(),
+        system_tools_store.clone(),
+    );
+    let chat_streaming_store =
+        ChatStreamingStore::new_with_tool_catalog(supervisor.clone(), tool_catalog_store);
     let chat_context_store = ChatContextStore::new(supervisor.clone());
     let claw_hub_store = ClawHubStore::new();
     let terminal_jobs_store = TerminalJobsStore::new();
     let tunnel_store = TunnelStore::new();
-    let system_tools_store = SystemToolsStore::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

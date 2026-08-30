@@ -179,6 +179,7 @@ pub(super) fn to_message_dto(
         created_at: message.created_at.clone(),
         sequence: message.sequence,
         assistant: message.assistant.clone(),
+        attachments: message.attachments.clone(),
     }
 }
 
@@ -240,6 +241,7 @@ mod dto_shape_tests {
             created_at: "2026-08-13T00:00:00+00:00".to_string(),
             sequence: 1,
             assistant: None,
+            attachments: None,
         };
         let event = StreamEventDto {
             kind: ChatStreamingUpdateKindDto::ContentDelta,
@@ -267,6 +269,8 @@ mod dto_shape_tests {
             ended_at: None,
             error: None,
             tool_calls: None,
+            request_payload: None,
+            stop_reason: None,
         };
         let json = serde_json::to_string(&snapshot).expect("serialize");
         assert!(json.contains("\"triggerMessageId\""));

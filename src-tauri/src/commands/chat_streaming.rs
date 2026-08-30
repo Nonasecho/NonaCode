@@ -141,8 +141,9 @@ pub async fn chat_tool_approval_follow(
         .map_err(|error| CommandError::from_anyhow("chat_tool_approval_follow", error))
 }
 
-/// Resolve a pending tool approval. Stubbed: the provider stream produces no
-/// tool calls in this first version, so there is never a pending gate.
+/// Resolve a pending tool approval (1.3). The decision is written to the gate
+/// the stream registered; the stream then resumes (executes or skips the
+/// call) and finalizes the turn.
 #[tauri::command]
 pub async fn chat_tool_approval_decide(
     input: crate::services::chat_streaming::ChatToolDecisionRequest,
@@ -150,13 +151,11 @@ pub async fn chat_tool_approval_decide(
 ) -> CommandResult<ChatToolDecisionResultDto> {
     let authorized_workspace =
         authorize_active_workspace("chat_tool_approval_decide", &input.workspace_path, &state)?;
+    // The decision is synchronous: it resolves the gate and reports the
+    // current assistant message. The stream does the heavy lifting.
     state
         .chat_streaming_store
         .inner()
-        .decide_tool_call(
-            &authorized_workspace,
-            &input.workspace_path,
-            &input.conversation_id,
-        )
+        .decide_tool_call(&state.db, &authorized_workspace, &input)
         .map_err(|error| CommandError::from_anyhow("chat_tool_approval_decide", error))
 }

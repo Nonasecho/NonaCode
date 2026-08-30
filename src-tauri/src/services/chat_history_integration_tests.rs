@@ -189,6 +189,7 @@ fn write_history_fixture(
             created_at: CREATED_AT.to_string(),
             sequence: 1,
             assistant: None,
+            ..Default::default()
         },
         PersistedChatMessage {
             id: ASSISTANT_MESSAGE_ID.to_string(),
@@ -210,7 +211,10 @@ fn write_history_fixture(
                 ended_at: Some(ASSISTANT_CREATED_AT.to_string()),
                 error: None,
                 tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
             }),
+            ..Default::default()
         },
     ])?;
 

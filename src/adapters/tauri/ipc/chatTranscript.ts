@@ -60,6 +60,12 @@ export interface ChatAssistantSnapshotIpcDto {
   toolCalls?: ChatToolCallIpcDto[];
 }
 
+export interface ChatAttachmentIpcDto {
+  sha256: string;
+  name: string;
+  mediaType: string;
+}
+
 export interface ChatMessageIpcDto {
   id: string;
   workspacePath: string;
@@ -69,6 +75,8 @@ export interface ChatMessageIpcDto {
   createdAt: string;
   sequence: number;
   assistant?: ChatAssistantSnapshotIpcDto;
+  /** Image attachments carried by this user message (item 5b). */
+  attachments?: ChatAttachmentIpcDto[];
 }
 
 export interface ChatTranscriptPageIpcDto {

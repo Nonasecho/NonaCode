@@ -1,4 +1,9 @@
-import type { ChatMessage, ChatMessageRole, ChatTranscriptPage } from '../../../domain/chatTranscript';
+import type {
+  ChatAttachment,
+  ChatMessage,
+  ChatMessageRole,
+  ChatTranscriptPage,
+} from '../../../domain/chatTranscript';
 import type {
   ChatAssistantResponseSnapshot,
   ChatAssistantResponseStatus,
@@ -155,7 +160,21 @@ export function mapChatMessageIpc(value: unknown, index?: number): ChatMessage {
   if (hasField(dto, 'assistant')) {
     message.assistant = mapAssistantSnapshot(dto.assistant, `${context} assistant`);
   }
+  if (hasField(dto, 'attachments')) {
+    message.attachments = expectArray(dto, 'attachments', context).map((item, i) =>
+      mapChatAttachment(item, `${context} attachments[${i}]`),
+    );
+  }
   return message;
+}
+
+function mapChatAttachment(value: unknown, context: string): ChatAttachment {
+  const dto = expectRecord(value, context);
+  return {
+    sha256: expectString(dto, 'sha256', context),
+    name: expectString(dto, 'name', context),
+    mediaType: expectString(dto, 'mediaType', context),
+  };
 }
 
 export function mapChatTranscriptPageIpc(value: unknown): ChatTranscriptPage {

@@ -103,4 +103,56 @@ describe('ChatAssistantResponsePanel', () => {
     expect(screen.getByLabelText('Response usage')).toHaveTextContent('20 input · 8 output · 28 tokens · 1.3 s');
     expect(screen.getByRole('status')).toHaveTextContent('Generating');
   });
+
+  it('annotates a truncated response with its stop reason', () => {
+    const truncated = message('completed');
+    const base: NonNullable<ChatMessage['assistant']> = truncated.assistant!;
+    truncated.assistant = {
+      ...base,
+      triggerMessageId: base.triggerMessageId,
+      runId: base.runId,
+      attempt: base.attempt,
+      status: base.status,
+      modelId: base.modelId,
+      modeId: base.modeId,
+      thinking: base.thinking,
+      usage: base.usage,
+      startedAt: base.startedAt,
+      updatedAt: base.updatedAt,
+      endedAt: base.endedAt,
+      error: base.error,
+      toolCalls: base.toolCalls,
+      requestPayload: base.requestPayload,
+      stopReason: 'max_tokens',
+    };
+    renderPanel(truncated);
+
+    expect(screen.getByLabelText('回答被截断')).toHaveTextContent('回答被截断（max_tokens）');
+  });
+
+  it('does not annotate a normal stop reason', () => {
+    const normal = message('completed');
+    const base: NonNullable<ChatMessage['assistant']> = normal.assistant!;
+    normal.assistant = {
+      ...base,
+      triggerMessageId: base.triggerMessageId,
+      runId: base.runId,
+      attempt: base.attempt,
+      status: base.status,
+      modelId: base.modelId,
+      modeId: base.modeId,
+      thinking: base.thinking,
+      usage: base.usage,
+      startedAt: base.startedAt,
+      updatedAt: base.updatedAt,
+      endedAt: base.endedAt,
+      error: base.error,
+      toolCalls: base.toolCalls,
+      requestPayload: base.requestPayload,
+      stopReason: 'end_turn',
+    };
+    renderPanel(normal);
+
+    expect(screen.queryByLabelText('回答被截断')).not.toBeInTheDocument();
+  });
 });
