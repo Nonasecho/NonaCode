@@ -1,5 +1,5 @@
 //! Unified provider API layer: the single protocol dispatch point for every
-//! model call in NonaCode (MODEL_PROTOCOL_OVERRIDE_PLAN §6).
+//! model call in NonaCode (§6 of the archived protocol-ownership plan).
 //!
 //! Protocol belongs to the Model. Callers resolve a [`ResolvedModelRoute`]
 //! (provider connection facts + the model's own protocol) from the settings

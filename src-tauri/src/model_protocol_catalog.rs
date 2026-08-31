@@ -1,7 +1,8 @@
 //! Model-level wire protocol ownership + the versioned protocol catalog.
 //!
-//! Protocol belongs to the Model, not the Provider (MODEL_PROTOCOL_OVERRIDE_PLAN
-//! §3): every saved, callable Model carries an explicit [`ModelProtocol`], and
+//! Protocol belongs to the Model, not the Provider (§3 of the archived
+//! protocol-ownership plan): every saved, callable Model carries an explicit
+//! [`ModelProtocol`], and
 //! the Provider only shares connection facts (API root address, credential,
 //! proxy). This module is the single definition site for the enum — SQLite
 //! encoding, serde/Tauri serialization and adapter dispatch all derive from it,
@@ -262,7 +263,7 @@ pub fn migration_028_catalog() -> &'static ModelProtocolCatalog {
 
 /// Deterministic protocol resolution over a catalog snapshot.
 ///
-/// Priority (MODEL_PROTOCOL_OVERRIDE_PLAN §9.1):
+/// Priority (§9.1 of the archived protocol-ownership plan):
 /// 1. `provider-model-exact` — provider id AND model id hit the catalog with a
 ///    supported API;
 /// 2. `provider-catalog-uniform` — the provider id hits the catalog, the model

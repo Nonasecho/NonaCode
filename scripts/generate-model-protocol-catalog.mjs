@@ -7,7 +7,7 @@
 // imports it directly). It is derived from the pi-ai builtin provider/model
 // catalog at the exact version pinned in package.json devDependencies.
 //
-// Rules (MODEL_PROTOCOL_OVERRIDE_PLAN.md §9.1):
+// Rules (protocol-ownership decision, §9.1 of the archived plan):
 // - The file records the source package/version, generator schema version,
 //   a content digest and the catalog rows themselves. No hand-written copies.
 // - Versioning is append-only: upgrading pi-ai adds `v2-...generated.json`

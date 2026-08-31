@@ -11,7 +11,7 @@
  * `resources/model-protocol-catalog/conformance-cases.json` and are executed
  * by both the Rust and TypeScript test suites.
  *
- * Resolution rules (MODEL_PROTOCOL_OVERRIDE_PLAN §9.1): case-sensitive exact
+ * Resolution rules (§9.1 of the archived protocol-ownership plan): case-sensitive exact
  * ids only — no name/label matching, no prefixes, no base-URL guessing.
  */
 import catalogJson from '../../resources/model-protocol-catalog/v1-earendil-works-pi-ai-0.84.2.generated.json';

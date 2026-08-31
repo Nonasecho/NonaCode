@@ -5,7 +5,7 @@
 --   provider_model_model.protocol: TEXT NOT NULL, CHECK limited to the three
 --   stable serialization values.
 --
--- Backfill policy (MODEL_PROTOCOL_OVERRIDE_PLAN §4.2): the old Provider
+-- Backfill policy (§4.2 of the archived protocol-ownership plan): the old Provider
 -- protocol is deliberately NOT consulted — no COALESCE, no bulk copy. Models
 -- that already carry an explicit valid protocol are preserved here in SQL.
 -- Models whose protocol is NULL are salvaged by the Rust hook attached to
