@@ -3711,6 +3711,7 @@ mod tests {
         let empty_catalog = crate::services::tool_catalog::ToolCatalog {
             workspace_path: String::new(),
             tools: Vec::new(),
+            catalog_tools: Vec::new(),
         };
         let attachment_store = AttachmentStore::new(
             &std::path::Path::new(&std::env::temp_dir()).join("nonacode-test-attachments"),

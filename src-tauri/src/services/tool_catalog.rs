@@ -9,8 +9,8 @@
 //! - 1.1c visibility vs executability: an `enabled` source item with a
 //!   `deny` permission is **excluded entirely** — no "visible but unusable"
 //!   partial state, and `deny` wins over everything.
-//! - 1.1b one snapshot cached **per workspace**: the aggregate takes the
-//!   workspace path and is re-computed only when it changes.
+//! - 1.1b snapshots are cached **per workspace and source revision**: catalog
+//!   mutations invalidate the aggregate without waiting for a workspace switch.
 //! - Schema is OpenAI-style `inputsSchema` for every source, so the
 //!   adapters get a normalized `ProviderTool` (name/description/inputSchema).
 //!
@@ -38,6 +38,7 @@ use anyhow::Result;
 use crate::{
     db::AppDatabase,
     services::{
+        auto_work_contract::{ToolPermission, ToolSafety},
         mcp_server::store::{
             McpServerStore, McpServerTargetInputDto, McpServerToolDefinitionDto,
         },
@@ -53,14 +54,44 @@ use crate::{
 pub struct ToolCatalog {
     pub workspace_path: String,
     pub tools: Vec<ProviderTool>,
+    /// Dormant Stage B metadata. Legacy callers continue to consume `tools`;
+    /// Auto Work freezes and authorizes against this richer projection.
+    pub catalog_tools: Vec<CatalogTool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogTool {
+    pub definition: ProviderTool,
+    pub source: ToolSource,
+    pub safety: ToolSafety,
+    pub permission: ToolPermission,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolSource {
+    System,
+    Mcp { server_id: String },
+    Skill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct CatalogRevision {
+    skill: i64,
+    mcp: i64,
+    system_tools: i64,
+}
+
+#[derive(Debug, Clone)]
+struct CachedCatalog {
+    revision: CatalogRevision,
+    catalog: ToolCatalog,
 }
 
 /// 1.1b per-workspace snapshot loader.
 ///
 /// Holds the three source stores (constructed once, shared) plus a
-/// workspace-keyed cache of the last computed catalog. The cache entry is the
-/// "one place" contract: every request in a workspace sees the same snapshot
-/// until the workspace changes, at which point the entry is recomputed.
+/// workspace-keyed cache of the last computed catalog. Every request in a
+/// workspace sees the same snapshot until one of the source revisions changes.
 ///
 /// The stores are cheap handles (most hold no state beyond the DB path), so
 /// sharing them by value through one `Arc<ChatStreamingInner>` costs nothing.
@@ -72,7 +103,7 @@ pub struct ToolCatalogStore {
     /// Per-workspace computed catalogs. `std::sync::Mutex` is fine here: the
     /// critical section is a HashMap lookup plus three reads of the source
     /// catalogs, and the recompute path is short and infrequent.
-    cache: Mutex<HashMap<String, ToolCatalog>>,
+    cache: Mutex<HashMap<String, CachedCatalog>>,
 }
 
 impl ToolCatalogStore {
@@ -105,9 +136,8 @@ impl ToolCatalogStore {
     /// Load (or recompute) the tool catalog for one workspace.
     ///
     /// A cache hit returns the entry; a miss runs the full aggregation and
-    /// stores it. The result is deterministic and cheap enough to recompute on
-    /// workspace switch, which is the only invalidation signal today — the
-    /// source stores are configuration catalogs, not per-request state.
+    /// stores it. A workspace switch or any source catalog revision change
+    /// invalidates the entry.
     pub fn snapshot(
         &self,
         db: &AppDatabase,
@@ -117,12 +147,38 @@ impl ToolCatalogStore {
             .cache
             .lock()
             .map_err(|_| anyhow::anyhow!("tool catalog cache poisoned"))?;
-        if let Some(catalog) = cache.get(workspace_path) {
-            return Ok(catalog.clone());
+        let revision = self.source_revision(db)?;
+        if let Some(cached) = cache.get(workspace_path) {
+            if cached.revision == revision {
+                return Ok(cached.catalog.clone());
+            }
         }
         let catalog = self.compute(db, workspace_path)?;
-        cache.insert(workspace_path.to_string(), catalog.clone());
+        cache.insert(
+            workspace_path.to_string(),
+            CachedCatalog {
+                revision,
+                catalog: catalog.clone(),
+            },
+        );
         Ok(catalog)
+    }
+
+    fn source_revision(&self, db: &AppDatabase) -> Result<CatalogRevision> {
+        Ok(CatalogRevision {
+            skill: match &self.skill_store {
+                Some(store) => store.load(db)?.catalog_revision,
+                None => 0,
+            },
+            mcp: match &self.mcp_store {
+                Some(store) => store.load(db)?.catalog_revision,
+                None => 0,
+            },
+            system_tools: match &self.system_tools_store {
+                Some(store) => store.load_system_tools(db)?.revision,
+                None => 0,
+            },
+        })
     }
 
     /// Read the permission for one system tool id (`ask` / `allow-always` /
@@ -166,7 +222,7 @@ impl ToolCatalogStore {
     /// loaded), so the schema is an empty object — the adapter sends only the
     /// name/description, which is exactly what the model needs to decide
     /// whether to call it.
-    fn load_skill_tools(&self, db: &AppDatabase) -> Result<Vec<ProviderTool>> {
+    fn load_skill_tools(&self, db: &AppDatabase) -> Result<Vec<CatalogTool>> {
         let Some(store) = &self.skill_store else {
             return Ok(Vec::new());
         };
@@ -175,14 +231,21 @@ impl ToolCatalogStore {
             .skills
             .iter()
             .filter(|item| item.enabled)
-            .map(skill_item_to_tool)
+            .map(|item| CatalogTool {
+                definition: skill_item_to_tool(item),
+                source: ToolSource::Skill,
+                safety: ToolSafety::Unknown,
+                // Skills have no per-tool permission contract yet. Unknown is
+                // intentional: the dormant executor gate must fail closed.
+                permission: ToolPermission::Unknown,
+            })
             .collect())
     }
 
     /// MCP source: tools from every `running` server. The tool definitions
     /// carry the full OpenAI-style input schema, read through the store's
     /// discovery path (the server must be running for discovery to be real).
-    fn load_mcp_tools(&self, db: &AppDatabase) -> Result<Vec<ProviderTool>> {
+    fn load_mcp_tools(&self, db: &AppDatabase) -> Result<Vec<CatalogTool>> {
         let Some(store) = &self.mcp_store else {
             return Ok(Vec::new());
         };
@@ -198,7 +261,30 @@ impl ToolCatalogStore {
                     expected_server_revision: server.revision,
                 },
             )?;
-            tools.extend(result.tools.iter().map(mcp_tool_to_provider_tool));
+            let parent_permission = self
+                .system_tools_store
+                .as_ref()
+                .map(|store| store.load_system_tools(db))
+                .transpose()?
+                .and_then(|snapshot| {
+                    snapshot
+                        .tools
+                        .into_iter()
+                        .find(|tool| tool.id == "mcp.call")
+                        .map(|tool| ToolPermission::from_wire(Some(&tool.permission)))
+                })
+                .unwrap_or(ToolPermission::Unknown);
+            if parent_permission == ToolPermission::Deny {
+                continue;
+            }
+            tools.extend(result.tools.iter().map(|tool| CatalogTool {
+                definition: mcp_tool_to_provider_tool(tool),
+                source: ToolSource::Mcp {
+                    server_id: server.id.clone(),
+                },
+                safety: mcp_tool_safety(tool),
+                permission: parent_permission,
+            }));
         }
         Ok(tools)
     }
@@ -237,25 +323,23 @@ fn mcp_tool_to_provider_tool(tool: &McpServerToolDefinitionDto) -> ProviderTool 
 
 /// Aggregate the three sources for one workspace.
 ///
-/// The result is deterministic and cheap to compute (three reads, no I/O
-/// beyond the config DB), which is why the caller can cache it per workspace
-/// without an invalidation scheme: recomputing on every request is acceptable,
-/// and the snapshot is just the "one place" contract.
+/// The result is deterministic; the caller caches it using the revisions of
+/// all three source catalogs.
 pub fn aggregate_tool_catalog(
     workspace_path: &str,
-    skill_tools: Vec<ProviderTool>,
-    mcp_tools: Vec<ProviderTool>,
+    skill_tools: Vec<CatalogTool>,
+    mcp_tools: Vec<CatalogTool>,
     system_tool_entries: &[SystemToolEntryDto],
 ) -> ToolCatalog {
-    let mut tools = Vec::with_capacity(
+    let mut catalog_tools = Vec::with_capacity(
         skill_tools.len() + mcp_tools.len() + system_tool_entries.len(),
     );
 
     // Skill tools: already filtered to enabled by the loader.
-    tools.extend(skill_tools);
+    catalog_tools.extend(skill_tools);
 
     // MCP tools: already filtered to running servers by the loader.
-    tools.extend(mcp_tools);
+    catalog_tools.extend(mcp_tools);
 
     // System tools: one fixed id each; `deny` excludes the tool entirely.
     // `ask` / `allow-always` stay visible — execution-time decision.
@@ -263,20 +347,65 @@ pub fn aggregate_tool_catalog(
         if entry.permission == "deny" {
             continue;
         }
-        tools.push(ProviderTool {
-            name: entry.id.clone(),
-            description: entry.description.clone(),
-            input_schema: serde_json::Value::Object(Default::default()),
+        catalog_tools.push(CatalogTool {
+            definition: ProviderTool {
+                name: entry.id.clone(),
+                description: entry.description.clone(),
+                input_schema: serde_json::Value::Object(Default::default()),
+            },
+            source: ToolSource::System,
+            safety: system_tool_safety(&entry.id),
+            permission: ToolPermission::from_wire(Some(&entry.permission)),
         });
     }
 
     // Deterministic order: by name, so the schema prefix stays stable for
     // prompt caching (item 6).
-    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    catalog_tools.sort_by(|a, b| a.definition.name.cmp(&b.definition.name));
+    let tools = catalog_tools
+        .iter()
+        .map(|tool| tool.definition.clone())
+        .collect();
 
     ToolCatalog {
         workspace_path: workspace_path.to_string(),
         tools,
+        catalog_tools,
+    }
+}
+
+fn system_tool_safety(tool_name: &str) -> ToolSafety {
+    match tool_name {
+        "workspace.inspect" | "filesystem.read" => ToolSafety::ReadOnly,
+        "filesystem.write" => ToolSafety::Mutating,
+        _ => ToolSafety::Unknown,
+    }
+}
+
+fn mcp_tool_safety(tool: &McpServerToolDefinitionDto) -> ToolSafety {
+    match &tool.hints {
+        Some(hints) if hints.read_only && !hints.destructive => ToolSafety::ReadOnly,
+        _ => ToolSafety::Unknown,
+    }
+}
+
+#[cfg(test)]
+impl CatalogTool {
+    pub(crate) fn test(
+        name: &str,
+        safety: ToolSafety,
+        permission: ToolPermission,
+    ) -> Self {
+        Self {
+            definition: ProviderTool {
+                name: name.to_string(),
+                description: String::new(),
+                input_schema: serde_json::json!({ "type": "object" }),
+            },
+            source: ToolSource::System,
+            safety,
+            permission,
+        }
     }
 }
 
@@ -291,11 +420,16 @@ mod tests {
         system_tools::store::SystemToolEntryDto,
     };
 
-    fn tool(name: &str) -> ProviderTool {
-        ProviderTool {
-            name: name.to_string(),
-            description: String::new(),
-            input_schema: serde_json::json!({ "type": "object" }),
+    fn tool(name: &str, source: ToolSource) -> CatalogTool {
+        CatalogTool {
+            definition: ProviderTool {
+                name: name.to_string(),
+                description: String::new(),
+                input_schema: serde_json::json!({ "type": "object" }),
+            },
+            source,
+            safety: ToolSafety::Unknown,
+            permission: ToolPermission::Unknown,
         }
     }
 
@@ -314,8 +448,8 @@ mod tests {
     fn deny_permission_excludes_the_tool() {
         let catalog = aggregate_tool_catalog(
             "/ws",
-            vec![tool("skill.tool")],
-            vec![tool("mcp.tool")],
+            vec![tool("skill.tool", ToolSource::Skill)],
+            vec![tool("mcp.tool", ToolSource::Mcp { server_id: "server".into() })],
             &[system_entry("filesystem.write", "deny")],
         );
         let names: Vec<_> = catalog.tools.iter().map(|t| t.name.as_str()).collect();
@@ -340,8 +474,8 @@ mod tests {
     fn deterministic_name_order_for_prompt_caching() {
         let catalog = aggregate_tool_catalog(
             "/ws",
-            vec![tool("z-tool")],
-            vec![tool("a-tool")],
+            vec![tool("z-tool", ToolSource::Skill)],
+            vec![tool("a-tool", ToolSource::Mcp { server_id: "server".into() })],
             &[],
         );
         let names: Vec<_> = catalog.tools.iter().map(|t| t.name.as_str()).collect();
