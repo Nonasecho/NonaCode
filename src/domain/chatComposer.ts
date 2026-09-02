@@ -1,5 +1,6 @@
 import type { ConversationSummary } from './conversation';
 import type { ChatMessage } from './chatTranscript';
+import type { TaskConstraint } from './autoWork';
 
 export type ChatComposerModeId = 'agent' | 'plan' | 'ask';
 
@@ -40,6 +41,7 @@ export interface ChatComposerContext {
   workingDirectory: string;
   modelId: string;
   modeId: ChatComposerModeId;
+  taskConstraint?: TaskConstraint;
   attachments: ChatComposerAttachment[];
 }
 
@@ -129,6 +131,9 @@ export function createAndSendChatMessageInput(
 export function cloneChatComposerContext(context: ChatComposerContext): ChatComposerContext {
   return {
     ...context,
+    ...(context.taskConstraint === undefined
+      ? {}
+      : { taskConstraint: { ...context.taskConstraint } }),
     attachments: context.attachments.map((attachment) => ({ ...attachment })),
   };
 }

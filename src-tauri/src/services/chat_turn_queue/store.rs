@@ -222,8 +222,9 @@ impl ChatTurnQueueStore {
         })
     }
 
-    /// Clears the paused flag and revives the first blocked turn back to
-    /// `queued` so the queue can resume dispatching.
+    /// Clears the paused flag and revives the first retryable blocked turn back
+    /// to `queued`. Rows with malformed or incompatible compatibility context
+    /// remain blocked and keep the queue paused.
     pub fn resume(
         &self,
         db: &AppDatabase,
@@ -237,20 +238,34 @@ impl ChatTurnQueueStore {
                 .transaction()
                 .context("failed to start chat turn queue resume transaction")?;
             ensure_conversation_exists(&tx, &cwd_key, &conversation_id)?;
-            upsert_paused(&tx, &cwd_key, &conversation_id, false)?;
             let now = now_iso();
-            tx.execute(
-                "UPDATE chat_turn_queue
-                 SET status = 'queued', error = NULL, updated_at = ?3
-                 WHERE id = (
-                     SELECT id FROM chat_turn_queue
+            let blocked: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT id, context_json FROM chat_turn_queue
                      WHERE cwd_key = ?1 AND conversation_id = ?2 AND status = 'blocked'
                      ORDER BY created_at ASC
-                     LIMIT 1
-                 )",
-                params![cwd_key, conversation_id, now],
-            )
-            .context("failed to revive first blocked chat turn queue item")?;
+                     LIMIT 1",
+                    params![cwd_key, conversation_id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()
+                .context("failed to query first blocked chat turn queue item")?;
+            let retryable = match blocked.as_ref() {
+                None => true,
+                Some((_, context_json)) => serde_json::from_str::<ChatComposerContextDto>(context_json)
+                    .ok()
+                    .is_some_and(|context| validate_queue_context_compatibility(&context).is_ok()),
+            };
+            upsert_paused(&tx, &cwd_key, &conversation_id, !retryable)?;
+            if let Some((blocked_id, _)) = blocked.filter(|_| retryable) {
+                tx.execute(
+                    "UPDATE chat_turn_queue
+                     SET status = 'queued', error = NULL, updated_at = ?2
+                     WHERE id = ?1",
+                    params![blocked_id, now],
+                )
+                .context("failed to revive first blocked chat turn queue item")?;
+            }
             let items = load_scope_items(&tx, &cwd_key, &conversation_id, &workspace_path)?;
             let paused = load_paused(&tx, &cwd_key, &conversation_id)?;
             tx.commit()
@@ -321,19 +336,77 @@ impl ChatTurnQueueStore {
             }
 
             // 3. Find and claim the head (oldest queued item).
-            let head_id: Option<String> = tx
+            let head: Option<(String, String)> = tx
                 .query_row(
-                    "SELECT id FROM chat_turn_queue
+                    "SELECT id, context_json FROM chat_turn_queue
                      WHERE cwd_key = ?1 AND conversation_id = ?2 AND status = 'queued'
                      ORDER BY created_at ASC
                      LIMIT 1",
                     params![cwd_key, conversation_id],
-                    |row| row.get::<_, String>(0),
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
                 )
                 .optional()
                 .context("failed to query chat turn queue head")?;
 
-            if let Some(head_id) = head_id {
+            if let Some((head_id, context_json)) = head {
+                let decoded = serde_json::from_str::<ChatComposerContextDto>(&context_json);
+                let context_error = decoded
+                    .as_ref()
+                    .map_err(|_| "Queued turn context is malformed".to_owned())
+                    .and_then(validate_queue_context_compatibility)
+                    .err();
+                if let Some(error) = context_error {
+                    let now = now_iso();
+                    tx.execute(
+                        "UPDATE chat_turn_queue
+                         SET status = 'blocked', error = ?2, updated_at = ?3
+                         WHERE id = ?1 AND cwd_key = ?4 AND conversation_id = ?5",
+                        params![head_id, error, now, cwd_key, conversation_id],
+                    )
+                    .context("failed to block incompatible queued turn")?;
+                    upsert_paused(&tx, &cwd_key, &conversation_id, true)?;
+
+                    if decoded.is_err() {
+                        // Persist the fail-closed state even though the corrupt
+                        // context cannot be projected into the public DTO.
+                        tx.commit()
+                            .context("failed to commit malformed chat turn queue context block")?;
+                        return Err(ServiceError::validation(
+                            "context",
+                            "Queued turn context is malformed and was blocked",
+                        )
+                        .into());
+                    }
+
+                    let items = load_scope_items(&tx, &cwd_key, &conversation_id, &workspace_path)?;
+                    tx.commit()
+                        .context("failed to commit incompatible queued turn block")?;
+                    return Ok(ChatTurnQueueClaimResultDto {
+                        workspace_path: workspace_path.clone(),
+                        conversation_id: conversation_id.clone(),
+                        item: None,
+                        snapshot: ChatTurnQueueSnapshotDto {
+                            workspace_path,
+                            conversation_id,
+                            paused: true,
+                            items,
+                        },
+                    });
+                }
+                let mut normalized_context = decoded.expect("validated queue context");
+                if normalized_context.task_constraint.is_none() {
+                    normalized_context.task_constraint = Some(legacy_task_constraint(
+                        normalized_context.mode_id.as_str(),
+                    )
+                    .map_err(|error| ServiceError::validation("context", error))?);
+                    let context_json = serde_json::to_string(&normalized_context)
+                        .context("failed to serialize normalized queued turn context")?;
+                    tx.execute(
+                        "UPDATE chat_turn_queue SET context_json = ?2 WHERE id = ?1",
+                        params![head_id, context_json],
+                    )
+                    .context("failed to persist normalized queued turn context")?;
+                }
                 let now = now_iso();
                 tx.execute(
                     "UPDATE chat_turn_queue SET status = 'sending', updated_at = ?2
@@ -657,7 +730,7 @@ fn load_scope_items(
         .into_iter()
         .enumerate()
         .map(|(index, raw)| raw.into_dto(index as i64 + 1, workspace_path))
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     Ok(items)
 }
 
@@ -674,16 +747,20 @@ struct RawQueueRow {
 }
 
 impl RawQueueRow {
-    fn into_dto(self, position: i64, workspace_path: &str) -> ChatQueuedTurnDto {
-        let context: ChatComposerContextDto = serde_json::from_str(&self.context_json)
-            .unwrap_or_else(|_| ChatComposerContextDto {
-                working_directory: String::new(),
-                model_id: String::new(),
-                mode_id: String::new(),
-                attachments: Vec::new(),
-            });
+    fn into_dto(self, position: i64, workspace_path: &str) -> Result<ChatQueuedTurnDto> {
         let status = ChatQueuedTurnStatusDto::parse(&self.status).unwrap_or_default();
-        ChatQueuedTurnDto {
+        let context: ChatComposerContextDto = match serde_json::from_str(&self.context_json) {
+            Ok(context) => context,
+            Err(_) if status == ChatQueuedTurnStatusDto::Blocked => ChatComposerContextDto {
+                working_directory: workspace_path.to_string(),
+                model_id: String::new(),
+                mode_id: "agent".to_string(),
+                task_constraint: None,
+                attachments: Vec::new(),
+            },
+            Err(error) => return Err(error).context("chat turn queue context is malformed"),
+        };
+        Ok(ChatQueuedTurnDto {
             id: self.id,
             workspace_path: workspace_path.to_string(),
             conversation_id: self.conversation_id,
@@ -695,7 +772,42 @@ impl RawQueueRow {
             error: self.error,
             created_at: self.created_at,
             updated_at: self.updated_at,
-        }
+        })
+    }
+}
+
+fn validate_queue_context_compatibility(
+    context: &ChatComposerContextDto,
+) -> std::result::Result<(), String> {
+    let legacy_constraint = legacy_task_constraint(context.mode_id.as_str())?;
+    if context
+        .task_constraint
+        .is_some_and(|constraint| constraint != legacy_constraint)
+    {
+        return Err("Queued turn legacy mode conflicts with taskConstraint".to_owned());
+    }
+    Ok(())
+}
+
+fn legacy_task_constraint(
+    mode_id: &str,
+) -> std::result::Result<crate::services::auto_work_contract::TaskConstraint, String> {
+    use crate::services::auto_work_contract::{RequestedAction, ReviewPolicy, TaskConstraint};
+
+    match mode_id {
+        "agent" => Ok(TaskConstraint {
+            requested_action: RequestedAction::Auto,
+            review_policy: ReviewPolicy::Auto,
+        }),
+        "plan" => Ok(TaskConstraint {
+            requested_action: RequestedAction::Plan,
+            review_policy: ReviewPolicy::Auto,
+        }),
+        "ask" => Ok(TaskConstraint {
+            requested_action: RequestedAction::Answer,
+            review_policy: ReviewPolicy::Auto,
+        }),
+        _ => Err("Queued turn contains an unknown legacy mode".to_owned()),
     }
 }
 
@@ -768,6 +880,7 @@ mod tests {
                 working_directory: workspace.to_string(),
                 model_id: "claude-sonnet".to_string(),
                 mode_id: "agent".to_string(),
+                task_constraint: None,
                 attachments: Vec::new(),
             }
         }
@@ -794,6 +907,148 @@ mod tests {
             .items
             .iter()
             .all(|item| item.workspace_path == workspace));
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_and_matching_task_constraints_claim_but_conflicts_block() -> Result<()> {
+        use crate::services::auto_work_contract::{RequestedAction, ReviewPolicy, TaskConstraint};
+
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+
+        // A legacy context with no taskConstraint remains dispatchable.
+        let legacy = fixture.context(&workspace);
+        fixture
+            .store
+            .enqueue(&fixture.db, &workspace, &conversation_id, "legacy", &legacy)?;
+        let claimed = fixture
+            .store
+            .claim_next(&fixture.db, &workspace, &conversation_id)?;
+        assert_eq!(
+            claimed.item.as_ref().map(|item| item.content.as_str()),
+            Some("legacy")
+        );
+        assert_eq!(
+            claimed
+                .item
+                .as_ref()
+                .and_then(|item| item.context.task_constraint),
+            Some(TaskConstraint {
+                requested_action: RequestedAction::Auto,
+                review_policy: ReviewPolicy::Auto,
+            })
+        );
+        let persisted_context: String = fixture.db.with_chat_history(|conn| {
+            Ok(conn.query_row(
+                "SELECT context_json FROM chat_turn_queue WHERE id = ?1",
+                [claimed.item.as_ref().expect("legacy claim").id.as_str()],
+                |row| row.get(0),
+            )?)
+        })?;
+        assert_eq!(
+            serde_json::from_str::<ChatComposerContextDto>(&persisted_context)?.task_constraint,
+            Some(TaskConstraint {
+                requested_action: RequestedAction::Auto,
+                review_policy: ReviewPolicy::Auto,
+            })
+        );
+        fixture.store.complete(
+            &fixture.db,
+            &workspace,
+            &conversation_id,
+            &claimed.item.expect("legacy claim").id,
+        )?;
+
+        let mut conflicting = fixture.context(&workspace);
+        conflicting.task_constraint = Some(TaskConstraint {
+            requested_action: RequestedAction::Execute,
+            review_policy: ReviewPolicy::Auto,
+        });
+        fixture.store.enqueue(
+            &fixture.db,
+            &workspace,
+            &conversation_id,
+            "conflict",
+            &conflicting,
+        )?;
+        let blocked = fixture
+            .store
+            .claim_next(&fixture.db, &workspace, &conversation_id)?;
+        assert!(blocked.item.is_none());
+        assert!(blocked.snapshot.paused);
+        assert_eq!(
+            blocked.snapshot.items[0].status,
+            ChatQueuedTurnStatusDto::Blocked
+        );
+        assert!(blocked.snapshot.items[0]
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("conflicts")));
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_context_is_persistently_blocked_before_claim() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let cwd_key = workspace_path_key(&workspace)?;
+        fixture.db.with_chat_history_mut(|conn| {
+            conn.execute(
+                "INSERT INTO chat_turn_queue (
+                    id, cwd_key, conversation_id, content, context_json,
+                    estimated_tokens, status, error, created_at, updated_at
+                 ) VALUES ('malformed', ?1, ?2, 'bad', '{', 1, 'queued', NULL, ?3, ?3)",
+                params![cwd_key, conversation_id, now_iso()],
+            )?;
+            Ok(())
+        })?;
+
+        fixture
+            .store
+            .claim_next(&fixture.db, &workspace, &conversation_id)
+            .expect_err("malformed context must fail closed");
+        let (status, paused): (String, i64) = fixture.db.with_chat_history(|conn| {
+            Ok((
+                conn.query_row(
+                    "SELECT status FROM chat_turn_queue WHERE id = 'malformed'",
+                    [],
+                    |row| row.get(0),
+                )?,
+                conn.query_row(
+                    "SELECT paused FROM chat_turn_queue_paused
+                     WHERE cwd_key = ?1 AND conversation_id = ?2",
+                    params![cwd_key, conversation_id],
+                    |row| row.get(0),
+                )?,
+            ))
+        })?;
+        assert_eq!(status, "blocked");
+        assert_eq!(paused, 1);
+
+        let snapshot = fixture
+            .store
+            .list(&fixture.db, &workspace, &conversation_id)?;
+        assert!(snapshot.paused);
+        assert_eq!(snapshot.items.len(), 1);
+        assert_eq!(snapshot.items[0].status, ChatQueuedTurnStatusDto::Blocked);
+        assert!(snapshot.items[0]
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("malformed")));
+
+        let resumed = fixture
+            .store
+            .resume(&fixture.db, &workspace, &conversation_id)?;
+        assert!(resumed.paused);
+        assert_eq!(resumed.items[0].status, ChatQueuedTurnStatusDto::Blocked);
+        let claim = fixture
+            .store
+            .claim_next(&fixture.db, &workspace, &conversation_id)?;
+        assert!(claim.item.is_none());
+        assert!(claim.snapshot.paused);
         Ok(())
     }
 

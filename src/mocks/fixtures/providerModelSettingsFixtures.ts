@@ -14,6 +14,14 @@ const initialProviderModelSettingsFixture: ProviderModelSettingsSnapshot = {
     import: 'simulated',
   },
   defaultModelId: 'claude-sonnet',
+  modelRoles: {
+    judge: null,
+    direct: null,
+    plan: null,
+    execute: null,
+    review: null,
+    search: null,
+  },
   providers: [
     {
       id: 'anthropic',
@@ -134,6 +142,14 @@ export function createEmptyProviderModelSettingsFixture(): ProviderModelSettings
       import: 'simulated',
     },
     defaultModelId: '',
+    modelRoles: {
+      judge: null,
+      direct: null,
+      plan: null,
+      execute: null,
+      review: null,
+      search: null,
+    },
     providers: [],
   };
 }

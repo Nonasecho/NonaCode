@@ -1,6 +1,7 @@
 import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
 import type {
   ApplyProviderModelImportInput,
+  ApplyProviderModelImportResult,
   ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
@@ -59,7 +60,7 @@ export class MockProviderModelSettingsService implements ProviderModelSettingsSe
     return this.store.previewImport(input.sourceText);
   }
 
-  async applyImport(input: ApplyProviderModelImportInput): Promise<ProviderModelSettingsSnapshot> {
+  async applyImport(input: ApplyProviderModelImportInput): Promise<ApplyProviderModelImportResult> {
     const generation = this.store.getGeneration();
     await this.prepare('providerSettings.applyImport', 90);
     this.store.assertGeneration(generation);

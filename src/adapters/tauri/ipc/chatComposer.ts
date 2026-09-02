@@ -8,6 +8,7 @@ import type {
   SendChatMessageInput,
 } from '../../../domain/chatComposer';
 import type { ConversationSummaryIpcDto } from './conversation';
+import type { TaskConstraint } from '../../../domain/autoWork';
 
 export type ChatComposerModeIdIpcDto = ChatComposerModeId;
 
@@ -36,6 +37,7 @@ export interface ChatComposerContextIpcDto {
   workingDirectory: string;
   modelId: string;
   modeId: ChatComposerModeIdIpcDto;
+  taskConstraint?: TaskConstraint;
   attachments: ChatComposerAttachmentIpcDto[];
 }
 

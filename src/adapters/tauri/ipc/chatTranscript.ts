@@ -7,6 +7,19 @@ export interface ChatAssistantUsageIpcDto {
   elapsedMs: number;
 }
 
+export interface ChatRequestPayloadIpcDto {
+  attempt?: number;
+  turnIndex?: number;
+  phase?: string;
+  providerId?: string;
+  modelId?: string;
+  system: string | null;
+  mode: string;
+  tools: Array<{ name: string; description: string; hasSchema: boolean }>;
+  messages: Array<{ role: string; contentExcerpt: string; toolCallCount: number }>;
+  triggerExcerpt: string;
+}
+
 export interface ChatToolDefinitionIpcDto {
   id: string;
   label: string;
@@ -51,7 +64,33 @@ export interface ChatAssistantSnapshotIpcDto {
   status: string;
   thinking: string;
   modelId: string;
-  modeId: string;
+  modeId?: string;
+  taskPolicy?: string;
+  taskConstraint?: {
+    requestedAction: string;
+    reviewPolicy: string;
+    writeAuthorization: string;
+  };
+  startModelId?: string;
+  workPath?: string;
+  phaseLog?: Array<{
+    attempt: number;
+    turnIndex: number;
+    phase: string;
+    providerId: string;
+    modelId: string;
+    routeSource: string;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    usage: ChatAssistantUsageIpcDto | null;
+    workPath: string | null;
+    reviewDepth: string | null;
+    decisionSource: string | null;
+    warningCode: string | null;
+  }>;
+  requestPayload?: ChatRequestPayloadIpcDto;
+  stopReason?: string;
   usage: ChatAssistantUsageIpcDto | null;
   startedAt: string;
   updatedAt: string;

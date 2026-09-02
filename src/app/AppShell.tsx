@@ -313,6 +313,7 @@ export function AppShell({
   const [providerSettingsImportPreview, setProviderSettingsImportPreview] = useState<ProviderModelImportPreview | null>(null);
   const [providerSettingsImportPending, setProviderSettingsImportPending] = useState<ProviderModelImportPending | null>(null);
   const [providerSettingsImportError, setProviderSettingsImportError] = useState<string | null>(null);
+  const [providerSettingsImportNotice, setProviderSettingsImportNotice] = useState<string | null>(null);
   const [agentSettingsSnapshot, setAgentSettingsSnapshot] = useState<AgentSettingsSnapshot | null>(null);
   const [agentSettingsLoading, setAgentSettingsLoading] = useState(false);
   const [agentSettingsError, setAgentSettingsError] = useState<string | null>(null);
@@ -669,6 +670,7 @@ export function AppShell({
     providerSettingsImportTokenRef.current = token;
     setProviderSettingsImportPending('preview');
     setProviderSettingsImportError(null);
+    setProviderSettingsImportNotice(null);
     setProviderSettingsImportPreview(null);
     try {
       const preview = await providerModelSettingsController.previewImport({ sourceText }, expectedRevision);
@@ -698,14 +700,18 @@ export function AppShell({
     providerSettingsImportTokenRef.current = token;
     setProviderSettingsImportPending('apply');
     setProviderSettingsImportError(null);
+    setProviderSettingsImportNotice(null);
     try {
-      const snapshot = await providerModelSettingsController.applyImport({
+      const result = await providerModelSettingsController.applyImport({
         previewId,
         expectedRevision: providerSettingsSnapshot.revision,
       });
-      if (snapshot === null || providerSettingsImportTokenRef.current !== token) return false;
-      applyProviderSettingsSnapshot(snapshot);
+      if (result === null || providerSettingsImportTokenRef.current !== token) return false;
+      applyProviderSettingsSnapshot(result.snapshot);
       setProviderSettingsImportPreview(null);
+      setProviderSettingsImportNotice(result.clearedRoles.length > 0
+        ? t('settings.providers.import.clearedRolesApplied', { roles: result.clearedRoles.join(', ') })
+        : null);
       setProviderSettingsMutationError(null);
       setProviderSettingsMutationRetryInput(null);
       return true;
@@ -725,6 +731,7 @@ export function AppShell({
   const clearProviderSettingsImport = useCallback(() => {
     setProviderSettingsImportPreview(null);
     setProviderSettingsImportError(null);
+    setProviderSettingsImportNotice(null);
   }, []);
 
   const discoverProviderModels = useCallback(async (
@@ -754,6 +761,7 @@ export function AppShell({
     setProviderSettingsImportPreview(null);
     setProviderSettingsImportPending(null);
     setProviderSettingsImportError(null);
+    setProviderSettingsImportNotice(null);
   }, [providerModelSettingsController]);
 
   const applyAgentSettingsSnapshot = useCallback((snapshot: AgentSettingsSnapshot) => {
@@ -4071,6 +4079,7 @@ export function AppShell({
                     importPreview={providerSettingsImportPreview}
                     importPending={providerSettingsImportPending}
                     importError={providerSettingsImportError}
+                    importNotice={providerSettingsImportNotice}
                     onRefresh={() => void refreshProviderSettings()}
                     onMutate={mutateProviderSettings}
                     onRetryMutation={retryProviderSettingsMutation}

@@ -4,6 +4,7 @@ use anyhow::{anyhow, Context, Result};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
+use crate::services::auto_work_contract::{AcceptedTaskConstraint, WorkPath};
 use crate::services::{error::ServiceError, workspace::path::workspace_path_key};
 
 // Mock parity: MockChatTranscriptService uses default page size 8 and max 50.
@@ -128,7 +129,20 @@ pub struct PersistedAssistantSnapshot {
     pub status: PersistedAssistantStatus,
     pub thinking: String,
     pub model_id: String,
-    pub mode_id: PersistedComposerModeId,
+    /// Deprecated legacy dispatcher mode. Stage A still writes this for
+    /// production runs, while future Auto Work records may omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_id: Option<PersistedComposerModeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_constraint: Option<AcceptedTaskConstraint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_path: Option<WorkPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_log: Option<Vec<PersistedPhaseEntry>>,
     pub usage: Option<PersistedAssistantUsage>,
     pub started_at: String,
     pub updated_at: String,
@@ -150,6 +164,25 @@ pub struct PersistedAssistantSnapshot {
     /// transcripts deserializable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedPhaseEntry {
+    pub attempt: i64,
+    pub turn_index: i64,
+    pub phase: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub route_source: String,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub status: String,
+    pub usage: Option<PersistedAssistantUsage>,
+    pub work_path: Option<String>,
+    pub review_depth: Option<String>,
+    pub decision_source: Option<String>,
+    pub warning_code: Option<String>,
 }
 
 /// One tool as it appeared in the request surface sent to the provider.
@@ -184,6 +217,16 @@ pub struct PersistedRequestMessage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedRequestPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_index: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
     /// The system prompt sent (may be `None` for protocols without one).
     pub system: Option<String>,
     /// Composer mode sent in the request (`agent` / `plan` / `ask`).
@@ -925,7 +968,10 @@ mod tests {
             .find(|m| m.id == "message-assistant")
             .expect("assistant message present");
         let snapshot = assistant.assistant.as_ref().expect("snapshot present");
-        let payload = snapshot.request_payload.as_ref().expect("request payload present");
+        let payload = snapshot
+            .request_payload
+            .as_ref()
+            .expect("request payload present");
         assert_eq!(payload.mode, "plan");
         assert_eq!(payload.system.as_deref(), Some("You are NonaCode"));
         assert_eq!(payload.tools.len(), 2);
@@ -962,6 +1008,26 @@ mod tests {
             .expect("assistant message present");
         let snapshot = assistant.assistant.as_ref().expect("snapshot present");
         assert!(snapshot.request_payload.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn auto_work_assistant_snapshot_without_legacy_mode_still_round_trips() -> anyhow::Result<()> {
+        let conn = migrated_connection()?;
+        let store = test_store();
+        let workspace = test_workspace("auto-work-no-legacy-mode");
+        insert_conversation(&conn, &workspace, "conversation-1");
+        let auto_work = ASSISTANT_MESSAGE.replace(
+            "\n            \"modeId\": \"agent\",",
+            "\n            \"taskPolicy\": \"auto-work\",",
+        );
+        insert_segment(&conn, "conversation-1", 0, &format!("[{auto_work}]"));
+
+        let page = store.list_messages(&conn, &workspace, "conversation-1", None, None)?;
+        let snapshot = page.items[0].assistant.as_ref().expect("snapshot present");
+        assert_eq!(snapshot.mode_id, None);
+        assert_eq!(snapshot.task_policy.as_deref(), Some("auto-work"));
+        assert!(!serde_json::to_string(snapshot)?.contains("\"modeId\""));
         Ok(())
     }
 

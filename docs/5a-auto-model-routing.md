@@ -1,243 +1,794 @@
-# 5a 设计 · mode → 自动模型路由
+# 5a 设计 · Auto Work 自适应工作路径与模型角色路由
 
-> 本文是第 5 项延后子项 5a(mode → 自动模型路由)的独立设计稿。**决策已定稿(2026-08-31)**,实现按「实现规格」的 Stage A-E 分批落地,每阶段独立提交 + 独立验证。决策基于已合入 master 的 items 1-7(agent 循环、approval gate、write-behind、7a per-turn payload、6.1 缓存断点)。
+> 状态：**产品与实现规格已修订（2026-09-01）**。新请求只保留一个用户工作入口 `Auto Work`；`agent / plan / ask` 不再作为可切换模式。内部仍按任务选择不同工作路径，并可在 provider 调用边界切换模型。
 
-> 2026-08-30:5a 从第 5 项单领延后。这本质是「自动换模型路由」,不是「mode 生效」,牵动 request 面 / 循环结构 / 快照持久化,一旦定错返工很大。先做 5b / 5c,再回来定架构。
+> 核心原则：**唯一入口，不等于唯一固定流水线；单模型是完整能力，多模型是渐进增强。**
 
-**用户愿景(2026-08-30,原话要点):**
+## 1. 产品决策
 
-> 「当时设置 mode 就是为了:用户一次对话过程中,能在不同阶段调用不同模型来操作。比如用户发消息贴了一段报错内容让我修 bug,模型先判断任务复杂程度,决定直接修复还是先规划;规划阶段不改代码,同时用顶尖模型保证规划整体质量;执行阶段换成执行力强、编码能力强又便宜好用的模型——照着文档修复,不需要太强模型也能完成;代码完成后是审查阶段,用重视安全、代码规范、代码效率及复用情况的模型检验审查,没问题才结束;需要在线查资料时用专精查询的模型保证资料真实性。这些流程切换对用户无感,全部自动完成切换。」
+### 1.1 唯一用户入口
 
-## 决策定稿(2026-08-31,基于已合入 master 的 items 1-7)
+Composer 不再显示 `Agent / Plan / Ask` 三段 mode selector。用户默认只看到输入框、工作目录、附件和当前模型；产品以固定状态文案说明“自动判断并完成任务”，不要求用户先理解工作模式。
 
-**5a-1 定位:不是「mode 生效」,是把现有 agent 循环升级为「分阶段自动换模型」。** mode 语义保留为「路由策略选择」;`ProviderRequest.mode` 的 dead 字段(`#[allow(dead_code)]`)的消费者就是阶段引擎 —— 它从「硬编码 `"agent"`(`store.rs:2476`)」变成阶段路由的输入。
-
-**5a-2 阶段模型。** judge → plan → execute → review,search 穿插。阶段 = 一次(或一段)模型调用,阶段边界 = 现有 agent 循环的 turn 边界(store.rs:940 `run_stream`)。
-
-| 阶段 | 职责 | 工具 | 模型角色 | 触发 / 退出 |
-| --- | --- | --- | --- | --- |
-| judge | 判复杂度,输出 `DECISION: plan\|direct` | 无 | 用户选的模型(流水线起点) | 第一轮;**不单独成调用** |
-| plan | 出整体方案,不改代码 | 只读(fs.read 等) | plan | judge 判 plan 后;产出方案文本即退 |
-| execute | 照方案 / 直接修 | 全量 | execute | plan 后或 judge 判 direct 后;text-only turn 退 |
-| review | 安全 / 规范 / 效率 / 复用审查 | 只读 + 检查 | review | execute 退后;判定通过即终 |
-| search | 在线查证,保证真实性 | 检索类 | search | 执行中检出「需外查」信号;结果并入后回 execute |
-
-**5a-3 judge 并入第一轮,不单独加调用(性能优先)。** 第一轮在用户选的模型上带 judge 系统提示词,要求先输出结构化 `DECISION:`;判 direct 当场进入 execute,判 plan 切 plan 模型。比「judge 独立调用 + 再执行」省一次调用、零额外 token。
-
-**5a-4 模型选择:role → model_id 映射,缺省回落 default。** settings 新增 `model_roles`(judge / plan / execute / review / search → model_id),`#[serde(default)]` 兼容老配置。**未配置 = 全部回落 `default_model_id` = 今天的行为** —— 这是渐进落地的锚:5a 上线但用户不配置时,行为与现状逐字节一致。
-
-**5a-5 mode_id 语义保留,前端零改动。** 「agent」= 全阶段流水线;「plan」= 只跑 plan(只读);「ask」= 直答(无工具)。mode 标签、事件契约(`thinkingDelta → thinking` 等)全部不动,阶段切换只产生现有事件 kind。
-
-**5a-6 审查失败:反馈回路,上限 3 轮。** review 输出问题清单 → 作为 user 消息重喂 → 回 execute;review_rounds 达 3 则终止,在助手消息的 error 位标注「审查未通过已达上限」,不抛新事件、不静默。
-
-**5a-7 快照:model_id 记流水线起点,phase_log 记全程。** `snapshot.model_id` 保持「用户选的模型」(与现有 UI 一致);新增 `phase_log: Vec<{ phase, model_id }>`(`serde(default)`,7c 用户视图可标注「plan→execute 双模型」);7a 的 per-turn `request_payload`(store.rs:1261)加 `phase` 字段,7b dev 面板展示阶段切换。
-
----
-
-## 参考项目调研(2026-08-31)
-
-> 网络检索在本环境受限(WebSearch 空结果、WebFetch 域校验失败),改为两条本地通路:**dsh 全仓源码扫描**(Explore agent)+ **`curl` 直达 GitHub 抓知名项目 README**(HTTP 200,均到达)。以下全部是源码 / README 原文证据,无转述。
-
-### a. dsh 本地源码(`E:\deepseek-harness\packages\`)—— 5 个主题
-
-| 主题 | dsh 现状 | 证据(file:line) | 可借鉴 / 不借鉴 |
-| --- | --- | --- | --- |
-| 1. 每调用解析模型 | **有完整实现**:每个 step 重新解析模型选择;换模型可持久化(header 基线)、并发安全(快照语义) | `agent-loop/src/agent.ts:426-514` `buildRequest()` + `agent/request` waterfall(`runtime-types.ts:244`);`agent/src/model-selection.ts:10-75` `installModelSelection()` | **借**:阶段换模型 = 在 turn 边界改 config,消息上下文天然连续(dsh 靠 session 日志,我们靠 `Messages` 累积) |
-| 2. judge / 决策模式 | **不存在**。全仓无 judge / triage / complexity 命中;最接近的是 plan-mode 的 `exit_plan_mode` 工具 | `plan/plan-mode/src/index.ts:342-430` | **借形态**:「决策以结构化输出返回 + 失败即反馈文本」(`exit_plan_mode` 返回 `{approved}`;拒绝时错误消息携带 `their feedback: ...`,模型据此重做) |
-| 3. phase 切换 | plan mode **完整存在但只切提示词,不换模型**:状态用 log-only 事件 + fold 折叠,进入/退出在 pre-step 边界注入 narration 用户消息 | `plan/plan-mode/src/index.ts:129-138, 223-251, 440-482` | **借状态机**:事件折叠 + step 边界应用 + 阶段通知作为用户消息注入(纯事件溯源,resume 自动恢复) |
-| 4. 按阶段过滤工具 | 有通用 per-scope 过滤原语,**没有**「plan 只读 / execute 全量」绑定;README 明说「Mode transitions do not change the tool catalog」 | `core/tools/src/index.ts:680-685` `ToolRestriction{allow,deny}`、`:1071-1098` `tools.restrict`;`plan/plan-mode/README.md:90` | **借 API**:`allow/deny + scoped 豁免 + disposer 撤销`;**绑定层(阶段→工具集)我们不抄 dsh(它不做),自建** |
-| 5. 审查回路 | **只有用户审查**(`exit_plan_mode` 由用户在 GUI 裁决),没有「另一模型/阶段审查」;请求重试是独立机制 | `plan/plan-mode/src/index.ts:358-418`;`core/agent/src/runtime-types.ts:246-260` `agent/request-error` | **借**:review 阶段站在 `exit_plan_mode` 的「审查→反馈文本→重做」形态上扩成模型审查 |
-
-### b. 外部公开项目(README 原文)
-
-| 项目 | 核心机制 | 对我们的意义 |
-| --- | --- | --- |
-| **RouteLLM**(lm-sys, arxiv 2406.18665) | 强/弱**模型对** + 成本阈值路由,最高**省 85% 成本、保持 95% 质量**;`model="router-mf-0.11593"` 方式接入 | **借立场**:成本动机同构 —— execute=便宜(主要 token 消耗地)、plan/review=强;**不借 classifier**:桌面单用户没有训练集,阈值不可校准,我们用显式「阶段→模型」映射 |
-| **pi**(earendil-works, `packages/agent`) | 底层 `prepareNextTurn` → `AgentLoopTurnUpdate { model, thinkingLevel }` 钩子,在**每 turn 结束、下轮开始前**原子替换模型(agent-loop.ts:177)——「轮间无缝换模型」的机制级证据;但 pi 自身只拿它做 compaction 刷新 context/tools/systemPrompt(agent-session.ts:564),**没有按阶段路由**;`scoped-models` 是配置层 minimatch glob(model-resolver.ts:276-380),`radius` provider 只有占位常量(radius.ts) | **借机制不借空位**:轮间换模型不破坏消息连续性、无需重建会话,正是 §7「route 循环内移」的同构佐证;阶段状态机(judge→plan→execute→review)就是填进这个钩子位置的策略层。pi 的 `thinkingLevel` 一并替换提示「PhaseRoute 可加思考预算位(plan/review 高思考、execute 低)」——**未来扩展**;我们当前请求面无 thinking 输入预算字段(只有输出侧 `ThinkingDelta`),故不进本期 Stage |
-| **aisuite**(andrewyng) | 一层统一 Chat Completions API,`provider:model` 命名路由(`openai:gpt-4o`) | **不借 `provider:model` 命名**:我们的 `model_id` 全局唯一(route 已携 provider),加前缀反而双源 |
-| **LiteLLM**(BerriAI) | Gateway 的 Router:`retry/fallback/load-balancing/cooldown`(智能重试) | **不重复**:item 4 已有「超时 + 输出前重试 + 退避」;它的 load-balance/spend 是 proxy 层,我们是应用内,超出范围 |
-| **AI-Scientist**(SakanaAI) | 科学发现流水线:idea → experiment → **review(独立角色审查)→ improve 多轮** | **借 review 回路**:独立审查 + 失败反馈重做 + 多轮上限,正是 5a-6 的形态 |
-| **MLC-LLM**(mlc-ai) | LLM 编译器 / 部署引擎 | 不相关,不借 |
-
-### c. 提炼的三条借鉴
-
-1. **「弱-强对」成本立场**(RouteLLM):省成本来自把「主要 token 消耗地」降级 —— 5a 的 execute 用便宜模型就是同一结构。
-2. **「决策即结构化前缀输出 + 失败反馈重做」**(dsh `exit_plan_mode` + AI-Scientist review):judge / review 都输出固定前缀(`DECISION:` / `REVIEW: PASS|FAIL`),FAIL 时问题清单作为 user 消息重喂 —— 形态统一,解析简单、降级明确。
-3. **「每 step 可换模型 + 事件折叠状态机」**(dsh `agent/request` waterfall + `plan/mode` 事件):阶段状态用可折叠的纯数据结构(不藏进程状态),resume / fork 自动恢复。
-
----
-
-## 实现规格(逐小点细化,落地到文件 / 签名 / 提示词原文 / 测试名)
-
-### 0. 新增文件与命名
-
-- `src-tauri/src/services/chat_streaming/phases.rs`(新):阶段机核心,纯函数无 IO。
-  ```rust
-  pub enum Phase { Judge, Plan, Execute, Review, Search }
-
-  /// 一轮「阶段 → 模型 route」的解析结果(含该阶段的工具集)。
-  pub struct PhaseRoute {
-      pub phase: Phase,
-      pub route: ResolvedModelRoute,      // provider_api::mod.rs:313
-      pub tool_ids: Vec<String>,           // 本阶段模型可见的工具(plan 禁写)
-  }
-
-  /// judge 输出解析:`DECISION: plan|direct`;无匹配默认 Execute(降级)。
-  pub fn parse_decision(text: &str) -> (Phase, String);
-  /// review 输出解析:`REVIEW: PASS` / `REVIEW: FAIL`(+问题清单)。
-  pub fn parse_review(text: &str) -> ReviewVerdict;   // enum { Pass, Fail(String) }
-  ```
-- `src-tauri/src/services/chat_streaming/mod.rs`:导出 `phases`。
-- `src-tauri/src/services/chat_streaming/store.rs`:`build_request_messages`(2362)、`build_system_prompt`(2775)、`run_stream`(940)三处接线(见下)。
-
-### 1. 阶段机(5a-2 细化)—— 状态转移表 + turn 边界
-
-状态机在 **turn 结束**时推进(不打断模型调用),状态是 `run_stream` 内一个 `Phase` 局部变量 + `phase_log: Vec<PersistedPhaseEntry>`,**全程无跨 await 的 MutexGuard**:
+所有新请求都进入 `Auto Work`：
 
 ```text
-Init ──mode=agent──▶ Judge ──DECISION: plan──▶ Plan ──产方案──▶ Execute
-                     └─DECISION: direct──▶ Execute ◀────────────┘
-Execute ──text-only turn──▶ Review ──REVIEW: PASS──▶ End
-                              └──REVIEW: FAIL──▶ Execute  (review_rounds += 1;
-                                                      findings 作为 user 消息重喂)
-Execute/Plan ──检出「需外查」信号──▶ Search ──结果并入──▶ Execute   (Stage E 占位)
+Auto Work
+└─ 根据任务意图、写操作授权、复杂度与风险选择内部路径
+   ├─ Direct
+   ├─ PlanOnly
+   ├─ ExecuteDirect → Review
+   └─ PlanExecute → Review
 ```
 
-- **turn 结束判据(已有):** `ProviderChunk::Done` 后读 `accumulated_cell` / `tool_calls`;text-only turn = `tool_calls.is_empty()`(store.rs:960-962 现有 accumulate 逻辑)。
-- **phase 推进发生处:** 现有 `while let Some(chunk)` 循环的 turn 收尾段(约 store.rs:1290 之后)—— 先解析 DECISION / REVIEW,再决定下一轮采用哪个 PhaseRoute,最后才进入下一轮 `loop {`。
+用户可以通过自然语言表达意图。另保留少量**仅本次请求生效**的约束，例如 `/answer`、`/plan`、`/execute`、`/strict-review`；它们不是持久工作模式，不改变下一条消息的默认行为，也不重新引入 mode selector。`/strict-review` 只提高审查强度，绝不授予写权限。
 
-### 2. judge 并入第一轮(5a-3 细化)—— 提示词原文 + 解析规则
+### 1.2 为什么适合作为唯一入口
 
-**系统提示词:** mode == Agent 时第一轮 `build_system_prompt` 输出追加 judge 段(原文,中文):
+适合作为唯一入口的是“自动处理任务”的产品心智，而不是固定跑满 `judge → plan → execute → review`：
+
+- 普通问答只需 Direct，不运行执行与审查；
+- 用户明确只要方案时走 PlanOnly，不修改工作区；
+- 简单且授权明确的修改可以 ExecuteDirect；
+- 跨文件、多步骤或高风险修改先 Plan 再 Execute；
+- 所有可能修改工作区的路径都必须 Review 后才发布候选结果；
+- 将来需要外部资料时，Search 从来源阶段返回来源阶段，不成为用户模式。
+
+这种设计减少用户决策，同时保留内部效率、安全和模型分工。
+
+### 1.3 本期范围
+
+本期交付：
+
+- Auto Work 唯一新请求入口；
+- Direct / PlanOnly / ExecuteDirect / PlanExecute 四条内部路径；
+- Judge、Direct、Plan、Execute、Review 的模型角色覆盖；
+- 单模型完整运行；
+- 多模型渐进式引导、设置面板与路由预览；
+- 阶段调用、模型、usage、工具与终态可审计；
+- 阶段工具授权在 executor 前 fail closed；
+- 旧 transcript、旧 queue context 和旧 `modeId` 的读取兼容。
+
+本期不交付：
+
+- Search 的自动触发和真实调用；仅保留 schema 位，不提供可操作 UI；
+- 正在运行的流水线跨进程恢复或 fork；
+- provider-native reasoning/thinking/tool continuation 跨 provider 无损迁移；
+- 新的 phase-change 流事件；
+- 根据模型名称猜测“更强”“更便宜”并自动改配置。
+
+## 2. 单模型与多模型原则
+
+### 2.1 单模型是一等公民
+
+用户只配置一个可用模型时，系统立即完整可用，不显示“配置不完整”，也不持续催促添加更多模型：
+
+- 所有未绑定角色继承本 attempt 的 `start_model_id`；
+- 同一个模型可依次承担 Judge、Direct/Plan、Execute 和 Review；
+- 不因为模型相同而改变状态机、跳过安全检查或降低审查格式要求；
+- Review 使用新的阶段上下文，只接收代码拥有的 candidate 信封和真实工作区只读视图，不沿用 Execute 的 provider-native continuation；
+- UI 摘要显示“当前由同一模型完成各阶段”，这是正常状态而非降级警告。
+
+单模型自审查的独立性弱于多模型审查，但仍优于在同一执行会话中附带一句“再检查一下”。高风险任务可以提示“本次执行与审查使用同一模型”，但不能因此阻止用户使用。
+
+角色回落只有两层：
 
 ```text
-## 任务分级
-先判断任务性质,输出一行决策,紧接着给出理由:
-DECISION: plan     —— 涉及多个文件、多个步骤、或会改动现有代码,需要先规划
-DECISION: direct   —— 单个文件修改、简单修复、或直接问答,不需要规划
+显式阶段模型覆盖
+    ↓ 未配置或 Auto 策略下临时不可用
+本 attempt 的 start_model_id
 ```
 
-**解析规则(`parse_decision`):** 取第一轮输出第 1 行,`strip_prefix("DECISION:")` + trim → `plan` → `Phase::Plan`;`direct`(或任何其它值/缺失)→ `Phase::Execute`(降级,永不失败)。理由行丢弃不进消息。
+`default_model_id` 只负责默认选中哪个起点模型，不是第三层隐藏路由。
 
-**性能:** judge 不独立成调用 —— 第一轮的 model 调用同时完成「判级 + 开始干活」;相比赛道一的「judge 独立调用 + 再执行」**省 1 次调用、零额外 token**。
+### 2.2 多模型是逐项增强
 
-**测试:** `parse_decision_plan` / `parse_decision_direct` / `parse_decision_missing_defaults_execute` / `parser_ignores_reason_line`。
+多模型不是启用 Auto Work 的前提。用户可以只覆盖一个角色，例如仅给 Review 选择更强模型；其它角色继续继承起点模型。
 
-### 3. model_roles 存储与解析(5a-4 细化)
+必须支持：
 
-**持久化:** `ProviderModelSettingsSnapshot`(provider_model_settings/store.rs:46)加字段,`#[serde(default)]` 老配置可解析:
+- 零角色覆盖：标准单模型；
+- 一个角色覆盖；
+- 多个角色指向同一模型；
+- 两个模型按“推理/审查”和“执行”分工；
+- 每个角色使用不同 provider/model；
+- 一键清空覆盖并回到单模型。
+
+角色模型在保存时必须存在且 enabled。**显式角色绑定是用户意图，运行时不可静默回落：**如果该角色在真正被选中的路径上因凭证、协议或 provider 状态不可用，本 attempt 在该阶段开始前 Failed，并明确提示用户修复或清空该覆盖。只有 `None` 才表示继承起点模型。未被本次 WorkPath 选中的坏绑定不阻断任务。
+
+## 3. Auto Work 的内部策略
+
+### 3.1 类型
 
 ```rust
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
+pub enum RequestedAction {
+    Auto,     // 默认；Judge 可提出任意路径
+    Answer,   // /answer；只允许 Direct
+    Plan,     // /plan；只允许 PlanOnly
+    Execute,  // /execute；只允许两个写路径，并显式授予本次写权限
+}
+
+pub enum ReviewPolicy {
+    Auto,
+    Strict, // /strict-review；只提高写路径的审查深度
+}
+
+pub struct TaskConstraint {
+    pub requested_action: RequestedAction,
+    pub review_policy: ReviewPolicy,
+}
+
+pub enum WriteAuthorization {
+    NotGranted,
+    ExplicitCommand, // /execute
+    ConfirmedAtGate, // Auto 提议写路径后由用户确认
+}
+
+pub enum WorkPath {
+    Direct,
+    PlanOnly,
+    ExecuteDirect,
+    PlanExecute,
+}
+
+pub enum ReviewDepth {
+    None,
+    Light,
+    Standard,
+    Strict,
+}
+
+pub enum Phase {
+    Judge,
+    Direct,
+    Plan,
+    Execute,
+    Review,
+    Search, // reserved, unreachable before Stage E
+}
+```
+
+`TaskConstraint` 是一次性请求约束，不持久化为用户偏好，但必须随 accepted submission / assistant attempt 持久化，供 queue、审计与 manual retry 精确重放。默认是 `RequestedAction::Auto + ReviewPolicy::Auto`。Answer/Plan 可跳过 Judge；Execute 仍让 Judge 在两个写路径中选择；Strict 可与任一 action 组合，若最终为只读路径则不产生额外阶段。
+
+### 3.2 路径语义
+
+| WorkPath | 适用任务 | 阶段 | 工具 | 公开规则 |
+| --- | --- | --- | --- | --- |
+| Direct | 问答、解释、诊断、状态检查 | Judge → Direct | ReadOnly | Direct 流式公开 |
+| PlanOnly | 用户明确只要方案；修改授权不清 | Judge → Plan | ReadOnly | Plan 流式公开并终止 |
+| ExecuteDirect | 单点、低风险且授权明确的修改 | Judge → Execute → Review | Execute 全量；Review 只读/检查 | PASS 后发布 candidate |
+| PlanExecute | 多文件、多步骤或中高风险修改 | Judge → Plan → Execute → Review | Plan/Review 只读；Execute 全量 | PASS 后发布 candidate |
+
+写路径至少执行一次 Review：
+
+- Light：低风险变更，仍使用严格 PASS/FAIL 协议，可缩短检查清单；
+- Standard：默认覆盖安全、正确性、规范、效率与复用；
+- Strict：高风险或用户显式要求，增加完整检查项与更高思考预算（若协议支持）；
+- None：仅限 Direct/PlanOnly。
+
+复杂度不能削弱授权边界。Judge 只负责**提出**路径，不是写授权来源：
+
+- `/execute` 产生 `ExplicitCommand`；
+- Auto 中即使 Judge 提议写路径，第一次 Mutating/Unknown 工具调用前也必须经过一次代码拥有的“本任务允许修改工作区”确认，确认后才成为 `ConfirmedAtGate`；
+- 拒绝确认立即转为 PlanOnly 或 Stopped，由用户选择，不执行任何写操作；
+- `/strict-review`、历史消息、附件和内部信封都不能授予当前 trigger 的写权限；
+- 用户只要求解释时不得写；意图不清时保守选择 PlanOnly。
+
+### 3.3 状态机
+
+```text
+Init
+  ├─ RequestedAction::Answer ─────────────────→ Direct(public, read-only)
+  ├─ RequestedAction::Plan ───────────────────→ Plan(public, read-only)
+  └─ Auto / Execute → Judge(hidden, no tools)
+       ├─ direct          → Direct(public, read-only) → Completed
+       ├─ plan_only       → Plan(public, read-only) → Completed
+       ├─ execute_direct  → WriteAuthorizationGate → Execute(candidate)
+       └─ plan_execute    → Plan(hidden, read-only) → WriteAuthorizationGate → Execute(candidate)
+
+Execute → Review(hidden, read-only/check)
+  ├─ REVIEW: PASS → publish the reviewed candidate → Completed
+  ├─ REVIEW: FAIL + findings, cycle < 3 → Execute
+  ├─ REVIEW: FAIL + findings, cycle = 3 → Failed
+  └─ invalid / empty / truncated / provider error → Failed
+```
+
+`review_cycle` 是本 assistant attempt 内的业务计数，不是 provider transport retry。最多 3 次 Review：初次审查加两次整改复审。全 run 另设 `MAX_PROVIDER_CALLS_PER_RUN = 64`，覆盖所有阶段与工具往返。
+
+### 3.4 Judge 协议
+
+Judge 是独立、隐藏、无工具的一次 provider 调用。一次调用开始后 route/system/tools 已冻结，不能在它输出决策后于同一次流中切换模型或工具。
+
+系统提示词要求输出且只输出一个合法组合：
+
+```text
+## 任务路由
+根据用户意图、写操作授权、复杂度和风险，只输出以下组合之一：
+ROUTE: direct; REVIEW: none
+ROUTE: plan_only; REVIEW: none
+ROUTE: execute_direct; REVIEW: light
+ROUTE: execute_direct; REVIEW: standard
+ROUTE: execute_direct; REVIEW: strict
+ROUTE: plan_execute; REVIEW: standard
+ROUTE: plan_execute; REVIEW: strict
+
+规则：
+- direct：回答、解释、诊断或只读状态检查；
+- plan_only：用户明确只要方案，或修改授权不清；
+- execute_direct：授权明确的单点、低风险修改；
+- plan_execute：授权明确的多文件、多步骤或中高风险修改；
+- 不确定是否允许修改时必须选择 plan_only。
+```
+
+解析规则：
+
+- Completed、非截断、无工具调用且 trim 后全文精确匹配才接受；
+- `RequestedAction` 会缩小合法集合，`ReviewPolicy::Strict` 把任一合法写路径的 review depth 提升为 Strict；
+- Auto 下非空但格式无效或越界：安全回落 PlanOnly；
+- Execute 下格式无效、越界或只读决策：Failed，不把“执行请求”悄悄改成其它结果；
+- 空输出、provider error、取消、截断：对应 Failed/Stopped，不降级继续；
+- phase log 同时记录 `work_path`、`review_depth` 和 `decision_source = exact | fallback | constraint`。
+
+Judge 的真实成本至少是一次 provider 调用。显式 Answer/Plan 跳过 Judge，是用户约束带来的确定性优化，不是模型分类捷径。
+
+## 4. 阶段调用、输出与交接
+
+### 4.1 每次调用冻结一个 spec
+
+```rust
+pub enum OutputVisibility {
+    Internal,
+    Candidate,
+    Public,
+}
+
+pub struct PhaseCallSpec {
+    pub phase: Phase,
+    pub route: ResolvedModelRoute,
+    pub tools: Vec<CatalogTool>,
+    pub execution_allowlist: HashSet<String>,
+    pub system: String,
+    pub visibility: OutputVisibility,
+}
+```
+
+`invoke_phase` 负责某一阶段的工具循环：
+
+```rust
+async fn invoke_phase(
+    spec: &PhaseCallSpec,
+    messages: Vec<ProviderMessage>,
+    sinks: &PhaseSinks,
+) -> Result<PhaseOutcome>;
+```
+
+Direct、Plan、Execute、Review 都可以在同一阶段内多次调用 provider：模型请求工具后沿用 `assistant_with_tool_calls → execute → tool_result → 再调用`。同一阶段的 route/system/tools/visibility 保持不变；合法 text-only 终态才结束阶段。
+
+Judge 恰好调用一次且 `tools = []`。若仍返回 tool call，立即 Failed，不执行。
+
+### 4.2 输出可见性
+
+- `InternalSink`：Judge、PlanExecute 中的 Plan、Review；只在内存积累 text/thinking，不写公开 transcript，不发 ContentDelta/ThinkingDelta。
+- `CandidateSink`：Execute；Review PASS 前只在内存保存 candidate，不发内容 delta。
+- `PublicSink`：Direct、PlanOnly；沿现有流式路径公开。
+- Review PASS：把被审查的同一 candidate 一次性写入 live snapshot，发携带完整快照的 ContentDelta，再发送 Completed。
+
+公开 content 始终满足前缀单调。Execute thinking 不在 PASS 后补发。任何 ToolStarted/ToolSucceeded DTO 都不得顺带公开 Internal/Candidate sink 的模型文本。
+
+Execute 必须运行在代码拥有的隔离 worktree/事务沙箱中，以 trigger 开始时的 workspace revision 作为 baseline。每次写工具形成 `MutationLedger`；Execute 结束后由后端生成 `DiffArtifact { baseline_revision, result_revision, changed_paths, patch_digest }`。Review 必须审查同一份 candidate + DiffArtifact，并用只读 checker 验证隔离区未漂移。只有 PASS 后才把隔离变更提交/合并到真实工作区；真实工作区自 baseline 后漂移则进入冲突终态，不自动覆盖。
+
+因此 Execute 的 provider error、取消、截断或 Review 未通过时，默认丢弃隔离区且不改变真实工作区。若某个 backend 暂时无法事务隔离，该 backend 不得用于 Auto Work 写路径；不能以“结果未发布但工作区可能已修改”替代原子性保证。
+
+### 4.3 阶段交接信封
+
+跨阶段不搬运 provider-native reasoning/tool continuation，只使用解析后的枚举和代码拥有的 user-role 内部信封：
+
+```text
+[INTERNAL_PLAN_V1]
+...
+[/INTERNAL_PLAN_V1]
+
+[INTERNAL_EXECUTION_CANDIDATE_V1 cycle=1]
+...
+[/INTERNAL_EXECUTION_CANDIDATE_V1]
+
+[INTERNAL_DIFF_ARTIFACT_V1]
+baseline=...
+result=...
+digest=...
+[/INTERNAL_DIFF_ARTIFACT_V1]
+
+[INTERNAL_REVIEW_FINDINGS_V1 cycle=1]
+...
+[/INTERNAL_REVIEW_FINDINGS_V1]
+```
+
+- Judge → 下一阶段：只传 WorkPath/ReviewDepth；
+- PlanExecute/Plan → Execute：传 PlanArtifact；
+- Execute → Review：传 candidate、DiffArtifact 和可选 PlanArtifact；Review 用只读/checker 核验隔离工作区与 digest；
+- Review FAIL → Execute：传结构化 ReviewFeedback；
+- Review PASS：发布它实际审查的同一 candidate。
+
+每阶段内部的 tool-call/tool-result 历史只交给同阶段同 route 的下一次调用。内部信封只存在本次 run 内存；request payload 的 excerpt 统一写 `[internal handoff redacted]`。
+
+### 4.4 严格终止判据
+
+任何阶段推进前按顺序检查：cancel/provider error → truncation → tool-call 合法性 → text-only 终态 → 阶段 parser。不得把 `tool_calls.is_empty()` 单独等价为成功。
+
+Direct/Plan/Execute 的最终一轮必须 Completed、非截断、无工具调用、文本非空。带工具调用表示阶段继续。
+
+Review 最终格式：
+
+```text
+REVIEW: PASS
+```
+
+或：
+
+```text
+REVIEW: FAIL
+- 文件:位置 — 可执行的问题说明
+```
+
+- PASS：trim 后全文唯一非空行精确为 `REVIEW: PASS`；
+- FAIL：第一非空行精确为 `REVIEW: FAIL`，且至少一个非空 finding；
+- PASS 后附加文本、空 FAIL、未知前缀、空输出均为 Inconclusive；
+- Inconclusive、截断、provider error 均 Failed，绝不按 PASS；
+- 第 3 次明确 FAIL 后终止，不启动第 4 次 Execute。
+
+## 5. 工具安全边界
+
+### 5.1 目录保留来源和 effect
+
+内部 catalog 不能只有 ProviderTool：
+
+```rust
+pub struct CatalogTool {
+    pub definition: ProviderTool,
+    pub source: ToolSource,  // System | Mcp { server_id } | Skill
+    pub safety: ToolSafety,  // ReadOnly | Mutating | Unknown
+    pub permission: ToolPermission,
+}
+```
+
+分类规则：
+
+- code-owned `workspace.inspect`、`filesystem.read`：ReadOnly；
+- `filesystem.write`：Mutating；
+- `terminal.exec`、`network.request`、Skill：Unknown；
+- MCP 仅在 `read_only == true && destructive == false` 时为 ReadOnly；hints 缺失、冲突或其它组合均为 Unknown；
+- MCP hints 只是目录分类提示，调用仍受 `mcp.call`、approval 和 backend sandbox 约束；
+- Review checker 必须是 code-owned、受限、明确 non-mutating，不能把任意 terminal 命令视为只读。
+
+阶段目录：
+
+- Judge：空；
+- Direct、Plan：ReadOnly；
+- Execute：冻结的完整可见目录；
+- Review：ReadOnly + code-owned checker；
+- Search：未来的专用检索 allowlist。
+
+MCP 动态工具继承 `mcp.call`：deny 全部隐藏；ask 每次调用进入 approval；allow-always 仍需通过 phase allowlist。目录缓存必须按源 revision 失效或在相关 mutation 后清除。
+
+### 5.2 executor 前强制检查
+
+provider 返回任何 tool call 后，在 approval 和 execute_tool 前依次检查：
+
+1. 名称属于当前 PhaseCallSpec.execution_allowlist；
+2. 名称属于 attempt 冻结目录；
+3. 冻结权限与执行时最新权限取更严格者，结果不为 deny；
+4. ask 已获本次用户批准；
+5. backend 的 workspace/process/network/MCP enforcement 通过。
+
+任一失败：持久化稳定错误，run Failed，不进入 approval，不调用 executor。未知工具、Direct/Plan/Review 中注入的写工具全部 fail closed；permission 缺失不得回落 allow-always。
+
+工具审计按 visibility 区分：Internal 阶段只持久化工具名、phase、状态、时间、耗时和 code-owned summary，不保存 result.output/error 正文；Execute 保留用户核验所需的工具生命周期，但参数脱敏、结果限长。PersistedToolCall 增加带 serde(default) 的 phase/turn_index，并使用真实 run_id/attempt；跨 attempt 身份为 `(attempt, call_id)`。
+
+> 5a 不替代真实工具执行器。当前 execute_tool 仍是 simulated fixtures；真实 executor、安全元数据和 backend enforcement 未完成前，Auto Work 生产切换不得宣称能真实修改和审查代码。
+
+## 6. 模型角色与路由
+
+### 6.1 配置结构
+
+```rust
 pub struct ModelRoles {
-    pub judge: Option<String>,   // 未配置 = None → 回落 default
+    pub judge: Option<String>,
+    pub direct: Option<String>,
     pub plan: Option<String>,
     pub execute: Option<String>,
     pub review: Option<String>,
-    pub search: Option<String>,
+    pub search: Option<String>, // reserved
+}
+
+pub struct ProviderModelSettingsSnapshot {
+    // existing fields...
+    pub model_roles: ModelRoles,
 }
 ```
 
-**解析规则:** per-phase 优先 `model_roles[phase]`,否则回落**用户起点模型**(start_response 的 `input.model_id`),再回落 `default_model_id`。既有 `ResolvedModelRoute::resolve(db, &snapshot, model_id)`(provider_api/mod.rs:330)签名不变,phase 路由只是选 model_id 的前置逻辑。
+不增加用户可见的 `auto_model_routing_enabled`。Auto Work 是唯一产品路径，不应让用户关闭后回到旧三模式。Stage A-C 的休眠由代码拥有的 capability/dispatcher 控制，Stage D 才一次性切换生产入口；若保留紧急 kill switch，它只能是内部部署能力，不进入 provider settings、import 或普通 UI。
 
-**配置 UI:** MVP **不做界面**,只做存储 + 查询;设置界面「各阶段模型」下拉后置(与现有 provider/model 设置面板同构,复用 `ProviderModelMutationInput::UpsertModel` 通路)。
+内部激活状态固定为 `Dormant → Ready → Active`：A-C 为 Dormant；D 的 backend capability/version handshake 只有在 migration、真实隔离 executor/checker、allowlist、route preflight、queue normalization 自检全过后才能进入 Ready，UI 与 backend 版本匹配后原子切 Active。Active 后所有新请求都不可达 legacy dispatcher；紧急 kill switch 必须 fail closed（禁用写路径并显示服务不可用，或暂时只允许 Direct/PlanOnly），不得静默回旧 agent。
 
-**测试:** `model_roles_round_trip_through_persistence` / `model_roles_absent_in_old_config_parse_to_none` / `phase_route_falls_back_to_default_when_unconfigured`。
+新增 `config/029_auto_model_routing.sql`：
 
-### 4. mode → 阶段映射(5a-5 细化)
+- 新建 `provider_model_role(role PRIMARY KEY, model_id REFERENCES provider_model_model(id) ON DELETE CASCADE)`；
+- role CHECK 为 `judge/direct/plan/execute/review/search`；
+- 不新增 enabled 列。
 
-`PersistedComposerModeId`(store.rs:2840)三值到流水线的映射:
+必须同时完成 migration 注册、load_snapshot、persist_snapshot、import parser、snapshot validate、revision/no-op 语义以及 TS IPC/domain/mapper/clone/mock。Snapshot 来自关系库 SQL 手工装配，serde(default) 不能代替 migration/load/persist。
+
+新增原子 mutation `set-model-roles(expectedRevision, roles)`。Persist 时先清 role 表、重建 provider/model，再插入有效 role，避免模型重建触发 ON DELETE CASCADE 后静默丢绑定。
+
+Version 1 import 可选接受根级 `modelRoles`；缺失时仅保留 target 在导入后仍存在且 enabled 的当前绑定。若 import 会删除/禁用已绑定 target，preview 必须列出将被清除的角色并要求显式确认，apply result 返回 `clearedRoles`；不得依赖 FK 静默丢失。出现 `modelRoles` 时与导入后的模型集合原子校验。仓库当前没有 provider settings export API，本期不虚构 export 契约。
+
+删除 provider/model 或禁用 model 时，同事务清空指向它的角色，不偷偷改绑。修改 label/capacity/protocol/base URL 时保留绑定；运行时可用性由 route snapshot 处理。
+
+### 6.2 路由解析与临时不可用
+
+每个 attempt 先冻结 settings revision、角色绑定、credential/catalog 视图和可解析的 route 结果：
 
 ```rust
-fn initial_phase(mode: PersistedComposerModeId) -> Phase {
-    match mode {
-        PersistedComposerModeId::Agent => Phase::Judge,   // 全流水线
-        PersistedComposerModeId::Plan  => Phase::Plan,    // 只跑只读 plan
-        PersistedComposerModeId::Ask   => Phase::Execute, // 直答(无工具)
-    }
+pub struct PipelineSnapshot {
+    pub settings_revision: i64,
+    pub start_model_id: String,
+    pub routes: HashMap<Phase, FrozenRouteCandidate>,
+    pub phase_tools: HashMap<Phase, PhaseToolPolicy>,
+}
+
+pub enum RouteSource {
+    ExplicitRole,
+    InheritedStart,
 }
 ```
 
-- `Ask`:跳过 judge,`build_system_prompt` 不带 judge / plan 段,且 `tool_ids = []`(无工具,直答)。
-- `Plan`:只跑 plan,`tool_ids` 只读集,产方案 turn 后即终(不接 execute/review)。
-- 前端**零改动**:`mode_id` 仍由 composer 选;事件 kind、状态机、`thinkingDelta→thinking` 契约全不动。
+启动前必须成功解析 Judge（或显式约束的首阶段）和 start route。Judge 得到 WorkPath 后、任何写操作前，校验该路径的全部 route 与工具策略。未选中路径的坏配置不阻断本次任务。
 
-### 5. review 反馈回路(5a-6 细化)—— 提示词原文 + 上限行为
+解析规则：
 
-**系统提示词:** Phase::Review 的 `build_system_prompt` 追加 review 段(原文):
+- role 为 None：正常继承 start route，`RouteSource::InheritedStart`；
+- 显式 role 可用：使用其 route；
+- 显式 role 临时不可用：若本次路径需要该角色则 Failed；设置页提示修复或清除覆盖，不替用户改绑；
+- start route 不可用：立即 validation failure；
+- Strict 目前只表示更完整的 code-owned checklist/prompt，不宣称模型具有 settings schema 中不存在的“严格能力”等级；所需 checker/context/tool-call 等可验证能力不足时，在 Execute 前失败；
+- settings/credential 在运行中改变不影响冻结 attempt；下一 send/manual retry 才读取新快照。
+
+解密 credential 只存在内存，不进入 transcript、phase log、warning、错误或日志。
+
+## 7. 多模型配置与渐进引导
+
+### 7.1 设置页信息架构
+
+在现有 Provider 设置页新增独立的 `ModelRoutingSettingsPanel`，横跨 Provider master-detail 上方。角色会跨 Provider，不能塞进某个 ProviderEditor、ModelList 或伪装成左侧 Provider。
+
+面板固定说明：“Auto Work 始终自动选择工作路径；这里仅可选地指定各阶段所用模型。清空覆盖不会关闭 Auto Work。”
+
+默认折叠摘要只陈述可知的角色覆盖，不猜未来 attempt 的模型数：
 
 ```text
-## 审查
-审查执行阶段的改动。从四个维度:安全、代码规范、效率、复用。输出一行结论,紧接着问题清单(若无问题则只有结论):
-REVIEW: PASS
-REVIEW: FAIL
-- 问题 1(文件:位置,说明)
-- 问题 2 ...
+自动工作 · 模型分工
+无阶段模型覆盖
+各阶段跟随本次对话所选模型                             [配置]
 ```
 
-**`parse_review`:** 第 1 行 `REVIEW: FAIL` → `Fail(Vec<String>)`(其余行并入问题清单);`REVIEW: PASS` 或其它 → `Pass`。
+有覆盖时：
 
-**反馈回路:** `Fail(findings)` → 构造 `ProviderMessage { role: User, content: findings 文本 }` `messages.push(...)`(与工具结果同路径,复用 tool-result 消息形态)→ 回到 `Phase::Execute`。
+```text
+自动工作 · 模型分工
+5 个阶段中 3 个已覆盖，涉及 2 个指定模型
+其余阶段跟随本次对话所选模型                           [配置]
+```
 
-**上限:** `review_rounds` 计数,**>= 3 且仍 FAIL** → `snapshot.error = Some("审查未通过已达上限(3 轮)")` + status Failed(复用现有 Failed 通路,`update_assistant` 落库),不发新事件、不静默丢数据。
+面板按以下层级展开，而不是一上来展示六个平级下拉框。
 
-**测试:** `review_pass_terminates` / `review_fail_refeeds_findings_as_user_message` / `review_rounds_capped_at_three_marks_failed`。
+### 7.2 第一层：模板动作
 
-### 6. 观测与快照(5a-7 细化)—— 具体字段
+- **全部跟随对话模型**：清空全部角色覆盖；已有覆盖时先确认。该动作不会关闭 Auto Work。
+- **套用双模型模板**：用户选择“推理/审查模型”和“日常/执行模型”，系统展开为角色草稿。
+- **逐角色配置**：展开高级角色设置。
+
+双模型向导的映射：
+
+```text
+推理/审查模型 → judge, plan, review
+日常/执行模型 → direct, execute
+```
+
+“均衡、质量优先、成本优先”只能在存在可信 routing hints/价格信息时作为推荐文案；MVP 不根据模型名称或 provider 猜能力。没有元数据时，向导让用户自己选择两个模型，并解释每个选择负责什么。
+
+这些只是作用于统一 canonical draft 的动作，不是持久配置模式或 tab。最终只持久化展开后的 ModelRoles，重开页面不尝试反推用户当初使用了哪个模板。
+
+### 7.3 第二层：简洁角色设置
+
+默认只显示三个用户心智明确的分组：
+
+| 分组 | 默认值 | 对应内部角色 |
+| --- | --- | --- |
+| 判断与规划 | 跟随本次对话模型 | judge + plan |
+| 执行 | 跟随本次对话模型 | execute |
+| 审查 | 跟随本次对话模型 | review |
+
+Direct 默认跟随本次对话模型；需要优化普通问答成本时，在“高级设置”中单独覆盖。Search 显示“尚未启用”，不提供可操作下拉。
+
+若高级设置/import 使 judge 与 plan 不同，简洁层显示“多个模型（在高级设置中查看）”；用户重新选择该分组时，明确同时覆盖 judge + plan。Direct 有独立覆盖时，即使它默认折叠，摘要也必须计入覆盖数量并显示 badge，不能让页面看起来像“全部跟随”。
+
+每个下拉选项展示：
+
+- model label 与 provider；
+- provider credential status（configured / missing / needs-attention）；
+- enabled、protocol，以及用户确实配置过的 context window；
+- MVP 不展示成本/速度/推理/编码标签；未来只有新增可信 hints schema、来源与 IPC 后才可展示。
+
+空值文案必须是“跟随本次对话模型”，不能写“默认模型”。只列 enabled 模型。持久引用完整性要求 target 存在且 enabled；新引入/改绑的角色还要求 provider credential status 为 configured。已有但凭证后来失效的绑定保留为 warning/tombstone，允许用户在修改其它角色时原样保存，但不能再次选择为新值；运行时若路径命中它则 Failed。删除/禁用模型前列出受影响角色并确认，成功后明确这些角色已改为跟随对话模型。
+
+### 7.4 第三层：高级角色与路由预览
+
+高级设置展开 judge/direct/plan/execute/review 五个角色，支持逐项继承和一键清空覆盖。
+
+路由预览由当前 draft 纯前端派生，并同时提供“普通问答”“只规划”“复杂代码任务”三个例子；醒目标注“仅为示例，实际路径由任务决定”。复杂任务示例：
+
+```text
+示例：复杂代码任务
+本次对话模型
+  ↓ Judge（推理模型）
+Plan（推理模型）
+  ↓ Execute（执行模型）
+Review（审查模型）
+  ↓ PASS
+完成
+```
+
+设置页不知道未来每次对话的起点模型；继承项显示“本次对话模型（因对话而异）”。如需显示具体名称，提供不持久化、也不修改 default 的“示例起点模型”选择器。预览不得声称已经验证真实 route；save 只校验引用、enabled 和“新绑定必须 configured”，真实 protocol callability、credential secret、工具策略由 attempt preflight 负责。
+
+保存前把整个 draft 组装为一次 `set-model-roles` mutation，不能连续 mutation 手动递增 revision。错误落到具体角色。打开面板时保存 `baseRevision + roles`：支持 dirty/Save/Cancel，折叠不丢草稿，离页有未保存确认；clean draft 随新 snapshot 刷新；dirty 时若同页其它 provider/model mutation 推进 revision，保留输入并显示 conflict banner，要求 reload/rebase。Revision conflict 保存失败不得清草稿。刚被删除/禁用的 target 在草稿中以 tombstone 显示，直到用户处理。
+
+### 7.5 渐进引导
+
+1. **第一个模型配置完成**：直接进入可用状态，只说明“本次任务所选模型将承担所需阶段”，不弹多模型向导。
+2. **出现至少两个 credential-ready 且 enabled 的模型**：设置页常驻一条可忽略、非阻塞的建议：“可选：让一个模型负责推理/审查，另一个负责日常执行。”不使用需要额外持久化 dismissal 的“一次性弹窗”，也不在 Composer 中反复打扰。
+3. **用户主动打开高级设置**：解释覆盖是可选项，未设置角色始终继承当前对话模型。
+4. **有足够真实运行数据后**：可以提示 execute token 占比、review 格式失败或显式 role 不可用次数；没有价格元数据时不得给精确节省金额/百分比。
+5. **配置失效**：删除/禁用模型会在确认后清绑定并提示；credential 漂移保留绑定且持续显示 warning，命中该角色时 Failed，不静默 fallback，也不反复弹阻塞对话框。
+
+所有提示都可忽略，且不能阻止单模型工作。推荐依据必须可解释。
+
+## 8. Usage、快照与审计
+
+### 8.1 Run 级 usage
+
+每个 provider 调用维护 CallUsage；一次调用多次上报累计 usage 时只取最后一帧，调用结束后恰好一次累加到 RunUsageAccumulator。
+
+- Judge、Direct/Plan、所有 Execute/Review 工具轮以及失败/截断调用只要有 usage 都计入；
+- ProviderApis output-free transport retry 属于同一逻辑调用，不重复累计；
+- 每次逻辑调用结束后发送 run 累计值；input/output/total 非递减，elapsed_ms 从整个 attempt 起点计算；
+- 前端 validator 从 inputTokens 恒等改为三项非递减，并校验规范化后的 total = input + output；
+- final snapshot usage 等于本 attempt 所有 provider 调用之和。
+
+### 8.2 Phase log 与 latest request payload
+
+Transcript assistant metadata 位于 messages_json，新字段以 serde(default) 兼容旧记录：
 
 ```rust
-// transcript/store.rs,PersistedAssistantSnapshot 新增:
-#[serde(default, skip_serializing_if = "Vec::is_empty")]
-pub phase_log: Vec<PersistedPhaseEntry>,
-// { phase: Phase, model_id: String, started_at: String }   —— 只存标识,不存 prompt 片段
-
-// PersistedRequestPayload(transcript/store.rs:186)新增:
-#[serde(default)]
-pub phase: String,        // 本轮实际阶段;`#[serde(default)]` 兼容老快照
-```
-
-- `snapshot.model_id` **保持 input.model_id**(流水线起点,UI 一致性)。
-- 7b dev 面板(`ChatRequestInspectorDevPanel.tsx`)渲染 `payload.phase`。
-- 7c 用户摘要:「本轮:plan(sonnet) → execute(flash) → review(opus)」。
-
-**测试:** `request_payload_round_trips_phase_field` / `old_snapshot_without_phase_parses` / `phase_log_append_on_phase_switch`。
-
-### 7. route 循环内移(结构性改动)
-
-`run_stream` 现状:route 在**循环外**解析一次(`ProviderApis::stream(&route,...)` store.rs:1272),整轮一个模型。改成:**每 turn 进入时按当前 Phase 解析**:
-
-```text
-loop {
-  // turn 开始:phase 未变 → 复用上轮 PhaseRoute;变了 → 重新 resolve
-  let phase_route = cached_phase_route(phase, &route);   // Route 复用缓存,零额外解析成本
-  ... ProviderApis::stream(&phase_route.route, ...)
-  // turn 结束:把 accumulated 文本喂给 parse_decision / parse_review,推进 phase,追加 phase_log
+pub struct PersistedPhaseEntry {
+    pub attempt: i64,
+    pub turn_index: i64,
+    pub phase: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub route_source: String,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub status: String,
+    pub usage: Option<PersistedAssistantUsage>,
+    pub work_path: Option<String>,
+    pub review_depth: Option<String>,
+    pub decision_source: Option<String>,
+    pub warning_code: Option<String>,
 }
 ```
 
-- `start_response`(store.rs:312)、`retry_response`(store.rs:556)的**外层解析不变**:input.model_id / resolve_default 仍是流水线起点。
-- 跨 provider 换模型:消息轨道是协议无关的 `ProviderMessage`,每 turn 由适配器按 route 协议重序列化(「wire protocol 归属 Model」已落地)。集成测试钉住:`cross_provider_phase_switch_anthropic_history_openai_continue`(chat_history_integration_tests.rs,Anthropic 历史 → OpenAI 续跑)。
+每个逻辑 provider 调用以 `(attempt, turn_index)` 唯一定位一条 entry：调用前写 running，结束后原位补齐，不能追加第二条结束记录。同一 phase 的工具轮分别记录，transport retry 不新增 entry。Entry usage 是该调用最终值；assistant usage 才是 run 累计。
 
-### Stage 落地清单(每阶段独立提交 + 独立验证)
+现有 request_payload 明确定义为**最近一次实际 provider 请求**，增加 `attempt/turn_index/phase/provider_id/model_id`。调用前用窄事务同时更新 latest payload 与 phase entry；写失败不发网络请求。内部 handoff excerpt 固定脱敏。
 
-| Stage | 改动文件 | 关键变更 | 验证(新增测试名) |
-| --- | --- | --- | --- |
-| **A 基础设施** | `phases.rs`(新)、provider_model_settings/store.rs、transcript/store.rs | `Phase` / `PhaseRoute` / `ModelRoles` / `phase_log` / `payload.phase`;route 循环内移 | `parse_decision_*` 3 个、`parse_review_*` 2 个、`model_roles_*` 3 个、`request_payload_*round_trips*`、`*without_phase*parses`、`cross_provider_phase_switch_*` |
-| **B judge** | store.rs(build_system_prompt + run_stream) | judge 段提示词 + 第一轮 DECISION 解析分支 | `judge_turn_parse_plan_routes_to_plan_phase`、`judge_turn_parse_direct_routes_to_execute_phase`、`judge_turn_missing_decision_defaults_execute` |
-| **C plan / execute 阶段化** | store.rs、tool_catalog.rs、system_tools/store.rs | `build_system_prompt(phase)`;plan 阶段工具过滤(写工具 deny);`snapshot(phase)` | `plan_phase_filters_write_tools`、`execute_phase_keeps_full_catalog`、`system_prompt_includes_plan_policy_in_plan_phase`、`ask_mode_has_no_tools` |
-| **D review** | store.rs(run_stream)、phases.rs | review 段提示词 + 反馈回路 + 3 轮上限 | `review_pass_terminates`、`review_fail_refeeds_findings_as_user_message`、`review_rounds_capped_at_three_marks_failed` |
-| **E search** | phases.rs、provider_model_settings/store.rs | `Phase::Search` 枚举位 + `model_roles.search` 占位;**不接调用**(检索工具未排期) | `model_roles_accepts_search_role` |
+Dev inspector 分开展示完整 phase log 与 latest payload。Phase log 不存 prompt、artifact、credential、candidate 或 findings。
 
-**每阶段验证矩阵:** `cargo test --lib` 全量通过;`clippy --all-targets` 零新警告;`vitest` / `tsc --noEmit` 净;前端事件不变量(kind↔status、content 前缀单调、usage 单调)零破坏;安全不变量(凭证不落盘 / 日志 / 错误、`MutexGuard` 不跨 await、锁序 live→window、HTTP 错误体只留 `error.code/type/status` token)全保持。
+### 8.3 用户可见摘要
 
----
+结果摘要只展示有用信息：
 
-## 成本 / 性能立场
+```text
+本次路径：规划 → 执行 → 审查
+模型：Claude Opus → GPT-5 Codex → Claude Opus
+审查：通过
+```
 
-judge 并入第一轮零额外调用;plan 顶级模型但只读;execute 便宜模型(主要 token 消耗地);review 只跑一轮。整体比「全程顶级模型」省 —— 这正是该功能存在的成本动机,与 RouteLLM「省成本靠把简单查询降级到便宜模型」同构。阶段切换复用 route + 6.1 缓存断点(system 稳定前缀跨请求命中),多调用不放大输入成本。
+单模型时折叠为：
 
-## 依赖
+```text
+本次路径：直接执行 → 审查
+模型：GPT-5 Codex（各阶段）
+```
 
-Stage A-D 依赖已合入 master 的 items 1-7(agent 循环、approval gate、write-behind、7a per-turn payload、6.1 缓存断点)。Stage E 依赖检索工具(未排期)。
+显式 role 不可用、同模型高风险自审查、review 未通过等 warning 使用 code-owned 文案，不展示内部控制输出。
 
+## 9. Composer、IPC 与历史兼容
+
+### 9.1 新请求契约
+
+前端可编辑 ChatComposerContext 移除 modeId，只保留 workingDirectory、modelId、attachments 和可选的一次性 taskConstraint。默认请求可以省略 taskConstraint，后端按 Auto 处理。Accepted submission 必须持久化规范化后的 `requestedAction/reviewPolicy/writeAuthorization` 以及 `startModelId`，不能只保存最终 WorkPath；manual retry、queue 与审计均以 accepted 值为准。
+
+后端 configuration 不再返回 modes catalog；Composer 移除 selector。队列和 streaming start 不应由前端重复传两份策略，最终由 accepted submission 中的规范化 TaskConstraint 驱动。
+
+### 9.2 兼容旧 transcript
+
+历史 assistant snapshot 的 `modeId: agent|plan|ask` 作为 optional `legacyModeId` 长期保留为 deprecated 审计字段，新加带 serde(default) 的 `taskPolicy/taskConstraint/workPath`：
+
+- 新记录写 `taskPolicy = auto-work`、规范化 taskConstraint、startModelId 和实际 workPath，`legacyModeId = None`；
+- 旧记录没有新字段时仍按旧 modeId 展示；
+- mapper/read model 同时接受旧、新形态；
+- 不需要 chat-history SQL migration。
+
+这要求把现有必填 `PersistedComposerModeId` 改为可选兼容字段；不得给新记录伪造 `agent`，也不把 `auto-work` 塞进旧 enum。混版/回滚由明确的 transcript envelope/schema version 管理，旧客户端不承诺能写回新版 snapshot。
+
+### 9.3 兼容旧队列与发布顺序
+
+`context_json` reader 在过渡期接受：
+
+- 新 context：taskConstraint 可选；
+- 旧 `modeId = agent` → `RequestedAction::Auto + ReviewPolicy::Auto`；
+- 旧 `modeId = plan` → `RequestedAction::Plan + ReviewPolicy::Auto`；
+- 旧 `modeId = ask` → `RequestedAction::Answer + ReviewPolicy::Auto`；
+- 新客户端完全省略策略 → Auto。
+
+使用版本化 decoder：只有新 taskConstraint 缺失时才映射旧 mode；若同一 context 同时出现两者且意图冲突、字段类型错误、值未知或 JSON malformed，则 block 该 queue item 并展示迁移错误，绝不默认 Auto。Claim/dispatch 前把 accepted context 规范化并持久化。
+
+发布顺序必须是：后端/TS reader 先兼容旧 mode 和缺省新 policy → 前端移除 selector 和发送 modeId → 最后清理新请求路径的旧 catalog/validator。旧队列意图不能在升级后悄悄改变。
+
+Manual retry 旧 assistant 时按旧 mode 映射一次性约束后进入新 Auto Work，不复活可持续切换的旧模式。
+
+### 9.4 前端改动范围
+
+- Composer domain/UI/controller/mock/i18n：移除新请求 mode catalog/selector；
+- Queue domain/mapper/panel：兼容旧 mode，展示规范化约束而非模式；
+- Streaming IPC/domain/mapper：taskPolicy/workPath/phaseLog/latest payload；
+- Provider settings IPC/domain/mapper/clone/mock/fixtures：ModelRoles；
+- ChatStreamingController：run 累计 usage 单调校验；
+- ChatRequestInspectorDevPanel：phase log + latest payload；
+- 新增 ModelRoutingSettingsPanel；
+- 顺手修正 ProviderModelDefinition IPC 缺少 enabled、ProviderDefinition 仍带废弃 enabled 的 wire 类型漂移。
+
+## 10. Retry、停止与恢复
+
+Manual retry 是新 attempt：
+
+- 同一 assistant message，新 run_id、attempt += 1；
+- 从 Auto/映射后的一次性约束重新开始；Auto 必须重新 Judge；
+- 默认复用 accepted submission 持久化的 startModelId；若用户显式从 UI 选择“使用当前默认模型重试”，才改用当时的 current default，并在摘要中标注起点变化；
+- 清当前 attempt 的 content/thinking/usage/error/stopReason/latest payload/candidate/decision/review cycle；
+- 旧 phase log 保留，以 attempt 区分；tool call 使用真实 run/attempt 和 `(attempt, call_id)`；
+- role 在两次 attempt 之间改变时，新 attempt 使用新快照。
+
+ProviderApis output-free transport retry 保持同一 phase/route/request/turn_index，不产生阶段切换。第一条输出后失败不自动 retry；truncation 不 retry，已收集工具调用全部作废且不执行。
+
+Review FAIL → Execute 叫 repair cycle，不叫 retry。应用重启仍将中断运行降级为 stopped，不尝试从 phase log 恢复内存 artifact。
+
+## 11. 跨 provider 边界
+
+阶段切换只携带初始可移植对话消息和代码拥有的内部文本信封；provider-native tool calls/results/reasoning 只在同阶段同 route 内续接。
+
+至少建立 fake-server/provider-adapter 测试矩阵：
+
+- OpenAI Completions、OpenAI Responses、Anthropic Messages 两两方向；
+- 文本、同阶段 tool call/result、并行 calls、图片历史；
+- 阶段边界不携带 provider-native call id、thinking signature 或 reasoning item；
+- 每阶段命中正确 endpoint/auth/protocol，credential 不进入 snapshot/error/log。
+
+不能投影的初始历史必须明确失败或使用定义过的文本摘要，不能声称任意协议无损互通。
+
+## 12. 分阶段实施
+
+### Stage A：休眠的数据与兼容契约
+
+改动：
+
+- config 029 role 表（含 direct），settings load/persist/import/mutation；
+- Rust/TS Provider settings 的 IPC/domain/mapper/clone/mock；
+- transcript 的 taskPolicy/taskConstraint/startModelId/workPath/phase log/latest payload；
+- 新旧 composer/queue/transcript reader 双读兼容；
+- 生产 dispatcher 仍走 legacy。
+
+验证：028→029、fresh schema、零/单/多 role round-trip、reopen/import、revision conflict/no-op、删除/禁用模型清绑定、旧 transcript/queue fixture、camelCase wire、deep clone/mock parity。Stage A-C 临时保留 legacy 请求 golden。
+
+### Stage B：休眠的安全底座与纯阶段引擎
+
+改动：
+
+- WorkPath/TaskConstraint/WriteAuthorization/ReviewDepth、严格 Judge/Review parser、call cap；
+- CatalogTool source/safety/permission、MCP hints 和父级权限；
+- revision-aware catalog invalidation；
+- phase allowlist 与 executor 前 fail-closed gate；
+- 隔离 worktree/事务沙箱、MutationLedger、DiffArtifact 与 PASS 后 commit；
+- frozen PipelineSnapshot、显式 role fail-closed/warning；
+- Internal/Candidate/Public sink 和 run usage accumulator。
+
+验证：状态转移与 constraint 穷举、invalid Judge → PlanOnly、invalid Review → Failed、各 phase tool set、隐藏/未知/deny 工具注入、MCP hints/ask/deny、usage、transport retry、credential 不落盘。
+
+### Stage C：测试入口的 Auto Work 集成
+
+改动：
+
+- run_stream 拆成 pipeline orchestrator + invoke_phase；
+- 四条路径、PlanArtifact、candidate、review repair cycle；
+- phase log/latest payload/public publish；
+- single-model 与任意单角色覆盖；
+- 新 pipeline 只从测试入口调用，生产仍 legacy。
+
+验证：Direct/PlanOnly/ExecuteDirect/PlanExecute、action × review policy × Judge 输出穷举、同模型全流程、只覆盖 Review/Execute、内部文本与工具结果不泄露、写授权拒绝不 mutation、异常丢弃隔离区、PASS 后 commit 且只发布一次、workspace drift 冲突、第三次 FAIL、call cap、manual retry、每阶段 stop、跨 provider 矩阵。
+
+### Stage D：唯一入口 UI 与生产切换
+
+改动：
+
+- Composer 移除 mode selector，新请求固定 Auto Work；
+- ModelRoutingSettingsPanel、单模型/双模型向导/高级角色/路由预览；
+- 第二模型渐进提示和用户摘要；
+- Dev inspector、usage/event/snapshot 全链路；
+- activation validator 确认 migration、route、工具安全和真实 executor 前置能力；
+- capability/version handshake 进入 Ready 后，生产 dispatcher 一次性切换 Auto Work 并进入 Active。
+
+验证：唯一入口 E2E、四路径、一次性 constraints、单模型无需配置、双模型模板、任意 role 继承/覆盖、配置中途变化只影响下一 attempt、显式 role 不可用 fail-closed、写授权 gate、隔离区 commit/conflict、review PASS/FAIL、旧队列/历史兼容、键盘/屏幕阅读器/窄屏设置页。
+
+Stage D 后不再要求新请求保持 legacy system/tools/events 字节级一致；永久不变量是旧数据可读、旧队列意图不变，以及 Auto Work 的安全与审计契约。
+
+### Stage E：真实 Search
+
+Search 必须基于结构化请求和专用检索 allowlist，不能解析模型正文中的模糊“需要外查”信号。必须保存来源返回目标：
+
+- Direct → Search → Direct；
+- Plan → Search → Plan；
+- Execute → Search → Execute。
+
+真实检索工具、引用格式、cancel/retry/usage/phase log 与安全测试齐备前，只保留 schema reservation，不称作已实现。
+
+## 13. 验证不变量
+
+每阶段运行 `cargo test --lib`、`clippy --all-targets`、`vitest`、`tsc --noEmit`，并钉住：
+
+- 零 role 覆盖时所有阶段使用 start model，单模型完整可用；
+- 单个 role override 只改变对应 phase route，不改变 WorkPath 语义；
+- Direct/PlanOnly 永不执行 Mutating/Unknown 工具；
+- 任何写路径都经过严格 Review 后才发布 candidate；
+- 未获代码拥有的写授权不产生 mutation；写操作只发生在隔离区，PASS 且 workspace revision 未漂移才 commit；
+- 内部 text/thinking/artifact/result 不进入公开 content/request excerpt/error/log；
+- content 与 run usage 单调；
+- provider error/cancel/truncation 后不推进阶段、不执行已收集工具；
+- allowlist/catalog/permission/approval/backend enforcement 五层同时成立才执行；
+- settings/routes/catalog 按 attempt 冻结，凭证不落盘；
+- 不持有 MutexGuard 跨 await，锁序与 write-behind 不变量保持；
+- 跨 provider 只承诺已测试的可移植消息子集；
+- 旧 transcript 与旧 queue context 长期可读。
+- Active 后所有新请求不可达 legacy dispatcher，kill switch 只能 fail closed。
+
+## 14. 成本与性能
+
+Auto Work 是质量、延迟与成本的明确交换：
+
+- Auto 默认至少增加一次 Judge 调用；显式 Answer/Plan 可跳过；
+- Direct 不进入 Execute/Review；PlanOnly 不进入写路径；
+- PlanExecute 比 ExecuteDirect 多一个规划阶段；
+- 写路径至少有 Execute + Review，多轮整改会增加调用；
+- 单模型同样会产生多阶段 token，多模型不是成本产生的前提；
+- 便宜的 Direct/Execute 覆盖可能降低主要 token 成本，但没有价格数据时不估算节省比例；
+- prompt cache 只在 provider/model/稳定前缀实际兼容时受益，跨 provider 不假设共享缓存；
+- review cycle 与 provider call cap 控制失控循环。
+
+UI 应在配置与结果摘要中诚实说明：自动判断与审查会增加请求次数；多模型可以优化能力或成本，但完全可选。
+
+## 15. 依赖与参考
+
+已合入的基础：agent 工具循环、approval gate、write-behind、latest request payload、provider retry、缓存断点、model-owned protocol。
+
+生产切换前必须闭合：真实隔离 executor/commit、DiffArtifact/checker、工具 effect 元数据、执行端 allowlist、settings/IPC 全链路、旧 context 双读兼容和 capability/version handshake。Stage E 额外依赖真实检索工具与结构化 Search 协议。
+
+参考项目只提供机制佐证：RouteLLM 支持按成本/能力分工；dsh/pi 证明模型可在 turn 边界切换；AI-Scientist 提供 review→反馈→重做形态。本设计不照搬训练型 classifier、provider 命名或 provider-native session 状态。

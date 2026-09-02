@@ -1,6 +1,7 @@
 import type { ProviderModelSettingsService } from '../../contracts/ProviderModelSettingsService';
 import type {
   ApplyProviderModelImportInput,
+  ApplyProviderModelImportResult,
   ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
@@ -132,7 +133,7 @@ export class ProviderModelSettingsController {
 
   async applyImport(
     input: ApplyProviderModelImportInput,
-  ): Promise<ProviderModelSettingsSnapshot | null> {
+  ): Promise<ApplyProviderModelImportResult | null> {
     if (!input.previewId.trim() || !Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
       throw new AppError('VALIDATION_ERROR', 'Provider import apply input is invalid');
     }
@@ -140,11 +141,14 @@ export class ProviderModelSettingsController {
     this.mutationEpoch += 1;
     this.previewEpoch += 1;
     try {
-      const snapshot = await this.service.applyImport(input);
+      const result = await this.service.applyImport(input);
       if (epoch !== this.applyEpoch) return null;
-      validateSnapshot(snapshot);
-      validateResultRevision(snapshot.revision, input.expectedRevision);
-      return cloneProviderModelSettingsSnapshot(snapshot);
+      validateSnapshot(result.snapshot);
+      validateResultRevision(result.snapshot.revision, input.expectedRevision);
+      return {
+        snapshot: cloneProviderModelSettingsSnapshot(result.snapshot),
+        clearedRoles: [...result.clearedRoles],
+      };
     } catch (error) {
       if (epoch !== this.applyEpoch) return null;
       throw error;

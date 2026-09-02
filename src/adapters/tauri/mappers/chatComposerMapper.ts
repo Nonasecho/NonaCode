@@ -27,6 +27,7 @@ import {
 } from './validation';
 import { mapChatMessageIpc } from './chatTranscriptMapper';
 import { mapConversationSummaryIpc } from './conversationMapper';
+import { REQUESTED_ACTIONS, REVIEW_POLICIES } from '../../../domain/autoWork';
 
 const CHAT_COMPOSER_MODE_IDS = ['agent', 'plan', 'ask'] as const satisfies readonly ChatComposerModeId[];
 
@@ -112,6 +113,23 @@ function mapChatComposerContext(value: unknown, context: string): ChatComposerCo
       mapAttachment(attachment, `${context} attachment ${index}`)
     )),
   };
+  if (Object.prototype.hasOwnProperty.call(dto, 'taskConstraint')) {
+    const constraint = expectRecord(dto.taskConstraint, `${context} taskConstraint`);
+    mapped.taskConstraint = {
+      requestedAction: expectEnum(
+        constraint,
+        'requestedAction',
+        REQUESTED_ACTIONS,
+        `${context} taskConstraint`,
+      ),
+      reviewPolicy: expectEnum(
+        constraint,
+        'reviewPolicy',
+        REVIEW_POLICIES,
+        `${context} taskConstraint`,
+      ),
+    };
+  }
   return cloneChatComposerContext(mapped);
 }
 

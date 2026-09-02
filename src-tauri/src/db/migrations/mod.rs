@@ -218,6 +218,7 @@ pub fn config_migrations() -> Migrations<'static> {
             include_str!("config/028_model_owned_protocol.sql"),
             backfill_model_protocols_from_catalog,
         ),
+        M::up(include_str!("config/029_auto_model_routing.sql")),
     ])
 }
 
@@ -862,13 +863,14 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read config user_version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         assert!(table_exists(&conn, "workspace_project"));
         assert!(table_exists(&conn, "workspace_state"));
         assert!(table_exists(&conn, "workspace_file_state"));
         assert!(table_exists(&conn, "provider_model_provider"));
         assert!(table_exists(&conn, "provider_model_model"));
         assert!(table_exists(&conn, "provider_model_settings_state"));
+        assert!(table_exists(&conn, "provider_model_role"));
         assert!(table_exists(&conn, "agent_settings_template"));
         assert!(table_exists(&conn, "agent_settings_route"));
         assert!(table_exists(&conn, "agent_settings_state"));
@@ -1373,7 +1375,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("read preserved workspace state");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         assert_eq!(workspace_count, 1);
         assert_eq!(active_workspace_id, "workspace-v1");
         assert!(table_exists(&conn, "provider_model_settings_state"));
@@ -1499,7 +1501,7 @@ mod tests {
             .expect("query seeded v3 delegation routes")
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("collect seeded v3 delegation routes");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         assert_eq!(workspace_count, 1);
         assert_eq!(provider_name, "Anthropic preserved");
         assert_eq!(provider_revision, 7);
@@ -1571,7 +1573,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("count preserved v7 workspace");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         assert_eq!(workspace_count, 1);
         assert!(table_exists(&conn, "workspace_file_state"));
 
@@ -1688,7 +1690,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         // Every remaining seed Provider is unconfigured, so 024 clears them
         // all and drops the dangling default.
         let remaining_providers: i64 = conn
@@ -1731,7 +1733,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v12'",
@@ -1815,7 +1817,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v13'",
@@ -1910,7 +1912,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v14'",
@@ -2007,7 +2009,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v15'",
@@ -2123,7 +2125,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v16'",
@@ -2229,7 +2231,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v17'",
@@ -2294,7 +2296,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         let workspace_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM workspace_project WHERE id = 'workspace-v18'",
@@ -2411,7 +2413,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
 
         let provider_ids = conn
             .prepare("SELECT id FROM provider_model_provider ORDER BY id ASC")
@@ -2603,7 +2605,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded config version");
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
 
         // Provider protocol column is gone; providers and credentials stay.
         assert!(!column_exists(&conn, "provider_model_provider", "protocol"));
@@ -2678,6 +2680,72 @@ mod tests {
             )
             .expect("read default model");
         assert_eq!(default_model_id.as_deref(), Some("claude-sonnet-4-5"));
+    }
+
+    #[test]
+    fn config_v28_fixture_upgrades_to_v29_with_empty_model_roles() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        config_migrations()
+            .to_version(&mut conn, 28)
+            .expect("create config v28 fixture");
+
+        config_migrations()
+            .to_latest(&mut conn)
+            .expect("upgrade config v28 fixture to latest");
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("read upgraded config version");
+        let role_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_role", [], |row| {
+                row.get(0)
+            })
+            .expect("count model roles");
+        assert_eq!(version, 29);
+        assert_eq!(role_count, 0);
+
+        conn.execute(
+            "INSERT INTO provider_model_provider (
+                id, sort_order, kind, display_name, base_url,
+                credential_status, credential_source, credential_updated_at
+             ) VALUES ('role-provider', 0, 'custom', 'Role Provider',
+                       'https://roles.example.test/v1', 'missing', NULL, NULL)",
+            [],
+        )
+        .expect("insert role provider");
+        conn.execute(
+            "INSERT INTO provider_model_model (
+                id, provider_id, sort_order, label, description,
+                context_window, max_tokens, enabled, protocol
+             ) VALUES ('role-model', 'role-provider', 0, 'Role Model', '',
+                       NULL, NULL, 1, 'openai-completions')",
+            [],
+        )
+        .expect("insert role model");
+        conn.execute(
+            "INSERT INTO provider_model_role (role, model_id) VALUES ('review', 'role-model')",
+            [],
+        )
+        .expect("bind role model");
+        assert!(conn
+            .execute(
+                "INSERT INTO provider_model_role (role, model_id) VALUES ('unknown', 'role-model')",
+                [],
+            )
+            .is_err());
+        conn.execute(
+            "DELETE FROM provider_model_model WHERE id = 'role-model'",
+            [],
+        )
+        .expect("delete bound model");
+        let remaining: i64 = conn
+            .query_row("SELECT COUNT(*) FROM provider_model_role", [], |row| {
+                row.get(0)
+            })
+            .expect("count cascaded roles");
+        assert_eq!(remaining, 0);
     }
 
     #[test]

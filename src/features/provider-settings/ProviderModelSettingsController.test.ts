@@ -169,17 +169,20 @@ describe('ProviderModelSettingsController', () => {
   });
 
   it('drops stale apply completion after cancellation and accepts no-op revisions', async () => {
-    const pending = deferred<ProviderModelSettingsSnapshot>();
+    const pending = deferred<{ snapshot: ProviderModelSettingsSnapshot; clearedRoles: [] }>();
     const service = serviceStub({ applyImport: vi.fn().mockReturnValue(pending.promise) });
     const controller = new ProviderModelSettingsController(service);
     const apply = controller.applyImport({ previewId: 'preview-1', expectedRevision: 1 });
     controller.cancelAll();
-    pending.resolve(createProviderModelSettingsFixture());
+    pending.resolve({ snapshot: createProviderModelSettingsFixture(), clearedRoles: [] });
     await expect(apply).resolves.toBeNull();
 
-    service.applyImport = vi.fn().mockResolvedValue(createProviderModelSettingsFixture());
+    service.applyImport = vi.fn().mockResolvedValue({
+      snapshot: createProviderModelSettingsFixture(),
+      clearedRoles: [],
+    });
     await expect(controller.applyImport({ previewId: 'preview-1', expectedRevision: 1 }))
-      .resolves.toMatchObject({ revision: 1 });
+      .resolves.toMatchObject({ snapshot: { revision: 1 }, clearedRoles: [] });
   });
 
   it('does not retain credential input after a service failure', async () => {
@@ -204,7 +207,10 @@ function serviceStub(
     loadSettings: vi.fn().mockResolvedValue(createProviderModelSettingsFixture()),
     mutateSettings: vi.fn().mockResolvedValue(createProviderModelSettingsFixture()),
     previewImport: vi.fn().mockResolvedValue(previewFixture()),
-    applyImport: vi.fn().mockResolvedValue(createProviderModelSettingsFixture()),
+    applyImport: vi.fn().mockResolvedValue({
+      snapshot: createProviderModelSettingsFixture(),
+      clearedRoles: [],
+    }),
     ...overrides,
   };
 }
@@ -225,6 +231,7 @@ function previewFixture(id = 'preview-1'): ProviderModelImportPreview {
     },
     conflicts: [],
     warnings: [],
+    clearedRoles: [],
   };
 }
 

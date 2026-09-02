@@ -27,6 +27,7 @@ fn default_context(workspace_path: &str) -> crate::services::chat_composer::Chat
         working_directory: workspace_path.to_string(),
         model_id: "claude-sonnet".into(),
         mode_id: "agent".into(),
+        task_constraint: None,
         attachments: Vec::<ChatComposerAttachmentDto>::new(),
     }
 }

@@ -1230,6 +1230,7 @@ mod tests {
                 working_directory: workspace.to_string(),
                 model_id: "claude-sonnet".to_string(),
                 mode_id: "agent".to_string(),
+                task_constraint: None,
                 attachments: Vec::new(),
             }
         }
@@ -1285,7 +1286,14 @@ mod tests {
                         status,
                         thinking: String::new(),
                         model_id: "claude-sonnet".to_string(),
-                        mode_id: crate::services::transcript::store::PersistedComposerModeId::Agent,
+                        mode_id: Some(
+                            crate::services::transcript::store::PersistedComposerModeId::Agent,
+                        ),
+                        task_policy: None,
+                        task_constraint: None,
+                        start_model_id: None,
+                        work_path: None,
+                        phase_log: None,
                         usage: Some(
                             crate::services::transcript::store::PersistedAssistantUsage {
                                 input_tokens: total_tokens / 2,
@@ -1881,7 +1889,14 @@ mod tests {
                     status: PersistedAssistantStatus::Completed,
                     thinking: String::new(),
                     model_id: "claude-sonnet".to_string(),
-                    mode_id: crate::services::transcript::store::PersistedComposerModeId::Agent,
+                    mode_id: Some(
+                        crate::services::transcript::store::PersistedComposerModeId::Agent,
+                    ),
+                    task_policy: None,
+                    task_constraint: None,
+                    start_model_id: None,
+                    work_path: None,
+                    phase_log: None,
                     usage: Some(
                         crate::services::transcript::store::PersistedAssistantUsage {
                             input_tokens: 21,

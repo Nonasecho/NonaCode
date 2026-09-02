@@ -1,6 +1,7 @@
 import type { ChatComposerModeId } from './chatComposer';
 import type { ChatMessage } from './chatTranscript';
 import { cloneChatToolCalls, type ChatToolCallSnapshot } from './chatTools';
+import type { AcceptedTaskConstraint, WorkPath } from './autoWork';
 
 export type ChatAssistantResponseStatus =
   | 'pending'
@@ -40,11 +41,33 @@ export interface ChatRequestMessage {
  * user-facing summary (7c) read the same source of truth.
  */
 export interface ChatRequestPayload {
+  attempt?: number;
+  turnIndex?: number;
+  phase?: string;
+  providerId?: string;
+  modelId?: string;
   system: string | null;
   mode: string;
   tools: ChatRequestTool[];
   messages: ChatRequestMessage[];
   triggerExcerpt: string;
+}
+
+export interface ChatPhaseEntry {
+  attempt: number;
+  turnIndex: number;
+  phase: string;
+  providerId: string;
+  modelId: string;
+  routeSource: string;
+  startedAt: string;
+  endedAt: string | null;
+  status: string;
+  usage: ChatAssistantUsage | null;
+  workPath: string | null;
+  reviewDepth: string | null;
+  decisionSource: string | null;
+  warningCode: string | null;
 }
 
 export interface ChatAssistantResponseSnapshot {
@@ -54,7 +77,13 @@ export interface ChatAssistantResponseSnapshot {
   status: ChatAssistantResponseStatus;
   thinking: string;
   modelId: string;
-  modeId: ChatComposerModeId;
+  /** Deprecated audit field on legacy assistant attempts. */
+  modeId?: ChatComposerModeId;
+  taskPolicy?: 'auto-work';
+  taskConstraint?: AcceptedTaskConstraint;
+  startModelId?: string;
+  workPath?: WorkPath;
+  phaseLog?: ChatPhaseEntry[];
   usage: ChatAssistantUsage | null;
   startedAt: string;
   updatedAt: string;
@@ -187,6 +216,11 @@ export function cloneChatRequestPayload(
   payload: ChatRequestPayload | undefined,
 ): ChatRequestPayload | undefined {
   return payload ? {
+    ...(payload.attempt === undefined ? {} : { attempt: payload.attempt }),
+    ...(payload.turnIndex === undefined ? {} : { turnIndex: payload.turnIndex }),
+    ...(payload.phase === undefined ? {} : { phase: payload.phase }),
+    ...(payload.providerId === undefined ? {} : { providerId: payload.providerId }),
+    ...(payload.modelId === undefined ? {} : { modelId: payload.modelId }),
     system: payload.system,
     mode: payload.mode,
     tools: payload.tools.map((tool) => ({ ...tool })),
@@ -203,5 +237,16 @@ export function cloneChatAssistantResponse(
     usage: cloneChatAssistantUsage(response.usage),
     toolCalls: cloneChatToolCalls(response.toolCalls),
     requestPayload: cloneChatRequestPayload(response.requestPayload),
+    ...(response.taskConstraint === undefined
+      ? {}
+      : { taskConstraint: { ...response.taskConstraint } }),
+    ...(response.phaseLog === undefined
+      ? {}
+      : {
+          phaseLog: response.phaseLog.map((entry) => ({
+            ...entry,
+            usage: cloneChatAssistantUsage(entry.usage),
+          })),
+        }),
   } : undefined;
 }

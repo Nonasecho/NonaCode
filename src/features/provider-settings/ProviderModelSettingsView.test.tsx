@@ -270,6 +270,7 @@ describe('ProviderModelSettingsView', () => {
     expect(screen.queryByText(secret)).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue(expect.stringContaining(secret))).not.toBeInTheDocument();
     expect(screen.getByText('新增 Provider').parentElement).toHaveTextContent('1');
+    expect(screen.getByText('应用后将清除以下模型角色绑定：review')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '应用导入' }));
     expect(onApplyImport).toHaveBeenCalledWith('provider-import-1');
@@ -503,6 +504,7 @@ function props(overrides: Partial<ProviderModelSettingsViewProps> = {}): Provide
     importPreview: null,
     importPending: null,
     importError: null,
+    importNotice: null,
     onRefresh: vi.fn(),
     onMutate: vi.fn(async (_input: ProviderModelMutationInput) => true),
     onRetryMutation: vi.fn(),
@@ -529,6 +531,7 @@ function importPreview(overrides: Partial<ProviderModelImportPreview> = {}): Pro
     },
     conflicts: [],
     warnings: [{ code: 'retained', message: '未出现的条目将被保留。', providerId: null, modelId: null }],
+    clearedRoles: ['review'],
     ...overrides,
   };
 }

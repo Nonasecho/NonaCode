@@ -51,6 +51,7 @@ export interface ProviderModelSettingsViewProps {
   importPreview: ProviderModelImportPreview | null;
   importPending: ProviderModelImportPending | null;
   importError: string | null;
+  importNotice: string | null;
   mutationRetryAvailable: boolean;
   onRefresh: () => void;
   onMutate: (input: ProviderModelMutationInput) => Promise<boolean>;
@@ -72,6 +73,7 @@ export function ProviderModelSettingsView({
   importPreview,
   importPending,
   importError,
+  importNotice,
   mutationRetryAvailable,
   onRefresh,
   onMutate,
@@ -522,7 +524,8 @@ export function ProviderModelSettingsView({
           importPreview={importPreview}
           importPending={importPending}
           importError={importError}
-          onSourceChange={(value) => { setImportSource(value); if (importPreview) onClearImport(); }}
+          importNotice={importNotice}
+          onSourceChange={(value) => { setImportSource(value); if (importPreview || importNotice) onClearImport(); }}
           onSubmit={handleImportPreview}
           onApply={onApplyImport}
           onClose={closeImport}

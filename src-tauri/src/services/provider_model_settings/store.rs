@@ -47,7 +47,19 @@ pub struct ProviderModelSettingsSnapshot {
     pub revision: i64,
     pub capabilities: ProviderModelSettingsCapabilities,
     pub default_model_id: String,
+    pub model_roles: ModelRoles,
     pub providers: Vec<ProviderDefinition>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelRoles {
+    pub judge: Option<String>,
+    pub direct: Option<String>,
+    pub plan: Option<String>,
+    pub execute: Option<String>,
+    pub review: Option<String>,
+    pub search: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -143,6 +155,12 @@ pub enum ProviderModelMutationInput {
         #[serde(rename = "modelId")]
         model_id: String,
     },
+    #[serde(rename = "set-model-roles")]
+    SetModelRoles {
+        #[serde(rename = "expectedRevision")]
+        expected_revision: i64,
+        roles: ModelRoles,
+    },
     #[serde(rename = "set-credential")]
     SetCredential {
         #[serde(rename = "expectedRevision")]
@@ -229,6 +247,22 @@ pub struct ProviderModelImportPreview {
     pub counts: ProviderModelImportCounts,
     pub conflicts: Vec<ProviderModelImportIssue>,
     pub warnings: Vec<ProviderModelImportIssue>,
+    pub cleared_roles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyProviderModelImportResult {
+    pub snapshot: ProviderModelSettingsSnapshot,
+    pub cleared_roles: Vec<String>,
+}
+
+impl std::ops::Deref for ApplyProviderModelImportResult {
+    type Target = ProviderModelSettingsSnapshot;
+
+    fn deref(&self) -> &Self::Target {
+        &self.snapshot
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -261,6 +295,7 @@ struct StoredImportPreview {
 struct ImportedDocument {
     providers: Vec<ImportedProvider>,
     default_model_id: Option<String>,
+    model_roles: Option<ModelRoles>,
 }
 
 #[derive(Debug)]
@@ -413,6 +448,7 @@ impl ProviderModelSettingsStore {
             let mut next = current.clone();
             apply_mutation(&mut next, input)?;
             normalize_default_model(&mut next)?;
+            normalize_model_roles(&mut next);
             validate_snapshot(&next)?;
             if next == current {
                 return Ok(current);
@@ -473,7 +509,7 @@ impl ProviderModelSettingsStore {
         &self,
         db: &AppDatabase,
         input: ApplyProviderModelImportInput,
-    ) -> Result<ProviderModelSettingsSnapshot> {
+    ) -> Result<ApplyProviderModelImportResult> {
         validate_apply_input(&input)?;
         let mut previews = self.lock_previews()?;
         let stored = previews.get(&input.preview_id).cloned().ok_or_else(|| {
@@ -522,7 +558,10 @@ impl ProviderModelSettingsStore {
         if snapshot.revision != stored.preview.base_revision {
             previews.clear();
         }
-        Ok(snapshot)
+        Ok(ApplyProviderModelImportResult {
+            snapshot,
+            cleared_roles: stored.preview.cleared_roles,
+        })
     }
 
     fn lock_previews(&self) -> Result<MutexGuard<'_, HashMap<String, StoredImportPreview>>> {
@@ -551,6 +590,9 @@ impl ProviderModelMutationInput {
                 expected_revision, ..
             }
             | Self::SetDefaultModel {
+                expected_revision, ..
+            }
+            | Self::SetModelRoles {
                 expected_revision, ..
             }
             | Self::SetCredential {
@@ -595,6 +637,7 @@ impl ProviderModelMutationInput {
                 validate_model_id(model_id)
             }
             Self::SetDefaultModel { model_id, .. } => validate_model_id(model_id),
+            Self::SetModelRoles { roles, .. } => validate_model_role_ids(roles, "roles"),
             Self::SetCredential {
                 provider_id,
                 secret,
@@ -709,6 +752,10 @@ fn apply_mutation(
                 return validation("modelId");
             }
             snapshot.default_model_id = model_id;
+        }
+        ProviderModelMutationInput::SetModelRoles { roles, .. } => {
+            validate_model_role_targets(snapshot, &snapshot.model_roles, &roles, "roles")?;
+            snapshot.model_roles = roles;
         }
         ProviderModelMutationInput::SetCredential { provider_id, .. } => {
             let provider = require_provider_mut(snapshot, &provider_id)?;
@@ -886,7 +933,31 @@ fn stage_import(
         }
         staged.default_model_id = default_model_id;
     }
+    let cleared_roles = if let Some(model_roles) = document.model_roles {
+        let previous_roles = staged.model_roles.clone();
+        validate_model_role_targets(&staged, &current.model_roles, &model_roles, "sourceText")?;
+        staged.model_roles = model_roles;
+        previous_roles
+            .iter()
+            .into_iter()
+            .filter_map(|(role, previous_model_id)| {
+                let next_model_id = match role {
+                    "judge" => &staged.model_roles.judge,
+                    "direct" => &staged.model_roles.direct,
+                    "plan" => &staged.model_roles.plan,
+                    "execute" => &staged.model_roles.execute,
+                    "review" => &staged.model_roles.review,
+                    "search" => &staged.model_roles.search,
+                    _ => unreachable!("canonical model role"),
+                };
+                (previous_model_id.is_some() && next_model_id.is_none()).then(|| role.to_owned())
+            })
+            .collect()
+    } else {
+        unavailable_model_roles(&staged)
+    };
     normalize_default_model(&mut staged)?;
+    normalize_model_roles(&mut staged);
     validate_snapshot(&staged)?;
     let has_changes = staged != *current;
     let preview = ProviderModelImportPreview {
@@ -897,6 +968,7 @@ fn stage_import(
         counts,
         conflicts,
         warnings,
+        cleared_roles,
     };
     Ok(StoredImportPreview {
         staged: preview.can_apply.then_some(staged),
@@ -1037,9 +1109,14 @@ fn parse_import_document(source_text: &str) -> Result<ImportedDocument> {
             Some(id)
         }
     };
+    let model_roles = object
+        .get("modelRoles")
+        .map(parse_import_model_roles)
+        .transpose()?;
     Ok(ImportedDocument {
         providers,
         default_model_id,
+        model_roles,
     })
 }
 
@@ -1056,6 +1133,20 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
         .ok_or_else(|| {
             ServiceError::not_found("provider_settings", "provider settings state is missing")
         })?;
+
+    let mut model_roles = ModelRoles::default();
+    let mut role_statement = connection
+        .prepare("SELECT role, model_id FROM provider_model_role ORDER BY role ASC")
+        .context("prepare provider model role query")?;
+    let role_rows = role_statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .context("query provider model roles")?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (role, model_id) in role_rows {
+        model_roles.set(&role, Some(model_id))?;
+    }
 
     let mut provider_statement = connection
         .prepare(
@@ -1095,6 +1186,7 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
         // A NULL default is the "no Model configured" state; the wire shape
         // keeps a plain string, so NULL maps to "".
         default_model_id: state.1.unwrap_or_default(),
+        model_roles,
         providers,
     };
     validate_snapshot(&snapshot)?;
@@ -1158,6 +1250,9 @@ fn persist_snapshot(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows
     };
+    transaction
+        .execute("DELETE FROM provider_model_role", [])
+        .context("clear provider model roles")?;
     transaction
         .execute("DELETE FROM provider_model_settings_state", [])
         .context("clear provider settings state")?;
@@ -1233,6 +1328,16 @@ fn persist_snapshot(
             params![snapshot.revision, persisted_default],
         )
         .context("insert provider settings state")?;
+    for (role, model_id) in snapshot.model_roles.iter() {
+        if let Some(model_id) = model_id {
+            transaction
+                .execute(
+                    "INSERT INTO provider_model_role (role, model_id) VALUES (?1, ?2)",
+                    params![role, model_id],
+                )
+                .context("insert provider model role")?;
+        }
+    }
     Ok(())
 }
 
@@ -1287,6 +1392,7 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
     }
     let mut provider_ids = HashSet::new();
     let mut model_ids = HashSet::new();
+    let mut enabled_model_ids = HashSet::new();
     let mut default_enabled = false;
     for provider in &snapshot.providers {
         validate_provider_id(&provider.id)?;
@@ -1314,10 +1420,26 @@ fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Result<()> {
             if model.id == snapshot.default_model_id && model.enabled {
                 default_enabled = true;
             }
+            if model.enabled {
+                enabled_model_ids.insert(model.id.as_str());
+            }
         }
     }
     if !snapshot.default_model_id.is_empty() && !default_enabled {
         return validation("defaultModelId");
+    }
+    validate_model_role_ids(&snapshot.model_roles, "modelRoles")?;
+    if snapshot
+        .model_roles
+        .iter()
+        .into_iter()
+        .any(|(_, model_id)| {
+            model_id
+                .as_deref()
+                .is_some_and(|id| !enabled_model_ids.contains(id))
+        })
+    {
+        return validation("modelRoles");
     }
     Ok(())
 }
@@ -1365,6 +1487,122 @@ fn normalize_default_model(snapshot: &mut ProviderModelSettingsSnapshot) -> Resu
         .map(|model| model.id.clone())
         .unwrap_or_default();
     Ok(())
+}
+
+fn normalize_model_roles(snapshot: &mut ProviderModelSettingsSnapshot) {
+    let enabled_model_ids = snapshot
+        .providers
+        .iter()
+        .flat_map(|provider| provider.models.iter())
+        .filter(|model| model.enabled)
+        .map(|model| model.id.clone())
+        .collect::<HashSet<_>>();
+    for (_, model_id) in snapshot.model_roles.iter_mut() {
+        if model_id
+            .as_ref()
+            .is_some_and(|id| !enabled_model_ids.contains(id))
+        {
+            *model_id = None;
+        }
+    }
+}
+
+fn unavailable_model_roles(snapshot: &ProviderModelSettingsSnapshot) -> Vec<String> {
+    snapshot
+        .model_roles
+        .iter()
+        .into_iter()
+        .filter_map(|(role, model_id)| {
+            model_id.as_deref().and_then(|model_id| {
+                (!find_model(snapshot, model_id)
+                    .map(|(_, model)| model.enabled)
+                    .unwrap_or(false))
+                .then(|| role.to_owned())
+            })
+        })
+        .collect()
+}
+
+fn validate_model_role_ids(roles: &ModelRoles, field: &'static str) -> Result<()> {
+    for (_, model_id) in roles.iter() {
+        if model_id.as_deref().is_some_and(|id| !valid_model_id(id)) {
+            return validation(field);
+        }
+    }
+    Ok(())
+}
+
+fn validate_model_role_targets(
+    snapshot: &ProviderModelSettingsSnapshot,
+    current_roles: &ModelRoles,
+    roles: &ModelRoles,
+    field: &'static str,
+) -> Result<()> {
+    validate_model_role_ids(roles, field)?;
+    for (role, model_id) in roles.iter() {
+        let Some(model_id) = model_id.as_deref() else {
+            continue;
+        };
+        let Some((provider, model)) = find_model(snapshot, model_id) else {
+            return validation(field);
+        };
+        if !model.enabled {
+            return validation(field);
+        }
+        let current_model_id = match role {
+            "judge" => &current_roles.judge,
+            "direct" => &current_roles.direct,
+            "plan" => &current_roles.plan,
+            "execute" => &current_roles.execute,
+            "review" => &current_roles.review,
+            "search" => &current_roles.search,
+            _ => unreachable!("canonical model role"),
+        };
+        if current_model_id.as_deref() != Some(model_id)
+            && provider.credential.status != "configured"
+        {
+            return validation(field);
+        }
+    }
+    Ok(())
+}
+
+impl ModelRoles {
+    fn iter(&self) -> [(&'static str, &Option<String>); 6] {
+        [
+            ("judge", &self.judge),
+            ("direct", &self.direct),
+            ("plan", &self.plan),
+            ("execute", &self.execute),
+            ("review", &self.review),
+            ("search", &self.search),
+        ]
+    }
+
+    fn iter_mut(&mut self) -> [(&'static str, &mut Option<String>); 6] {
+        [
+            ("judge", &mut self.judge),
+            ("direct", &mut self.direct),
+            ("plan", &mut self.plan),
+            ("execute", &mut self.execute),
+            ("review", &mut self.review),
+            ("search", &mut self.search),
+        ]
+    }
+
+    fn set(&mut self, role: &str, model_id: Option<String>) -> Result<()> {
+        let slot = match role {
+            "judge" => &mut self.judge,
+            "direct" => &mut self.direct,
+            "plan" => &mut self.plan,
+            "execute" => &mut self.execute,
+            "review" => &mut self.review,
+            "search" => &mut self.search,
+            _ => return validation("modelRoles"),
+        };
+        *slot = model_id;
+        Ok(())
+    }
 }
 
 fn find_model<'a>(
@@ -1561,6 +1799,36 @@ fn import_string_allow_empty(value: Option<&Value>) -> Result<String> {
         return validation("sourceText");
     }
     Ok(value.to_owned())
+}
+
+fn parse_import_model_roles(value: &Value) -> Result<ModelRoles> {
+    let object = value.as_object().ok_or_else(|| {
+        ServiceError::validation("sourceText", "provider import modelRoles is invalid")
+    })?;
+    const ROLE_KEYS: [&str; 6] = ["judge", "direct", "plan", "execute", "review", "search"];
+    if object.len() != ROLE_KEYS.len()
+        || object.keys().any(|key| !ROLE_KEYS.contains(&key.as_str()))
+    {
+        return validation("sourceText");
+    }
+    let parse_slot = |key: &str| -> Result<Option<String>> {
+        match object.get(key) {
+            Some(Value::Null) => Ok(None),
+            Some(Value::String(model_id)) => {
+                validate_model_id(model_id)?;
+                Ok(Some(model_id.clone()))
+            }
+            _ => validation("sourceText"),
+        }
+    };
+    Ok(ModelRoles {
+        judge: parse_slot("judge")?,
+        direct: parse_slot("direct")?,
+        plan: parse_slot("plan")?,
+        execute: parse_slot("execute")?,
+        review: parse_slot("review")?,
+        search: parse_slot("search")?,
+    })
 }
 
 fn import_capacity(value: Option<&Value>) -> Result<Option<i64>> {
@@ -1794,8 +2062,9 @@ mod tests {
 
     use super::{
         discovery_endpoint, load_stored_discovery_credential, parse_discovery_response,
-        seed_provider_fixture, ApplyProviderModelImportInput, ModelDraft, ProviderDraft,
-        ProviderModelImportInput, ProviderModelMutationInput, ProviderModelSettingsStore,
+        seed_provider_fixture, ApplyProviderModelImportInput, ModelDraft, ModelRoles,
+        ProviderDraft, ProviderModelImportInput, ProviderModelMutationInput,
+        ProviderModelSettingsStore,
     };
     use crate::model_protocol_catalog::{ModelProtocol, ModelProtocolSuggestionSource};
     use crate::{
@@ -1885,6 +2154,257 @@ mod tests {
             .expect("codex");
         assert_eq!(codex.protocol, ModelProtocol::OpenAiCompletions);
         assert_eq!(fixture.store.load_settings(&fixture.db)?, updated);
+        Ok(())
+    }
+
+    #[test]
+    fn model_roles_round_trip_and_enforce_atomic_revision_semantics() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let initial = fixture.store.load_settings(&fixture.db)?;
+        assert_eq!(initial.model_roles, ModelRoles::default());
+
+        let roles = ModelRoles {
+            judge: Some("claude-sonnet".to_owned()),
+            direct: None,
+            plan: Some("claude-sonnet".to_owned()),
+            execute: Some("claude-sonnet".to_owned()),
+            review: Some("claude-sonnet".to_owned()),
+            search: None,
+        };
+        let bound = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetModelRoles {
+                expected_revision: initial.revision,
+                roles: roles.clone(),
+            },
+        )?;
+        assert_eq!(bound.revision, 2);
+        assert_eq!(bound.model_roles, roles);
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, bound);
+
+        let no_op = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetModelRoles {
+                expected_revision: bound.revision,
+                roles: roles.clone(),
+            },
+        )?;
+        assert_eq!(no_op.revision, bound.revision);
+
+        fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::SetModelRoles {
+                    expected_revision: 1,
+                    roles: ModelRoles::default(),
+                },
+            )
+            .expect_err("stale role mutation must fail");
+        let invalid = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::SetModelRoles {
+                    expected_revision: bound.revision,
+                    roles: ModelRoles {
+                        review: Some("claude-opus".to_owned()),
+                        ..ModelRoles::default()
+                    },
+                },
+            )
+            .expect_err("disabled role target must fail");
+        assert!(matches!(
+            invalid.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "roles"
+        ));
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, bound);
+
+        let unready = fixture
+            .store
+            .mutate_settings(
+                &fixture.db,
+                ProviderModelMutationInput::SetModelRoles {
+                    expected_revision: bound.revision,
+                    roles: ModelRoles {
+                        execute: Some("gpt-5-codex".to_owned()),
+                        ..roles.clone()
+                    },
+                },
+            )
+            .expect_err("a new role target without configured credentials must fail");
+        assert!(matches!(
+            unready.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "roles"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn import_model_roles_round_trip_and_report_cleared_bindings() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let configured = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetCredential {
+                expected_revision: 1,
+                provider_id: "openai".to_owned(),
+                secret: "configured-secret".to_owned(),
+            },
+        )?;
+        let bound = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetModelRoles {
+                expected_revision: configured.revision,
+                roles: ModelRoles {
+                    judge: Some("claude-sonnet".to_owned()),
+                    direct: None,
+                    plan: None,
+                    execute: None,
+                    review: Some("gpt-5-codex".to_owned()),
+                    search: None,
+                },
+            },
+        )?;
+        let preview = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [{
+                        "id": "openai",
+                        "kind": "built-in",
+                        "displayName": "OpenAI",
+                        "baseUrl": "https://api.openai.com/v1",
+                        "models": [{
+                            "id": "gpt-5-codex",
+                            "label": "GPT-5 Codex",
+                            "description": "Code-focused agent work",
+                            "contextWindow": 400000,
+                            "maxTokens": 128000,
+                            "enabled": false,
+                            "protocol": "openai-responses"
+                        }]
+                    }]
+                })
+                .to_string(),
+            },
+        )?;
+        assert_eq!(preview.cleared_roles, ["review"]);
+        let applied = fixture.store.apply_import(
+            &fixture.db,
+            ApplyProviderModelImportInput {
+                preview_id: preview.id,
+                expected_revision: bound.revision,
+            },
+        )?;
+        assert_eq!(applied.cleared_roles, ["review"]);
+        assert_eq!(applied.snapshot.model_roles.review, None);
+        assert_eq!(
+            applied.snapshot.model_roles.judge.as_deref(),
+            Some("claude-sonnet")
+        );
+
+        let explicit = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [],
+                    "modelRoles": {
+                        "judge": "gpt-5-codex",
+                        "direct": null,
+                        "plan": null,
+                        "execute": "gpt-5-codex",
+                        "review": null,
+                        "search": null
+                    }
+                })
+                .to_string(),
+            },
+        );
+        assert!(explicit.is_err(), "disabled explicit role target must fail");
+
+        let clear_explicit = fixture.store.preview_import(
+            &fixture.db,
+            ProviderModelImportInput {
+                source_text: json!({
+                    "version": 1,
+                    "providers": [],
+                    "modelRoles": {
+                        "judge": null,
+                        "direct": null,
+                        "plan": null,
+                        "execute": null,
+                        "review": null,
+                        "search": null
+                    }
+                })
+                .to_string(),
+            },
+        )?;
+        assert_eq!(clear_explicit.cleared_roles, ["judge"]);
+        Ok(())
+    }
+
+    #[test]
+    fn disabling_or_removing_models_clears_only_affected_roles() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let configured = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetCredential {
+                expected_revision: 1,
+                provider_id: "openai".to_owned(),
+                secret: "configured-secret".to_owned(),
+            },
+        )?;
+        let bound = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::SetModelRoles {
+                expected_revision: configured.revision,
+                roles: ModelRoles {
+                    judge: Some("claude-sonnet".to_owned()),
+                    direct: Some("gpt-5-codex".to_owned()),
+                    plan: None,
+                    execute: Some("gpt-5-codex".to_owned()),
+                    review: Some("claude-sonnet".to_owned()),
+                    search: None,
+                },
+            },
+        )?;
+        let disabled = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::UpsertModel {
+                expected_revision: bound.revision,
+                provider_id: "openai".to_owned(),
+                model: ModelDraft {
+                    id: "gpt-5-codex".to_owned(),
+                    label: "GPT-5 Codex".to_owned(),
+                    description: "Code-focused agent work".to_owned(),
+                    context_window: Some(400_000),
+                    max_tokens: Some(128_000),
+                    enabled: false,
+                    protocol: ModelProtocol::OpenAiResponses,
+                },
+            },
+        )?;
+        assert_eq!(disabled.model_roles.direct, None);
+        assert_eq!(disabled.model_roles.execute, None);
+        assert_eq!(disabled.model_roles.judge.as_deref(), Some("claude-sonnet"));
+        assert_eq!(
+            disabled.model_roles.review.as_deref(),
+            Some("claude-sonnet")
+        );
+
+        let removed = fixture.store.mutate_settings(
+            &fixture.db,
+            ProviderModelMutationInput::RemoveModel {
+                expected_revision: disabled.revision,
+                provider_id: "anthropic".to_owned(),
+                model_id: "claude-sonnet".to_owned(),
+            },
+        )?;
+        assert_eq!(removed.model_roles, ModelRoles::default());
+        assert_eq!(fixture.store.load_settings(&fixture.db)?, removed);
         Ok(())
     }
 

@@ -67,7 +67,7 @@ fn conversation_transcript_and_search_share_one_migrated_database() -> anyhow::R
             .expect("assistant fixture snapshot");
         assert_eq!(assistant.status, PersistedAssistantStatus::Completed);
         assert_eq!(assistant.model_id, "gpt-5-codex");
-        assert_eq!(assistant.mode_id, PersistedComposerModeId::Agent);
+        assert_eq!(assistant.mode_id, Some(PersistedComposerModeId::Agent));
 
         let isolated = transcript_store.list_messages(
             &conn,
@@ -204,7 +204,12 @@ fn write_history_fixture(
                 status: PersistedAssistantStatus::Completed,
                 thinking: String::new(),
                 model_id: "gpt-5-codex".to_string(),
-                mode_id: PersistedComposerModeId::Agent,
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
                 usage: None,
                 started_at: CREATED_AT.to_string(),
                 updated_at: ASSISTANT_CREATED_AT.to_string(),

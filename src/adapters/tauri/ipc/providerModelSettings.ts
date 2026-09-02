@@ -11,6 +11,7 @@ export interface ProviderModelDefinitionIpcDto {
   description: string;
   contextWindow: number | null;
   maxTokens: number | null;
+  enabled: boolean;
   protocol: string;
 }
 
@@ -19,7 +20,6 @@ export interface ProviderDefinitionIpcDto {
   kind: string;
   displayName: string;
   baseUrl: string;
-  enabled: boolean;
   credential: ProviderCredentialStateIpcDto;
   models: ProviderModelDefinitionIpcDto[];
 }
@@ -57,7 +57,17 @@ export interface ProviderModelSettingsSnapshotIpcDto {
     import: string;
   };
   defaultModelId: string;
+  modelRoles: ModelRolesIpcDto;
   providers: ProviderDefinitionIpcDto[];
+}
+
+export interface ModelRolesIpcDto {
+  judge: string | null;
+  direct: string | null;
+  plan: string | null;
+  execute: string | null;
+  review: string | null;
+  search: string | null;
 }
 
 export interface ProviderModelImportIssueIpcDto {
@@ -82,6 +92,12 @@ export interface ProviderModelImportPreviewIpcDto {
   };
   conflicts: ProviderModelImportIssueIpcDto[];
   warnings: ProviderModelImportIssueIpcDto[];
+  clearedRoles: string[];
+}
+
+export interface ApplyProviderModelImportResultIpcDto {
+  snapshot: ProviderModelSettingsSnapshotIpcDto;
+  clearedRoles: string[];
 }
 
 export interface ProviderModelMutationIpcArgs extends Record<string, unknown> {

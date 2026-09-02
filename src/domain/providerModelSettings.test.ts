@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ProviderModelImportPreview } from './providerModelSettings';
 import {
   cloneProviderModelImportPreview,
   cloneProviderModelSettingsSnapshot,
@@ -107,14 +108,17 @@ describe('providerModelSettings domain', () => {
       },
       conflicts: [],
       warnings: [{ code: 'retained', message: 'Existing entries remain.', providerId: null, modelId: null }],
+      clearedRoles: ['review'] as ProviderModelImportPreview['clearedRoles'],
     };
 
     expect(providerModelImportPreviewValidationError(preview)).toBeNull();
     const clone = cloneProviderModelImportPreview(preview);
     clone.counts.providersCreated = 9;
     clone.warnings[0].message = 'Changed';
+    clone.clearedRoles[0] = 'execute';
     expect(preview.counts.providersCreated).toBe(1);
     expect(preview.warnings[0].message).toBe('Existing entries remain.');
+    expect(preview.clearedRoles[0]).toBe('review');
 
     expect(providerModelImportPreviewValidationError({
       ...preview,

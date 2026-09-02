@@ -14,6 +14,7 @@ pub use store::ChatComposerStore;
 
 use serde::{Deserialize, Serialize};
 
+use crate::services::auto_work_contract::TaskConstraint;
 use crate::services::conversation::store::ConversationSummaryDto;
 use crate::services::transcript::store::{
     PersistedAssistantSnapshot, PersistedChatAttachment, PersistedChatRole,
@@ -81,6 +82,8 @@ pub struct ChatComposerContextDto {
     pub working_directory: String,
     pub model_id: String,
     pub mode_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_constraint: Option<TaskConstraint>,
     pub attachments: Vec<ChatComposerAttachmentDto>,
 }
 

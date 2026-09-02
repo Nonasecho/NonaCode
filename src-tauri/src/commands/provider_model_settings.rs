@@ -4,9 +4,9 @@ use super::error::{CommandError, CommandResult};
 use crate::{
     model_protocol_catalog::ModelProtocolSuggestion,
     services::provider_model_settings::store::{
-        ApplyProviderModelImportInput, ProviderModelDiscoveryInput, ProviderModelDiscoveryResult,
-        ProviderModelImportInput, ProviderModelImportPreview, ProviderModelMutationInput,
-        ProviderModelSettingsSnapshot,
+        ApplyProviderModelImportInput, ApplyProviderModelImportResult, ProviderModelDiscoveryInput,
+        ProviderModelDiscoveryResult, ProviderModelImportInput, ProviderModelImportPreview,
+        ProviderModelMutationInput, ProviderModelSettingsSnapshot,
     },
     AppState,
 };
@@ -81,7 +81,7 @@ pub fn provider_model_settings_preview_import(
 pub fn provider_model_settings_apply_import(
     input: ApplyProviderModelImportInput,
     state: State<'_, AppState>,
-) -> CommandResult<ProviderModelSettingsSnapshot> {
+) -> CommandResult<ApplyProviderModelImportResult> {
     state
         .provider_model_settings_store
         .apply_import(&state.db, input)

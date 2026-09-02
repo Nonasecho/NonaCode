@@ -3,6 +3,7 @@ import type {
   ProviderDefinition,
   ProviderModelDiscoveryCandidate,
   ProviderModelDefinition,
+  ModelRoles,
   ProviderModelMutationInput,
 } from './providerModelSettings';
 import { MAX_PROVIDER_ID_LENGTH } from './providerModelSettings';
@@ -172,6 +173,13 @@ export function removeModelMutation(
 
 export function setDefaultModelMutation(expectedRevision: number, modelId: string): ProviderModelMutationInput {
   return { action: 'set-default-model', expectedRevision, modelId };
+}
+
+export function setModelRolesMutation(
+  expectedRevision: number,
+  roles: ModelRoles,
+): ProviderModelMutationInput {
+  return { action: 'set-model-roles', expectedRevision, roles: { ...roles } };
 }
 
 export function setCredentialMutation(

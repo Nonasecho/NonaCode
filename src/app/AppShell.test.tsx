@@ -1483,6 +1483,53 @@ describe('AppShell', () => {
     expect(document.body.textContent).not.toContain(secret);
   });
 
+  it('shows model role cleanup before and after applying a Provider import', async () => {
+    const services = createAppServices({
+      dataSource: 'mock',
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
+      platform: 'mock',
+    });
+    services.providerModelSettings.previewImport = vi.fn().mockResolvedValue({
+      id: 'role-cleanup-preview',
+      baseRevision: 1,
+      canApply: true,
+      hasChanges: true,
+      counts: {
+        providersCreated: 0,
+        providersUpdated: 1,
+        modelsCreated: 0,
+        modelsUpdated: 1,
+        unchanged: 0,
+        credentialChanges: 0,
+      },
+      conflicts: [],
+      warnings: [],
+      clearedRoles: ['review'],
+    });
+    const appliedSnapshot = createProviderModelSettingsFixture();
+    appliedSnapshot.revision = 2;
+    services.providerModelSettings.applyImport = vi.fn().mockResolvedValue({
+      snapshot: appliedSnapshot,
+      clearedRoles: ['review'],
+    });
+    render(<AppShell services={services} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
+    const importButton = screen.getByRole('button', { name: '导入配置' });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+    const importDialog = screen.getByRole('dialog', { name: '导入 Provider 配置' });
+    fireEvent.change(within(importDialog).getByLabelText('导入 Provider JSON'), {
+      target: { value: JSON.stringify({ version: 1, providers: [] }) },
+    });
+    fireEvent.submit(within(importDialog).getByRole('form', { name: 'Provider 配置导入表单' }));
+
+    expect(await within(importDialog).findByText('应用后将清除以下模型角色绑定：review')).toBeInTheDocument();
+    fireEvent.click(within(importDialog).getByRole('button', { name: '应用导入' }));
+    expect(await within(importDialog).findByText('导入已应用，并清除了以下模型角色绑定：review')).toBeInTheDocument();
+  });
+
   it('retains an import preview after a no-op Provider mutation and clears it after a real change', async () => {
     const services = createAppServices({
       dataSource: 'mock',

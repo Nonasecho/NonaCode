@@ -39,6 +39,19 @@ export type ProviderCredentialStatus = 'missing' | 'configured' | 'needs-attenti
 
 export type ProviderCredentialSource = 'fixture' | 'mock-entry' | 'mock-import' | 'keystore';
 
+export const MODEL_ROLE_KEYS = [
+  'judge',
+  'direct',
+  'plan',
+  'execute',
+  'review',
+  'search',
+] as const;
+
+export type ModelRole = typeof MODEL_ROLE_KEYS[number];
+
+export type ModelRoles = Record<ModelRole, string | null>;
+
 export interface ProviderCredentialState {
   status: ProviderCredentialStatus;
   source: ProviderCredentialSource | null;
@@ -88,8 +101,6 @@ export interface ProviderDefinition {
   displayName: string;
   /** API ROOT address: each Model's protocol adapter appends its own endpoint. */
   baseUrl: string;
-  /** @deprecated Provider availability is configuration-driven; ignored by the runtime. */
-  enabled?: boolean;
   credential: ProviderCredentialState;
   models: ProviderModelDefinition[];
 }
@@ -98,6 +109,7 @@ export interface ProviderModelSettingsSnapshot {
   revision: number;
   capabilities: ProviderModelSettingsCapabilities;
   defaultModelId: string;
+  modelRoles: ModelRoles;
   providers: ProviderDefinition[];
 }
 
@@ -157,6 +169,12 @@ export interface SetDefaultModelMutationInput {
   modelId: string;
 }
 
+export interface SetModelRolesMutationInput {
+  action: 'set-model-roles';
+  expectedRevision: number;
+  roles: ModelRoles;
+}
+
 export interface SetCredentialMutationInput {
   action: 'set-credential';
   expectedRevision: number;
@@ -177,6 +195,7 @@ export type ProviderModelMutationInput =
   | UpsertModelMutationInput
   | RemoveModelMutationInput
   | SetDefaultModelMutationInput
+  | SetModelRolesMutationInput
   | SetCredentialMutationInput
   | ClearCredentialMutationInput;
 
@@ -218,6 +237,12 @@ export interface ProviderModelImportPreview {
   counts: ProviderModelImportCounts;
   conflicts: ProviderModelImportIssue[];
   warnings: ProviderModelImportIssue[];
+  clearedRoles: ModelRole[];
+}
+
+export interface ApplyProviderModelImportResult {
+  snapshot: ProviderModelSettingsSnapshot;
+  clearedRoles: ModelRole[];
 }
 
 export type ProviderModelImportPending = 'preview' | 'apply';
@@ -259,6 +284,7 @@ export function cloneProviderModelSettingsSnapshot(
     revision: snapshot.revision,
     capabilities: { ...snapshot.capabilities },
     defaultModelId: snapshot.defaultModelId,
+    modelRoles: { ...snapshot.modelRoles },
     providers: snapshot.providers.map(cloneProviderDefinition),
   };
 }
@@ -271,6 +297,7 @@ export function cloneProviderModelImportPreview(
     counts: { ...preview.counts },
     conflicts: preview.conflicts.map((issue) => ({ ...issue })),
     warnings: preview.warnings.map((issue) => ({ ...issue })),
+    clearedRoles: [...preview.clearedRoles],
   };
 }
 
@@ -312,6 +339,8 @@ export function cloneRetriableProviderModelMutation(
     case 'set-default-model':
     case 'clear-credential':
       return { ...input };
+    case 'set-model-roles':
+      return { ...input, roles: { ...input.roles } };
     case 'upsert-model':
       return { ...input, model: { ...input.model } };
     case 'set-credential':
@@ -343,6 +372,8 @@ export function providerModelMutationValidationError(input: ProviderModelMutatio
         ?? modelIdValidationError(input.modelId);
     case 'set-default-model':
       return modelIdValidationError(input.modelId);
+    case 'set-model-roles':
+      return modelRolesValidationError(input.roles);
     case 'set-credential': {
       const providerError = providerIdValidationError(input.providerId);
       if (providerError) return providerError;
@@ -384,6 +415,7 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
 
   const providerIds = new Set<string>();
   const modelIds = new Set<string>();
+  const enabledModelIds = new Set<string>();
   let defaultModelEnabled = false;
   for (const providerValue of value.providers) {
     if (!isRecord(providerValue)) return 'Provider settings contain an invalid Provider';
@@ -428,9 +460,12 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
       ) {
         defaultModelEnabled = true;
       }
+      if (modelValue.enabled) enabledModelIds.add(modelId);
     }
   }
   if (value.defaultModelId !== '' && !defaultModelEnabled) return 'Provider settings default Model must be enabled';
+  const rolesError = modelRolesValidationError(value.modelRoles, enabledModelIds);
+  if (rolesError) return rolesError;
   return null;
 }
 
@@ -459,6 +494,13 @@ export function providerModelImportPreviewValidationError(value: unknown): strin
   }
   if (!Array.isArray(value.conflicts) || !Array.isArray(value.warnings)) {
     return 'Provider import preview issues must be arrays';
+  }
+  if (
+    !Array.isArray(value.clearedRoles)
+    || value.clearedRoles.some((role) => !MODEL_ROLE_KEYS.includes(role as ModelRole))
+    || new Set(value.clearedRoles).size !== value.clearedRoles.length
+  ) {
+    return 'Provider import preview cleared roles are invalid';
   }
   for (const issue of [...value.conflicts, ...value.warnings]) {
     const issueError = importIssueValidationError(issue);
@@ -500,6 +542,30 @@ function providerDraftValidationError(value: {
 function modelProtocolValidationError(value: unknown): string | null {
   if (!MODEL_PROTOCOLS.includes(value as ModelProtocol)) {
     return 'Model protocol is invalid';
+  }
+  return null;
+}
+
+export function modelRolesValidationError(
+  value: unknown,
+  enabledModelIds?: ReadonlySet<string>,
+): string | null {
+  if (!isRecord(value)) return 'Provider settings Model roles must be an object';
+  const keys = Object.keys(value);
+  if (
+    keys.length !== MODEL_ROLE_KEYS.length
+    || keys.some((key) => !MODEL_ROLE_KEYS.includes(key as ModelRole))
+  ) {
+    return 'Provider settings Model roles must contain the canonical role set';
+  }
+  for (const role of MODEL_ROLE_KEYS) {
+    const modelId = value[role];
+    if (modelId === null) continue;
+    const idError = modelIdValidationError(modelId);
+    if (idError) return `Provider settings Model role ${role} is invalid`;
+    if (enabledModelIds && !enabledModelIds.has(modelId as string)) {
+      return `Provider settings Model role ${role} must target an enabled Model`;
+    }
   }
   return null;
 }

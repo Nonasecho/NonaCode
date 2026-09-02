@@ -1,6 +1,9 @@
 import type { ChatComposerModelCatalog } from '../domain/chatComposer';
 import type {
   ApplyProviderModelImportInput,
+  ApplyProviderModelImportResult,
+  ModelRole,
+  ModelRoles,
   ModelProtocol,
   ProviderDefinition,
   ProviderKind,
@@ -14,6 +17,7 @@ import type {
 import {
   MAX_PROVIDER_IMPORT_LENGTH,
   MODEL_PROTOCOLS,
+  MODEL_ROLE_KEYS,
   cloneProviderModelImportPreview,
   cloneProviderModelSettingsSnapshot,
   providerModelImportPreviewValidationError,
@@ -54,6 +58,7 @@ interface ImportedProvider {
 interface ImportedDocument {
   providers: ImportedProvider[];
   defaultModelId: string | null;
+  modelRoles: ModelRoles | null;
 }
 
 export interface ProviderModelCatalogSource {
@@ -141,6 +146,10 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       case 'set-default-model':
         this.setDefaultModel(next, input.modelId);
         break;
+      case 'set-model-roles':
+        validateRoleTargets(next, input.roles);
+        next.modelRoles = { ...input.roles };
+        break;
       case 'set-credential':
         this.setCredential(next, input.providerId, 'mock-entry');
         break;
@@ -152,6 +161,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     }
 
     normalizeDefaultModel(next);
+    normalizeModelRoles(next);
     const validationError = providerModelSettingsSnapshotValidationError(next);
     if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
     if (settingsEqual(next, this.snapshot)) return this.read();
@@ -267,7 +277,16 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       }
       staged.defaultModelId = document.defaultModelId;
     }
+    const previousRoles = { ...staged.modelRoles };
+    const clearedRoles = document.modelRoles === null
+      ? unavailableModelRoles(staged)
+      : MODEL_ROLE_KEYS.filter((role) => previousRoles[role] !== null && document.modelRoles?.[role] === null);
+    if (document.modelRoles !== null) {
+      validateRoleTargets(staged, document.modelRoles, previousRoles);
+      staged.modelRoles = { ...document.modelRoles };
+    }
     normalizeDefaultModel(staged);
+    normalizeModelRoles(staged);
     const stagedError = providerModelSettingsSnapshotValidationError(staged);
     if (stagedError) throw new AppError('VALIDATION_ERROR', stagedError);
 
@@ -280,6 +299,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       counts,
       conflicts,
       warnings,
+      clearedRoles,
     };
     const previewError = providerModelImportPreviewValidationError(preview);
     if (previewError) throw new AppError('VALIDATION_ERROR', previewError);
@@ -290,7 +310,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     return cloneProviderModelImportPreview(preview);
   }
 
-  applyImport(input: ApplyProviderModelImportInput): ProviderModelSettingsSnapshot {
+  applyImport(input: ApplyProviderModelImportInput): ApplyProviderModelImportResult {
     if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1 || !input.previewId.trim()) {
       throw new AppError('VALIDATION_ERROR', 'Provider import apply input is invalid');
     }
@@ -304,7 +324,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     }
     this.previews.delete(input.previewId);
     if (!stored.preview.hasChanges || settingsEqual(stored.staged, this.snapshot)) {
-      return this.read();
+      return { snapshot: this.read(), clearedRoles: [...stored.preview.clearedRoles] };
     }
     const next = cloneProviderModelSettingsSnapshot(stored.staged);
     next.revision = this.snapshot.revision + 1;
@@ -312,7 +332,7 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
     if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
     this.snapshot = next;
     this.previews.clear();
-    return this.read();
+    return { snapshot: this.read(), clearedRoles: [...stored.preview.clearedRoles] };
   }
 
   reset(): void {
@@ -442,6 +462,41 @@ function normalizeDefaultModel(snapshot: ProviderModelSettingsSnapshot): void {
   snapshot.defaultModelId = fallback ?? '';
 }
 
+function normalizeModelRoles(snapshot: ProviderModelSettingsSnapshot): void {
+  const enabledIds = new Set(snapshot.providers.flatMap((provider) =>
+    provider.models.filter((model) => model.enabled).map((model) => model.id)));
+  for (const role of MODEL_ROLE_KEYS) {
+    const modelId = snapshot.modelRoles[role];
+    if (modelId !== null && !enabledIds.has(modelId)) snapshot.modelRoles[role] = null;
+  }
+}
+
+function unavailableModelRoles(snapshot: ProviderModelSettingsSnapshot): ModelRole[] {
+  const enabledIds = new Set(snapshot.providers.flatMap((provider) =>
+    provider.models.filter((model) => model.enabled).map((model) => model.id)));
+  return MODEL_ROLE_KEYS.filter((role) => {
+    const modelId = snapshot.modelRoles[role];
+    return modelId !== null && !enabledIds.has(modelId);
+  });
+}
+
+function validateRoleTargets(
+  snapshot: ProviderModelSettingsSnapshot,
+  roles: ModelRoles,
+  previousRoles: ModelRoles = snapshot.modelRoles,
+): void {
+  if (MODEL_ROLE_KEYS.some((role) => {
+    const modelId = roles[role];
+    if (modelId === null) return false;
+    const target = findModel(snapshot, modelId);
+    return !target
+      || !target.model.enabled
+      || (previousRoles[role] !== modelId && target.provider.credential.status !== 'configured');
+  })) {
+    throw new AppError('VALIDATION_ERROR', 'Model roles must target enabled Models with configured credentials');
+  }
+}
+
 function findModel(
   snapshot: ProviderModelSettingsSnapshot,
   modelId: string,
@@ -553,7 +608,26 @@ function parseImportDocument(sourceText: string): ImportedDocument {
   const defaultModelId = value.defaultModelId === undefined
     ? null
     : requireCanonicalString(value.defaultModelId, 'Imported default Model ID');
-  return { providers, defaultModelId };
+  const modelRoles = value.modelRoles === undefined ? null : parseImportedModelRoles(value.modelRoles);
+  return { providers, defaultModelId, modelRoles };
+}
+
+function parseImportedModelRoles(value: unknown): ModelRoles {
+  if (!isRecord(value)) throw new AppError('VALIDATION_ERROR', 'Imported Model roles are invalid');
+  const keys = Object.keys(value);
+  if (keys.length !== MODEL_ROLE_KEYS.length || keys.some((key) => !MODEL_ROLE_KEYS.includes(key as ModelRole))) {
+    throw new AppError('VALIDATION_ERROR', 'Imported Model roles are invalid');
+  }
+  const result = {} as ModelRoles;
+  for (const role of MODEL_ROLE_KEYS) {
+    const modelId = value[role];
+    if (modelId !== null && typeof modelId !== 'string') {
+      throw new AppError('VALIDATION_ERROR', `Imported Model role is invalid: ${role}`);
+    }
+    if (typeof modelId === 'string') requireCanonicalString(modelId, `Imported Model role ${role}`);
+    result[role] = modelId as string | null;
+  }
+  return result;
 }
 
 function createImportedProvider(input: ImportedProvider): ProviderDefinition {

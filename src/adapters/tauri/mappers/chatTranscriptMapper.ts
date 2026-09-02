@@ -8,8 +8,17 @@ import type {
   ChatAssistantResponseSnapshot,
   ChatAssistantResponseStatus,
   ChatAssistantUsage,
+  ChatPhaseEntry,
+  ChatRequestPayload,
 } from '../../../domain/chatStreaming';
 import type { ChatComposerModeId } from '../../../domain/chatComposer';
+import type { AcceptedTaskConstraint } from '../../../domain/autoWork';
+import {
+  REQUESTED_ACTIONS,
+  REVIEW_POLICIES,
+  WORK_PATHS,
+  WRITE_AUTHORIZATIONS,
+} from '../../../domain/autoWork';
 import type {
   ChatToolCallSnapshot,
   ChatToolCallStatus,
@@ -131,18 +140,115 @@ function mapAssistantSnapshot(value: unknown, context: string): ChatAssistantRes
     status: expectEnum(snapshot, 'status', CHAT_ASSISTANT_STATUSES, context),
     thinking: expectString(snapshot, 'thinking', context),
     modelId: expectString(snapshot, 'modelId', context),
-    modeId: expectEnum(snapshot, 'modeId', CHAT_COMPOSER_MODE_IDS, context),
     usage: mapUsage(snapshot, context),
     startedAt: expectString(snapshot, 'startedAt', context),
     updatedAt: expectString(snapshot, 'updatedAt', context),
     endedAt: expectNullableString(snapshot, 'endedAt', context),
     error: expectNullableString(snapshot, 'error', context),
   };
+  if (hasField(snapshot, 'modeId')) {
+    mapped.modeId = expectEnum(snapshot, 'modeId', CHAT_COMPOSER_MODE_IDS, context);
+  }
   if (hasField(snapshot, 'toolCalls')) {
     mapped.toolCalls = expectArray(snapshot, 'toolCalls', context)
       .map((call, index) => mapToolCall(call, `${context} tool call ${index}`));
   }
+  if (hasField(snapshot, 'taskPolicy')) {
+    const taskPolicy = expectString(snapshot, 'taskPolicy', context);
+    if (taskPolicy !== 'auto-work') throw new Error(`Invalid ${context} taskPolicy`);
+    mapped.taskPolicy = taskPolicy;
+  }
+  if (hasField(snapshot, 'taskConstraint')) {
+    const constraint = expectRecord(snapshot.taskConstraint, `${context} task constraint`);
+    mapped.taskConstraint = {
+      requestedAction: expectEnum(
+        constraint,
+        'requestedAction',
+        REQUESTED_ACTIONS,
+        `${context} task constraint`,
+      ),
+      reviewPolicy: expectEnum(
+        constraint,
+        'reviewPolicy',
+        REVIEW_POLICIES,
+        `${context} task constraint`,
+      ),
+      writeAuthorization: expectEnum(
+        constraint,
+        'writeAuthorization',
+        WRITE_AUTHORIZATIONS,
+        `${context} task constraint`,
+      ),
+    } satisfies AcceptedTaskConstraint;
+  }
+  if (hasField(snapshot, 'startModelId')) {
+    mapped.startModelId = expectString(snapshot, 'startModelId', context);
+  }
+  if (hasField(snapshot, 'workPath')) {
+    mapped.workPath = expectEnum(snapshot, 'workPath', WORK_PATHS, context);
+  }
+  if (hasField(snapshot, 'phaseLog')) {
+    mapped.phaseLog = expectArray(snapshot, 'phaseLog', context).map((entry, index) =>
+      mapPhaseEntry(entry, `${context} phase log ${index}`));
+  }
+  if (hasField(snapshot, 'requestPayload')) {
+    mapped.requestPayload = mapRequestPayload(snapshot.requestPayload, `${context} request payload`);
+  }
+  if (hasField(snapshot, 'stopReason')) {
+    mapped.stopReason = expectString(snapshot, 'stopReason', context);
+  }
   return mapped;
+}
+
+function mapRequestPayload(value: unknown, context: string): ChatRequestPayload {
+  const payload = expectRecord(value, context);
+  const mapped: ChatRequestPayload = {
+    system: expectNullableString(payload, 'system', context),
+    mode: expectString(payload, 'mode', context),
+    tools: expectArray(payload, 'tools', context).map((value, index) => {
+      const tool = expectRecord(value, `${context} tool ${index}`);
+      return {
+        name: expectString(tool, 'name', `${context} tool ${index}`),
+        description: expectString(tool, 'description', `${context} tool ${index}`),
+        hasSchema: expectBoolean(tool, 'hasSchema', `${context} tool ${index}`),
+      };
+    }),
+    messages: expectArray(payload, 'messages', context).map((value, index) => {
+      const message = expectRecord(value, `${context} message ${index}`);
+      return {
+        role: expectString(message, 'role', `${context} message ${index}`),
+        contentExcerpt: expectString(message, 'contentExcerpt', `${context} message ${index}`),
+        toolCallCount: expectNumber(message, 'toolCallCount', `${context} message ${index}`),
+      };
+    }),
+    triggerExcerpt: expectString(payload, 'triggerExcerpt', context),
+  };
+  if (hasField(payload, 'attempt')) mapped.attempt = expectNumber(payload, 'attempt', context);
+  if (hasField(payload, 'turnIndex')) mapped.turnIndex = expectNumber(payload, 'turnIndex', context);
+  if (hasField(payload, 'phase')) mapped.phase = expectString(payload, 'phase', context);
+  if (hasField(payload, 'providerId')) mapped.providerId = expectString(payload, 'providerId', context);
+  if (hasField(payload, 'modelId')) mapped.modelId = expectString(payload, 'modelId', context);
+  return mapped;
+}
+
+function mapPhaseEntry(value: unknown, context: string): ChatPhaseEntry {
+  const entry = expectRecord(value, context);
+  return {
+    attempt: expectNumber(entry, 'attempt', context),
+    turnIndex: expectNumber(entry, 'turnIndex', context),
+    phase: expectString(entry, 'phase', context),
+    providerId: expectString(entry, 'providerId', context),
+    modelId: expectString(entry, 'modelId', context),
+    routeSource: expectString(entry, 'routeSource', context),
+    startedAt: expectString(entry, 'startedAt', context),
+    endedAt: expectNullableString(entry, 'endedAt', context),
+    status: expectString(entry, 'status', context),
+    usage: mapUsage(entry, context),
+    workPath: expectNullableString(entry, 'workPath', context),
+    reviewDepth: expectNullableString(entry, 'reviewDepth', context),
+    decisionSource: expectNullableString(entry, 'decisionSource', context),
+    warningCode: expectNullableString(entry, 'warningCode', context),
+  };
 }
 
 export function mapChatMessageIpc(value: unknown, index?: number): ChatMessage {

@@ -718,7 +718,10 @@ describe('Tauri service transport boundaries', () => {
       .mockResolvedValueOnce(snapshot)
       .mockResolvedValueOnce({ ...snapshot, revision: 2 })
       .mockResolvedValueOnce(preview)
-      .mockResolvedValueOnce({ ...snapshot, revision: 2 });
+      .mockResolvedValueOnce({
+        snapshot: { ...snapshot, revision: 2 },
+        clearedRoles: ['review'],
+      });
 
     await expect(service.loadSettings()).resolves.toEqual(snapshot);
     await expect(service.mutateSettings(mutation)).resolves.toMatchObject({ revision: 2 });
@@ -726,7 +729,7 @@ describe('Tauri service transport boundaries', () => {
     await expect(service.applyImport({
       previewId: preview.id,
       expectedRevision: 1,
-    })).resolves.toMatchObject({ revision: 2 });
+    })).resolves.toMatchObject({ snapshot: { revision: 2 }, clearedRoles: ['review'] });
 
     expect(invokeMock.mock.calls).toEqual([
       ['provider_model_settings_load'],
@@ -808,7 +811,7 @@ describe('Tauri service transport boundaries', () => {
       .mockResolvedValueOnce(snapshot)
       .mockResolvedValueOnce(snapshot)
       .mockResolvedValueOnce(preview)
-      .mockResolvedValueOnce(snapshot);
+      .mockResolvedValueOnce({ snapshot, clearedRoles: [] });
 
     await service.mutateSettings({
       action: 'update-provider',
@@ -1605,6 +1608,7 @@ function createProviderImportPreviewPayload() {
       providerId: null,
       modelId: null,
     }],
+    clearedRoles: [],
   };
 }
 

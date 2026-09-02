@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { ProviderModelSettingsService } from '../contracts/ProviderModelSettingsService';
 import type {
   ApplyProviderModelImportInput,
+  ApplyProviderModelImportResult,
   ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
@@ -12,6 +13,7 @@ import type {
 } from '../domain/providerModelSettings';
 import {
   mapProviderModelDiscoveryResultIpc,
+  mapApplyProviderModelImportResultIpc,
   mapProviderModelImportPreviewIpc,
   mapProviderModelSettingsSnapshotIpc,
 } from '../adapters/tauri/mappers/providerModelSettingsMapper';
@@ -81,10 +83,15 @@ export class TauriProviderModelSettingsService implements ProviderModelSettingsS
     }
   }
 
-  async applyImport(input: ApplyProviderModelImportInput): Promise<ProviderModelSettingsSnapshot> {
-    return this.readSnapshot('provider_model_settings_apply_import', {
-      input: { previewId: input.previewId, expectedRevision: input.expectedRevision },
-    });
+  async applyImport(input: ApplyProviderModelImportInput): Promise<ApplyProviderModelImportResult> {
+    try {
+      const response: unknown = await invoke('provider_model_settings_apply_import', {
+        input: { previewId: input.previewId, expectedRevision: input.expectedRevision },
+      });
+      return mapApplyProviderModelImportResultIpc(response);
+    } catch (error) {
+      throw normalizeProviderSettingsError(error);
+    }
   }
 
   private async readSnapshot(
@@ -160,6 +167,19 @@ function cloneMutationInput(input: ProviderModelMutationInput): ProviderModelMut
         action: input.action,
         expectedRevision: input.expectedRevision,
         modelId: input.modelId,
+      };
+    case 'set-model-roles':
+      return {
+        action: input.action,
+        expectedRevision: input.expectedRevision,
+        roles: {
+          judge: input.roles.judge,
+          direct: input.roles.direct,
+          plan: input.roles.plan,
+          execute: input.roles.execute,
+          review: input.roles.review,
+          search: input.roles.search,
+        },
       };
     case 'set-credential':
       return {

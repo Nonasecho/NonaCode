@@ -1,5 +1,6 @@
 import type {
   ApplyProviderModelImportInput,
+  ApplyProviderModelImportResult,
   ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
@@ -16,5 +17,5 @@ export interface ProviderModelSettingsService {
   suggestModelProtocol?(providerId: string, modelId: string): Promise<ModelProtocolSuggestion | null>;
   mutateSettings(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot>;
   previewImport(input: ProviderModelImportInput): Promise<ProviderModelImportPreview>;
-  applyImport(input: ApplyProviderModelImportInput): Promise<ProviderModelSettingsSnapshot>;
+  applyImport(input: ApplyProviderModelImportInput): Promise<ApplyProviderModelImportResult>;
 }

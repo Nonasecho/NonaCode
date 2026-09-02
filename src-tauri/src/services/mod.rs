@@ -1,6 +1,7 @@
 pub mod agent_settings;
 pub mod app_settings;
 pub mod attachment;
+pub mod auto_work_contract;
 #[cfg(test)]
 mod automation_integration_tests;
 pub mod chat_composer;

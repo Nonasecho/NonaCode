@@ -1195,7 +1195,7 @@ mod tests {
         services::{
             error::ServiceError,
             provider_model_settings::store::{
-                ProviderCredentialState, ProviderDefinition, ProviderModelDefinition,
+                ModelRoles, ProviderCredentialState, ProviderDefinition, ProviderModelDefinition,
                 ProviderModelMutationInput, ProviderModelSettingsCapabilities,
                 ProviderModelSettingsSnapshot, ProviderModelSettingsStore,
             },
@@ -1916,6 +1916,7 @@ mod tests {
                 import: "simulated",
             },
             default_model_id: "missing-default".to_owned(),
+            model_roles: ModelRoles::default(),
             providers: vec![ProviderDefinition {
                 id: "test-provider".to_owned(),
                 kind: "custom".to_owned(),

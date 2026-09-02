@@ -14,6 +14,7 @@ describe('providerModelSettingsMapper', () => {
     expect(snapshot).toEqual(payload);
     expect(snapshot).not.toBe(payload);
     expect(snapshot.capabilities).not.toBe(payload.capabilities);
+    expect(snapshot.modelRoles).not.toBe(payload.modelRoles);
     expect(snapshot.providers).not.toBe(payload.providers);
     expect(snapshot.providers[0]).not.toBe(payload.providers[0]);
     expect(snapshot.providers[0].credential).not.toBe(payload.providers[0].credential);
@@ -29,6 +30,7 @@ describe('providerModelSettingsMapper', () => {
     expect(preview.counts).not.toBe(payload.counts);
     expect(preview.conflicts).not.toBe(payload.conflicts);
     expect(preview.warnings[0]).not.toBe(payload.warnings[0]);
+    expect(preview.clearedRoles).not.toBe(payload.clearedRoles);
   });
 
   it.each([
@@ -167,5 +169,6 @@ function createImportPreviewPayload() {
       providerId: null,
       modelId: null,
     }],
+    clearedRoles: ['review'],
   };
 }

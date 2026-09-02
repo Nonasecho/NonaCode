@@ -2,6 +2,8 @@ import type {
   ModelProtocol,
   ModelProtocolSuggestion,
   ModelProtocolSuggestionSource,
+  ModelRole,
+  ModelRoles,
   ProviderCredentialSource,
   ProviderCredentialStatus,
   ProviderDefinition,
@@ -16,6 +18,7 @@ import type {
 import {
   MODEL_PROTOCOLS,
   MODEL_PROTOCOL_SUGGESTION_SOURCES,
+  MODEL_ROLE_KEYS,
   providerModelImportPreviewValidationError,
   providerModelSettingsSnapshotValidationError,
 } from '../../../domain/providerModelSettings';
@@ -56,6 +59,7 @@ export function mapProviderModelSettingsSnapshotIpc(value: unknown): ProviderMod
   const context = 'provider settings snapshot';
   const dto = expectRecord(value, context);
   const capabilitiesDto = expectRecordField(dto, 'capabilities', context);
+  const rolesDto = expectRecordField(dto, 'modelRoles', context);
   const snapshot: ProviderModelSettingsSnapshot = {
     revision: expectNumber(dto, 'revision', context),
     capabilities: {
@@ -79,6 +83,7 @@ export function mapProviderModelSettingsSnapshotIpc(value: unknown): ProviderMod
       ),
     },
     defaultModelId: expectString(dto, 'defaultModelId', context),
+    modelRoles: mapModelRoles(rolesDto, context),
     providers: expectArray(dto, 'providers', context).map(mapProvider),
   };
   const validationError = providerModelSettingsSnapshotValidationError(snapshot);
@@ -107,10 +112,55 @@ export function mapProviderModelImportPreviewIpc(value: unknown): ProviderModelI
       mapImportIssue(issue, `provider import conflict ${index}`)),
     warnings: expectArray(dto, 'warnings', context).map((issue, index) =>
       mapImportIssue(issue, `provider import warning ${index}`)),
+    clearedRoles: expectArray(dto, 'clearedRoles', context).map((role, index) => {
+      if (typeof role !== 'string' || !MODEL_ROLE_KEYS.includes(role as ModelRole)) {
+        throw invalidDomain(context, `Invalid cleared role at index ${index}`);
+      }
+      return role as ModelRole;
+    }),
   };
   const validationError = providerModelImportPreviewValidationError(preview);
   if (validationError) throw invalidDomain(context, validationError);
   return preview;
+}
+
+export function mapApplyProviderModelImportResultIpc(value: unknown): {
+  snapshot: ProviderModelSettingsSnapshot;
+  clearedRoles: ModelRole[];
+} {
+  const context = 'provider import apply result';
+  const dto = expectRecord(value, context);
+  const clearedRoles = expectArray(dto, 'clearedRoles', context).map((role, index) => {
+    if (typeof role !== 'string' || !MODEL_ROLE_KEYS.includes(role as ModelRole)) {
+      throw invalidDomain(context, `Invalid cleared role at index ${index}`);
+    }
+    return role as ModelRole;
+  });
+  if (new Set(clearedRoles).size !== clearedRoles.length) {
+    throw invalidDomain(context, 'Cleared roles must be unique');
+  }
+  return {
+    snapshot: mapProviderModelSettingsSnapshotIpc(dto.snapshot),
+    clearedRoles,
+  };
+}
+
+function mapModelRoles(dto: Record<string, unknown>, context: string): ModelRoles {
+  const keys = Object.keys(dto);
+  if (
+    keys.length !== MODEL_ROLE_KEYS.length
+    || keys.some((key) => !MODEL_ROLE_KEYS.includes(key as ModelRole))
+  ) {
+    throw invalidDomain(context, 'Model roles must contain the canonical role set');
+  }
+  return {
+    judge: expectNullableString(dto, 'judge', context),
+    direct: expectNullableString(dto, 'direct', context),
+    plan: expectNullableString(dto, 'plan', context),
+    execute: expectNullableString(dto, 'execute', context),
+    review: expectNullableString(dto, 'review', context),
+    search: expectNullableString(dto, 'search', context),
+  };
 }
 
 function mapProvider(value: unknown, index: number): ProviderDefinition {

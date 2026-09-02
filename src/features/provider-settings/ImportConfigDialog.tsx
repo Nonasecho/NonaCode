@@ -9,6 +9,7 @@ export interface ImportConfigDialogProps {
   importPreview: ProviderModelImportPreview | null;
   importPending: ProviderModelImportPending | null;
   importError: string | null;
+  importNotice: string | null;
   onSourceChange: (value: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onApply: (previewId: string) => void;
@@ -20,6 +21,7 @@ export function ImportConfigDialog({
   importPreview,
   importPending,
   importError,
+  importNotice,
   onSourceChange,
   onSubmit,
   onApply,
@@ -43,6 +45,7 @@ export function ImportConfigDialog({
             <div className="mt-3 flex justify-end"><button type="submit" className="settings-primary-button" disabled={!importSource.trim() || importPending !== null}>{importPending === 'preview' ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}{t('settings.providers.import.preview')}</button></div>
           </form>
           {importError ? <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700" role="alert">{importError}</div> : null}
+          {importNotice ? <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-800" role="status">{importNotice}</div> : null}
           {importPreview ? (
             <section className="mt-5 rounded-2xl border border-slate-200 p-4" aria-label={t('settings.providers.import.resultAria')}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -60,6 +63,12 @@ export function ImportConfigDialog({
                 <ImportCount label={t('settings.providers.import.count.credentialChanges')} value={importPreview.counts.credentialChanges} />
                 <ImportCount label={t('settings.providers.import.count.unchanged')} value={importPreview.counts.unchanged} />
               </div>
+              {importPreview.clearedRoles.length > 0 ? (
+                <div className="mt-4 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" role="status">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <span>{t('settings.providers.import.clearedRolesPreview', { roles: importPreview.clearedRoles.join(', ') })}</span>
+                </div>
+              ) : null}
               {importPreview.conflicts.length > 0 ? (
                 <div className="mt-4 space-y-2" role="alert">
                   {importPreview.conflicts.map((item) => (

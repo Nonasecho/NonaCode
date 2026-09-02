@@ -273,10 +273,10 @@ describe('MockProviderModelStore', () => {
     expect(JSON.stringify(store)).not.toContain(secret);
 
     const applied = store.applyImport({ previewId: preview.id, expectedRevision: 1 });
-    expect(applied.revision).toBe(2);
-    expect(applied.defaultModelId).toBe('team-model');
-    expect(applied.providers.some((provider) => provider.id === 'anthropic')).toBe(true);
-    expect(applied.providers.find((provider) => provider.id === 'team-provider')?.credential).toEqual({
+    expect(applied.snapshot.revision).toBe(2);
+    expect(applied.snapshot.defaultModelId).toBe('team-model');
+    expect(applied.snapshot.providers.some((provider) => provider.id === 'anthropic')).toBe(true);
+    expect(applied.snapshot.providers.find((provider) => provider.id === 'team-provider')?.credential).toEqual({
       status: 'configured',
       source: 'mock-import',
       updatedAt: '2026-07-18T00:00:00.000Z',
@@ -304,7 +304,7 @@ describe('MockProviderModelStore', () => {
     }));
     expect(materialized.canApply).toBe(true);
     const applied = store.applyImport({ previewId: materialized.id, expectedRevision: 1 });
-    const sonnet = applied.providers
+    const sonnet = applied.snapshot.providers
       .find((provider) => provider.id === 'relay-provider')
       ?.models.find((model) => model.id === 'claude-sonnet-4-5');
     expect(sonnet?.protocol).toBe('anthropic-messages');
@@ -413,7 +413,6 @@ describe('MockProviderModelStore', () => {
         kind: anthropic.kind,
         displayName: anthropic.displayName,
         baseUrl: anthropic.baseUrl,
-        enabled: anthropic.enabled,
         models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, enabled, protocol }) => ({
           id,
           label,
@@ -426,7 +425,7 @@ describe('MockProviderModelStore', () => {
       }],
     }));
     expect(preview.hasChanges).toBe(false);
-    expect(first.applyImport({ previewId: preview.id, expectedRevision: 1 }).revision).toBe(1);
+    expect(first.applyImport({ previewId: preview.id, expectedRevision: 1 }).snapshot.revision).toBe(1);
 
     first.mutate({
       action: 'update-provider',

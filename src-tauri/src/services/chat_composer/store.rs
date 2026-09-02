@@ -103,6 +103,7 @@ impl ChatComposerStore {
             working_directory: authorized_workspace_path.to_string(),
             model_id: catalog.default_model_id.clone(),
             mode_id: DEFAULT_MODE_ID.to_string(),
+            task_constraint: None,
             attachments: Vec::new(),
         };
 
@@ -190,7 +191,8 @@ impl ChatComposerStore {
         let workspace_key = workspace_path_key(workspace_path)?;
 
         let attachment_store = AttachmentStore::new(&db.data_dir().join("attachments"));
-        let persisted_attachments = admit_attachments(&attachment_store, &accepted_context.attachments);
+        let persisted_attachments =
+            admit_attachments(&attachment_store, &accepted_context.attachments);
 
         db.with_chat_history_mut(|conn| {
             let tx = conn
@@ -351,6 +353,7 @@ fn validate_context(
         working_directory: context.working_directory.clone(),
         model_id: context.model_id.clone(),
         mode_id: context.mode_id.clone(),
+        task_constraint: context.task_constraint,
         attachments: context
             .attachments
             .iter()
@@ -754,6 +757,7 @@ mod tests {
                 working_directory: workspace.to_string(),
                 model_id: "claude-sonnet".to_string(),
                 mode_id: "agent".to_string(),
+                task_constraint: None,
                 attachments: Vec::new(),
             }
         }
@@ -1246,6 +1250,7 @@ mod tests {
             working_directory: other.clone(),
             model_id: "claude-sonnet".to_string(),
             mode_id: "agent".to_string(),
+            task_constraint: None,
             attachments: Vec::new(),
         };
         let request = fixture.send_request(&other, &conversation_id, "Hi", context);
@@ -1303,6 +1308,7 @@ mod tests {
             working_directory: workspace.clone(),
             model_id: "missing-model".to_string(),
             mode_id: "agent".to_string(),
+            task_constraint: None,
             attachments: Vec::new(),
         };
         let err = fixture
@@ -1322,6 +1328,7 @@ mod tests {
             working_directory: workspace.clone(),
             model_id: "claude-sonnet".to_string(),
             mode_id: "missing-mode".to_string(),
+            task_constraint: None,
             attachments: Vec::new(),
         };
         let err = fixture
@@ -1341,6 +1348,7 @@ mod tests {
             working_directory: format!("{workspace}/elsewhere"),
             model_id: "claude-sonnet".to_string(),
             mode_id: "agent".to_string(),
+            task_constraint: None,
             attachments: Vec::new(),
         };
         let err = fixture
@@ -1368,6 +1376,7 @@ mod tests {
             working_directory: workspace.clone(),
             model_id: "claude-sonnet".to_string(),
             mode_id: "agent".to_string(),
+            task_constraint: None,
             attachments: (0..(MAX_COMPOSER_ATTACHMENTS + 1))
                 .map(|index| ChatComposerAttachmentDto {
                     id: format!("attachment-{index}"),
@@ -1395,6 +1404,7 @@ mod tests {
             working_directory: workspace.clone(),
             model_id: "claude-sonnet".to_string(),
             mode_id: "agent".to_string(),
+            task_constraint: None,
             attachments: vec![ChatComposerAttachmentDto {
                 id: "attachment-big".to_string(),
                 name: "big".to_string(),

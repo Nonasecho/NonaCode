@@ -74,6 +74,9 @@ export function validateChatComposerContext(
     workingDirectory: workingDirectory.path,
     modelId: model.id,
     modeId: mode.id,
+    ...(context.taskConstraint === undefined
+      ? {}
+      : { taskConstraint: { ...context.taskConstraint } }),
     attachments,
   });
 }

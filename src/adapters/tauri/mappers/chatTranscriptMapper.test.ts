@@ -41,6 +41,81 @@ describe('chatTranscriptMapper', () => {
     expect('toolCalls' in (mapped.assistant ?? {})).toBe(false);
   });
 
+  it('maps dormant Auto Work audit fields in exact camelCase without affecting legacy payloads', () => {
+    const payload = assistantPayload((message) => {
+      Object.assign(message.assistant!, {
+        taskPolicy: 'auto-work',
+        taskConstraint: {
+          requestedAction: 'execute',
+          reviewPolicy: 'strict',
+          writeAuthorization: 'explicitCommand',
+        },
+        startModelId: 'claude-sonnet',
+        workPath: 'planExecute',
+        phaseLog: [{
+          attempt: 1,
+          turnIndex: 0,
+          phase: 'judge',
+          providerId: 'anthropic',
+          modelId: 'claude-sonnet',
+          routeSource: 'explicitRole',
+          startedAt: '2026-09-01T00:00:00Z',
+          endedAt: null,
+          status: 'running',
+          usage: null,
+          workPath: 'planExecute',
+          reviewDepth: 'strict',
+          decisionSource: 'exact',
+          warningCode: null,
+        }],
+        requestPayload: {
+          attempt: 1,
+          turnIndex: 0,
+          phase: 'judge',
+          providerId: 'anthropic',
+          modelId: 'claude-sonnet',
+          system: null,
+          mode: 'agent',
+          tools: [],
+          messages: [],
+          triggerExcerpt: 'implement',
+        },
+        stopReason: 'stop',
+      });
+    });
+    const mapped = mapChatMessageIpc(payload).assistant;
+    expect(mapped).toMatchObject({
+      taskPolicy: 'auto-work',
+      startModelId: 'claude-sonnet',
+      workPath: 'planExecute',
+      requestPayload: { phase: 'judge', modelId: 'claude-sonnet' },
+      stopReason: 'stop',
+    });
+    expect(mapped?.taskConstraint).not.toBe(payload.assistant?.taskConstraint);
+    expect(mapped?.phaseLog).not.toBe(payload.assistant?.phaseLog);
+    expect(mapped?.requestPayload).not.toBe(payload.assistant?.requestPayload);
+  });
+
+  it('accepts a future Auto Work assistant snapshot without legacy modeId', () => {
+    const payload = assistantPayload((message) => {
+      delete message.assistant?.modeId;
+      Object.assign(message.assistant!, {
+        taskPolicy: 'auto-work',
+        taskConstraint: {
+          requestedAction: 'answer',
+          reviewPolicy: 'auto',
+          writeAuthorization: 'notGranted',
+        },
+        startModelId: 'gpt-5-codex',
+        workPath: 'direct',
+      });
+    });
+
+    const assistant = mapChatMessageIpc(payload).assistant;
+    expect(assistant?.modeId).toBeUndefined();
+    expect(assistant).toMatchObject({ taskPolicy: 'auto-work', workPath: 'direct' });
+  });
+
   it('maps attachment metadata onto user messages and keeps them absent otherwise', () => {
     const payload = createChatUserMessagePayload();
     payload.attachments = [
