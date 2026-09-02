@@ -18,6 +18,62 @@ export interface CatalogTool {
   permission: ToolPermission;
 }
 
+export type MutationKind = 'create' | 'modify' | 'delete' | 'rename';
+export type MutationLedgerStatus = 'open' | 'discarded' | 'committed';
+export type IsolationState = 'open' | 'prepared' | 'committed' | 'discarded' | 'conflict';
+
+export interface MutationLedgerEntry {
+  id: string;
+  phase: Phase;
+  toolName: string;
+  relativePath: string;
+  kind: MutationKind;
+  beforeDigest?: string;
+  afterDigest?: string;
+  timestamp: string;
+}
+
+export interface MutationLedger {
+  baselineRevision: number;
+  entries: MutationLedgerEntry[];
+  status: MutationLedgerStatus;
+}
+
+export interface DiffArtifact {
+  baselineRevision: number;
+  resultRevision: number;
+  changedPaths: string[];
+  patchDigest: string;
+}
+
+export interface IsolationTransaction {
+  id: string;
+  workspacePath: string;
+  baselineRevision: number;
+  state: IsolationState;
+  ledger: MutationLedger;
+  diffArtifact?: DiffArtifact;
+}
+
+export type RouteSource = 'explicitRole' | 'inheritedStart';
+
+export interface FrozenRouteCandidate {
+  modelId: string;
+  source: RouteSource;
+}
+
+export interface PhaseToolPolicy {
+  tools: CatalogTool[];
+  executionAllowlist: string[];
+}
+
+export interface PipelineSnapshot {
+  settingsRevision: number;
+  startModelId: string;
+  routes: Partial<Record<Phase, FrozenRouteCandidate>>;
+  phaseTools: Partial<Record<Phase, PhaseToolPolicy>>;
+}
+
 export interface TaskConstraint {
   requestedAction: RequestedAction;
   reviewPolicy: ReviewPolicy;

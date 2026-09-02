@@ -8,6 +8,8 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::services::tool_catalog::CatalogTool;
+use crate::services::provider_api::ResolvedModelRoute;
+use crate::services::provider_model_settings::store::{ModelRoles, ProviderModelSettingsSnapshot};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -95,6 +97,285 @@ pub enum DecisionSource {
     Constraint,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RouteSource {
+    ExplicitRole,
+    InheritedStart,
+}
+
+#[derive(Debug, Clone)]
+pub struct FrozenRouteCandidate {
+    pub route: ResolvedModelRoute,
+    pub source: RouteSource,
+}
+
+#[derive(Debug, Clone)]
+pub struct PhaseToolPolicy {
+    pub tools: Vec<CatalogTool>,
+    pub execution_allowlist: HashSet<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PipelineSnapshot {
+    pub settings_revision: i64,
+    pub start_model_id: String,
+    pub routes: std::collections::HashMap<Phase, FrozenRouteCandidate>,
+    pub phase_tools: std::collections::HashMap<Phase, PhaseToolPolicy>,
+}
+
+impl PipelineSnapshot {
+    /// Explicit role candidates are intent-bearing: callers must fail closed
+    /// when the selected phase cannot use one, while absent roles inherit the
+    /// frozen start route.
+    pub fn route_for(&self, phase: Phase) -> Result<&ResolvedModelRoute, String> {
+        self.routes
+            .get(&phase)
+            .map(|candidate| &candidate.route)
+            .ok_or_else(|| format!("no frozen route for phase {:?}", phase))
+    }
+
+    /// Validate that every phase required by the selected path was frozen with
+    /// both a route and a tool policy before execution starts.
+    pub fn validate_for_path(&self, work_path: WorkPath) -> Result<(), String> {
+        for phase in required_phases(work_path) {
+            self.route_for(*phase)?;
+            if !self.phase_tools.contains_key(phase) {
+                return Err(format!("no frozen tool policy for phase {phase:?}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn role_model_id(roles: &ModelRoles, phase: Phase) -> Option<&str> {
+    let value = match phase {
+        Phase::Judge => roles.judge.as_deref(),
+        Phase::Direct => roles.direct.as_deref(),
+        Phase::Plan => roles.plan.as_deref(),
+        Phase::Execute => roles.execute.as_deref(),
+        Phase::Review => roles.review.as_deref(),
+        Phase::Search => roles.search.as_deref(),
+    }?;
+    (!value.is_empty()).then_some(value)
+}
+
+/// Freeze routes and phase policies for one attempt.  This helper is dormant
+/// until the Auto Work orchestrator is activated; production still resolves a
+/// single legacy route. Explicit role failures are surfaced for requested
+/// phases and never silently rebound to the start model.
+pub(crate) fn build_pipeline_snapshot(
+    db: &crate::db::AppDatabase,
+    settings: &ProviderModelSettingsSnapshot,
+    start_model_id: &str,
+    phases: &[Phase],
+    phase_tools: std::collections::HashMap<Phase, PhaseToolPolicy>,
+) -> Result<PipelineSnapshot, String> {
+    let start_route = if start_model_id.is_empty() {
+        ResolvedModelRoute::resolve_default(db, settings)
+    } else {
+        ResolvedModelRoute::resolve(db, settings, start_model_id)
+    }
+    .map_err(|_| "start model route is unavailable".to_string())?;
+    let mut routes = std::collections::HashMap::new();
+    for &phase in phases {
+        let candidate = if let Some(model_id) = role_model_id(&settings.model_roles, phase) {
+            let route = ResolvedModelRoute::resolve(db, settings, model_id).map_err(|_| {
+                format!("explicit role route is unavailable for phase {:?}", phase)
+            })?;
+            FrozenRouteCandidate {
+                route,
+                source: RouteSource::ExplicitRole,
+            }
+        } else {
+            FrozenRouteCandidate {
+                route: start_route.clone(),
+                source: RouteSource::InheritedStart,
+            }
+        };
+        routes.insert(phase, candidate);
+    }
+    Ok(PipelineSnapshot {
+        settings_revision: settings.revision,
+        start_model_id: start_route.model_id.clone(),
+        routes,
+        phase_tools,
+    })
+}
+
+pub fn required_phases(path: WorkPath) -> &'static [Phase] {
+    match path {
+        WorkPath::Direct => &[Phase::Judge, Phase::Direct],
+        WorkPath::PlanOnly => &[Phase::Judge, Phase::Plan],
+        WorkPath::ExecuteDirect => &[Phase::Judge, Phase::Execute, Phase::Review],
+        WorkPath::PlanExecute => &[Phase::Judge, Phase::Plan, Phase::Execute, Phase::Review],
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MutationKind {
+    Create,
+    Modify,
+    Delete,
+    Rename,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MutationLedgerStatus {
+    Open,
+    Discarded,
+    Committed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MutationLedgerEntry {
+    pub id: String,
+    pub phase: Phase,
+    pub tool_name: String,
+    pub relative_path: String,
+    pub kind: MutationKind,
+    pub before_digest: Option<String>,
+    pub after_digest: Option<String>,
+    pub timestamp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MutationLedger {
+    pub baseline_revision: i64,
+    pub entries: Vec<MutationLedgerEntry>,
+    pub status: MutationLedgerStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffArtifact {
+    pub baseline_revision: i64,
+    pub result_revision: i64,
+    pub changed_paths: Vec<String>,
+    pub patch_digest: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum IsolationState {
+    Open,
+    Prepared,
+    Committed,
+    Discarded,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolationTransaction {
+    pub id: String,
+    pub workspace_path: String,
+    pub baseline_revision: i64,
+    pub state: IsolationState,
+    pub ledger: MutationLedger,
+    pub diff_artifact: Option<DiffArtifact>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IsolationCommitOutcome {
+    Committed,
+    Discarded,
+    Conflict,
+}
+
+impl IsolationTransaction {
+    /// Start a pure contract transaction. No directory or worktree is created
+    /// here; a real backend must provide that capability before activation.
+    pub fn begin(workspace_path: impl Into<String>, baseline_revision: i64) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            workspace_path: workspace_path.into(),
+            baseline_revision,
+            state: IsolationState::Open,
+            ledger: MutationLedger {
+                baseline_revision,
+                entries: Vec::new(),
+                status: MutationLedgerStatus::Open,
+            },
+            diff_artifact: None,
+        }
+    }
+
+    pub fn record_mutation(&mut self, entry: MutationLedgerEntry) -> Result<(), String> {
+        if self.state != IsolationState::Open {
+            return Err("isolation transaction is not open".into());
+        }
+        validate_relative_path(&entry.relative_path)?;
+        if entry.id.is_empty() || entry.tool_name.is_empty() {
+            return Err("mutation id and tool name are required".into());
+        }
+        self.ledger.entries.push(entry);
+        Ok(())
+    }
+
+    pub fn finalize_diff(
+        &mut self,
+        result_revision: i64,
+        changed_paths: Vec<String>,
+        patch_digest: impl Into<String>,
+    ) -> Result<(), String> {
+        if self.state != IsolationState::Open {
+            return Err("isolation transaction is not open".into());
+        }
+        for path in &changed_paths {
+            validate_relative_path(path)?;
+        }
+        let digest = patch_digest.into();
+        if digest.is_empty() {
+            return Err("patch digest is required".into());
+        }
+        self.diff_artifact = Some(DiffArtifact {
+            baseline_revision: self.baseline_revision,
+            result_revision,
+            changed_paths,
+            patch_digest: digest,
+        });
+        self.state = IsolationState::Prepared;
+        Ok(())
+    }
+
+    pub fn discard(&mut self) {
+        self.state = IsolationState::Discarded;
+        self.ledger.status = MutationLedgerStatus::Discarded;
+    }
+
+    /// Return only the commit intent. The actual filesystem merge belongs to a
+    /// future backend and must re-check the workspace revision atomically.
+    pub fn commit_if_unchanged(
+        &mut self,
+        current_workspace_revision: i64,
+        review_pass: bool,
+    ) -> IsolationCommitOutcome {
+        if !review_pass || self.state != IsolationState::Prepared {
+            self.discard();
+            return IsolationCommitOutcome::Discarded;
+        }
+        if current_workspace_revision != self.baseline_revision {
+            self.state = IsolationState::Conflict;
+            return IsolationCommitOutcome::Conflict;
+        }
+        self.state = IsolationState::Committed;
+        self.ledger.status = MutationLedgerStatus::Committed;
+        IsolationCommitOutcome::Committed
+    }
+}
+
+fn validate_relative_path(path: &str) -> Result<(), String> {
+    let path = path.replace('\\', "/");
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        return Err("mutation path must be workspace-relative".into());
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct JudgeDecision {
@@ -105,6 +386,9 @@ pub struct JudgeDecision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JudgeParseError {
+    Truncated,
+    Cancelled,
+    ProviderError,
     Incomplete,
     ToolCallNotAllowed,
     InvalidFormat,
@@ -117,13 +401,15 @@ pub enum JudgeParseError {
 /// request fails closed instead of silently changing intent.
 pub fn parse_judge_output(
     output: &str,
-    completed: bool,
-    truncated: bool,
+    terminal: JudgeTerminal,
     has_tool_calls: bool,
     constraint: TaskConstraint,
 ) -> Result<JudgeDecision, JudgeParseError> {
-    if !completed || truncated {
-        return Err(JudgeParseError::Incomplete);
+    match terminal {
+        JudgeTerminal::Completed => {}
+        JudgeTerminal::Truncated => return Err(JudgeParseError::Truncated),
+        JudgeTerminal::Cancelled => return Err(JudgeParseError::Cancelled),
+        JudgeTerminal::ProviderError => return Err(JudgeParseError::ProviderError),
     }
     if has_tool_calls {
         return Err(JudgeParseError::ToolCallNotAllowed);
@@ -188,6 +474,14 @@ pub fn parse_judge_output(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JudgeTerminal {
+    Completed,
+    Truncated,
+    Cancelled,
+    ProviderError,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewVerdict {
     Pass,
@@ -196,6 +490,9 @@ pub enum ReviewVerdict {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewParseError {
+    Truncated,
+    Cancelled,
+    ProviderError,
     Incomplete,
     ToolCallNotAllowed,
     InvalidFormat,
@@ -205,11 +502,16 @@ pub enum ReviewParseError {
 /// FAIL requires at least one non-empty finding after its first line.
 pub fn parse_review_output(
     output: &str,
-    completed: bool,
-    truncated: bool,
+    terminal: ReviewTerminal,
     has_tool_calls: bool,
 ) -> Result<ReviewVerdict, ReviewParseError> {
-    if !completed || truncated || output.trim().is_empty() {
+    match terminal {
+        ReviewTerminal::Completed => {}
+        ReviewTerminal::Truncated => return Err(ReviewParseError::Truncated),
+        ReviewTerminal::Cancelled => return Err(ReviewParseError::Cancelled),
+        ReviewTerminal::ProviderError => return Err(ReviewParseError::ProviderError),
+    }
+    if output.trim().is_empty() {
         return Err(ReviewParseError::Incomplete);
     }
     if has_tool_calls {
@@ -232,6 +534,14 @@ pub fn parse_review_output(
         return Err(ReviewParseError::InvalidFormat);
     }
     Ok(ReviewVerdict::Fail { findings })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewTerminal {
+    Completed,
+    Truncated,
+    Cancelled,
+    ProviderError,
 }
 
 pub const MAX_PROVIDER_CALLS_PER_RUN: u32 = 64;
@@ -466,8 +776,7 @@ mod stage_b_tests {
     fn judge_accepts_exact_route_and_strict_upgrades_review() {
         let result = parse_judge_output(
             "ROUTE: execute_direct; REVIEW: light",
-            true,
-            false,
+            JudgeTerminal::Completed,
             false,
             constraint(RequestedAction::Auto, ReviewPolicy::Strict),
         ).unwrap();
@@ -477,21 +786,21 @@ mod stage_b_tests {
 
     #[test]
     fn auto_invalid_judge_falls_back_to_plan_only() {
-        let result = parse_judge_output("maybe", true, false, false, constraint(RequestedAction::Auto, ReviewPolicy::Auto)).unwrap();
+        let result = parse_judge_output("maybe", JudgeTerminal::Completed, false, constraint(RequestedAction::Auto, ReviewPolicy::Auto)).unwrap();
         assert_eq!(result.work_path, WorkPath::PlanOnly);
         assert_eq!(result.decision_source, DecisionSource::Fallback);
     }
 
     #[test]
     fn execute_invalid_judge_fails_closed() {
-        assert_eq!(parse_judge_output("ROUTE: direct; REVIEW: none", true, false, false, constraint(RequestedAction::Execute, ReviewPolicy::Auto)), Err(JudgeParseError::ConstraintViolation));
+        assert_eq!(parse_judge_output("ROUTE: direct; REVIEW: none", JudgeTerminal::Completed, false, constraint(RequestedAction::Execute, ReviewPolicy::Auto)), Err(JudgeParseError::ConstraintViolation));
     }
 
     #[test]
     fn review_requires_exact_pass_or_nonempty_findings() {
-        assert_eq!(parse_review_output("REVIEW: PASS\nextra", true, false, false), Err(ReviewParseError::InvalidFormat));
-        assert_eq!(parse_review_output("REVIEW: FAIL", true, false, false), Err(ReviewParseError::InvalidFormat));
-        assert_eq!(parse_review_output("REVIEW: FAIL\n- file.rs:1 — bug", true, false, false), Ok(ReviewVerdict::Fail { findings: vec!["- file.rs:1 — bug".into()] }));
+        assert_eq!(parse_review_output("REVIEW: PASS\nextra", ReviewTerminal::Completed, false), Err(ReviewParseError::InvalidFormat));
+        assert_eq!(parse_review_output("REVIEW: FAIL", ReviewTerminal::Completed, false), Err(ReviewParseError::InvalidFormat));
+        assert_eq!(parse_review_output("REVIEW: FAIL\n- file.rs:1 — bug", ReviewTerminal::Completed, false), Ok(ReviewVerdict::Fail { findings: vec!["- file.rs:1 — bug".into()] }));
     }
 
     #[test]
@@ -523,11 +832,94 @@ mod stage_b_tests {
         usage.finish_call(99);
         usage.record_frame(UsageFrame::new(1, 1, 99));
         usage.finish_call(10);
-        assert_eq!(usage.snapshot(), RunUsageSnapshot {
-            input_tokens: 5,
-            output_tokens: 7,
+        assert_eq!(
+            usage.snapshot(),
+            RunUsageSnapshot {
+                input_tokens: 5,
+                output_tokens: 7,
                 total_tokens: 12,
                 elapsed_ms: 10,
-        });
+            }
+        );
+    }
+
+    #[test]
+    fn plan_visibility_is_public_only_for_plan_only_path() {
+        assert_eq!(
+            phase_output_visibility(WorkPath::PlanOnly, Phase::Plan),
+            OutputVisibility::Public
+        );
+        assert_eq!(
+            phase_output_visibility(WorkPath::PlanExecute, Phase::Plan),
+            OutputVisibility::Internal
+        );
+    }
+
+    #[test]
+    fn required_phases_match_each_work_path() {
+        assert_eq!(required_phases(WorkPath::Direct), &[Phase::Judge, Phase::Direct]);
+        assert_eq!(required_phases(WorkPath::PlanOnly), &[Phase::Judge, Phase::Plan]);
+        assert_eq!(
+            required_phases(WorkPath::ExecuteDirect),
+            &[Phase::Judge, Phase::Execute, Phase::Review]
+        );
+        assert_eq!(
+            required_phases(WorkPath::PlanExecute),
+            &[Phase::Judge, Phase::Plan, Phase::Execute, Phase::Review]
+        );
+    }
+
+    #[test]
+    fn isolation_commits_only_after_pass_without_workspace_drift() {
+        let mut tx = IsolationTransaction::begin("/workspace", 7);
+        tx.record_mutation(MutationLedgerEntry {
+            id: "m1".into(),
+            phase: Phase::Execute,
+            tool_name: "filesystem.write".into(),
+            relative_path: "src/lib.rs".into(),
+            kind: MutationKind::Modify,
+            before_digest: Some("a".into()),
+            after_digest: Some("b".into()),
+            timestamp: "now".into(),
+        })
+        .unwrap();
+        tx.finalize_diff(8, vec!["src/lib.rs".into()], "digest")
+            .unwrap();
+        assert_eq!(
+            tx.commit_if_unchanged(7, true),
+            IsolationCommitOutcome::Committed
+        );
+        assert_eq!(tx.ledger.status, MutationLedgerStatus::Committed);
+
+        let mut drifted = IsolationTransaction::begin("/workspace", 7);
+        drifted.finalize_diff(8, vec![], "digest").unwrap();
+        assert_eq!(
+            drifted.commit_if_unchanged(8, true),
+            IsolationCommitOutcome::Conflict
+        );
+
+        let mut rejected = IsolationTransaction::begin("/workspace", 7);
+        rejected.finalize_diff(7, vec![], "digest").unwrap();
+        assert_eq!(
+            rejected.commit_if_unchanged(7, false),
+            IsolationCommitOutcome::Discarded
+        );
+    }
+
+    #[test]
+    fn isolation_rejects_absolute_and_parent_paths() {
+        let mut tx = IsolationTransaction::begin("/workspace", 1);
+        let entry = |path: &str| MutationLedgerEntry {
+            id: "m".into(),
+            phase: Phase::Execute,
+            tool_name: "filesystem.write".into(),
+            relative_path: path.into(),
+            kind: MutationKind::Create,
+            before_digest: None,
+            after_digest: None,
+            timestamp: "now".into(),
+        };
+        assert!(tx.record_mutation(entry("/tmp/out")).is_err());
+        assert!(tx.record_mutation(entry("../out")).is_err());
     }
 }
