@@ -18,6 +18,7 @@ import {
   type ChatTurnQueueListener,
   type ChatTurnQueueSnapshot,
 } from '../../domain/chatTurnQueue';
+import { REQUESTED_ACTIONS, REVIEW_POLICIES } from '../../domain/autoWork';
 import { AppError } from '../../shared/types';
 import { ChatComposerController } from '../chat-composer/ChatComposerController';
 import { ChatStreamingController } from '../chat-streaming/ChatStreamingController';
@@ -136,7 +137,7 @@ export class ChatTurnQueueController {
         input.conversationId,
         sendResult.message.id,
         sendResult.acceptedContext.modelId,
-        sendResult.acceptedContext.modeId,
+        sendResult.acceptedContext.taskConstraint ?? sendResult.acceptedContext.modeId,
       ), (update) => {
         if (this.canProject(projectionEpoch, input)) onUpdate({ queue, streaming: update });
       });
@@ -270,16 +271,25 @@ export function validateQueueSnapshot(
 }
 
 function contextIsValid(context: ChatComposerContext): boolean {
+  const constraint = context.taskConstraint;
   return Boolean(context.workingDirectory.trim()) &&
     Boolean(context.modelId.trim()) &&
-    Boolean(context.modeId.trim()) &&
+    Boolean(context.modeId === undefined || context.modeId.trim()) &&
+    (constraint === undefined || (
+      REQUESTED_ACTIONS.includes(constraint.requestedAction) &&
+      REVIEW_POLICIES.includes(constraint.reviewPolicy)
+    )) &&
     new Set(context.attachments.map((item) => item.id)).size === context.attachments.length;
 }
 
 function sameContext(left: ChatComposerContext, right: ChatComposerContext): boolean {
+  const leftConstraint = left.taskConstraint ?? { requestedAction: 'auto' as const, reviewPolicy: 'auto' as const };
+  const rightConstraint = right.taskConstraint ?? { requestedAction: 'auto' as const, reviewPolicy: 'auto' as const };
   return left.workingDirectory === right.workingDirectory &&
     left.modelId === right.modelId &&
     left.modeId === right.modeId &&
+    leftConstraint.requestedAction === rightConstraint.requestedAction &&
+    leftConstraint.reviewPolicy === rightConstraint.reviewPolicy &&
     left.attachments.length === right.attachments.length &&
     left.attachments.every((item, index) => {
       const candidate = right.attachments[index];

@@ -38,6 +38,7 @@ import { ProviderListPanel } from './ProviderListPanel';
 import { CustomProviderForm } from './CustomProviderForm';
 import { ProviderEditorForm } from './ProviderEditorForm';
 import { ProviderModelListPanel } from './ProviderModelListPanel';
+import { ModelRoutingSettingsPanel } from './ModelRoutingSettingsPanel';
 import { ModelDiscoveryDialog } from './ModelDiscoveryDialog';
 import { ImportConfigDialog } from './ImportConfigDialog';
 import { EmptyState, LoadingState, NoProvidersState } from './ProviderSettingsShared';
@@ -423,24 +424,26 @@ export function ProviderModelSettingsView({
       {loading && !snapshot ? <LoadingState /> : null}
       {!loading && !snapshot && !error ? <EmptyState onRefresh={onRefresh} /> : null}
       {snapshot ? (
-        <div className="flex min-h-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
-          <ProviderListPanel
-            providers={snapshot.providers}
-            selectedProviderId={selectedProvider?.id ?? null}
-            busy={busy}
-            addingProvider={addingProvider}
-            onSelectProvider={(providerId) => {
-              setSelectedProviderId(providerId);
-              setAddingProvider(false);
-            }}
-            onToggleAdd={() => {
-              setAddingProvider((current) => !current);
-              setNewProviderError(null);
-              setNewProviderCredential('');
-              setNewProviderCredentialError(null);
-            }}
-          />
-          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
+          <ModelRoutingSettingsPanel snapshot={snapshot} busy={busy} onMutate={onMutate} />
+          <div className="flex min-h-[420px] flex-col overflow-hidden md:flex-row">
+            <ProviderListPanel
+              providers={snapshot.providers}
+              selectedProviderId={selectedProvider?.id ?? null}
+              busy={busy}
+              addingProvider={addingProvider}
+              onSelectProvider={(providerId) => {
+                setSelectedProviderId(providerId);
+                setAddingProvider(false);
+              }}
+              onToggleAdd={() => {
+                setAddingProvider((current) => !current);
+                setNewProviderError(null);
+                setNewProviderCredential('');
+                setNewProviderCredentialError(null);
+              }}
+            />
+            <div className="min-w-0 flex-1 overflow-y-auto rounded-b-[8px] border border-slate-200 bg-white md:rounded-bl-none md:rounded-r-[8px]">
             {addingProvider ? (
               <div className="p-5 lg:p-6">
                 <h2 className="text-[13px] font-semibold text-slate-900">{t('settings.providers.add.aria')}</h2>
@@ -514,6 +517,7 @@ export function ProviderModelSettingsView({
                 onImport={() => setImportOpen(true)}
               />
             )}
+            </div>
           </div>
         </div>
       ) : null}

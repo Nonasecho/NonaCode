@@ -395,10 +395,15 @@ impl ChatTurnQueueStore {
                 }
                 let mut normalized_context = decoded.expect("validated queue context");
                 if normalized_context.task_constraint.is_none() {
-                    normalized_context.task_constraint = Some(legacy_task_constraint(
-                        normalized_context.mode_id.as_str(),
-                    )
-                    .map_err(|error| ServiceError::validation("context", error))?);
+                    normalized_context.task_constraint = Some(if normalized_context.mode_id.is_empty() {
+                        crate::services::auto_work_contract::TaskConstraint {
+                            requested_action: crate::services::auto_work_contract::RequestedAction::Auto,
+                            review_policy: crate::services::auto_work_contract::ReviewPolicy::Auto,
+                        }
+                    } else {
+                        legacy_task_constraint(normalized_context.mode_id.as_str())
+                            .map_err(|error| ServiceError::validation("context", error))?
+                    });
                     let context_json = serde_json::to_string(&normalized_context)
                         .context("failed to serialize normalized queued turn context")?;
                     tx.execute(
@@ -779,12 +784,11 @@ impl RawQueueRow {
 fn validate_queue_context_compatibility(
     context: &ChatComposerContextDto,
 ) -> std::result::Result<(), String> {
-    let legacy_constraint = legacy_task_constraint(context.mode_id.as_str())?;
-    if context
-        .task_constraint
-        .is_some_and(|constraint| constraint != legacy_constraint)
-    {
-        return Err("Queued turn legacy mode conflicts with taskConstraint".to_owned());
+    if !context.mode_id.is_empty() {
+        let legacy_constraint = legacy_task_constraint(context.mode_id.as_str())?;
+        if context.task_constraint.is_some_and(|constraint| constraint != legacy_constraint) {
+            return Err("Queued turn legacy mode conflicts with taskConstraint".to_owned());
+        }
     }
     Ok(())
 }

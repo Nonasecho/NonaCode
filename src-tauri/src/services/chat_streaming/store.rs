@@ -335,7 +335,21 @@ impl ChatStreamingInner {
         let now = Utc::now().to_rfc3339();
         let sequence = next_sequence(&conn, conversation_id)?;
         let run_id = Uuid::new_v4().to_string();
-        let mode_id = parse_mode_id(&input.mode_id)?;
+        let (mode_id, task_constraint) = if let Some(constraint) = input.task_constraint {
+            (None, Some(crate::services::auto_work_contract::AcceptedTaskConstraint {
+                requested_action: constraint.requested_action,
+                review_policy: constraint.review_policy,
+                write_authorization: crate::services::auto_work_contract::WriteAuthorization::NotGranted,
+            }))
+        } else if input.mode_id.is_empty() {
+            (None, Some(crate::services::auto_work_contract::AcceptedTaskConstraint {
+                requested_action: crate::services::auto_work_contract::RequestedAction::Auto,
+                review_policy: crate::services::auto_work_contract::ReviewPolicy::Auto,
+                write_authorization: crate::services::auto_work_contract::WriteAuthorization::NotGranted,
+            }))
+        } else {
+            (Some(parse_mode_id(&input.mode_id)?), None)
+        };
         let snapshot = PersistedAssistantSnapshot {
             trigger_message_id: trigger_message_id.to_string(),
             run_id: run_id.clone(),
@@ -343,12 +357,10 @@ impl ChatStreamingInner {
             status: PersistedAssistantStatus::Pending,
             thinking: String::new(),
             model_id: input.model_id.clone(),
-            mode_id: Some(mode_id),
-            // Stage A keeps production dispatch and persisted semantics
-            // legacy-only. Auto Work fields become Some only after activation.
-            task_policy: None,
-            task_constraint: None,
-            start_model_id: None,
+            mode_id,
+            task_policy: task_constraint.map(|_| "auto-work".to_string()),
+            task_constraint,
+            start_model_id: Some(input.model_id.clone()),
             work_path: None,
             phase_log: None,
             usage: None,

@@ -1,7 +1,6 @@
 import type {
   ChatComposerAttachment,
   ChatComposerContext,
-  ChatComposerModeId,
   ChatComposerModelOption,
   ChatComposerScopeInput,
   CreateAndSendChatMessageInput,
@@ -10,20 +9,12 @@ import type {
 import type { ConversationSummaryIpcDto } from './conversation';
 import type { TaskConstraint } from '../../../domain/autoWork';
 
-export type ChatComposerModeIdIpcDto = ChatComposerModeId;
-
 export interface ChatComposerModelOptionIpcDto {
   id: string;
   providerId: string;
   label: string;
   description: string;
   credentialReady: boolean;
-}
-
-export interface ChatComposerModeOptionIpcDto {
-  id: ChatComposerModeIdIpcDto;
-  label: string;
-  description: string;
 }
 
 export interface ChatComposerWorkingDirectoryIpcDto {
@@ -36,7 +27,8 @@ export type ChatComposerAttachmentIpcDto = ChatComposerAttachment;
 export interface ChatComposerContextIpcDto {
   workingDirectory: string;
   modelId: string;
-  modeId: ChatComposerModeIdIpcDto;
+  /** Deprecated legacy field; omitted by new Auto Work requests. */
+  modeId?: import('../../../domain/chatComposer').ChatComposerModeId;
   taskConstraint?: TaskConstraint;
   attachments: ChatComposerAttachmentIpcDto[];
 }
@@ -46,7 +38,8 @@ export interface ChatComposerConfigurationIpcDto {
   conversationId: string;
   models: ChatComposerModelOptionIpcDto[];
   defaultModelId: string;
-  modes: ChatComposerModeOptionIpcDto[];
+  /** Deprecated legacy mode catalog; omitted by Auto Work backends. */
+  modes: Array<{ id: string; label: string; description: string }>;
   workingDirectories: ChatComposerWorkingDirectoryIpcDto[];
   attachmentCandidates: ChatComposerAttachmentIpcDto[];
   defaultContext: ChatComposerContextIpcDto;

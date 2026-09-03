@@ -6,6 +6,7 @@ import type {
 } from '../../domain/chatStreaming';
 import { cloneChatMessage, type ChatMessage } from '../../domain/chatTranscript';
 import type { ChatComposerModeId } from '../../domain/chatComposer';
+import type { TaskConstraint } from '../../domain/autoWork';
 import type {
   ChatToolDefinition,
   ChatToolInputField,
@@ -241,7 +242,7 @@ export function createChatAssistantMessageFixture(
   conversationId: string,
   triggerMessageId: string,
   modelId: string,
-  modeId: ChatComposerModeId,
+  taskConstraintOrLegacyMode: TaskConstraint | ChatComposerModeId,
   createdAt: string,
   sequence: number,
 ): ChatMessage {
@@ -260,7 +261,9 @@ export function createChatAssistantMessageFixture(
       status: 'pending',
       thinking: '',
       modelId,
-      modeId,
+      ...(typeof taskConstraintOrLegacyMode === 'string'
+        ? { modeId: taskConstraintOrLegacyMode }
+        : { taskConstraint: { requestedAction: taskConstraintOrLegacyMode.requestedAction, reviewPolicy: taskConstraintOrLegacyMode.reviewPolicy, writeAuthorization: 'notGranted' } }),
       usage: null,
       startedAt: createdAt,
       updatedAt: createdAt,

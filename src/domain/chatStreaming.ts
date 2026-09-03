@@ -1,7 +1,7 @@
 import type { ChatComposerModeId } from './chatComposer';
 import type { ChatMessage } from './chatTranscript';
 import { cloneChatToolCalls, type ChatToolCallSnapshot } from './chatTools';
-import type { AcceptedTaskConstraint, WorkPath } from './autoWork';
+import type { AcceptedTaskConstraint, TaskConstraint, WorkPath } from './autoWork';
 
 export type ChatAssistantResponseStatus =
   | 'pending'
@@ -104,7 +104,10 @@ export interface StartChatResponseInput {
   conversationId: string;
   triggerMessageId: string;
   modelId: string;
-  modeId: ChatComposerModeId;
+  /** Auto Work constraint for this attempt; omitted means Auto + Auto review. */
+  taskConstraint?: TaskConstraint;
+  /** @deprecated legacy start requests only. */
+  modeId?: ChatComposerModeId;
 }
 
 export interface ChatResponseActionInput {
@@ -148,9 +151,18 @@ export function startChatResponseInput(
   conversationId: string,
   triggerMessageId: string,
   modelId: string,
-  modeId: ChatComposerModeId,
+  taskConstraintOrLegacyMode?: TaskConstraint | ChatComposerModeId,
 ): StartChatResponseInput {
-  return { workspacePath, conversationId, triggerMessageId, modelId, modeId };
+  if (typeof taskConstraintOrLegacyMode === 'string') {
+    const legacy = taskConstraintOrLegacyMode;
+    const taskConstraint: TaskConstraint = legacy === 'plan'
+      ? { requestedAction: 'plan', reviewPolicy: 'auto' }
+      : legacy === 'ask'
+        ? { requestedAction: 'answer', reviewPolicy: 'auto' }
+        : { requestedAction: 'auto', reviewPolicy: 'auto' };
+    return { workspacePath, conversationId, triggerMessageId, modelId, taskConstraint, modeId: legacy };
+  }
+  return { workspacePath, conversationId, triggerMessageId, modelId, taskConstraint: taskConstraintOrLegacyMode };
 }
 
 export function chatResponseActionInput(

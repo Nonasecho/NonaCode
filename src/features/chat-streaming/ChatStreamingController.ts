@@ -157,8 +157,9 @@ export function validateChatStreamingUpdate(
       throw new AppError('IPC_ERROR', 'Chat streaming update violates response identity or prefix ordering');
     }
     if (previousAssistant.usage && assistant.usage && (
-      previousAssistant.usage.inputTokens !== assistant.usage.inputTokens ||
+      previousAssistant.usage.inputTokens > assistant.usage.inputTokens ||
       previousAssistant.usage.outputTokens > assistant.usage.outputTokens ||
+      previousAssistant.usage.totalTokens > assistant.usage.totalTokens ||
       previousAssistant.usage.elapsedMs > assistant.usage.elapsedMs
     )) {
       throw new AppError('IPC_ERROR', 'Chat streaming usage moved backwards');

@@ -2,8 +2,8 @@ import type {
   ChatComposerAttachment,
   ChatComposerConfiguration,
   ChatComposerModelCatalog,
-  ChatComposerModeOption,
   ChatComposerWorkingDirectoryOption,
+  ChatComposerModeOption,
 } from '../../domain/chatComposer';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import { projectProviderModelComposerCatalog } from '../../domain/providerModelSettings';
@@ -15,6 +15,7 @@ interface WorkspaceComposerFixture {
   attachmentCandidates: ChatComposerAttachment[];
 }
 
+/** Legacy mode catalog retained only for old fixtures/read compatibility. */
 export const chatComposerModeFixture: ChatComposerModeOption[] = [
   { id: 'agent', label: 'Agent', description: 'Plan and execute changes' },
   { id: 'plan', label: 'Plan', description: 'Produce an implementation plan' },
@@ -72,13 +73,13 @@ export function createChatComposerConfigurationFixture(
     workspacePath,
     conversationId,
     models: modelCatalog.models.map((model) => ({ ...model })),
-    modes: chatComposerModeFixture.map((mode) => ({ ...mode })),
+    // New Auto Work requests have no selectable legacy mode catalog.
+    modes: [],
     workingDirectories: workingDirectories.map((directory) => ({ ...directory })),
     attachmentCandidates: attachmentCandidates.map((candidate) => ({ ...candidate })),
     defaultContext: {
       workingDirectory: workingDirectories[0].path,
       modelId: modelCatalog.defaultModelId,
-      modeId: chatComposerModeFixture[0].id,
       attachments: [],
     },
   };

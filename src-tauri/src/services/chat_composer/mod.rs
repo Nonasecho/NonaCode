@@ -81,6 +81,8 @@ pub struct ChatComposerAttachmentDto {
 pub struct ChatComposerContextDto {
     pub working_directory: String,
     pub model_id: String,
+    /// Deprecated legacy field. New Auto Work requests may omit it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mode_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_constraint: Option<TaskConstraint>,
@@ -95,6 +97,7 @@ pub struct ChatComposerConfigurationDto {
     pub conversation_id: String,
     pub models: Vec<ChatComposerModelOptionDto>,
     pub default_model_id: String,
+    /// Deprecated legacy catalog; omitted for new Auto Work clients.
     pub modes: Vec<ChatComposerModeOptionDto>,
     pub working_directories: Vec<ChatComposerWorkingDirectoryOptionDto>,
     pub attachment_candidates: Vec<ChatComposerAttachmentDto>,

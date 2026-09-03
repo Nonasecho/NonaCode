@@ -133,7 +133,6 @@ function validateConfiguration(
   const valid = configuration.workspacePath === input.workspacePath &&
     configuration.conversationId === input.conversationId &&
     modelValid &&
-    configuration.modes.some((mode) => mode.id === defaultContext.modeId) &&
     configuration.workingDirectories.some((directory) => directory.path === defaultContext.workingDirectory) &&
     defaultContext.attachments.length === 0;
   if (!valid) {

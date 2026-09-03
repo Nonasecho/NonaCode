@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Cpu,
   FileText,
+  FolderOpen,
   Loader2,
   ListPlus,
   Paperclip,
@@ -72,7 +73,7 @@ export interface ChatComposerProps {
   focusVersion?: number;
 }
 
-type ComposerMenu = 'model' | 'attachment' | null;
+type ComposerMenu = 'model' | 'workingDirectory' | 'attachment' | null;
 
 export function ChatComposer({
   controller,
@@ -462,6 +463,27 @@ export function ChatComposer({
           </ComposerMenuPanel>
         ) : null}
 
+        {openMenu === 'workingDirectory' && configuration ? (
+          <ComposerMenuPanel label={t('chat.composer.workingDirectoryOptionsAria')} className="bottom-[198px] left-3">
+            {configuration.workingDirectories.map((directory) => (
+              <button
+                key={directory.path}
+                role="menuitem"
+                className="flex w-full min-w-0 items-center gap-2 rounded-[5px] px-2.5 py-2 text-left hover:bg-slate-100"
+                onClick={() => {
+                  if (context) updateContext({ ...context, workingDirectory: directory.path });
+                  setOpenMenu(null);
+                }}
+                title={directory.path}
+              >
+                <FolderOpen size={13} className="shrink-0 text-slate-400" />
+                <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">{directory.label}</span>
+                {directory.path === context?.workingDirectory ? <Check size={13} className="shrink-0 text-emerald-600" /> : null}
+              </button>
+            ))}
+          </ComposerMenuPanel>
+        ) : null}
+
         <div className="flex h-11 min-w-0 items-center gap-2 border-b border-slate-100 px-3">
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:thin]">
           <button
@@ -487,27 +509,19 @@ export function ChatComposer({
             <ChevronDown size={11} className="shrink-0" />
           </button>
 
-          {configuration?.modes.length ? (
-            <div className="flex h-7 shrink-0 items-center rounded-[6px] border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label={t('chat.composer.mode')}>
-              {configuration.modes.map((mode) => (
-              <button
-                key={mode.id}
-                className={[
-                  'h-6 rounded-[4px] px-2 text-[10px] font-medium transition',
-                  mode.id === context?.modeId
-                    ? 'bg-white text-emerald-700 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-700',
-                ].join(' ')}
-                onClick={() => context && updateContext({ ...context, modeId: mode.id })}
-                disabled={editingDisabled}
-                aria-pressed={mode.id === context?.modeId}
-                title={mode.description}
-              >
-                {mode.label}
-              </button>
-              ))}
-            </div>
-          ) : null}
+          <button
+            className="flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300"
+            onClick={() => setOpenMenu((current) => current === 'workingDirectory' ? null : 'workingDirectory')}
+            disabled={editingDisabled || !configuration?.workingDirectories.length}
+            aria-label={t('chat.composer.selectWorkingDirectoryAria', { name: configuration?.workingDirectories.find((directory) => directory.path === context?.workingDirectory)?.label ?? context?.workingDirectory ?? '' })}
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'workingDirectory'}
+            title={context?.workingDirectory}
+          >
+            <FolderOpen size={12} className="shrink-0" />
+            <span className="truncate">{configuration?.workingDirectories.find((directory) => directory.path === context?.workingDirectory)?.label ?? t('chat.composer.workingDirectory')}</span>
+            <ChevronDown size={11} className="shrink-0" />
+          </button>
 
           {context?.attachments.map((attachment) => (
             <span key={attachment.id} className="flex h-7 max-w-44 shrink-0 items-center gap-1 rounded-[6px] border border-sky-200 bg-sky-50 pl-2 pr-1 text-[10px] text-sky-700" title={attachment.path}>
@@ -712,9 +726,6 @@ function reconcileContext(
   const modelId = configuration.models.some((option) => option.id === cached.modelId)
     ? cached.modelId
     : configuration.defaultContext.modelId;
-  const modeId = configuration.modes.some((option) => option.id === cached.modeId)
-    ? cached.modeId
-    : configuration.defaultContext.modeId;
   const candidateById = new Map(configuration.attachmentCandidates.map((candidate) => [candidate.id, candidate]));
   const attachments: ChatComposerAttachment[] = [];
   let totalBytes = 0;
@@ -731,7 +742,12 @@ function reconcileContext(
     attachments.push({ ...candidate });
     totalBytes += candidate.sizeBytes;
   }
-  return { workingDirectory, modelId, modeId, attachments };
+  return {
+    workingDirectory,
+    modelId,
+    ...(cached.taskConstraint === undefined ? {} : { taskConstraint: { ...cached.taskConstraint } }),
+    attachments,
+  };
 }
 
 function formatBytes(sizeBytes: number): string {

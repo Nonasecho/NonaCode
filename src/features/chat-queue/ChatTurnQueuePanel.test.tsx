@@ -44,4 +44,21 @@ describe('ChatTurnQueuePanel', () => {
     rerender(<ChatTurnQueuePanel snapshot={{ ...snapshot, items: [] }} actionItemId={null} resumePending={false} />);
     expect(screen.getByText(/队列为空/)).toBeInTheDocument();
   });
+
+  it('renders normalized Auto Work constraints without legacy mode text', () => {
+    const autoSnapshot: ChatTurnQueueSnapshot = {
+      ...snapshot,
+      items: [{
+        ...snapshot.items[0],
+        context: {
+          ...snapshot.items[0].context,
+          modeId: undefined,
+          taskConstraint: { requestedAction: 'plan', reviewPolicy: 'strict' },
+        },
+      }],
+    };
+    render(<ChatTurnQueuePanel snapshot={autoSnapshot} actionItemId={null} resumePending={false} />);
+    expect(screen.getByText(/仅规划 · 严格审查/)).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+  });
 });

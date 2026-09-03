@@ -37,7 +37,6 @@ use crate::{
 };
 
 const WORKSPACE_ROOT_LABEL: &str = "Workspace root";
-const DEFAULT_MODE_ID: &str = "agent";
 
 /// Stateless Chat Composer store. Equivalent in shape to `ScmStore` and
 /// `WorkspaceFileStore`: the database connection is threaded in per call.
@@ -98,11 +97,10 @@ impl ChatComposerStore {
             path: authorized_workspace_path.to_string(),
             label: WORKSPACE_ROOT_LABEL.to_string(),
         }];
-        let modes = composer_modes();
         let default_context = ChatComposerContextDto {
             working_directory: authorized_workspace_path.to_string(),
             model_id: catalog.default_model_id.clone(),
-            mode_id: DEFAULT_MODE_ID.to_string(),
+            mode_id: String::new(),
             task_constraint: None,
             attachments: Vec::new(),
         };
@@ -112,7 +110,7 @@ impl ChatComposerStore {
             conversation_id: conversation_id.to_string(),
             models: catalog.models,
             default_model_id: catalog.default_model_id,
-            modes,
+            modes: Vec::new(),
             working_directories,
             attachment_candidates: Vec::new(),
             default_context,
@@ -264,7 +262,6 @@ fn workspace_paths_match(requested: &str, authorized: &str) -> bool {
 struct ValidationConfiguration {
     working_directories: Vec<String>,
     model_ids: Vec<String>,
-    mode_ids: Vec<String>,
 }
 
 fn build_validation_configuration(
@@ -286,7 +283,6 @@ fn build_validation_configuration(
     Ok(ValidationConfiguration {
         working_directories: vec![workspace_path.to_string()],
         model_ids,
-        mode_ids: composer_modes().into_iter().map(|mode| mode.id).collect(),
     })
 }
 
@@ -312,13 +308,6 @@ fn validate_context(
         .any(|id| id == &context.model_id)
     {
         return Err(ServiceError::validation("modelId", "Composer model is not available").into());
-    }
-    if !configuration
-        .mode_ids
-        .iter()
-        .any(|id| id == &context.mode_id)
-    {
-        return Err(ServiceError::validation("modeId", "Composer mode is not available").into());
     }
     if context.attachments.len() > MAX_COMPOSER_ATTACHMENTS {
         return Err(ServiceError::validation(

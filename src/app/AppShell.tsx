@@ -3508,7 +3508,7 @@ export function AppShell({
             result.conversationId,
             result.message.id,
             result.acceptedContext.modelId,
-            result.acceptedContext.modeId,
+            result.acceptedContext.taskConstraint,
           ),
           (update) => applyStreamingUpdate(result.workspacePath, result.conversationId, update),
         );

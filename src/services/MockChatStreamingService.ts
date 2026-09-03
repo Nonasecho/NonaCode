@@ -82,7 +82,7 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
     const conversationId = requireText(input.conversationId, 'conversation ID');
     const triggerMessageId = requireText(input.triggerMessageId, 'trigger message ID');
     const trigger = this.requireTrigger(workspacePath, conversationId, triggerMessageId);
-    this.validateModelAndMode(workspacePath, conversationId, input.modelId, input.modeId);
+    this.validateModel(workspacePath, conversationId, input.modelId);
     this.assertScopeIdle(workspacePath, conversationId);
     if (this.messageStore.listMessages().some((message) =>
       message.workspacePath === workspacePath &&
@@ -100,7 +100,7 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
       conversationId,
       triggerMessageId,
       input.modelId,
-      input.modeId,
+      input.taskConstraint ?? { requestedAction: 'auto', reviewPolicy: 'auto' },
       now,
       this.messageStore.nextSequence(workspacePath, conversationId),
     ));
@@ -455,11 +455,10 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
     return trigger;
   }
 
-  private validateModelAndMode(
+  private validateModel(
     workspacePath: string,
     conversationId: string,
     modelId: string,
-    modeId: StartChatResponseInput['modeId'],
   ): void {
     const configuration = createChatComposerConfigurationFixture(
       workspacePath,
@@ -468,9 +467,6 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
     );
     if (!configuration.models.some((model) => model.id === modelId)) {
       throw new AppError('VALIDATION_ERROR', 'Assistant response model is not available');
-    }
-    if (!configuration.modes.some((mode) => mode.id === modeId)) {
-      throw new AppError('VALIDATION_ERROR', 'Assistant response mode is not available');
     }
   }
 

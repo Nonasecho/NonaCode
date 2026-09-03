@@ -47,6 +47,27 @@ describe('chatTurnQueueMapper', () => {
     expect(item.context).not.toBe(payload.items[0].context);
   });
 
+  it('maps a new Auto Work queued turn without modeId and preserves its one-request constraint', () => {
+    const payload = createChatTurnQueueSnapshotPayload();
+    const { modeId: _legacyModeId, ...context } = payload.items[0].context;
+    payload.items[0] = {
+      ...payload.items[0],
+      context: {
+        ...context,
+        taskConstraint: { requestedAction: 'execute', reviewPolicy: 'strict' },
+      },
+    };
+
+    const snapshot = mapChatTurnQueueSnapshotIpc(payload, SCOPE);
+
+    expect(snapshot.items[0].context).toEqual({
+      workingDirectory: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+      modelId: 'gpt-5-codex',
+      taskConstraint: { requestedAction: 'execute', reviewPolicy: 'strict' },
+      attachments: [],
+    });
+  });
+
   it('preserves a non-null error and blocked status on a queued turn', () => {
     const payload = createChatTurnQueueSnapshotPayload();
     payload.items[0] = {
@@ -71,6 +92,42 @@ describe('chatTurnQueueMapper', () => {
     expect(result.acceptedContext).not.toBe(payload.acceptedContext);
     expect(result.item).not.toBe(payload.item);
     expect(result.snapshot).not.toBe(payload.snapshot);
+  });
+
+  it('maps an Auto Work enqueue result whose item and accepted context omit modeId', () => {
+    const payload = createChatTurnQueueEnqueueResultPayload();
+    const { modeId: _itemLegacyMode, ...itemContext } = payload.item.context;
+    const { modeId: _acceptedLegacyMode, ...acceptedContext } = payload.acceptedContext;
+    const { modeId: _snapshotLegacyMode, ...snapshotContext } = payload.snapshot.items[0].context;
+    payload.item = { ...payload.item, context: { ...itemContext, taskConstraint: { requestedAction: 'auto', reviewPolicy: 'auto' } } };
+    payload.acceptedContext = { ...acceptedContext, taskConstraint: { requestedAction: 'auto', reviewPolicy: 'auto' } };
+    payload.snapshot.items[0] = { ...payload.snapshot.items[0], context: { ...snapshotContext, taskConstraint: { requestedAction: 'auto', reviewPolicy: 'auto' } } };
+
+    const result = mapChatTurnQueueEnqueueResultIpc(payload, SCOPE);
+
+    expect(result.acceptedContext).toEqual({
+      workingDirectory: CHAT_TURN_QUEUE_FIXTURE_WORKSPACE,
+      modelId: 'gpt-5-codex',
+      taskConstraint: { requestedAction: 'auto', reviewPolicy: 'auto' },
+      attachments: [],
+    });
+    expect(result.item.context).not.toHaveProperty('modeId');
+    expect(result.snapshot.items[0].context).not.toHaveProperty('modeId');
+  });
+
+  it('rejects a queue context whose legacy mode conflicts with taskConstraint', () => {
+    const payload = createChatTurnQueueSnapshotPayload();
+    payload.items[0] = {
+      ...payload.items[0],
+      context: {
+        ...payload.items[0].context,
+        taskConstraint: { requestedAction: 'plan', reviewPolicy: 'auto' },
+      },
+    };
+
+    expectIpcMapperError(() => mapChatTurnQueueSnapshotIpc(payload, SCOPE), {
+      context: { detail: 'legacy mode conflicts with taskConstraint' },
+    });
   });
 
   it('maps a claim result with a claimed item', () => {

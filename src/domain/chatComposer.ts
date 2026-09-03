@@ -2,6 +2,10 @@ import type { ConversationSummary } from './conversation';
 import type { ChatMessage } from './chatTranscript';
 import type { TaskConstraint } from './autoWork';
 
+/**
+ * Deprecated read-only identifier used by pre Auto Work transcripts and queue
+ * records. New composer submissions must not include it.
+ */
 export type ChatComposerModeId = 'agent' | 'plan' | 'ask';
 
 export interface ChatComposerModelOption {
@@ -18,6 +22,7 @@ export interface ChatComposerModelCatalog {
   defaultModelId: string;
 }
 
+/** @deprecated legacy mode catalog accepted only while reading old payloads. */
 export interface ChatComposerModeOption {
   id: ChatComposerModeId;
   label: string;
@@ -40,7 +45,9 @@ export interface ChatComposerAttachment {
 export interface ChatComposerContext {
   workingDirectory: string;
   modelId: string;
-  modeId: ChatComposerModeId;
+  /** @deprecated legacy queue/transcript compatibility only. */
+  modeId?: ChatComposerModeId;
+  /** One-request Auto Work constraint. Omitted means Auto + Auto review. */
   taskConstraint?: TaskConstraint;
   attachments: ChatComposerAttachment[];
 }
@@ -52,6 +59,7 @@ export interface ChatComposerScopeInput {
 
 export interface ChatComposerConfiguration extends ChatComposerScopeInput {
   models: ChatComposerModelOption[];
+  /** @deprecated legacy configuration field; empty for new Auto Work backends. */
   modes: ChatComposerModeOption[];
   workingDirectories: ChatComposerWorkingDirectoryOption[];
   attachmentCandidates: ChatComposerAttachment[];
@@ -82,6 +90,10 @@ export interface CreateAndSendChatMessageResult {
 export const MAX_CHAT_MESSAGE_LENGTH = 12_000;
 export const MAX_COMPOSER_ATTACHMENTS = 4;
 export const MAX_COMPOSER_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+export const DEFAULT_AUTO_WORK_TASK_CONSTRAINT: TaskConstraint = {
+  requestedAction: 'auto',
+  reviewPolicy: 'auto',
+};
 
 /**
  * 待发模式（工作空间已就绪、尚无会话）使用的合成会话 id。

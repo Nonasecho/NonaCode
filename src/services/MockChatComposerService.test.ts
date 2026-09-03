@@ -42,13 +42,14 @@ describe('MockChatComposerService', () => {
     vi.useRealTimers();
   });
 
-  it('loads detached known-workspace options and root-only dynamic configuration', async () => {
+  it('loads detached Auto Work configuration without a legacy mode catalog', async () => {
     const known = await settle(service.loadConfiguration(chatComposerScopeInput(
       '/mock/workspace',
       'conversation-architecture',
     )), 45);
     expect(known.models.map((model) => model.id)).toEqual(['claude-sonnet', 'gpt-5-codex', 'gemini-pro', 'local-code']);
-    expect(known.modes.map((mode) => mode.id)).toEqual(['agent', 'plan', 'ask']);
+    expect(known.modes).toEqual([]);
+    expect(known.defaultContext).not.toHaveProperty('modeId');
     expect(known.workingDirectories).toHaveLength(3);
     expect(known.attachmentCandidates.length).toBeGreaterThan(4);
     known.models[0].label = 'mutated';
@@ -67,7 +68,7 @@ describe('MockChatComposerService', () => {
     expect(dynamic.attachmentCandidates).toEqual([]);
   });
 
-  it('sends a trimmed deterministic user message with canonical context', async () => {
+  it('sends a trimmed deterministic user message with a canonical Auto Work context', async () => {
     const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
       '/mock/workspace',
       'conversation-architecture',
@@ -76,7 +77,7 @@ describe('MockChatComposerService', () => {
     const context: ChatComposerContext = {
       workingDirectory: configuration.workingDirectories[1].path,
       modelId: configuration.models[1].id,
-      modeId: configuration.modes[1].id,
+      taskConstraint: { requestedAction: 'plan', reviewPolicy: 'strict' },
       attachments: [callerAttachment],
     };
     const result = await settle(service.sendMessage(sendChatMessageInput(
@@ -94,6 +95,8 @@ describe('MockChatComposerService', () => {
       sequence: 13,
     });
     expect(result.acceptedContext.attachments[0].name).toBe('README.md');
+    expect(result.acceptedContext.taskConstraint).toEqual({ requestedAction: 'plan', reviewPolicy: 'strict' });
+    expect(result.acceptedContext).not.toHaveProperty('modeId');
     expect(store.listMessages().at(-1)).toEqual(result.message);
     result.message.content = 'mutated';
     expect(store.listMessages().at(-1)?.content).toBe('Review the composer contract');
@@ -184,7 +187,7 @@ describe('MockChatComposerService', () => {
     expect(store.listMessages()).toHaveLength(initialCount);
   });
 
-  it('rejects invalid scope, content and selected context without append', async () => {
+  it('rejects invalid scope, content, selected context, and a malformed legacy mode without append', async () => {
     const configuration = await settle(service.loadConfiguration(chatComposerScopeInput(
       '/mock/workspace',
       'conversation-architecture',

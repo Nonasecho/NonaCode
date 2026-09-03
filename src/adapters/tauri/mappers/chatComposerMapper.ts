@@ -2,7 +2,6 @@ import type {
   ChatComposerAttachment,
   ChatComposerConfiguration,
   ChatComposerContext,
-  ChatComposerModeId,
   ChatComposerModeOption,
   ChatComposerModelOption,
   ChatComposerWorkingDirectoryOption,
@@ -29,7 +28,7 @@ import { mapChatMessageIpc } from './chatTranscriptMapper';
 import { mapConversationSummaryIpc } from './conversationMapper';
 import { REQUESTED_ACTIONS, REVIEW_POLICIES } from '../../../domain/autoWork';
 
-const CHAT_COMPOSER_MODE_IDS = ['agent', 'plan', 'ask'] as const satisfies readonly ChatComposerModeId[];
+const CHAT_COMPOSER_MODE_IDS = ['agent', 'plan', 'ask'] as const;
 
 export function mapChatComposerConfigurationIpc(value: unknown): ChatComposerConfiguration {
   const context = 'ChatComposer configuration';
@@ -45,9 +44,9 @@ export function mapChatComposerConfigurationIpc(value: unknown): ChatComposerCon
     models: expectArray(dto, 'models', context).map((model, index) => (
       mapModelOption(model, `${context} model ${index}`)
     )),
-    modes: expectArray(dto, 'modes', context).map((mode, index) => (
-      mapModeOption(mode, `${context} mode ${index}`)
-    )),
+    modes: Object.prototype.hasOwnProperty.call(dto, 'modes')
+      ? expectArray(dto, 'modes', context).map((mode, index) => mapLegacyModeOption(mode, `${context} mode ${index}`))
+      : [],
     workingDirectories: expectArray(dto, 'workingDirectories', context).map((directory, index) => (
       mapWorkingDirectoryOption(directory, `${context} workingDirectory ${index}`)
     )),
@@ -108,11 +107,15 @@ function mapChatComposerContext(value: unknown, context: string): ChatComposerCo
   const mapped: ChatComposerContext = {
     workingDirectory: expectString(dto, 'workingDirectory', context),
     modelId: expectString(dto, 'modelId', context),
-    modeId: expectEnum(dto, 'modeId', CHAT_COMPOSER_MODE_IDS, context),
     attachments: expectArray(dto, 'attachments', context).map((attachment, index) => (
       mapAttachment(attachment, `${context} attachment ${index}`)
     )),
   };
+  // Legacy queue/transcript payloads may carry modeId. Keep it as a deprecated
+  // audit field while allowing new Auto Work contexts to omit it entirely.
+  if (Object.prototype.hasOwnProperty.call(dto, 'modeId')) {
+    mapped.modeId = expectEnum(dto, 'modeId', CHAT_COMPOSER_MODE_IDS, context);
+  }
   if (Object.prototype.hasOwnProperty.call(dto, 'taskConstraint')) {
     const constraint = expectRecord(dto.taskConstraint, `${context} taskConstraint`);
     mapped.taskConstraint = {
@@ -130,7 +133,26 @@ function mapChatComposerContext(value: unknown, context: string): ChatComposerCo
       ),
     };
   }
+  if (mapped.modeId !== undefined && mapped.taskConstraint !== undefined) {
+    const legacyConstraint = legacyTaskConstraint(mapped.modeId);
+    if (legacyConstraint.requestedAction !== mapped.taskConstraint.requestedAction ||
+        legacyConstraint.reviewPolicy !== mapped.taskConstraint.reviewPolicy) {
+      throw invalidDomain(context, 'legacy mode conflicts with taskConstraint');
+    }
+  }
   return cloneChatComposerContext(mapped);
+}
+
+function legacyTaskConstraint(modeId: ChatComposerContext['modeId']): NonNullable<ChatComposerContext['taskConstraint']> {
+  switch (modeId) {
+    case 'plan':
+      return { requestedAction: 'plan', reviewPolicy: 'auto' };
+    case 'ask':
+      return { requestedAction: 'answer', reviewPolicy: 'auto' };
+    case 'agent':
+    default:
+      return { requestedAction: 'auto', reviewPolicy: 'auto' };
+  }
 }
 
 function mapModelOption(value: unknown, context: string): ChatComposerModelOption {
@@ -144,20 +166,20 @@ function mapModelOption(value: unknown, context: string): ChatComposerModelOptio
   };
 }
 
-function mapModeOption(value: unknown, context: string): ChatComposerModeOption {
-  const dto = expectRecord(value, context);
-  return {
-    id: expectEnum(dto, 'id', CHAT_COMPOSER_MODE_IDS, context),
-    label: expectString(dto, 'label', context),
-    description: expectString(dto, 'description', context),
-  };
-}
-
 function mapWorkingDirectoryOption(value: unknown, context: string): ChatComposerWorkingDirectoryOption {
   const dto = expectRecord(value, context);
   return {
     path: expectString(dto, 'path', context),
     label: expectString(dto, 'label', context),
+  };
+}
+
+function mapLegacyModeOption(value: unknown, context: string): ChatComposerModeOption {
+  const dto = expectRecord(value, context);
+  return {
+    id: expectEnum(dto, 'id', CHAT_COMPOSER_MODE_IDS, context),
+    label: expectString(dto, 'label', context),
+    description: expectString(dto, 'description', context),
   };
 }
 

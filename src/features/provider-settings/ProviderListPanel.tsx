@@ -28,7 +28,7 @@ export function ProviderListPanel({
   const { t } = useI18n();
   return (
     <aside
-      className="flex w-[230px] shrink-0 flex-col overflow-hidden rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[270px]"
+      className="flex w-full shrink-0 flex-col overflow-hidden rounded-t-[8px] border border-b-0 border-slate-200 bg-white md:w-[230px] md:rounded-l-[8px] md:rounded-tr-none md:border-b md:border-r-0 xl:w-[270px]"
       role="region"
       aria-label={t('settings.providers.list.aria')}
     >

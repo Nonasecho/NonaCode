@@ -39,7 +39,7 @@ export class TauriChatStreamingService implements ChatStreamingService {
     requireText(input.conversationId, 'conversation ID');
     requireText(input.triggerMessageId, 'trigger message ID');
     requireText(input.modelId, 'model ID');
-    requireText(input.modeId, 'mode ID');
+    if (input.modeId !== undefined) requireText(input.modeId, 'mode ID');
     const channel = createStreamingChannel(onUpdate);
     const args: StartChatResponseIpcArgs = { input, onEvent: channel };
     try {

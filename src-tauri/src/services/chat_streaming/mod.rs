@@ -92,7 +92,10 @@ pub struct StartChatResponseRequest {
     pub conversation_id: String,
     pub trigger_message_id: String,
     pub model_id: String,
+    #[serde(default)]
     pub mode_id: String,
+    #[serde(default)]
+    pub task_constraint: Option<crate::services::auto_work_contract::TaskConstraint>,
 }
 
 /// Request DTO mirroring `ChatResponseActionInput` (stop / retry).

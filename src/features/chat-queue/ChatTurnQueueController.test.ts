@@ -143,7 +143,34 @@ describe('ChatTurnQueueController', () => {
     expect(queue.complete).toHaveBeenCalledWith({ ...scope, queueItemId: 'queue-1' });
     expect(composer.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ content: 'next turn' }));
     expect(streaming.startResponse).toHaveBeenCalledWith(expect.objectContaining({ triggerMessageId: 'user-1' }), expect.any(Function));
+    expect(streaming.startResponse).toHaveBeenCalledWith(expect.objectContaining({
+      taskConstraint: { requestedAction: 'auto', reviewPolicy: 'auto' },
+    }), expect.any(Function));
     expect(updates).toEqual(['queue:1', 'queue:0', 'completed']);
+  });
+
+  it('rejects enqueue results whose accepted task constraint drifts from the queued context', async () => {
+    const queuedContext: ChatComposerContext = {
+      ...context,
+      modeId: undefined,
+      taskConstraint: { requestedAction: 'plan', reviewPolicy: 'auto' },
+    };
+    const resultContext: ChatComposerContext = {
+      ...queuedContext,
+      taskConstraint: { requestedAction: 'answer', reviewPolicy: 'auto' },
+    };
+    const queue = queueService({
+      enqueue: vi.fn(async () => ({
+        ...scope,
+        item: { ...item(), context: queuedContext },
+        acceptedContext: resultContext,
+        snapshot: snapshot([{ ...item(), context: queuedContext }]),
+      })),
+    });
+    const controller = new ChatTurnQueueController(queue, composerService(), streamingService());
+    controller.setActiveScope(scope.workspacePath, scope.conversationId);
+    await expect(controller.enqueue(sendChatMessageInput(scope.workspacePath, scope.conversationId, 'next turn', queuedContext)))
+      .rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
 
   it('blocks the claimed head on send failure and preserves stale canonical work', async () => {

@@ -2,6 +2,7 @@ import type {
   ChatComposerScopeInput,
   SendChatMessageInput,
 } from '../../../domain/chatComposer';
+import type { TaskConstraint } from '../../../domain/autoWork';
 import type {
   ChatComposerContext,
 } from '../../../domain/chatComposer';
@@ -16,7 +17,9 @@ export type ChatQueuedTurnStatusIpcDto = 'queued' | 'sending' | 'blocked';
 export interface ChatComposerContextIpcDto {
   workingDirectory: string;
   modelId: string;
-  modeId: string;
+  /** Deprecated legacy field; omitted by new Auto Work payloads. */
+  modeId?: import('../../../domain/chatComposer').ChatComposerModeId;
+  taskConstraint?: TaskConstraint;
   attachments: ChatComposerAttachment[];
 }
 

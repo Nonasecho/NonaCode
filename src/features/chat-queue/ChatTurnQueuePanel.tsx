@@ -1,6 +1,7 @@
 import { AlertCircle, Loader2, Pause, Play, Trash2 } from 'lucide-react';
 import type { ChatTurnQueueSnapshot } from '../../domain/chatTurnQueue';
-import { useI18n } from '../../i18n';
+import type { RequestedAction, ReviewPolicy } from '../../domain/autoWork';
+import { useI18n, type Translate } from '../../i18n';
 
 export function ChatTurnQueuePanel({
   snapshot,
@@ -56,7 +57,7 @@ export function ChatTurnQueuePanel({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[10px] font-medium text-slate-600" title={item.content}>{item.content}</p>
                   <p className="mt-0.5 truncate text-[9px] text-slate-400">
-                    {item.context.modelId} · {item.context.modeId} · {item.context.workingDirectory}
+                    {item.context.modelId} · {constraintLabel(item.context.taskConstraint, item.context.modeId, t)} · {item.context.workingDirectory}
                   </p>
                   {blocked && item.error ? (
                     <p className="mt-1 flex items-start gap-1 text-[9px] text-rose-600 break-words" role="alert">
@@ -85,4 +86,22 @@ export function ChatTurnQueuePanel({
       )}
     </section>
   );
+}
+
+function constraintLabel(
+  constraint: { requestedAction: RequestedAction; reviewPolicy: ReviewPolicy } | undefined,
+  legacyModeId: string | undefined,
+  t: Translate,
+): string {
+  const requestedAction = constraint?.requestedAction ?? (legacyModeId === 'plan' ? 'plan' : legacyModeId === 'ask' ? 'answer' : 'auto');
+  const reviewPolicy = constraint?.reviewPolicy ?? 'auto';
+  const actionKey = requestedAction === 'answer'
+    ? 'chat.queue.constraint.answer'
+    : requestedAction === 'plan'
+      ? 'chat.queue.constraint.plan'
+      : requestedAction === 'execute'
+        ? 'chat.queue.constraint.execute'
+        : 'chat.queue.constraint.auto';
+  const label = t(actionKey);
+  return reviewPolicy === 'strict' ? `${label} · ${t('chat.queue.constraint.strict')}` : label;
 }

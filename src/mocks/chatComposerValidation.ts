@@ -9,6 +9,8 @@ import {
 } from '../domain/chatComposer';
 import { AppError } from '../shared/types';
 
+const LEGACY_MODE_IDS = ['agent', 'plan', 'ask'] as const;
+
 export interface CanonicalChatSubmission {
   workspacePath: string;
   conversationId: string;
@@ -49,8 +51,11 @@ export function validateChatComposerContext(
   }
   const model = configuration.models.find((option) => option.id === context.modelId);
   if (!model) throw new AppError('VALIDATION_ERROR', 'Composer model is not available');
-  const mode = configuration.modes.find((option) => option.id === context.modeId);
-  if (!mode) throw new AppError('VALIDATION_ERROR', 'Composer mode is not available');
+  // Legacy modeId remains read-compatible, but when supplied it must still
+  // match the strict legacy catalog. New Auto Work submissions omit it.
+  if (context.modeId !== undefined && !LEGACY_MODE_IDS.includes(context.modeId)) {
+    throw new AppError('VALIDATION_ERROR', 'Composer mode is not available');
+  }
   if (context.attachments.length > MAX_COMPOSER_ATTACHMENTS) {
     throw new AppError('VALIDATION_ERROR', `Composer supports at most ${MAX_COMPOSER_ATTACHMENTS} attachments`);
   }
@@ -73,7 +78,7 @@ export function validateChatComposerContext(
   return cloneChatComposerContext({
     workingDirectory: workingDirectory.path,
     modelId: model.id,
-    modeId: mode.id,
+    ...(context.modeId === undefined ? {} : { modeId: context.modeId }),
     ...(context.taskConstraint === undefined
       ? {}
       : { taskConstraint: { ...context.taskConstraint } }),
