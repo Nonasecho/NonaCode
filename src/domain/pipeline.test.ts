@@ -136,6 +136,28 @@ describe('Pipeline lifecycle domain', () => {
     }, scope)).toBe('Applied Pipeline lifecycle requires an applied timestamp');
   });
 
+  it('carries the truncation flag through cloning while entryCount stays the returned page size', () => {
+    const input = pipelineLifecycleMutationInput(
+      scope.workspacePath,
+      scope.pipelineId,
+      1,
+      'retry-stage',
+    );
+    const truncated: PipelineLifecycleMutationResult = {
+      ...result(),
+      detail: { ...result().detail, hasMore: true },
+    };
+
+    // `entryCount` counts the RETURNED entries (the bounded page), not the true
+    // total, so a truncated detail still satisfies the validator's pin.
+    expect(truncated.summary.entryCount).toBe(truncated.detail.entries.length);
+    expect(pipelineLifecycleMutationResultValidationError(truncated, input)).toBeNull();
+
+    const cloned = clonePipelineLifecycleMutationResult(truncated);
+    expect(cloned.detail.hasMore).toBe(true);
+    expect(pipelineLifecycleMutationResultValidationError(cloned, input)).toBeNull();
+  });
+
   it('validates and deeply clones atomic mutation results', () => {
     const input = pipelineLifecycleMutationInput(
       scope.workspacePath,

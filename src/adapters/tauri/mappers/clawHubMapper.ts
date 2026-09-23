@@ -43,7 +43,9 @@ export function mapClawHubBrowseResultIpc(value: unknown): ClawHubBrowseResult {
   const dto = expectRecord(value, context);
   const hasMore = expectBoolean(dto, 'hasMore', context);
   const nextCursor = expectNullableString(dto, 'nextCursor', context);
-  if (hasMore !== false || nextCursor !== null) {
+  // `hasMore` may be true now that the browse page is bounded, but the contract
+  // has no continuation cursor, so a non-null cursor stays invalid.
+  if (nextCursor !== null) {
     throw new AppError('IPC_ERROR', `Invalid ${context} payload: bounded metadata is invalid`, {
       context,
       field: 'pagination',
@@ -59,8 +61,8 @@ export function mapClawHubBrowseResultIpc(value: unknown): ClawHubBrowseResult {
       mapEntryProjection(entry, index)
     )),
     total: expectNumber(dto, 'total', context),
-    hasMore: false,
-    nextCursor: null,
+    hasMore,
+    nextCursor,
   };
   const validationError = clawHubBrowseResultValidationError(result);
   if (validationError) throw invalidDomain(context, validationError);

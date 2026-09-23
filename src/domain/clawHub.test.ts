@@ -3,7 +3,9 @@ import {
   CLAW_HUB_CONFLICT_POLICY_OPTIONS,
   CLAW_HUB_INSTALL_STATUSES,
   CLAW_HUB_SORT_OPTIONS,
+  buildClawHubMutationInput,
   clawHubCapabilities,
+  clawHubBrowseResultValidationError,
   clawHubCatalogStateValidationError,
   clawHubEntryMatchesQuery,
   clawHubInstallStatusLabel,
@@ -16,6 +18,7 @@ import {
   projectClawHubEntry,
   sortClawHubEntries,
 } from './clawHub';
+import type { ClawHubDetail, ClawHubMutationIntent } from './clawHub';
 import { createClawHubFixture } from '../mocks/fixtures/clawHubFixtures';
 import { createSkillLibraryFixture } from '../mocks/fixtures/skillLibraryFixtures';
 import {
@@ -86,6 +89,16 @@ describe('clawHub domain', () => {
     });
   });
 
+  it('accepts truncated browse metadata while keeping the cursor contract closed', () => {
+    const browse = createClawHubTestBrowseResult();
+    expect(clawHubBrowseResultValidationError(browse)).toBeNull();
+    expect(clawHubBrowseResultValidationError({ ...browse, hasMore: true })).toBeNull();
+    expect(clawHubBrowseResultValidationError({ ...browse, hasMore: true, nextCursor: 'cursor' }))
+      .toBe('ClawHub bounded-result metadata is invalid');
+    expect(clawHubBrowseResultValidationError({ ...browse, hasMore: 'yes' }))
+      .toBe('ClawHub bounded-result metadata is invalid');
+  });
+
   it('validates catalog invariants and merges detached mutation projections', () => {
     const fixture = createClawHubFixture();
     const invalid = createClawHubFixture().catalog;
@@ -112,5 +125,88 @@ describe('clawHub domain', () => {
     mergedBrowse.entries[0]!.tags.push('mutated');
     expect(browse.entries[0]!.tags).not.toContain('mutated');
     expect(fixture.catalog.entries[0]!.tags).not.toContain('mutated');
+  });
+
+  it('builds a mutation input from the browse projection and refuses a disagreeing intent', () => {
+    const stores = createClawHubTestStores();
+    const browse = createClawHubTestBrowseResult(stores);
+    const contextLens = findClawHubTestEntry(browse, 'clawhub.context-lens');
+    const intent: ClawHubMutationIntent = {
+      entryId: contextLens.id,
+      action: 'install',
+      targetVersion: contextLens.latestVersion,
+      conflictPolicy: 'backup',
+    };
+
+    // No browse result, an entry the catalog does not carry, an action the projected
+    // install status does not allow, and a version the entry does not publish.
+    expect(buildClawHubMutationInput(intent, null, null)).toBeNull();
+    expect(buildClawHubMutationInput({ ...intent, entryId: 'clawhub.missing' }, browse, null))
+      .toBeNull();
+    expect(buildClawHubMutationInput({ ...intent, action: 'update' }, browse, null)).toBeNull();
+    expect(buildClawHubMutationInput({ ...intent, targetVersion: '99.0.0' }, browse, null))
+      .toBeNull();
+
+    expect(buildClawHubMutationInput(intent, browse, null)).toEqual({
+      action: 'install',
+      entryId: contextLens.id,
+      targetVersion: contextLens.latestVersion,
+      conflictPolicy: 'backup',
+      expectedCatalogRevision: browse.catalogRevision,
+      expectedLibraryCatalogRevision: browse.libraryCatalogRevision,
+      expectedInstalledSkillId: null,
+      expectedInstalledSkillRevision: null,
+    });
+  });
+
+  it('lets the detail projection win only while its entry and both revisions still match', () => {
+    const stores = createClawHubTestStores();
+    const browse = createClawHubTestBrowseResult(stores);
+    const contextLens = findClawHubTestEntry(browse, 'clawhub.context-lens');
+    const detail = stores.clawHub.loadDetail({
+      entryId: contextLens.id,
+      expectedCatalogRevision: browse.catalogRevision,
+    });
+    const installed: ClawHubDetail = {
+      ...detail,
+      entry: {
+        ...detail.entry,
+        installStatus: 'installed',
+        installedSkillId: 'skill-clawhub-context-lens',
+        installedSkillRevision: 7,
+        installedVersion: contextLens.latestVersion,
+      },
+    };
+    const intent: ClawHubMutationIntent = {
+      entryId: contextLens.id,
+      action: 'update',
+      targetVersion: contextLens.latestVersion,
+      conflictPolicy: 'overwrite',
+    };
+
+    // The browse projection still says not-installed, so only a revision-consistent detail
+    // can resolve an update intent - and it must carry the detail's library revision.
+    expect(buildClawHubMutationInput(intent, browse, installed)).toEqual({
+      action: 'update',
+      entryId: contextLens.id,
+      targetVersion: contextLens.latestVersion,
+      conflictPolicy: 'overwrite',
+      expectedCatalogRevision: browse.catalogRevision,
+      expectedLibraryCatalogRevision: detail.libraryCatalogRevision,
+      expectedInstalledSkillId: 'skill-clawhub-context-lens',
+      expectedInstalledSkillRevision: 7,
+    });
+    expect(buildClawHubMutationInput(intent, browse, {
+      ...installed,
+      catalogRevision: browse.catalogRevision + 1,
+    })).toBeNull();
+    expect(buildClawHubMutationInput(intent, browse, {
+      ...installed,
+      libraryCatalogRevision: browse.libraryCatalogRevision + 1,
+    })).toBeNull();
+    expect(buildClawHubMutationInput(intent, browse, {
+      ...installed,
+      entry: { ...installed.entry, id: 'clawhub.planning-compass' },
+    })).toBeNull();
   });
 });

@@ -81,6 +81,20 @@ describe('clawHubMapper', () => {
     expect(mapped.entry.installStatus).toBe('conflict');
   });
 
+  it('accepts a truncated page that reports more entries', () => {
+    const dto = { ...createBrowseResult(), hasMore: true };
+    const mapped = mapClawHubBrowseResultIpc(dto);
+
+    expect(mapped.hasMore).toBe(true);
+    expect(mapped.nextCursor).toBeNull();
+  });
+
+  it('rejects a bounded-result cursor the contract cannot continue from', () => {
+    const dto = { ...createBrowseResult(), hasMore: true, nextCursor: 'cursor' };
+    expect(() => mapClawHubBrowseResultIpc(dto))
+      .toThrowError(/bounded metadata/);
+  });
+
   it('rejects a malformed scalar field', () => {
     const dto = createBrowseResult();
     expect(() => mapClawHubBrowseResultIpc({ ...dto, catalogRevision: 'one' }))

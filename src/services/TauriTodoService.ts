@@ -4,6 +4,7 @@ import type { LoadTodosInput, TodoMutationInput, TodoSnapshot } from '../domain/
 import type { TodoMutationIpcArgs, TodoLoadIpcArgs } from '../adapters/tauri/ipc/todo';
 import { mapTodoSnapshotIpc } from '../adapters/tauri/mappers/todoMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 /**
  * Todo titles, descriptions, and ids are user-authored content, and the
@@ -111,13 +112,7 @@ function requireScope(workspacePath: string): void {
 }
 
 function normalizeTodoError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, TODO_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, TODO_ERROR_MESSAGES);
 }
 
 function assertNever(value: never): never {

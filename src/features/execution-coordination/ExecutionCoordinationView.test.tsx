@@ -15,7 +15,9 @@ import { createExecutionCoordinationFixture } from '../../mocks/fixtures/executi
 import { createStageWorkflowFixture } from '../../mocks/fixtures/stageWorkflowFixtures';
 import {
   ExecutionCoordinationView,
+  type ExecutionCoordinationViewActions,
   type ExecutionCoordinationViewProps,
+  type ExecutionCoordinationViewState,
 } from './ExecutionCoordinationView';
 
 const WORKSPACE_PATH = '/mock/workspace';
@@ -323,6 +325,20 @@ describe('ExecutionCoordinationView', () => {
     expect(onRetryTodo).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a visible notice when the bounded message page is truncated', () => {
+    const view = render(<ExecutionCoordinationView {...props()} />);
+    fireEvent.click(screen.getByRole('tab', { name: '消息' }));
+    expect(screen.queryByTestId('execution-messages-truncated')).toBeNull();
+
+    view.rerender(<ExecutionCoordinationView {...props({
+      messageSnapshot: { ...BASE_SNAPSHOTS.messages, hasMore: true },
+    })} />);
+    const notice = screen.getByTestId('execution-messages-truncated');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent('消息历史已截断');
+    expect(notice).toHaveTextContent('仅加载了最新的一部分消息');
+  });
+
   it('keeps pending locks domain-local and contains long dynamic content', () => {
     const longSnapshots = createSnapshots(`C:\\${'workspace\\'.repeat(80)}root`);
     const longMessages: MessageBusSnapshot = {
@@ -430,8 +446,11 @@ function createSnapshots(workspacePath: string): {
   };
 }
 
-function props(overrides: Partial<ExecutionCoordinationViewProps> = {}): ExecutionCoordinationViewProps {
-  return {
+/** Tests keep passing flat props; `props()` is the only place that knows the `{ state, actions }` shape. */
+type ExecutionCoordinationFlatProps = ExecutionCoordinationViewState & ExecutionCoordinationViewActions;
+
+function props(overrides: Partial<ExecutionCoordinationFlatProps> = {}): ExecutionCoordinationViewProps {
+  const flat: ExecutionCoordinationFlatProps = {
     workspacePath: WORKSPACE_PATH,
     policySnapshot: BASE_SNAPSHOTS.policy,
     policyLoading: false,
@@ -461,5 +480,39 @@ function props(overrides: Partial<ExecutionCoordinationViewProps> = {}): Executi
     onMutateTodo: vi.fn(async (_input: TodoMutationInput) => true),
     onRetryTodo: vi.fn(),
     ...overrides,
+  };
+  return {
+    state: {
+      workspacePath: flat.workspacePath,
+      policySnapshot: flat.policySnapshot,
+      policyLoading: flat.policyLoading,
+      policyError: flat.policyError,
+      policyMutationPending: flat.policyMutationPending,
+      policyMutationError: flat.policyMutationError,
+      policyRetryAvailable: flat.policyRetryAvailable,
+      messageSnapshot: flat.messageSnapshot,
+      messageLoading: flat.messageLoading,
+      messageError: flat.messageError,
+      messageSendPending: flat.messageSendPending,
+      messageSendError: flat.messageSendError,
+      todoSnapshot: flat.todoSnapshot,
+      todoLoading: flat.todoLoading,
+      todoError: flat.todoError,
+      todoMutationPending: flat.todoMutationPending,
+      todoMutationError: flat.todoMutationError,
+      todoRetryAvailable: flat.todoRetryAvailable,
+    },
+    actions: {
+      onRefreshAll: flat.onRefreshAll,
+      onRefreshPolicy: flat.onRefreshPolicy,
+      onUpdatePolicy: flat.onUpdatePolicy,
+      onRestorePolicyDefaults: flat.onRestorePolicyDefaults,
+      onRetryPolicy: flat.onRetryPolicy,
+      onRefreshMessages: flat.onRefreshMessages,
+      onSendMessage: flat.onSendMessage,
+      onRefreshTodos: flat.onRefreshTodos,
+      onMutateTodo: flat.onMutateTodo,
+      onRetryTodo: flat.onRetryTodo,
+    },
   };
 }

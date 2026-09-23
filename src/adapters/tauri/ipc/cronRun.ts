@@ -73,6 +73,8 @@ export interface CronRunSnapshotIpcDto {
   capabilities: CronRunCapabilitiesIpcDto;
   filter: CronRunFilterIpcDto;
   runs: CronRunIpcDto[];
+  /** True when the bounded history dropped older runs; absent means complete. */
+  hasMore?: boolean;
 }
 
 export interface CronRunMutationResultIpcDto {

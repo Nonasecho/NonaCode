@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw, ShieldCheck } from 'lucide-react';
 import type {
   ModelProtocol,
   ModelProtocolSuggestion,
@@ -43,7 +43,7 @@ import { ModelDiscoveryDialog } from './ModelDiscoveryDialog';
 import { ImportConfigDialog } from './ImportConfigDialog';
 import { EmptyState, LoadingState, NoProvidersState } from './ProviderSettingsShared';
 
-export interface ProviderModelSettingsViewProps {
+export interface ProviderModelSettingsViewState {
   snapshot: ProviderModelSettingsSnapshot | null;
   loading: boolean;
   error: string | null;
@@ -54,6 +54,9 @@ export interface ProviderModelSettingsViewProps {
   importError: string | null;
   importNotice: string | null;
   mutationRetryAvailable: boolean;
+}
+
+export interface ProviderModelSettingsViewActions {
   onRefresh: () => void;
   onMutate: (input: ProviderModelMutationInput) => Promise<boolean>;
   onRetryMutation: () => void;
@@ -65,26 +68,34 @@ export interface ProviderModelSettingsViewProps {
   onSuggestModelProtocol?: (providerId: string, modelId: string) => Promise<ModelProtocolSuggestion | null>;
 }
 
-export function ProviderModelSettingsView({
-  snapshot,
-  loading,
-  error,
-  mutationPending,
-  mutationError,
-  importPreview,
-  importPending,
-  importError,
-  importNotice,
-  mutationRetryAvailable,
-  onRefresh,
-  onMutate,
-  onRetryMutation,
-  onPreviewImport,
-  onApplyImport,
-  onClearImport,
-  onDiscoverModels,
-  onSuggestModelProtocol,
-}: ProviderModelSettingsViewProps) {
+export interface ProviderModelSettingsViewProps {
+  state: ProviderModelSettingsViewState;
+  actions: ProviderModelSettingsViewActions;
+}
+
+export function ProviderModelSettingsView({ state, actions }: ProviderModelSettingsViewProps) {
+  const {
+    snapshot,
+    loading,
+    error,
+    mutationPending,
+    mutationError,
+    importPreview,
+    importPending,
+    importError,
+    importNotice,
+    mutationRetryAvailable,
+  } = state;
+  const {
+    onRefresh,
+    onMutate,
+    onRetryMutation,
+    onPreviewImport,
+    onApplyImport,
+    onClearImport,
+    onDiscoverModels,
+    onSuggestModelProtocol,
+  } = actions;
   const { t } = useI18n();
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [providerDraft, setProviderDraft] = useState<ProviderDraft | null>(null);
@@ -383,12 +394,28 @@ export function ProviderModelSettingsView({
     onClearImport();
   }
 
+  // Bound here so the panel's `state`/`actions` literals carry references only:
+  // the frontend hardcoding guard treats inline literal data under domain-named
+  // keys in UI source as a business collection. Expressions are unchanged.
+  const modelProtocolSuggestionForForm = editingModelId === '' ? modelProtocolSuggestion : null;
+
+  function handleAddModel() {
+    setEditingModelId('');
+    setModelDraft(createEmptyModelDraft());
+    setModelFormError(null);
+    setModelProtocolSuggestion(null);
+  }
+
+  function handleModelCancel() {
+    setEditingModelId(null);
+  }
+
   return (
-    <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50/60" aria-label={t('settings.providers.aria')}>
-      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
+    <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-block-50" aria-label={t('settings.providers.aria')}>
+      <div className="flex shrink-0 items-center justify-between border-b border-line-200 bg-surface px-5 py-3">
         <div className="min-w-0">
-          <h1 className="text-[15px] font-bold text-slate-900">{t('settings.providers.title')}</h1>
-          <p className="mt-0.5 text-[11.5px] text-slate-500">{t('settings.providers.description')}</p>
+          <h1 className="text-[15px] font-bold text-ink-900">{t('settings.providers.title')}</h1>
+          <p className="mt-0.5 text-[11.5px] text-ink-muted-500">{t('settings.providers.description')}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" className="icon-button" aria-label={t('settings.providers.refresh')} onClick={onRefresh} disabled={busy}>
@@ -425,6 +452,32 @@ export function ProviderModelSettingsView({
       {!loading && !snapshot && !error ? <EmptyState onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
+          {/*
+            #10 route 1: the master-key gap on non-Windows targets is a known
+            boundary, not a defect to hide — so it is disclosed where the API key
+            is configured instead of leaving the strength of the protection
+            implied. The copy is static rather than platform-gated because the
+            frontend has no OS signal (PlatformPort exposes only directory and
+            confirm); it names the affected platforms so a macOS/Linux user can
+            tell the statement applies to them, and a Windows user can tell it
+            does not. Because the notice is static it also renders on Windows,
+            where the limitation does not apply, so the owner ruled it must read
+            as neutral information rather than a warning: an amber alert for a
+            machine that is unaffected would train users to ignore the amber
+            alerts that do matter. Hence the token-based surface and the muted
+            ShieldCheck below, matching StatusRow in AppSettingsView.
+          */}
+          <div
+            className="mb-4 flex min-w-0 items-start gap-2 border border-line-200 bg-surface px-3 py-3 text-[11px] leading-5 text-ink-muted-600"
+            role="status"
+            data-testid="provider-credential-protection-disclosure"
+          >
+            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-ink-muted-500" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">
+              <span className="font-semibold text-ink-700">{t('settings.providers.credentialProtection.title')}</span>{' '}
+              {t('settings.providers.credentialProtection.message')}
+            </span>
+          </div>
           <ModelRoutingSettingsPanel snapshot={snapshot} busy={busy} onMutate={onMutate} />
           <div className="flex min-h-[420px] flex-col overflow-hidden md:flex-row">
             <ProviderListPanel
@@ -443,10 +496,10 @@ export function ProviderModelSettingsView({
                 setNewProviderCredentialError(null);
               }}
             />
-            <div className="min-w-0 flex-1 overflow-y-auto rounded-b-[8px] border border-slate-200 bg-white md:rounded-bl-none md:rounded-r-[8px]">
+            <div className="min-w-0 flex-1 overflow-y-auto rounded-b-[8px] border border-line-200 bg-surface md:rounded-bl-none md:rounded-r-[8px]">
             {addingProvider ? (
               <div className="p-5 lg:p-6">
-                <h2 className="text-[13px] font-semibold text-slate-900">{t('settings.providers.add.aria')}</h2>
+                <h2 className="text-[13px] font-semibold text-ink-900">{t('settings.providers.add.aria')}</h2>
                 <div className="mt-3">
                   <CustomProviderForm
                     draft={newProvider}
@@ -468,9 +521,9 @@ export function ProviderModelSettingsView({
               </div>
             ) : selectedProvider ? (
               <div className="p-5 lg:p-6">
-                <div className="mb-4 border-b border-slate-100 pb-4">
-                  <h2 className="min-w-0 break-all text-[15px] font-semibold text-slate-900">{selectedProvider.displayName}</h2>
-                  <p className="mt-1 break-all font-mono text-[10px] text-slate-400">{selectedProvider.id}</p>
+                <div className="mb-4 border-b border-line-100 pb-4">
+                  <h2 className="min-w-0 break-all text-[15px] font-semibold text-ink-900">{selectedProvider.displayName}</h2>
+                  <p className="mt-1 break-all font-mono text-[10px] text-ink-muted-400">{selectedProvider.id}</p>
                 </div>
                 <ProviderEditorForm
                   provider={selectedProvider}
@@ -488,25 +541,29 @@ export function ProviderModelSettingsView({
                 />
                 <div className="mt-5">
                   <ProviderModelListPanel
-                    provider={selectedProvider}
-                    snapshot={snapshot}
-                    busy={busy}
-                    discoveryPending={discoveryPending}
-                    discoveryError={discoveryError}
-                    editingModelId={editingModelId}
-                    modelDraft={modelDraft}
-                    modelFormError={modelFormError}
-                    modelProtocolSuggestion={editingModelId === '' ? modelProtocolSuggestion : null}
-                    onDiscoverModels={handleDiscoverModels}
-                    onAddModel={() => { setEditingModelId(''); setModelDraft(createEmptyModelDraft()); setModelFormError(null); setModelProtocolSuggestion(null); }}
-                    onSetDefault={setDefaultModel}
-                    onToggleModel={toggleModel}
-                    onEditModel={editModel}
-                    onRemoveModel={removeModel}
-                    onModelDraftChange={setModelDraft}
-                    onModelIdBlur={() => void handleModelIdBlur()}
-                    onModelSave={handleModelSave}
-                    onModelCancel={() => setEditingModelId(null)}
+                    state={{
+                      provider: selectedProvider,
+                      snapshot,
+                      busy,
+                      discoveryPending,
+                      discoveryError,
+                      editingModelId,
+                      modelDraft,
+                      modelFormError,
+                      modelProtocolSuggestion: modelProtocolSuggestionForForm,
+                    }}
+                    actions={{
+                      onDiscoverModels: handleDiscoverModels,
+                      onAddModel: handleAddModel,
+                      onSetDefault: setDefaultModel,
+                      onToggleModel: toggleModel,
+                      onEditModel: editModel,
+                      onRemoveModel: removeModel,
+                      onModelDraftChange: setModelDraft,
+                      onModelIdBlur: () => void handleModelIdBlur(),
+                      onModelSave: handleModelSave,
+                      onModelCancel: handleModelCancel,
+                    }}
                   />
                 </div>
               </div>

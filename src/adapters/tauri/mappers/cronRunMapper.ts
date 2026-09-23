@@ -51,6 +51,9 @@ export function mapCronRunSnapshotIpc(value: unknown): CronRunSnapshot {
     filter: mapFilter(expectRecordField(dto, 'filter', context), `${context} filter`),
     runs: expectArray(dto, 'runs', context).map((run, index) =>
       mapRun(run, `cron run ${index}`)),
+    // The bounded history flag is additive and optional in the domain: an absent
+    // flag means the history was not truncated.
+    hasMore: dto.hasMore === undefined ? false : expectBoolean(dto, 'hasMore', context),
   };
   const validationError = cronRunSnapshotValidationError(snapshot);
   if (validationError) throw invalidDomain(context, validationError);

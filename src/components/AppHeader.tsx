@@ -21,14 +21,14 @@ export function AppHeader({
 }) {
   const { t } = useI18n();
   return (
-    <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
-      <div className="flex min-w-0 items-center gap-2 text-[12px] text-slate-500">
-        <span className="font-semibold text-slate-800">NonaCode</span>
-        <span className="text-slate-300">/</span>
-        <span className="truncate font-medium text-slate-700">{activeWorkspace?.name ?? t('components.header.workspaceLoading')}</span>
+    <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-line-200 bg-surface px-5">
+      <div className="flex min-w-0 items-center gap-2 text-[12px] text-ink-muted-500">
+        <span className="font-semibold text-ink-800">NonaCode</span>
+        <span className="text-ink-faint">/</span>
+        <span className="truncate font-medium text-ink-700">{activeWorkspace?.name ?? t('components.header.workspaceLoading')}</span>
         {activeWorkspace?.path ? (
           <span
-            className="hidden max-w-[280px] truncate text-[11px] font-mono text-slate-400 lg:inline-block"
+            className="hidden max-w-[280px] truncate text-[11px] font-mono text-ink-muted-400 lg:inline-block"
             title={activeWorkspace.path}
           >
             ({activeWorkspace.path})

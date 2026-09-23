@@ -8,6 +8,8 @@ import type {
 } from '../domain/systemTools';
 import { mapSystemToolSettingsSnapshotIpc } from '../adapters/tauri/mappers/systemToolsMapper';
 import { AppError } from '../shared/types';
+import { invokeAndMap } from '../adapters/tauri/invokeAndMap';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 /**
  * 系统工具权限设置的真实路由（Task 9.3.1）：config DB application-scoped
@@ -19,12 +21,7 @@ import { AppError } from '../shared/types';
  */
 export class TauriSystemToolSettingsService implements SystemToolSettingsService {
   async load(): Promise<SystemToolSettingsSnapshot> {
-    try {
-      const response: unknown = await invoke('system_tool_settings_load');
-      return mapSystemToolSettingsSnapshotIpc(response);
-    } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
-    }
+    return invokeAndMap('system_tool_settings_load', mapSystemToolSettingsSnapshotIpc);
   }
 
   async setPermission(input: SetSystemToolPermissionInput): Promise<SystemToolSettingsSnapshot> {
@@ -45,7 +42,7 @@ export class TauriSystemToolSettingsService implements SystemToolSettingsService
       });
       return mapSystemToolSettingsSnapshotIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

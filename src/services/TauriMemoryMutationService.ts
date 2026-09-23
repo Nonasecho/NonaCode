@@ -24,6 +24,7 @@ import {
   mapMemoryUpdateResultIpc,
 } from '../adapters/tauri/mappers/memoryMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const MEMORY_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Memory network operation failed',
@@ -143,11 +144,5 @@ export class TauriMemoryMutationService implements MemoryMutationService {
 }
 
 function normalizeMemoryError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, MEMORY_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, MEMORY_ERROR_MESSAGES);
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 
 import type { ConfirmPort } from '../../contracts/PlatformPort';
 import type { CronTaskService } from '../../contracts/CronTaskService';
@@ -8,7 +9,6 @@ import {
   createCronTaskCreateInput,
   createCronTaskTargetInput,
   createCronTaskUpdateInput,
-  type CronTask,
   type CronTaskDraft,
   type CronTaskMutationInput,
   type CronTaskSnapshot,
@@ -34,7 +34,7 @@ export function useCronTaskState(
   const activeRef = useRef(active);
   activeRef.current = active;
   const serviceIdentityRef = useRef(service);
-  const projectionEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const snapshotRef = useRef<CronTaskSnapshot | null>(null);
   const selectedTaskIdRef = useRef<string | null>(null);
   const loadTokenRef = useRef<symbol | null>(null);
@@ -87,20 +87,20 @@ export function useCronTaskState(
   const refresh = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current) return false;
     const token = Symbol('cron-task-load');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     loadTokenRef.current = token;
     setLoading(true);
     setLoadError(null);
     try {
       const next = await controller.load();
-      if (!next || loadTokenRef.current !== token || projectionEpochRef.current !== epoch || !activeRef.current) {
+      if (!next || loadTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSnapshot(next);
       setShowingRetainedData(false);
       return true;
     } catch (cause) {
-      if (loadTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
+      if (loadTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setLoadError(cronTaskDisplayError(cause, 'load', t));
         setShowingRetainedData(snapshotRef.current !== null);
       }
@@ -140,7 +140,7 @@ export function useCronTaskState(
       return false;
     }
     const token = Symbol('cron-task-create');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     createTokenRef.current = token;
     membershipPendingRef.current = true;
     setCreatePending(true);
@@ -148,14 +148,14 @@ export function useCronTaskState(
     setFeedback(null);
     try {
       const result = await controller.create(input);
-      if (!result || createTokenRef.current !== token || projectionEpochRef.current !== epoch || !activeRef.current) {
+      if (!result || createTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSnapshot(result.snapshot, result.taskId);
       setFeedback(t('cron.feedback.created'));
       return true;
     } catch (cause) {
-      if (createTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
+      if (createTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setCreateError(cronTaskDisplayError(cause, 'create', t));
       }
       return false;
@@ -177,7 +177,7 @@ export function useCronTaskState(
     if (!activeRef.current || !current || !task || targetTokensRef.current.has(task.id)) return false;
     if (input.action === 'delete' && membershipPendingRef.current) return false;
     const token = Symbol(`cron-task-${input.action}`);
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     targetTokensRef.current.set(task.id, token);
     if (input.action === 'delete') membershipPendingRef.current = true;
     retryInputsRef.current.delete(task.id);
@@ -189,7 +189,7 @@ export function useCronTaskState(
     try {
       const result = await runControllerOperation(controller, input);
       if (!result || targetTokensRef.current.get(task.id) !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSnapshot(result.snapshot, input.action === 'delete' ? null : task.id);
@@ -197,7 +197,7 @@ export function useCronTaskState(
       return true;
     } catch (cause) {
       if (targetTokensRef.current.get(task.id) === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         const retry = retryableCronTaskFailure(cause)
           ? cloneRetriableCronTaskMutationInput(input)
           : null;
@@ -263,7 +263,7 @@ export function useCronTaskState(
     const task = current?.tasks.find((candidate) => candidate.id === taskId);
     if (!current || !task || membershipPendingRef.current || targetTokensRef.current.has(taskId)) return false;
     const token = Symbol('cron-task-delete-confirmation');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     confirmationTokenRef.current = token;
     const confirmed = await confirmPort.confirm(
       snapshotRef.current?.capabilities.persistence === 'config'
@@ -271,7 +271,7 @@ export function useCronTaskState(
         : t('cron.confirm.deleteMock'),
     );
     if (!confirmed || confirmationTokenRef.current !== token
-      || projectionEpochRef.current !== epoch || !activeRef.current) {
+      || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
       if (confirmationTokenRef.current === token) confirmationTokenRef.current = null;
       return false;
     }
@@ -310,7 +310,7 @@ export function useCronTaskState(
   }, []);
 
   const cancelVisibleWork = useCallback(() => {
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     loadTokenRef.current = null;
     createTokenRef.current = null;
@@ -330,7 +330,7 @@ export function useCronTaskState(
   useEffect(() => {
     const replacement = serviceIdentityRef.current !== service;
     serviceIdentityRef.current = service;
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     loadTokenRef.current = null;
     createTokenRef.current = null;

@@ -3452,6 +3452,9 @@ function createCronRunSnapshotPayload(): {
       modelExecution: 'disabled',
     },
     filter: { taskId: null, status: null },
+    // The bounded history read always reports whether older runs were dropped, so the
+    // mapped snapshot carries this key even when nothing was truncated.
+    hasMore: false,
     runs,
   };
   return { history, taskSnapshot, runs };

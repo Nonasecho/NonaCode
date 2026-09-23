@@ -6,6 +6,7 @@ import type {
 } from '../domain/agentSettings';
 import { mapAgentSettingsSnapshotIpc } from '../adapters/tauri/mappers/agentSettingsMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const AGENT_CATALOG_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Agent catalog network operation failed',
@@ -42,13 +43,7 @@ export class TauriAgentCatalogService implements AgentCatalogService {
 }
 
 function normalizeAgentCatalogError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, AGENT_CATALOG_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, AGENT_CATALOG_ERROR_MESSAGES);
 }
 
 function projectAgentMutationInput(input: AgentSettingsMutationInput): Record<string, unknown> {

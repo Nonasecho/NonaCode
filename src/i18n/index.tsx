@@ -47,6 +47,15 @@ export interface I18nContextValue {
   t: Translate;
 }
 
+/**
+ * 将操作系统语言解析为受支持的 Locale：`zh*` → `zh-CN`，其余（含无法读取）→ `en-US`。
+ * 用于 `'system'` 语言偏好与 Provider 的初始默认值（首次打开、尚未加载持久化设置时）。
+ */
+export function resolveSystemLocale(): Locale {
+  const language = typeof navigator !== 'undefined' ? navigator.language : '';
+  return language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+}
+
 /** 无 Provider 时（如独立组件测试）回退 zh-CN。 */
 const defaultT: Translate = (key, params) => formatMessage(MESSAGES['zh-CN'][key] ?? key, params);
 const I18nContext = createContext<I18nContextValue>({
@@ -57,7 +66,7 @@ const I18nContext = createContext<I18nContextValue>({
 
 export function I18nProvider({
   children,
-  initialLocale = 'zh-CN',
+  initialLocale = resolveSystemLocale(),
 }: {
   children: ReactNode;
   initialLocale?: Locale;

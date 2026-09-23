@@ -1,18 +1,21 @@
 import { ChevronDown, GitBranch, RotateCcw, Save, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
-  ModelRole,
   ModelRoles,
   ProviderModelDefinition,
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
-import { MODEL_ROLE_KEYS } from '../../domain/providerModelSettings';
+import {
+  CONFIGURABLE_MODEL_ROLE_KEYS,
+  MODEL_ROLE_GROUPS,
+  MODEL_ROLE_KEYS,
+  type ConfigurableModelRole,
+} from '../../domain/providerModelSettings';
 import { formatModelCapacity, setModelRolesMutation } from '../../domain/providerModelSettingsForm';
 import { useI18n } from '../../i18n';
 
-type ConfigurableRole = Exclude<ModelRole, 'search'>;
+type ConfigurableRole = ConfigurableModelRole;
 
-const CONFIGURABLE_ROLES: readonly ConfigurableRole[] = ['judge', 'direct', 'plan', 'execute', 'review'];
 const MULTIPLE_MODELS_VALUE = '__multiple_models__';
 
 interface ModelChoice extends ProviderModelDefinition {
@@ -50,10 +53,14 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
   }))), [snapshot.providers]);
   const enabledModels = useMemo(() => models.filter((model) => model.enabled), [models]);
   const selectableModels = useMemo(() => enabledModels.filter((model) => model.credentialStatus === 'configured'), [enabledModels]);
-  const modelById = useMemo(() => new Map(models.map((model) => [model.id, model])), [models]);
-  const configuredRoleCount = CONFIGURABLE_ROLES.filter((role) => draft[role] !== null).length;
+  const modelById = useMemo(() => {
+    const index = new Map<string, ModelChoice>();
+    for (const model of models) index.set(model.id, model);
+    return index;
+  }, [models]);
+  const configuredRoleCount = CONFIGURABLE_MODEL_ROLE_KEYS.filter((role) => draft[role] !== null).length;
   const distinctConfiguredModelCount = new Set(
-    CONFIGURABLE_ROLES.map((role) => draft[role]).filter((modelId): modelId is string => modelId !== null),
+    CONFIGURABLE_MODEL_ROLE_KEYS.map((role) => draft[role]).filter((modelId): modelId is string => modelId !== null),
   ).size;
   const hasRoleOverrides = MODEL_ROLE_KEYS.some((role) => draft[role] !== null);
 
@@ -102,17 +109,11 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
   }
 
   function changeSimpleGroup(group: 'reasoning' | 'execute' | 'review', modelId: string | null) {
+    const roles = MODEL_ROLE_GROUPS[group];
     setDraft((current) => {
-      switch (group) {
-        case 'reasoning':
-          return { ...current, judge: modelId, plan: modelId };
-        case 'execute':
-          return { ...current, execute: modelId };
-        case 'review':
-          return { ...current, review: modelId };
-        default:
-          return current;
-      }
+      const next = { ...current };
+      for (const role of roles) next[role] = modelId;
+      return next;
     });
     setClearConfirmation(false);
   }
@@ -165,19 +166,19 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
   }
 
   return (
-    <section className="mb-4 rounded-[8px] border border-slate-200 bg-white" aria-label={t('settings.providers.routing.aria')}>
+    <section className="mb-4 rounded-[8px] border border-line-200 bg-surface" aria-label={t('settings.providers.routing.aria')}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-sky-50 text-sky-700"><GitBranch size={14} /></span>
-            <h2 className="text-[13px] font-semibold text-slate-900">{t('settings.providers.routing.title')}</h2>
+            <h2 className="text-[13px] font-semibold text-ink-900">{t('settings.providers.routing.title')}</h2>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="mt-1 text-[11px] text-ink-muted-500">
             {configuredRoleCount === 0
               ? t('settings.providers.routing.summary.none')
               : t('settings.providers.routing.summary.configured', { count: configuredRoleCount, models: distinctConfiguredModelCount })}
           </p>
-          <p className="text-[11px] text-slate-400">{t('settings.providers.routing.summary.inherits')}</p>
+          <p className="text-[11px] text-ink-muted-400">{t('settings.providers.routing.summary.inherits')}</p>
         </div>
         <button
           type="button"
@@ -191,8 +192,8 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
       </div>
 
       {expanded ? (
-        <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
-          <p className="max-w-3xl text-[11.5px] leading-5 text-slate-600">{t('settings.providers.routing.description')}</p>
+        <div className="border-t border-line-100 px-4 py-4 sm:px-5">
+          <p className="max-w-3xl text-[11.5px] leading-5 text-ink-muted-600">{t('settings.providers.routing.description')}</p>
 
           {selectableModels.length >= 2 ? (
             <div className="mt-3 flex items-start gap-2 rounded-[8px] border border-sky-100 bg-sky-50/60 px-3 py-2.5 text-[11px] text-sky-800" role="status">
@@ -204,7 +205,7 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
           {conflict ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-800" role="alert">
               <span>{t('settings.providers.routing.conflict')}</span>
-              <button type="button" className="settings-mini-button border-amber-200 bg-white text-amber-900" onClick={reloadDraft} disabled={busy}>
+              <button type="button" className="settings-mini-button border-amber-200 bg-surface text-amber-900" onClick={reloadDraft} disabled={busy}>
                 <RotateCcw size={12} />{t('settings.providers.routing.reload')}
               </button>
             </div>
@@ -218,9 +219,9 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
 
           <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(280px,0.92fr)]">
             <div className="min-w-0 space-y-3">
-              <div className="rounded-[8px] border border-slate-200 p-3">
+              <div className="rounded-[8px] border border-line-200 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[12px] font-semibold text-slate-800">{t('settings.providers.routing.templates.title')}</h3>
+                  <h3 className="text-[12px] font-semibold text-ink-800">{t('settings.providers.routing.templates.title')}</h3>
                   <button
                     type="button"
                     className={clearConfirmation ? 'settings-mini-button border-rose-200 bg-rose-50 text-rose-700' : 'settings-mini-button'}
@@ -245,7 +246,7 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
                   </button>
                 </div>
                 {templateOpen ? (
-                  <div className="mt-3 grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2">
+                  <div className="mt-3 grid gap-3 border-t border-line-100 pt-3 sm:grid-cols-2">
                     <RoleSelect
                       id="routing-template-reasoning"
                       label={t('settings.providers.routing.templates.reasoning')}
@@ -275,8 +276,8 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
                 ) : null}
               </div>
 
-              <div className="rounded-[8px] border border-slate-200 p-3">
-                <h3 className="text-[12px] font-semibold text-slate-800">{t('settings.providers.routing.simple.title')}</h3>
+              <div className="rounded-[8px] border border-line-200 p-3">
+                <h3 className="text-[12px] font-semibold text-ink-800">{t('settings.providers.routing.simple.title')}</h3>
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <RoleSelect
                     id="routing-reasoning"
@@ -313,7 +314,7 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
                     disabled={busy || conflict}
                   />
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[10.5px] text-ink-muted-400">
                   <span>{t('settings.providers.routing.directHint')}</span>
                   {draft.direct !== null ? (
                     <span className="rounded-full bg-sky-50 px-2 py-0.5 font-semibold text-sky-700">
@@ -323,10 +324,10 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
                 </div>
               </div>
 
-              <div className="rounded-[8px] border border-slate-200">
+              <div className="rounded-[8px] border border-line-200">
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left text-[12px] font-semibold text-slate-700"
+                  className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left text-[12px] font-semibold text-ink-700"
                   onClick={() => setAdvancedOpen((current) => !current)}
                   aria-expanded={advancedOpen}
                 >
@@ -334,8 +335,8 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
                   <ChevronDown size={15} className={advancedOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
                 </button>
                 {advancedOpen ? (
-                  <div className="grid gap-3 border-t border-slate-100 p-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {CONFIGURABLE_ROLES.map((role) => (
+                  <div className="grid gap-3 border-t border-line-100 p-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {CONFIGURABLE_MODEL_ROLE_KEYS.map((role) => (
                       <RoleSelect
                         key={role}
                         id={`routing-${role}`}
@@ -349,8 +350,8 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
                         disabled={busy || conflict}
                       />
                     ))}
-                    <div className="rounded-[7px] border border-dashed border-slate-200 px-3 py-2.5 text-[11px] text-slate-400">
-                      <span className="font-semibold text-slate-500">{t('settings.providers.routing.role.search')}</span>
+                    <div className="rounded-[7px] border border-dashed border-line-200 px-3 py-2.5 text-[11px] text-ink-muted-400">
+                      <span className="font-semibold text-ink-muted-500">{t('settings.providers.routing.role.search')}</span>
                       <span className="mt-0.5 block">{t('settings.providers.routing.searchUnavailable')}</span>
                     </div>
                   </div>
@@ -361,7 +362,7 @@ export function ModelRoutingSettingsPanel({ snapshot, busy, onMutate }: ModelRou
             <RoutePreview draft={draft} modelById={modelById} />
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-line-100 pt-3">
             <button type="button" className="settings-secondary-button" onClick={cancelDraft} disabled={busy || (!dirty && !conflict)}>
               {t('settings.providers.routing.cancel')}
             </button>
@@ -402,7 +403,7 @@ function RoleSelect({
   const current = value && value !== MULTIPLE_MODELS_VALUE ? modelById.get(value) : undefined;
   const currentSelectable = Boolean(current?.enabled && current.credentialStatus === 'configured');
   return (
-    <label className="block min-w-0 text-[11px] font-medium text-slate-600" htmlFor={id}>
+    <label className="block min-w-0 text-[11px] font-medium text-ink-muted-600" htmlFor={id}>
       <span>{label}</span>
       <select
         id={id}
@@ -436,16 +437,16 @@ function RoleSelect({
 function RoutePreview({ draft, modelById }: { draft: ModelRoles; modelById: ReadonlyMap<string, ModelChoice> }) {
   const { t } = useI18n();
   return (
-    <aside className="min-w-0 rounded-[8px] border border-slate-200 bg-slate-50/70 p-3" aria-label={t('settings.providers.routing.preview.aria')}>
+    <aside className="min-w-0 rounded-[8px] border border-line-200 bg-surface-block-50 p-3" aria-label={t('settings.providers.routing.preview.aria')}>
       <div className="flex items-center gap-2">
         <GitBranch size={14} className="text-sky-700" />
-        <h3 className="text-[12px] font-semibold text-slate-800">{t('settings.providers.routing.preview.title')}</h3>
+        <h3 className="text-[12px] font-semibold text-ink-800">{t('settings.providers.routing.preview.title')}</h3>
       </div>
-      <p className="mt-1 text-[10.5px] leading-4 text-slate-500">{t('settings.providers.routing.preview.note')}</p>
+      <p className="mt-1 text-[10.5px] leading-4 text-ink-muted-500">{t('settings.providers.routing.preview.note')}</p>
       <div className="mt-3 space-y-3">
-        <PreviewExample title={t('settings.providers.routing.preview.answer')} steps={['judge', 'direct']} draft={draft} modelById={modelById} />
-        <PreviewExample title={t('settings.providers.routing.preview.plan')} steps={['judge', 'plan']} draft={draft} modelById={modelById} />
-        <PreviewExample title={t('settings.providers.routing.preview.complex')} steps={['judge', 'plan', 'execute', 'review']} draft={draft} modelById={modelById} showCompletion />
+        <PreviewExample title={t('settings.providers.routing.preview.answer')} steps={MODEL_ROLE_GROUPS.answer} draft={draft} modelById={modelById} />
+        <PreviewExample title={t('settings.providers.routing.preview.plan')} steps={MODEL_ROLE_GROUPS.reasoning} draft={draft} modelById={modelById} />
+        <PreviewExample title={t('settings.providers.routing.preview.complex')} steps={MODEL_ROLE_GROUPS.complex} draft={draft} modelById={modelById} showCompletion />
       </div>
     </aside>
   );
@@ -467,12 +468,12 @@ function PreviewExample({
   const { t } = useI18n();
   return (
     <div>
-      <p className="text-[11px] font-semibold text-slate-700">{title}</p>
-      <ol className="mt-1.5 space-y-1 border-l border-slate-200 pl-2.5">
+      <p className="text-[11px] font-semibold text-ink-700">{title}</p>
+      <ol className="mt-1.5 space-y-1 border-l border-line-200 pl-2.5">
         {steps.map((role) => (
-          <li key={role} className="text-[10.5px] leading-4 text-slate-600">
-            <span className="font-medium text-slate-700">{t(`settings.providers.routing.role.${role}`)}</span>
-            <span className="text-slate-400"> {' / '} </span>
+          <li key={role} className="text-[10.5px] leading-4 text-ink-muted-600">
+            <span className="font-medium text-ink-700">{t(`settings.providers.routing.role.${role}`)}</span>
+            <span className="text-ink-muted-400"> {' / '} </span>
             {previewModelLabel(draft[role], modelById, t('settings.providers.routing.preview.conversationModel'))}
           </li>
         ))}

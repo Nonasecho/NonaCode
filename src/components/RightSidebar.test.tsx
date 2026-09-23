@@ -1,5 +1,4 @@
-import type { ComponentProps } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createEmptyToolDockSnapshot,
@@ -7,6 +6,7 @@ import {
 } from '../domain/toolDock';
 import { toolDockSurfaceCatalogFixture } from '../mocks/fixtures/capabilityFixtures';
 import { RightSidebar } from './RightSidebar';
+import type { RightSidebarState } from './rightSidebarState';
 import type { TerminalJobsState } from '../shared/terminalJobsState';
 import { createTerminalJobsFixture } from '../mocks/fixtures/terminalJobsFixtures';
 import { backgroundJobCapabilities, terminalCapabilities } from '../domain/terminalJobs';
@@ -122,10 +122,82 @@ describe('RightSidebar Tool Dock adapter', () => {
   });
 });
 
+/**
+ * The flat prop names the assertions below are written against. It is derived from the nested
+ * `RightSidebarState` on purpose: if the state shape moves, this mirror and the converter stop
+ * compiling instead of silently drifting.
+ */
+type RightSidebarFlatState = {
+  dockCatalog: RightSidebarState['dock']['catalog'];
+  dockSnapshot: RightSidebarState['dock']['snapshot'];
+  onDockAction: RightSidebarState['dock']['onAction'];
+  pipelines: RightSidebarState['pipeline']['pipelines'];
+  capabilities: RightSidebarState['pipeline']['capabilities'];
+  loading: RightSidebarState['pipeline']['loading']['list'];
+  error: RightSidebarState['pipeline']['errors']['list'];
+  selectedPipelineId: RightSidebarState['pipeline']['selectedPipelineId'];
+  detailOpen: RightSidebarState['pipeline']['detailOpen'];
+  pipelineDetail: RightSidebarState['pipeline']['detail'];
+  detailLoading: RightSidebarState['pipeline']['loading']['detail'];
+  detailError: RightSidebarState['pipeline']['errors']['detail'];
+  pipelineLifecycle: RightSidebarState['pipeline']['lifecycle'];
+  lifecycleLoading: RightSidebarState['pipeline']['loading']['lifecycle'];
+  lifecycleError: RightSidebarState['pipeline']['errors']['lifecycle'];
+  lifecycleMutationPending: RightSidebarState['pipeline']['loading']['lifecycleMutation'];
+  lifecycleMutationError: RightSidebarState['pipeline']['errors']['lifecycleMutation'];
+  creatingPipeline: RightSidebarState['pipeline']['creating'];
+  creationDisabled: RightSidebarState['pipeline']['creationDisabled'];
+  activeWorkspace: RightSidebarState['activeWorkspace'];
+  terminalJobsState: RightSidebarState['terminalJobsState'];
+  tunnelState: RightSidebarState['tunnelState'];
+} & RightSidebarState['pipeline']['actions'];
+
+/** The only place that knows how the flat fixture maps onto the nested state. */
+function toRightSidebarState(flat: RightSidebarFlatState): RightSidebarState {
+  return {
+    dock: { catalog: flat.dockCatalog, snapshot: flat.dockSnapshot, onAction: flat.onDockAction },
+    pipeline: {
+      pipelines: flat.pipelines,
+      capabilities: flat.capabilities,
+      selectedPipelineId: flat.selectedPipelineId,
+      detailOpen: flat.detailOpen,
+      detail: flat.pipelineDetail,
+      lifecycle: flat.pipelineLifecycle,
+      creating: flat.creatingPipeline,
+      creationDisabled: flat.creationDisabled,
+      loading: {
+        list: flat.loading,
+        detail: flat.detailLoading,
+        lifecycle: flat.lifecycleLoading,
+        lifecycleMutation: flat.lifecycleMutationPending,
+      },
+      errors: {
+        list: flat.error,
+        detail: flat.detailError,
+        lifecycle: flat.lifecycleError,
+        lifecycleMutation: flat.lifecycleMutationError,
+      },
+      actions: {
+        onRefresh: flat.onRefresh,
+        onCreatePipeline: flat.onCreatePipeline,
+        onSelectPipeline: flat.onSelectPipeline,
+        onCloseDetail: flat.onCloseDetail,
+        onRetryDetail: flat.onRetryDetail,
+        onRetryLifecycle: flat.onRetryLifecycle,
+        onLifecycleAction: flat.onLifecycleAction,
+        onRetryLifecycleMutation: flat.onRetryLifecycleMutation,
+      },
+    },
+    activeWorkspace: flat.activeWorkspace,
+    terminalJobsState: flat.terminalJobsState,
+    tunnelState: flat.tunnelState,
+  };
+}
+
 function renderRightSidebar(
-  overrides: Partial<ComponentProps<typeof RightSidebar>> = {},
+  overrides: Partial<RightSidebarFlatState> = {},
 ) {
-  const props: ComponentProps<typeof RightSidebar> = {
+  const props: RightSidebarFlatState = {
     dockCatalog: null,
     dockSnapshot: createEmptyToolDockSnapshot(),
     onDockAction: vi.fn(),
@@ -170,7 +242,7 @@ function renderRightSidebar(
     onRetryLifecycleMutation: vi.fn(),
     ...overrides,
   };
-  return render(<RightSidebar {...props} />);
+  return render(<RightSidebar state={toRightSidebarState(props)} />);
 }
 
 function tunnelStateFixture(overrides: Partial<TunnelState> = {}): TunnelState {

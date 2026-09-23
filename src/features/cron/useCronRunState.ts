@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 
 import type { CronRunService } from '../../contracts/CronRunService';
 import {
@@ -12,7 +13,7 @@ import {
   type CronRunSnapshot,
   type CronRunStatus,
 } from '../../domain/cronRun';
-import { cronRunIsFailed } from '../../domain/cronRunPresentation';
+import { cronRunIsFailed } from './cronRunPresentation';
 import type { CronTask, CronTaskSnapshot } from '../../domain/cronTask';
 import {
   EMPTY_CRON_RUN_OPERATION,
@@ -45,7 +46,7 @@ export function useCronRunState(
   onTaskSnapshotRef.current = onTaskSnapshot;
   const serviceIdentityRef = useRef(service);
   const handoffScopeRef = useRef({ workspacePath, conversationId });
-  const projectionEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const snapshotRef = useRef<CronRunSnapshot | null>(null);
   const filterRef = useRef<CronRunStatus | null>(null);
   const loadTokenRef = useRef<symbol | null>(null);
@@ -69,20 +70,20 @@ export function useCronRunState(
   const refresh = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current) return false;
     const token = Symbol('cron-run-load');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     loadTokenRef.current = token;
     setLoading(true);
     setLoadError(null);
     try {
       const next = await controller.load(null, filterRef.current);
-      if (!next || loadTokenRef.current !== token || projectionEpochRef.current !== epoch || !activeRef.current) {
+      if (!next || loadTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSnapshot(next);
       setShowingRetainedData(false);
       return true;
     } catch (cause) {
-      if (loadTokenRef.current === token && projectionEpochRef.current === epoch && activeRef.current) {
+      if (loadTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setLoadError(cronRunDisplayError(cause, 'load', t));
         setShowingRetainedData(snapshotRef.current !== null);
       }
@@ -108,7 +109,7 @@ export function useCronRunState(
   ): Promise<boolean> => {
     if (!activeRef.current || operationTokensRef.current.has(key)) return false;
     const token = Symbol(`cron-run-${action}`);
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     operationTokensRef.current.set(key, token);
     setOperations((current) => ({
       ...current,
@@ -118,7 +119,7 @@ export function useCronRunState(
     try {
       const result = await execute();
       if (!result || operationTokensRef.current.get(key) !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSnapshot(result.history);
@@ -130,7 +131,7 @@ export function useCronRunState(
       return true;
     } catch (cause) {
       if (operationTokensRef.current.get(key) === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setOperations((current) => ({
           ...current,
           [key]: failedCronRunOperation(cronRunDisplayError(cause, action, t)),
@@ -198,7 +199,7 @@ export function useCronRunState(
       return false;
     }
     const token = Symbol('cron-run-handoff');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     operationTokensRef.current.set(run.id, token);
     setOperations((currentOperations) => ({
       ...currentOperations,
@@ -208,7 +209,7 @@ export function useCronRunState(
     try {
       const result = await controller.handoff(input);
       if (!result || operationTokensRef.current.get(run.id) !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSnapshot(result.history);
@@ -221,7 +222,7 @@ export function useCronRunState(
       return true;
     } catch (cause) {
       if (operationTokensRef.current.get(run.id) === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setOperations((currentOperations) => ({
           ...currentOperations,
           [run.id]: failedCronRunOperation(cronRunDisplayError(cause, 'handoff', t)),
@@ -244,7 +245,7 @@ export function useCronRunState(
   const clearHandoffReceipt = useCallback(() => setHandoffReceipt(null), []);
 
   const cancelVisibleWork = useCallback(() => {
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     loadTokenRef.current = null;
     operationTokensRef.current.clear();

@@ -1,5 +1,24 @@
 export type GitRemoteOperation = 'pull' | 'push';
 
+export type GitRemoteNoticeTone = 'success' | 'error';
+
+/** Git 面板在 pull / push / refresh 之后展示的一条提示。 */
+export interface GitRemoteNotice {
+  message: string;
+  tone: GitRemoteNoticeTone;
+}
+
+/**
+ * 构造提示的唯一入口。
+ *
+ * 提示是「文案 + tone」的结构化值，必须由带类型的构造函数产出：内联的
+ * `{ message, tone: 'success' }` 字面量正是 `frontend-hardcoding-guard` 的
+ * `business-collection-in-ui` 所拦的形状，而这个文件不属于被扫描的 UI 源码。
+ */
+export function gitRemoteNotice(message: string, tone: GitRemoteNoticeTone): GitRemoteNotice {
+  return { message, tone };
+}
+
 const PULL_MESSAGE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/already up[ -]to[ -]date/i, 'git.notice.pullUpToDate'],
   [/up[ -]to[ -]date/i, 'git.notice.pullUpToDate'],

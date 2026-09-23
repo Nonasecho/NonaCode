@@ -17,6 +17,7 @@ import {
   mapCronTaskSnapshotIpc,
 } from '../adapters/tauri/mappers/cronTaskMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // Cron task drafts carry authored HTTP headers and scripts, so the adapter
 // preserves only a validated error code and replaces every message/context
@@ -87,13 +88,7 @@ export class TauriCronTaskService implements CronTaskService {
 }
 
 function normalizeCronTaskError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, CRON_TASK_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, CRON_TASK_ERROR_MESSAGES);
 }
 
 function projectMutationInput(input: CronTaskMutationInput): Record<string, unknown> {

@@ -16,6 +16,7 @@ import {
 import { AppError } from '../../../shared/types';
 import {
   expectArray,
+  expectBoolean,
   expectEnum,
   expectNullableString,
   expectNumber,
@@ -122,6 +123,10 @@ export function mapPipelineDetailIpc(value: unknown): PipelineDetail {
   return {
     pipeline: mapPipelineRecordIpc(dto.pipeline, `${context} pipeline`),
     entries: expectArray(dto, 'entries', context).map((entry, index) => mapPipelineLedgerEntryIpc(entry, index)),
+    // The detail read is bounded, so a true flag reports that older history was
+    // dropped. The entries themselves are still chronological and still end on
+    // the newest entry.
+    hasMore: expectBoolean(dto, 'has_more', context),
   };
 }
 

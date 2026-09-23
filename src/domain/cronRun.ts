@@ -126,6 +126,14 @@ export interface CronRunSnapshot {
   capabilities: CronRunCapabilities;
   filter: CronRunFilter;
   runs: CronRun[];
+  /**
+   * True when the bounded history dropped older runs. `runs.length` counts only
+   * the returned page, so this flag is the single "there is more" signal.
+   *
+   * Optional so the Mock store, fixtures, and every existing construction site
+   * keep compiling; the mapper defaults an absent flag to false.
+   */
+  hasMore?: boolean;
 }
 
 export interface CronRunInput {
@@ -254,6 +262,9 @@ export function cloneCronRunSnapshot(snapshot: CronRunSnapshot): CronRunSnapshot
     capabilities: { ...snapshot.capabilities },
     filter: cloneCronRunFilter(snapshot.filter),
     runs: snapshot.runs.map(cloneCronRun),
+    // Carried through explicitly: the controller clones every snapshot, so
+    // dropping it here would silently hide the truncation notice.
+    hasMore: snapshot.hasMore,
   };
 }
 
@@ -354,6 +365,11 @@ export function cronRunSnapshotValidationError(value: unknown): string | null {
   if (!isRecord(value)) return 'Cron run snapshot must be an object';
   if (positiveIntegerValidationError(value.historyRevision, 'Cron history revision')) {
     return positiveIntegerValidationError(value.historyRevision, 'Cron history revision');
+  }
+  // The truncation flag is optional (the Mock store and fixtures omit it), but a
+  // present one must be a boolean so a malformed payload cannot reach the UI.
+  if (value.hasMore !== undefined && typeof value.hasMore !== 'boolean') {
+    return 'Cron run history truncation flag is invalid';
   }
   const capabilityError = cronRunCapabilitiesValidationError(value.capabilities);
   if (capabilityError) return capabilityError;

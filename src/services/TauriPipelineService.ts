@@ -32,6 +32,7 @@ import {
   mapPipelineSummaryListIpc,
 } from '../adapters/tauri/mappers/pipelineMapper';
 import { AppError } from '../shared/types';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 export class TauriPipelineService implements PipelineService {
   readonly capabilities: PipelineCapabilities = {
@@ -47,7 +48,7 @@ export class TauriPipelineService implements PipelineService {
       const response = await invoke<PipelineSummaryIpcDto[]>('query_active_pipelines', args);
       return mapPipelineSummaryListIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -57,7 +58,7 @@ export class TauriPipelineService implements PipelineService {
       const response = await invoke<PipelineDetailIpcDto>('query_pipeline_detail', args);
       return mapPipelineDetailIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -76,7 +77,7 @@ export class TauriPipelineService implements PipelineService {
       if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
       return lifecycle;
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -100,7 +101,7 @@ export class TauriPipelineService implements PipelineService {
       if (validationError) throw new AppError('VALIDATION_ERROR', validationError);
       return result;
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -114,7 +115,7 @@ export class TauriPipelineService implements PipelineService {
       const response: unknown = await invoke('create_pipeline_with_intake', args);
       return mapPipelineSummaryIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

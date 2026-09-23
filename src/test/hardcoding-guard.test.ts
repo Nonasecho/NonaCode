@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const scriptPath = path.resolve(process.cwd(), 'scripts/frontend-hardcoding-guard.mjs');
 const temporaryRoots: string[] = [];
@@ -28,6 +28,13 @@ function runGuard(root: string, extraArgs: string[] = []) {
 afterEach(() => {
   for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+// Every test here spawns one or more real `node` processes, so a single assertion
+// costs a process start rather than a millisecond. The default 5 s budget holds when
+// the file runs alone and blows out under load — a full-suite run on a busy machine
+// failed four of these with "Test timed out in 5000ms" while the same four passed in
+// isolation. The assertions are deterministic; only the budget was wrong.
+vi.setConfig({ testTimeout: 20_000 });
 
 describe('frontend hardcoding guard', () => {
   it('allows design tokens, display copy and typed status constants', () => {
@@ -79,6 +86,7 @@ describe('frontend hardcoding guard', () => {
       occurrence: finding.occurrence,
       ownerTask: 'F03',
       removalCondition: 'Move the array to a typed catalog.',
+      reviewBy: '2999-01-01',
     }));
     mkdirSync(path.join(root, 'scripts'), { recursive: true });
     writeFileSync(path.join(root, 'scripts/frontend-hardcoding-baseline.json'), JSON.stringify({ version: 1, entries }), 'utf8');
@@ -123,6 +131,68 @@ describe('frontend hardcoding guard', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('Baseline entry missing ownerTask');
     expect(readFileSync(path.join(root, 'src/App.tsx'), 'utf8')).toContain('recentThreads');
+  });
+
+  it('requires every exemption to carry a review deadline', () => {
+    const documented = {
+      rule: 'business-collection-in-ui',
+      file: 'src/App.tsx',
+      fingerprint: 'bad',
+      occurrence: 1,
+      ownerTask: 'F03',
+      removalCondition: 'Move the array to a typed catalog.',
+    };
+    const missing = createRepo({
+      'src/App.tsx': `const recentThreads = ['Old thread'];`,
+      'scripts/frontend-hardcoding-baseline.json': JSON.stringify({ version: 1, entries: [documented] }),
+    });
+    const malformed = createRepo({
+      'src/App.tsx': `const recentThreads = ['Old thread'];`,
+      'scripts/frontend-hardcoding-baseline.json': JSON.stringify({
+        version: 1,
+        entries: [{ ...documented, reviewBy: '31/03/2027' }],
+      }),
+    });
+    const impossible = createRepo({
+      'src/App.tsx': `const recentThreads = ['Old thread'];`,
+      'scripts/frontend-hardcoding-baseline.json': JSON.stringify({
+        version: 1,
+        entries: [{ ...documented, reviewBy: '2027-02-31' }],
+      }),
+    });
+
+    expect(runGuard(missing).stderr).toContain('Baseline entry missing reviewBy');
+    expect(runGuard(missing).status).toBe(2);
+    expect(runGuard(malformed).stderr).toContain('reviewBy must be an ISO date');
+    expect(runGuard(impossible).stderr).toContain('reviewBy must be an ISO date');
+  });
+
+  it('fails once an exemption passes its review deadline', () => {
+    const root = createRepo({
+      'src/App.tsx': `const recentThreads = ['Old thread'];`,
+    });
+    const suggested = JSON.parse(execFileSync(process.execPath, [scriptPath, '--root', root, '--print-baseline'], { encoding: 'utf8' }));
+    mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    const baselinePath = path.join(root, 'scripts/frontend-hardcoding-baseline.json');
+
+    // A freshly suggested exemption is valid and carries a future deadline.
+    expect(suggested.entries[0].reviewBy).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(Date.parse(`${suggested.entries[0].reviewBy}T00:00:00Z`)).toBeGreaterThan(Date.now());
+    writeFileSync(baselinePath, JSON.stringify(suggested), 'utf8');
+    expect(runGuard(root).status).toBe(0);
+
+    // Past that date the guard refuses to pass, even though the code did not change.
+    writeFileSync(baselinePath, JSON.stringify({
+      version: 1,
+      entries: [{ ...suggested.entries[0], reviewBy: '2000-01-01' }],
+    }), 'utf8');
+    const expired = runGuard(root);
+    expect(expired.status).toBe(1);
+    expect(JSON.parse(expired.stdout).expiredEntries).toHaveLength(1);
+
+    const text = spawnSync(process.execPath, [scriptPath, '--root', root], { encoding: 'utf8' });
+    expect(text.stderr).toContain('EXPIRED');
+    expect(text.stderr).toContain('expired');
   });
 
   it('detects business collections by object shape in feature ts files', () => {
@@ -268,7 +338,7 @@ describe('frontend hardcoding guard', () => {
       'src/components/ToolIcon.tsx': `
         const toolStyles = {
           icon: 'h-4 w-4 text-slate-500',
-          active: 'bg-slate-900 text-white',
+          active: 'bg-accent text-white',
         } as const;
         export const ToolIcon = () => <span className={toolStyles.icon} />;
       `,
@@ -369,6 +439,45 @@ describe('frontend hardcoding guard', () => {
     const findings = JSON.parse(result.stdout).newFindings.filter((finding: { rule: string }) => finding.rule === 'invoke-call-in-ui');
     expect(result.status).toBe(1);
     expect(findings.length).toBe(2);
+  });
+
+  it('allows a React-free presentation catalog but not a React-coupled one', () => {
+    const catalogRoot = createRepo({
+      'src/features/pipeline/pipelineStatusPresentation.ts': `
+        type PipelineStatus = 'running' | 'failed';
+        const PIPELINE_STATUS_CATALOG: Record<PipelineStatus, { labelKey: string; tone: string }> = {
+          running: { labelKey: 'pipeline.status.running', tone: 'sky' },
+          failed: { labelKey: 'pipeline.status.failed', tone: 'rose' },
+        };
+        export function pipelineStatusPresentation(status: PipelineStatus) {
+          return PIPELINE_STATUS_CATALOG[status];
+        }
+        export function pipelineDidFail(run: { status: PipelineStatus }) {
+          return run.status === 'failed';
+        }
+      `,
+    });
+    const reactCoupledRoot = createRepo({
+      'src/features/pipeline/pipelineStatusPresentation.ts': `
+        import { useMemo } from 'react';
+        type PipelineStatus = 'running' | 'failed';
+        const PIPELINE_STATUS_CATALOG: Record<PipelineStatus, { labelKey: string; tone: string }> = {
+          running: { labelKey: 'pipeline.status.running', tone: 'sky' },
+          failed: { labelKey: 'pipeline.status.failed', tone: 'rose' },
+        };
+        export const usePipelineStatusPresentation = (status: PipelineStatus) =>
+          useMemo(() => PIPELINE_STATUS_CATALOG[status], [status]);
+      `,
+    });
+
+    const catalog = runGuard(catalogRoot);
+    expect(catalog.status).toBe(0);
+    expect(JSON.parse(catalog.stdout).findings).toEqual([]);
+
+    const reactCoupled = runGuard(reactCoupledRoot);
+    const rules = JSON.parse(reactCoupled.stdout).newFindings.map((finding: { rule: string }) => finding.rule);
+    expect(reactCoupled.status).toBe(1);
+    expect(rules).toContain('business-collection-in-ui');
   });
 
   it('rejects duplicate exact baseline entries', () => {

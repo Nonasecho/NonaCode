@@ -28,6 +28,8 @@ export interface MessageBusSnapshotIpcDto {
   capabilities: MessageBusCapabilitiesIpcDto;
   participants: MessageBusParticipantIpcDto[];
   messages: MessageBusMessageIpcDto[];
+  /** Optional on the wire: the Rust DTO defaults a missing flag to `false`. */
+  hasMore?: boolean;
 }
 
 export interface MessageBusLoadIpcArgs extends Record<string, unknown> {

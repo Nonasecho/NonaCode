@@ -88,12 +88,12 @@ export function TerminalDockSurface({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line-100 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <TerminalIcon size={17} className="shrink-0 text-slate-600" />
+          <TerminalIcon size={17} className="shrink-0 text-ink-muted-600" />
           <div className="min-w-0">
-            <h2 className="truncate text-[14px] font-semibold text-slate-900">{t('dock.terminal.title')}</h2>
-            <p className="truncate text-[10px] text-slate-500">{t('dock.terminal.description')}</p>
+            <h2 className="truncate text-[14px] font-semibold text-ink-900">{t('dock.terminal.title')}</h2>
+            <p className="truncate text-[10px] text-ink-muted-500">{t('dock.terminal.description')}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -137,14 +137,14 @@ export function TerminalDockSurface({
         ) : null}
 
         {available && state.terminalLoading && !state.terminalSnapshot ? (
-          <div className="flex min-h-32 items-center justify-center text-[12px] text-slate-500" role="status">
+          <div className="flex min-h-32 items-center justify-center text-[12px] text-ink-muted-500" role="status">
             {t('dock.terminal.loading')}
           </div>
         ) : null}
 
         {available && !state.terminalLoading && state.terminalSnapshot?.sessions.length === 0 ? (
-          <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-center text-slate-500">
-            <TerminalIcon size={24} className="text-slate-300" />
+          <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-center text-ink-muted-500">
+            <TerminalIcon size={24} className="text-ink-faint" />
             <p className="text-[12px]">{t('dock.terminal.empty')}</p>
             <button
               type="button"
@@ -167,23 +167,23 @@ export function TerminalDockSurface({
                   className={[
                     'flex min-w-0 shrink-0 items-center rounded-[7px] border',
                     session.id === state.selectedTerminalSessionId
-                      ? 'border-slate-300 bg-slate-100'
-                      : 'border-slate-200 bg-white',
+                      ? 'border-line-300 bg-surface-raised'
+                      : 'border-line-200 bg-surface',
                   ].join(' ')}
                 >
                   <button
                     type="button"
                     role="option"
                     aria-selected={session.id === state.selectedTerminalSessionId}
-                    className="min-w-0 max-w-32 truncate px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                    className="min-w-0 max-w-32 truncate px-2 py-1.5 text-left text-[11px] font-medium text-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
                     onClick={() => state.selectTerminalSession(session.id)}
                   >
                     <span className="block truncate">{session.label}</span>
-                    <span className="block text-[9px] text-slate-400">{localizedTerminalStatus(session.status, t)}</span>
+                    <span className="block text-[9px] text-ink-muted-400">{localizedTerminalStatus(session.status, t)}</span>
                   </button>
                   <button
                     type="button"
-                    className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-slate-400 hover:bg-white hover:text-slate-800"
+                    className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-ink-muted-400 hover:bg-surface hover:text-ink-800"
                     aria-label={t('dock.terminal.close', { label: session.label })}
                     title={t('dock.terminal.close', { label: session.label })}
                     disabled={!canCreate}
@@ -199,8 +199,8 @@ export function TerminalDockSurface({
               <section className="flex min-h-0 min-w-0 flex-col gap-3" aria-label={t('dock.terminal.details', { label: selectedSession.label })}>
                 <div className="flex min-w-0 items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="truncate text-[13px] font-semibold text-slate-800">{selectedSession.label}</h3>
-                    <p className="truncate text-[10px] text-slate-500" title={selectedSession.id}>
+                    <h3 className="truncate text-[13px] font-semibold text-ink-800">{selectedSession.label}</h3>
+                    <p className="truncate text-[10px] text-ink-muted-500" title={selectedSession.id}>
                       {localizedTerminalStatus(selectedSession.status, t)} · {selectedSession.columns}×{selectedSession.rows}
                     </p>
                   </div>
@@ -218,8 +218,8 @@ export function TerminalDockSurface({
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-[8px] border border-slate-200 bg-slate-50/70 p-2">
-                  <label className="min-w-0 text-[10px] text-slate-500">
+                <div className="grid grid-cols-2 gap-2 rounded-[8px] border border-line-200 bg-surface-block-50 p-2">
+                  <label className="min-w-0 text-[10px] text-ink-muted-500">
                     {t('dock.terminal.columns')}
                     <span className="mt-1 flex items-center gap-1">
                       <input
@@ -230,12 +230,12 @@ export function TerminalDockSurface({
                         aria-label={t('dock.terminal.columnsAria')}
                         disabled={!canMutate || !selectedSessionRunning}
                         onChange={(event) => setColumns(event.target.value)}
-                        className="h-8 min-w-0 flex-1 rounded-[6px] border border-slate-200 bg-white px-2 text-[11px] text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50 disabled:text-slate-400"
+                        className="h-8 min-w-0 flex-1 rounded-[6px] border border-line-200 bg-surface px-2 text-[11px] text-ink-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-surface-base disabled:text-ink-muted-400"
                       />
-                      <ChevronUp size={13} className="text-slate-400" />
+                      <ChevronUp size={13} className="text-ink-muted-400" />
                     </span>
                   </label>
-                  <label className="min-w-0 text-[10px] text-slate-500">
+                  <label className="min-w-0 text-[10px] text-ink-muted-500">
                     {t('dock.terminal.rows')}
                     <span className="mt-1 flex items-center gap-1">
                       <input
@@ -246,9 +246,9 @@ export function TerminalDockSurface({
                         aria-label={t('dock.terminal.rowsAria')}
                         disabled={!canMutate || !selectedSessionRunning}
                         onChange={(event) => setRows(event.target.value)}
-                        className="h-8 min-w-0 flex-1 rounded-[6px] border border-slate-200 bg-white px-2 text-[11px] text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50 disabled:text-slate-400"
+                        className="h-8 min-w-0 flex-1 rounded-[6px] border border-line-200 bg-surface px-2 text-[11px] text-ink-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-surface-base disabled:text-ink-muted-400"
                       />
-                      <ChevronDown size={13} className="text-slate-400" />
+                      <ChevronDown size={13} className="text-ink-muted-400" />
                     </span>
                   </label>
                   <button
@@ -262,13 +262,13 @@ export function TerminalDockSurface({
                 </div>
 
                 <div
-                  className="min-h-44 max-h-[34vh] min-w-0 overflow-auto rounded-[8px] border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] leading-5 text-slate-200"
+                  className="min-h-44 max-h-[34vh] min-w-0 overflow-auto rounded-[8px] border border-code-border bg-accent-strong p-3 font-mono text-[11px] leading-5 text-ink-on-dark-200"
                   aria-live="polite"
                   aria-label={t('dock.terminal.output')}
                 >
                   {selectedSession.lines.map((line) => (
                     <div key={`${line.sequence}-${line.kind}`} className="flex min-w-0 gap-2">
-                      <span className="w-9 shrink-0 select-none text-[9px] uppercase text-slate-500">
+                      <span className="w-9 shrink-0 select-none text-[9px] uppercase text-ink-muted-500">
                         {localizedOutputKind(line.kind, t)}
                       </span>
                       <span className="min-w-0 break-words whitespace-pre-wrap">{line.text}</span>
@@ -294,7 +294,7 @@ export function TerminalDockSurface({
                     void submitDraft();
                   }}
                 >
-                  <label className="min-w-0 flex-1 text-[10px] text-slate-500">
+                  <label className="min-w-0 flex-1 text-[10px] text-ink-muted-500">
                     {t('dock.terminal.input')}
                     <input
                       id="terminal-input"
@@ -305,7 +305,7 @@ export function TerminalDockSurface({
                         setDraft(event.target.value);
                         setDraftError(null);
                       }}
-                      className="mt-1 h-9 w-full min-w-0 rounded-[6px] border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50 disabled:text-slate-400"
+                      className="mt-1 h-9 w-full min-w-0 rounded-[6px] border border-line-200 bg-surface px-2 font-mono text-[11px] text-ink-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-surface-base disabled:text-ink-muted-400"
                       placeholder={selectedSessionRunning ? t('dock.terminal.recipePlaceholder') : t('dock.terminal.endedPlaceholder')}
                     />
                   </label>

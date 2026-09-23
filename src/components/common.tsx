@@ -19,11 +19,11 @@ export function SidebarButton({
         'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] font-medium transition',
         active
           ? 'bg-blue-50 font-semibold text-blue-600 shadow-xs'
-          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+          : 'text-ink-muted-600 hover:bg-surface-raised hover:text-ink-900',
       ].join(' ')}
       onClick={onClick}
     >
-      <Icon size={16} className={active ? 'text-blue-600' : 'text-slate-400'} />
+      <Icon size={16} className={active ? 'text-blue-600' : 'text-ink-muted-400'} />
       <span>{label}</span>
     </button>
   );
@@ -44,7 +44,7 @@ export function RailButton({
     <button
       className={[
         'flex h-9 w-9 items-center justify-center rounded-lg transition',
-        active ? 'bg-blue-50 text-blue-600 shadow-xs' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900',
+        active ? 'bg-blue-50 text-blue-600 shadow-xs' : 'text-ink-muted-500 hover:bg-surface-raised hover:text-ink-900',
       ].join(' ')}
       title={label}
       aria-label={label}
@@ -74,7 +74,7 @@ export function SectionTitle({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex h-6 items-center justify-between px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+    <div className="flex h-6 items-center justify-between px-3 text-[11px] font-semibold text-ink-muted-400 uppercase tracking-wider">
       <div className="flex min-w-0 items-center gap-1.5">
         <ChevronDown size={13} />
         <span className="truncate">{label}</span>
@@ -82,7 +82,7 @@ export function SectionTitle({
       <div className="flex items-center gap-1">
         {onRefresh ? (
           <button
-            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
+            className="flex h-6 w-6 items-center justify-center rounded text-ink-muted-400 hover:bg-surface hover:text-ink-700 disabled:cursor-not-allowed disabled:text-ink-faint"
             onClick={onRefresh}
             disabled={disabled}
             title={t('shell.workspace.refreshTitle')}
@@ -94,7 +94,7 @@ export function SectionTitle({
         ) : null}
         {onAdd ? (
           <button
-            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
+            className="flex h-6 w-6 items-center justify-center rounded text-ink-muted-400 hover:bg-surface hover:text-ink-700 disabled:cursor-not-allowed disabled:text-ink-faint"
             onClick={onAdd}
             disabled={disabled}
             title={t('shell.workspace.addTitle')}
@@ -104,7 +104,7 @@ export function SectionTitle({
             {addPending ? <Loader2 className="animate-spin" size={12} /> : <FolderPlus size={13} />}
           </button>
         ) : null}
-        <span className="min-w-5 rounded-full bg-slate-200/70 px-1.5 py-0.5 text-center text-[10px] font-medium text-slate-600">
+        <span className="min-w-5 rounded-full bg-surface-block-70 px-1.5 py-0.5 text-center text-[10px] font-medium text-ink-muted-600">
           {count}
         </span>
       </div>
@@ -124,16 +124,16 @@ export function ToolActionButton({
   return (
     <button
       type="button"
-      className="flex h-[62px] w-full items-center gap-4 rounded-[8px] border border-slate-200 bg-white px-4 text-left outline-none transition hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-sky-300"
+      className="flex h-[62px] w-full items-center gap-4 rounded-[8px] border border-line-200 bg-surface px-4 text-left outline-none transition hover:border-line-300 hover:bg-surface-base focus-visible:ring-2 focus-visible:ring-sky-300"
       onClick={onClick}
       title={tool.title}
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-slate-100 text-slate-600">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-surface-raised text-ink-muted-600">
         <Icon size={19} />
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-[14px] font-medium text-slate-800">{tool.title}</span>
-        <span className="mt-0.5 block truncate text-[12px] text-slate-500">{tool.subtitle}</span>
+        <span className="block truncate text-[14px] font-medium text-ink-800">{tool.title}</span>
+        <span className="mt-0.5 block truncate text-[12px] text-ink-muted-500">{tool.subtitle}</span>
       </span>
     </button>
   );

@@ -22,10 +22,6 @@ export class MockHookService implements HookService {
     return this.store.readHooks();
   }
 
-  loadHooks(): Promise<HookSnapshot> {
-    return this.load();
-  }
-
   async setEnabled(input: SetHookEnabledInput): Promise<HookSnapshot> {
     validateMutation(input);
     this.runtime.logEvent('hooks.setEnabled');
@@ -40,10 +36,6 @@ export class MockHookService implements HookService {
     await this.runtime.delay();
     this.runtime.maybeThrow('hooks.reset');
     return this.store.resetHooks(input);
-  }
-
-  resetHooks(input: ResetHooksInput): Promise<HookSnapshot> {
-    return this.reset(input);
   }
 }
 

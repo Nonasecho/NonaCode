@@ -1,3 +1,7 @@
+# This repository is a single package, not a pnpm workspace: there is
+# deliberately no `packages:` field here. The file exists because pnpm reads
+# dependency build-script approval from it, which keeps the allow-list next to
+# the rest of the toolchain configuration instead of in `package.json`.
 allowBuilds:
   # pi-ai (dev-only catalog source) pulls these transitively; their build
   # scripts are never needed — the generator only reads package data.

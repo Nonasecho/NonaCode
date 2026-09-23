@@ -45,19 +45,19 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-base"
       role="region"
       aria-label={t('appSettings.aria')}
       data-testid="app-settings-view"
       data-app-settings-version="s02"
     >
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2.5">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-200 bg-surface px-5 py-2.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <div className="flex items-center gap-2 text-sm font-semibold text-ink-900">
             <Settings2 size={16} className="text-sky-600" />
             {t('appSettings.title')}
           </div>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-[11px] text-ink-muted-500">
             {persistedUpdate
               ? t('appSettings.description.persisted')
               : t('appSettings.description.mock')}
@@ -65,7 +65,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {settings ? (
-            <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
+            <span className="rounded-md bg-surface-raised px-2 py-1 text-[10px] font-medium text-ink-muted-500">
               {t('appSettings.revision', { revision: settings.revision })}
             </span>
           ) : null}
@@ -100,7 +100,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
 
         {settings ? (
           <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
-            <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-theme-heading">
+            <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="app-theme-heading">
               <SectionHeading
                 id="app-theme-heading"
                 icon={Monitor}
@@ -127,7 +127,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                         'min-w-0 border px-3 py-2 text-left transition',
                         selected
                           ? 'border-sky-400 bg-sky-50 text-sky-900'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                          : 'border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base',
                       ].join(' ')}
                       disabled={busy}
                       onClick={() => void state.setTheme(option.value)}
@@ -136,7 +136,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                         <Icon size={14} />
                         {t(themeLabelKey(option.value))}
                       </span>
-                      <span className="mt-1 block break-words text-[10px] leading-4 text-slate-500">
+                      <span className="mt-1 block break-words text-[10px] leading-4 text-ink-muted-500">
                         {t(themeDescriptionKey(option.value))}
                       </span>
                     </button>
@@ -145,7 +145,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               </div>
             </section>
 
-            <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-language-heading">
+            <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="app-language-heading">
               <SectionHeading
                 id="app-language-heading"
                 icon={Languages}
@@ -154,7 +154,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   ? t('appSettings.language.persistedDescription')
                   : t('appSettings.language.mockDescription')}
               />
-              <label className="mt-3 block text-[11px] font-semibold text-slate-600">
+              <label className="mt-3 block text-[11px] font-semibold text-ink-muted-600">
                 {t('appSettings.language.label')}
                 <select
                   className="settings-input mt-1.5"
@@ -167,14 +167,14 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   ))}
                 </select>
               </label>
-              <p className="mt-2 text-[10px] leading-4 text-slate-500">
+              <p className="mt-2 text-[10px] leading-4 text-ink-muted-500">
                 {persistedSettings
                   ? t('appSettings.language.persistedHint')
                   : t('appSettings.language.mockHint')}
               </p>
             </section>
 
-            <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-general-heading">
+            <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="app-general-heading">
               <SectionHeading
                 id="app-general-heading"
                 icon={Bell}
@@ -183,7 +183,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   ? t('appSettings.general.persistedDescription')
                   : t('appSettings.general.mockDescription')}
               />
-              <div className="mt-3 divide-y divide-slate-100">
+              <div className="mt-3 divide-y divide-divide-line-subtle">
                 {APP_GENERAL_PRESENTATIONS.map((option) => (
                   <label
                     key={option.key}
@@ -191,7 +191,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   >
                     <input
                       type="checkbox"
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-sky-600 focus:ring-sky-300"
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-300 text-sky-600 focus:ring-sky-300"
                       checked={settings.general[option.key]}
                       disabled={busy}
                       onChange={(event) => {
@@ -199,8 +199,8 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                       }}
                     />
                     <span className="min-w-0">
-                      <span className="block text-[11px] font-semibold text-slate-700">{t(generalLabelKey(option.key))}</span>
-                      <span className="mt-0.5 block break-words text-[10px] leading-4 text-slate-500">
+                      <span className="block text-[11px] font-semibold text-ink-700">{t(generalLabelKey(option.key))}</span>
+                      <span className="mt-0.5 block break-words text-[10px] leading-4 text-ink-muted-500">
                         {t(generalDescriptionKey(option.key))}
                       </span>
                     </span>
@@ -209,11 +209,11 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
               </div>
             </section>
 
-            <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-network-heading">
+            <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="app-network-heading">
               <NetworkProxySection settings={settings} state={state} busy={busy} />
             </section>
 
-            <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="app-about-heading">
+            <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="app-about-heading">
               <SectionHeading
                 id="app-about-heading"
                 icon={Info}
@@ -227,13 +227,13 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                 <Metadata label={t('appSettings.about.build')} value={settings.about.build} mono />
                 <Metadata label={t('appSettings.about.license')} value={settings.about.license} />
               </dl>
-              <p className="mt-3 break-words border-t border-slate-100 pt-3 text-[10px] leading-4 text-slate-500">
+              <p className="mt-3 break-words border-t border-line-100 pt-3 text-[10px] leading-4 text-ink-muted-500">
                 {settings.about.boundary}
               </p>
             </section>
 
             <section
-              className="min-w-0 border border-slate-200 bg-white p-4 xl:col-span-2"
+              className="min-w-0 border border-line-200 bg-surface p-4 xl:col-span-2"
               aria-labelledby="app-update-heading"
             >
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
@@ -283,7 +283,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                       {update.status === 'ready' ? <CheckCircle2 size={12} /> : <Download size={12} />}
                       {t(updateStatusLabelKey(update.status, update.capabilities.adapter))}
                     </span>
-                    <span className="break-all text-[10px] text-slate-500">
+                    <span className="break-all text-[10px] text-ink-muted-500">
                       {t('appSettings.update.currentLatest', {
                         current: update.currentVersion,
                         latest: update.latestVersion,
@@ -291,24 +291,24 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                       })}
                     </span>
                   </div>
-                  <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">
+                  <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">
                     {t(updateStatusDescriptionKey(update.status, update.capabilities.adapter))}
                   </p>
 
                   {update.release ? (
-                    <div className="mt-3 min-w-0 border-t border-slate-100 pt-3">
+                    <div className="mt-3 min-w-0 border-t border-line-100 pt-3">
                       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <span className="break-words text-[12px] font-semibold text-slate-800">
+                        <span className="break-words text-[12px] font-semibold text-ink-800">
                           {update.release.name}
                         </span>
-                        <span className="font-mono text-[10px] text-slate-500">
+                        <span className="font-mono text-[10px] text-ink-muted-500">
                           v{update.release.version}
                         </span>
                       </div>
-                      <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">
+                      <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-500">
                         {update.release.notes}
                       </p>
-                      <p className="mt-1 break-all font-mono text-[10px] text-slate-400">
+                      <p className="mt-1 break-all font-mono text-[10px] text-ink-muted-400">
                         {update.release.publishedAt} · {update.release.sizeLabel}
                       </p>
                     </div>
@@ -340,12 +340,12 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                       </button>
                     ) : null}
                     {update.checkedAt ? (
-                      <span className="break-all text-[10px] text-slate-400">
+                      <span className="break-all text-[10px] text-ink-muted-400">
                         {t('appSettings.update.lastChecked', { value: update.checkedAt })}
                       </span>
                     ) : null}
                     {update.downloadedAt ? (
-                      <span className="break-all text-[10px] text-slate-400">
+                      <span className="break-all text-[10px] text-ink-muted-400">
                         {t('appSettings.update.downloadedAt', { value: update.downloadedAt })}
                       </span>
                     ) : null}
@@ -372,7 +372,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
         ) : null}
 
         {!settings && (state.updateLoading || state.updateError || update) ? (
-          <section className="mt-3 min-w-0 border border-slate-200 bg-white p-4" aria-label={t('appSettings.update.title')}>
+          <section className="mt-3 min-w-0 border border-line-200 bg-surface p-4" aria-label={t('appSettings.update.title')}>
             <SectionHeading
               id="app-update-fallback-heading"
               icon={Download}
@@ -404,7 +404,7 @@ export function AppSettingsView({ state }: { state: AppSettingsState }) {
                   {update.status === 'ready' ? <CheckCircle2 size={12} /> : <Download size={12} />}
                   {t(updateStatusLabelKey(update.status, update.capabilities.adapter))}
                 </span>
-                <span className="break-all text-[10px] text-slate-500">
+                <span className="break-all text-[10px] text-ink-muted-500">
                   {t('appSettings.update.currentLatest', {
                     current: update.currentVersion,
                     latest: update.latestVersion,
@@ -543,7 +543,7 @@ function NetworkProxySection({
                 'min-w-0 border px-3 py-2 text-left transition',
                 selected
                   ? 'border-sky-400 bg-sky-50 text-sky-900'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                  : 'border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base',
               ].join(' ')}
               disabled={busy}
               onClick={() => setMode(option.value)}
@@ -551,7 +551,7 @@ function NetworkProxySection({
               <span className="block text-[11px] font-semibold">
                 {t(`appSettings.network.mode.${option.value}`)}
               </span>
-              <span className="mt-1 block break-words text-[10px] leading-4 text-slate-500">
+              <span className="mt-1 block break-words text-[10px] leading-4 text-ink-muted-500">
                 {t(`appSettings.network.mode.${option.value}Description`)}
               </span>
             </button>
@@ -559,7 +559,7 @@ function NetworkProxySection({
         })}
       </div>
 
-      <label className="mt-3 block text-[11px] font-semibold text-slate-600">
+      <label className="mt-3 block text-[11px] font-semibold text-ink-muted-600">
         {t('appSettings.network.urlLabel')}
         <input
           className="settings-input mt-1.5 font-mono"
@@ -572,11 +572,11 @@ function NetworkProxySection({
           data-testid="app-network-proxy-url"
         />
       </label>
-      <p className="mt-1.5 text-[10px] leading-4 text-slate-500">
+      <p className="mt-1.5 text-[10px] leading-4 text-ink-muted-500">
         {t('appSettings.network.urlHint')}
       </p>
 
-      <label className="mt-3 block text-[11px] font-semibold text-slate-600">
+      <label className="mt-3 block text-[11px] font-semibold text-ink-muted-600">
         {t('appSettings.network.passwordLabel')}
         <input
           className="settings-input mt-1.5"
@@ -600,10 +600,10 @@ function NetworkProxySection({
           'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] font-semibold',
           credentialConfigured
             ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-            : 'border-slate-200 bg-slate-50 text-slate-500',
+            : 'border-line-200 bg-surface-base text-ink-muted-500',
         ].join(' ')}>
           <span
-            className={['h-1.5 w-1.5 rounded-full', credentialConfigured ? 'bg-emerald-500' : 'bg-slate-400'].join(' ')}
+            className={['h-1.5 w-1.5 rounded-full', credentialConfigured ? 'bg-emerald-500' : 'bg-dot-idle'].join(' ')}
             aria-hidden
           />
           {credentialConfigured
@@ -624,7 +624,7 @@ function NetworkProxySection({
           </button>
         ) : null}
         {clearPassword ? (
-          <span className="text-[10px] text-slate-500">{t('appSettings.network.credential.clearPending')}</span>
+          <span className="text-[10px] text-ink-muted-500">{t('appSettings.network.credential.clearPending')}</span>
         ) : null}
         <span className="min-w-0 flex-1" />
         <button
@@ -664,11 +664,11 @@ function SectionHeading({
 }) {
   return (
     <div className="min-w-0">
-      <h2 id={id} className="flex items-center gap-2 text-[12px] font-semibold text-slate-800">
+      <h2 id={id} className="flex items-center gap-2 text-[12px] font-semibold text-ink-800">
         <Icon size={14} className="shrink-0 text-sky-600" />
         {title}
       </h2>
-      <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{description}</p>
+      <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-500">{description}</p>
     </div>
   );
 }
@@ -676,8 +676,8 @@ function SectionHeading({
 function Metadata({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <>
-      <dt className="text-slate-400">{label}</dt>
-      <dd className={['min-w-0 break-all text-slate-700', mono ? 'font-mono' : ''].join(' ')}>
+      <dt className="text-ink-muted-400">{label}</dt>
+      <dd className={['min-w-0 break-all text-ink-700', mono ? 'font-mono' : ''].join(' ')}>
         {value}
       </dd>
     </>
@@ -694,8 +694,8 @@ function StatusRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 border border-slate-200 bg-white px-3 py-3 text-[11px] text-slate-600" role="status">
-      <Icon size={15} className={['shrink-0', iconClass ?? 'text-slate-500'].join(' ')} />
+    <div className="flex min-w-0 items-center gap-2 border border-line-200 bg-surface px-3 py-3 text-[11px] text-ink-muted-600" role="status">
+      <Icon size={15} className={['shrink-0', iconClass ?? 'text-ink-muted-500'].join(' ')} />
       <span className="min-w-0 break-words">{children}</span>
     </div>
   );
@@ -746,7 +746,8 @@ function themeDescriptionKey(theme: AppTheme): string {
   return `appSettings.theme.${theme}Description`;
 }
 
-function languageLabelKey(language: 'zh-CN' | 'en-US'): string {
+function languageLabelKey(language: 'system' | 'zh-CN' | 'en-US'): string {
+  if (language === 'system') return 'appSettings.language.system';
   return language === 'zh-CN' ? 'appSettings.language.zh' : 'appSettings.language.en';
 }
 
@@ -778,7 +779,7 @@ function updateStatusClass(status: 'available' | 'up-to-date' | 'ready'): string
   const tone = status === 'ready'
     ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
     : status === 'up-to-date'
-      ? 'border-slate-200 bg-slate-50 text-slate-600'
+      ? 'border-line-200 bg-surface-base text-ink-muted-600'
       : 'border-sky-200 bg-sky-50 text-sky-700';
   return ['inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] font-semibold', tone].join(' ');
 }

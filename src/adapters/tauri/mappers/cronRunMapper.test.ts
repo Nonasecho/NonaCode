@@ -72,6 +72,7 @@ interface CronRunSnapshotPayload {
   capabilities: Record<string, unknown>;
   filter: { taskId: string | null; status: string | null };
   runs: CronRunPayload[];
+  hasMore: boolean;
 }
 
 function createSnapshotPayload(): CronRunSnapshotPayload {
@@ -92,6 +93,7 @@ function createSnapshotPayload(): CronRunSnapshotPayload {
     filter: { taskId: null, status: null },
     // History is ordered by completedAt descending (09:15 then 08:30).
     runs: [createHttpRunPayload(), createRunPayload()],
+    hasMore: false,
   };
 }
 
@@ -177,6 +179,7 @@ function createHandoffResultPayload(): Record<string, unknown> {
       capabilities: createSnapshotPayload().capabilities,
       filter: { taskId: null, status: null },
       runs: [run, createHttpRunPayload(), createRunPayload()],
+      hasMore: false,
     },
     taskSnapshot: createTaskSnapshotPayload(),
     workspacePath: '/mock/workspace',
@@ -200,6 +203,21 @@ describe('cronRunMapper', () => {
     expect(snapshot.runs[0].logs[0]).not.toBe(payload.runs[0].logs[0]);
     expect(snapshot.runs[1].result).not.toBe(payload.runs[1].result);
     expect(snapshot.runs[0].failure).not.toBe(payload.runs[0].failure);
+  });
+
+  it('accepts a bounded history that reports older runs', () => {
+    const payload = { ...createSnapshotPayload(), hasMore: true };
+    const snapshot = mapCronRunSnapshotIpc(payload);
+
+    expect(snapshot.hasMore).toBe(true);
+    expect(snapshot).toEqual(payload);
+  });
+
+  it('rejects a malformed truncation flag', () => {
+    expectIpcMapperError(
+      () => mapCronRunSnapshotIpc({ ...createSnapshotPayload(), hasMore: 'yes' }),
+      { context: { context: 'cron run snapshot', field: 'hasMore' } },
+    );
   });
 
   it('maps a valid mutation result into a detached domain value', () => {

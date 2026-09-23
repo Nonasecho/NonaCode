@@ -11,6 +11,7 @@ import type {
 import { backgroundJobTauriCapabilities } from '../domain/terminalJobs';
 import { mapBackgroundJobSnapshotIpc } from '../adapters/tauri/mappers/terminalJobsMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // Background Job inputs carry authored commands, so the adapter preserves only
 // a validated error code and replaces every message/context with code-owned
@@ -104,11 +105,5 @@ function assertNeverJobAction(input: never): never {
 }
 
 function normalizeBackgroundJobError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, BACKGROUND_JOB_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, BACKGROUND_JOB_ERROR_MESSAGES);
 }

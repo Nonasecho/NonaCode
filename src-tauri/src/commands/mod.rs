@@ -56,6 +56,28 @@ pub struct HealthStatus {
     memory_limits: MemoryLimits,
 }
 
+/// Returns where this install keeps its data and how far its migrations have run.
+///
+/// **Privacy tradeoff, deliberate:** the payload contains absolute local paths
+/// (data dir, the three database files, the Memory root and its scopes, the ledger
+/// database). The reasoning for keeping them: a directory listing that support can
+/// read beats asking a user to guess a path, and every value here belongs to the OS
+/// account that already owns it — the app data directory is account-scoped, so the
+/// response reveals no secret.
+///
+/// The surface that matters is not a UI: **no frontend code calls this command**
+/// (there is no contract, service or view referencing `health_check`); it is
+/// reachable because it is registered in `run()`'s `invoke_handler`, which means any
+/// code running in the webview can request it. The cost is therefore that anything
+/// able to execute script in the webview — or any screenshot or pasted diagnostic
+/// report produced from it — learns the OS username and the layout of the machine.
+///
+/// If that cost stops being acceptable, keep the shape and drop only the values:
+/// expose a stable hash or the last path segment instead of the absolute path, and
+/// leave the migration versions and row counts alone so diagnostics keep working.
+/// Removing the command outright is equally defensible today, since nothing consumes
+/// it; the reason it stays is that the payload is the only in-app answer to "which
+/// database is this build actually using".
 #[tauri::command]
 pub fn health_check(state: State<'_, AppState>) -> CommandResult<HealthStatus> {
     let chat_history_user_version = state

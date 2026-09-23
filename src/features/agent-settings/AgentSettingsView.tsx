@@ -47,7 +47,7 @@ import {
 } from '../../domain/agentSettingsForm';
 import { useI18n } from '../../i18n';
 
-export interface AgentSettingsViewProps {
+export interface AgentSettingsViewState {
   snapshot: AgentSettingsSnapshot | null;
   loading: boolean;
   error: string | null;
@@ -57,6 +57,9 @@ export interface AgentSettingsViewProps {
   delegationPending: boolean;
   delegationError: string | null;
   delegationReceipt: DelegationReceipt | null;
+}
+
+export interface AgentSettingsViewActions {
   onRefresh: () => void;
   onMutate: (input: AgentSettingsMutationInput) => Promise<boolean>;
   onRetryMutation: () => void;
@@ -64,22 +67,30 @@ export interface AgentSettingsViewProps {
   onClearDelegation: () => void;
 }
 
-export function AgentSettingsView({
-  snapshot,
-  loading,
-  error,
-  mutationPending,
-  mutationError,
-  mutationRetryAvailable,
-  delegationPending,
-  delegationError,
-  delegationReceipt,
-  onRefresh,
-  onMutate,
-  onRetryMutation,
-  onTestDelegation,
-  onClearDelegation,
-}: AgentSettingsViewProps) {
+export interface AgentSettingsViewProps {
+  state: AgentSettingsViewState;
+  actions: AgentSettingsViewActions;
+}
+
+export function AgentSettingsView({ state, actions }: AgentSettingsViewProps) {
+  const {
+    snapshot,
+    loading,
+    error,
+    mutationPending,
+    mutationError,
+    mutationRetryAvailable,
+    delegationPending,
+    delegationError,
+    delegationReceipt,
+  } = state;
+  const {
+    onRefresh,
+    onMutate,
+    onRetryMutation,
+    onTestDelegation,
+    onClearDelegation,
+  } = actions;
   const { t } = useI18n();
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [templateDraft, setTemplateDraft] = useState<AgentTemplateDraft | null>(null);
@@ -272,14 +283,14 @@ export function AgentSettingsView({
   }
 
   return (
-    <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50/60" aria-label={t('settings.agents.aria')}>
-      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+    <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-block-50" aria-label={t('settings.agents.aria')}>
+      <div className="flex shrink-0 items-center justify-between border-b border-line-200 bg-surface px-6 py-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[16px] font-semibold text-slate-900">{t('settings.agents.title')}</h1>
+            <h1 className="text-[16px] font-semibold text-ink-900">{t('settings.agents.title')}</h1>
             <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">{persistenceBadge}</span>
           </div>
-          <p className="mt-1 text-[12px] text-slate-500">{persistenceDescription}</p>
+          <p className="mt-1 text-[12px] text-ink-muted-500">{persistenceDescription}</p>
         </div>
         <button type="button" className="icon-button" aria-label={t('settings.agents.refresh')} onClick={onRefresh} disabled={busy}>
           <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
@@ -300,11 +311,11 @@ export function AgentSettingsView({
 
       {snapshot && selectedTemplate ? (
         <div className="flex min-h-0 flex-1 overflow-hidden px-5 pb-5 pt-3">
-          <aside className="flex w-[220px] shrink-0 flex-col overflow-hidden rounded-l-lg border border-r-0 border-slate-200 bg-white xl:w-[250px]" aria-label={t('settings.agents.templates.aria')}>
-            <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5">
+          <aside className="flex w-[220px] shrink-0 flex-col overflow-hidden rounded-l-lg border border-r-0 border-line-200 bg-surface xl:w-[250px]" aria-label={t('settings.agents.templates.aria')}>
+            <div className="flex items-center justify-between border-b border-line-100 px-3.5 py-2.5">
               <div>
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{t('settings.agents.templates.title')}</div>
-                <div className="mt-0.5 font-mono text-[10px] text-slate-400">{t('settings.agents.revision', { revision: snapshot.revision })}</div>
+                <div className="text-[11px] font-bold text-ink-muted-500 uppercase tracking-wider">{t('settings.agents.templates.title')}</div>
+                <div className="mt-0.5 font-mono text-[10px] text-ink-muted-400">{t('settings.agents.revision', { revision: snapshot.revision })}</div>
               </div>
               <button
                 type="button"
@@ -317,7 +328,7 @@ export function AgentSettingsView({
               </button>
             </div>
             {addingTemplate ? (
-              <form className="space-y-2 border-b border-slate-100 bg-slate-50 p-3" aria-label={t('settings.agents.templates.addForm')} onSubmit={handleTemplateCreate}>
+              <form className="space-y-2 border-b border-line-100 bg-surface-base p-3" aria-label={t('settings.agents.templates.addForm')} onSubmit={handleTemplateCreate}>
                 <Field label={t('settings.agents.field.templateId')}><input className="settings-input" value={newTemplate.id} onChange={(event) => setNewTemplate((current) => ({ ...current, id: event.target.value }))} disabled={busy} /></Field>
                 <Field label={t('settings.agents.field.type')}><select className="settings-input" value={newTemplate.kind} onChange={(event) => setNewTemplate((current) => ({ ...current, kind: event.target.value as AgentTemplateDraft['kind'] }))} disabled={busy}><option value="orchestrator">{t('settings.agents.kind.orchestrator')}</option><option value="subagent">{t('settings.agents.kind.subagent')}</option></select></Field>
                 <Field label={t('settings.agents.field.displayName')}><input className="settings-input" value={newTemplate.displayName} onChange={(event) => setNewTemplate((current) => ({ ...current, displayName: event.target.value }))} disabled={busy} /></Field>
@@ -335,25 +346,25 @@ export function AgentSettingsView({
                   type="button"
                   className={[
                     'mb-1 flex w-full items-center gap-3 rounded-[8px] px-3 py-3 text-left transition',
-                    template.id === selectedTemplate.id ? 'bg-sky-50 text-sky-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                    template.id === selectedTemplate.id ? 'bg-sky-50 text-sky-900' : 'text-ink-muted-600 hover:bg-surface-base hover:text-ink-900',
                   ].join(' ')}
                   aria-pressed={template.id === selectedTemplate.id}
                   onClick={() => setSelectedTemplateId(template.id)}
                 >
-                  <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]', template.enabled ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-400'].join(' ')}>{template.kind === 'orchestrator' ? <UserCog size={16} /> : <Bot size={16} />}</span>
-                  <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-semibold">{template.displayName}</span><span className="mt-0.5 block truncate text-[10px] text-slate-400">{t(`settings.agents.kind.${template.kind}`)}{snapshot.defaultOrchestratorId === template.id ? ` · ${t('settings.agents.templates.defaultSuffix')}` : ''}</span></span>
-                  <ChevronRight size={14} className="shrink-0 text-slate-300" />
+                  <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]', template.enabled ? 'bg-accent text-white' : 'bg-surface-raised text-ink-muted-400'].join(' ')}>{template.kind === 'orchestrator' ? <UserCog size={16} /> : <Bot size={16} />}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-semibold">{template.displayName}</span><span className="mt-0.5 block truncate text-[10px] text-ink-muted-400">{t(`settings.agents.kind.${template.kind}`)}{snapshot.defaultOrchestratorId === template.id ? ` · ${t('settings.agents.templates.defaultSuffix')}` : ''}</span></span>
+                  <ChevronRight size={14} className="shrink-0 text-ink-faint" />
                 </button>
               ))}
             </div>
           </aside>
 
-          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
-            <section className="border-b border-slate-200 p-5 lg:p-6" aria-label={t('settings.agents.templates.editForm')}>
+          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-line-200 bg-surface">
+            <section className="border-b border-line-200 p-5 lg:p-6" aria-label={t('settings.agents.templates.editForm')}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2"><h2 className="break-all text-[15px] font-semibold text-slate-900">{selectedTemplate.displayName}</h2><StatusChip>{t(`settings.agents.kind.${selectedTemplate.kind}`)}</StatusChip><StatusChip>{t(`settings.agents.origin.${selectedTemplate.origin}`)}</StatusChip>{!selectedTemplate.enabled ? <StatusChip tone="muted">{t('settings.agents.templates.disabled')}</StatusChip> : null}{snapshot.defaultOrchestratorId === selectedTemplate.id ? <StatusChip tone="success">{t('settings.agents.templates.defaultOrchestrator')}</StatusChip> : null}</div>
-                  <p className="mt-1 break-all font-mono text-[11px] text-slate-400">{selectedTemplate.id}</p>
+                  <div className="flex flex-wrap items-center gap-2"><h2 className="break-all text-[15px] font-semibold text-ink-900">{selectedTemplate.displayName}</h2><StatusChip>{t(`settings.agents.kind.${selectedTemplate.kind}`)}</StatusChip><StatusChip>{t(`settings.agents.origin.${selectedTemplate.origin}`)}</StatusChip>{!selectedTemplate.enabled ? <StatusChip tone="muted">{t('settings.agents.templates.disabled')}</StatusChip> : null}{snapshot.defaultOrchestratorId === selectedTemplate.id ? <StatusChip tone="success">{t('settings.agents.templates.defaultOrchestrator')}</StatusChip> : null}</div>
+                  <p className="mt-1 break-all font-mono text-[11px] text-ink-muted-400">{selectedTemplate.id}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {selectedTemplate.kind === 'orchestrator' && selectedTemplate.enabled && snapshot.defaultOrchestratorId !== selectedTemplate.id ? <button type="button" className="settings-secondary-button" onClick={() => setDefaultOrchestrator(selectedTemplate.id)} disabled={busy}>{t('settings.agents.templates.setDefault')}</button> : null}
@@ -375,17 +386,17 @@ export function AgentSettingsView({
               ) : null}
             </section>
 
-            <section className="border-b border-slate-200 p-5 lg:p-6" aria-label={t('settings.agents.routes.aria')}>
-              <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-slate-900">{t('settings.agents.routes.title')}</h2><p className="mt-1 text-[11px] text-slate-500">{t('settings.agents.routes.description')}</p></div><button type="button" className="settings-secondary-button" onClick={beginCreateRoute} disabled={busy || orchestrators.length === 0 || subagents.length === 0}><Plus size={14} />{t('settings.agents.routes.add')}</button></div>
-              {snapshot.routes.length === 0 ? <div className="mt-4 border-t border-dashed border-slate-200 py-8 text-center text-[12px] text-slate-400">{t('settings.agents.routes.empty')}</div> : <div className="mt-4 space-y-2">{snapshot.routes.map((route) => <DelegationRouteRow key={route.id} route={route} snapshot={snapshot} busy={busy} confirmingDelete={confirmRouteDeleteId === route.id} onEdit={() => beginEditRoute(route)} onToggle={() => toggleRoute(route)} onRemove={() => removeRoute(route.id)} />)}</div>}
+            <section className="border-b border-line-200 p-5 lg:p-6" aria-label={t('settings.agents.routes.aria')}>
+              <div className="flex items-center justify-between gap-3"><div><h2 className="text-[14px] font-semibold text-ink-900">{t('settings.agents.routes.title')}</h2><p className="mt-1 text-[11px] text-ink-muted-500">{t('settings.agents.routes.description')}</p></div><button type="button" className="settings-secondary-button" onClick={beginCreateRoute} disabled={busy || orchestrators.length === 0 || subagents.length === 0}><Plus size={14} />{t('settings.agents.routes.add')}</button></div>
+              {snapshot.routes.length === 0 ? <div className="mt-4 border-t border-dashed border-line-200 py-8 text-center text-[12px] text-ink-muted-400">{t('settings.agents.routes.empty')}</div> : <div className="mt-4 space-y-2">{snapshot.routes.map((route) => <DelegationRouteRow key={route.id} route={route} snapshot={snapshot} busy={busy} confirmingDelete={confirmRouteDeleteId === route.id} onEdit={() => beginEditRoute(route)} onToggle={() => toggleRoute(route)} onRemove={() => removeRoute(route.id)} />)}</div>}
               {routeEditor ? (
-                <form className="mt-4 grid gap-3 border-t border-slate-200 pt-4 lg:grid-cols-2" aria-label={t(routeEditor === 'create' ? 'settings.agents.routes.addForm' : 'settings.agents.routes.editForm')} onSubmit={handleRouteSave}>
+                <form className="mt-4 grid gap-3 border-t border-line-200 pt-4 lg:grid-cols-2" aria-label={t(routeEditor === 'create' ? 'settings.agents.routes.addForm' : 'settings.agents.routes.editForm')} onSubmit={handleRouteSave}>
                   <Field label={t('settings.agents.field.routeId')}><input className="settings-input" value={routeDraft.id} onChange={(event) => setRouteDraft((current) => ({ ...current, id: event.target.value }))} disabled={busy || routeEditor === 'edit'} /></Field>
                   <Field label={t('settings.agents.field.displayName')}><input className="settings-input" value={routeDraft.label} onChange={(event) => setRouteDraft((current) => ({ ...current, label: event.target.value }))} disabled={busy} /></Field>
                   <Field label={t('settings.agents.field.sourceOrchestrator')}><select className="settings-input" value={routeDraft.sourceAgentId} onChange={(event) => setRouteDraft((current) => ({ ...current, sourceAgentId: event.target.value }))} disabled={busy}>{orchestrators.map((template) => <option key={template.id} value={template.id}>{template.displayName}</option>)}</select></Field>
                   <Field label={t('settings.agents.field.targetSubagent')}><select className="settings-input" value={routeDraft.targetAgentId} onChange={(event) => setRouteDraft((current) => ({ ...current, targetAgentId: event.target.value }))} disabled={busy}>{subagents.map((template) => <option key={template.id} value={template.id}>{template.displayName}</option>)}</select></Field>
                   <Field label={t('settings.agents.field.triggerPolicy')}><select className="settings-input" value={routeDraft.triggerPolicy} onChange={(event) => setRouteDraft((current) => ({ ...current, triggerPolicy: event.target.value as DelegationRouteDraft['triggerPolicy'] }))} disabled={busy}><option value="explicit">{t('settings.agents.trigger.explicit')}</option><option value="confirm">{t('settings.agents.trigger.confirm')}</option></select></Field>
-                  {routeEditor === 'create' ? <label className="flex items-center gap-2 self-end pb-2 text-[12px] text-slate-600"><input type="checkbox" checked={routeDraft.enabled} onChange={(event) => setRouteDraft((current) => ({ ...current, enabled: event.target.checked }))} disabled={busy} />{t('settings.agents.routes.enableOnCreate')}</label> : <div />}
+                  {routeEditor === 'create' ? <label className="flex items-center gap-2 self-end pb-2 text-[12px] text-ink-muted-600"><input type="checkbox" checked={routeDraft.enabled} onChange={(event) => setRouteDraft((current) => ({ ...current, enabled: event.target.checked }))} disabled={busy} />{t('settings.agents.routes.enableOnCreate')}</label> : <div />}
                   <div className="flex justify-end gap-2 lg:col-span-2"><button type="button" className="settings-secondary-button" onClick={closeRouteEditor} disabled={busy}>{t('settings.agents.action.cancel')}</button><button type="submit" className="settings-primary-button" disabled={busy}><Route size={14} />{t('settings.agents.routes.save')}</button></div>
                   {routeFormError ? <p className="lg:col-span-2 text-[11px] text-rose-600" role="alert">{routeFormError}</p> : null}
                 </form>
@@ -393,8 +404,8 @@ export function AgentSettingsView({
             </section>
 
             <section className="p-5 lg:p-6" aria-label={t('settings.agents.delegation.aria')}>
-              <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitFork size={18} /></span><div><h2 className="text-[14px] font-semibold text-slate-900">{t('settings.agents.delegation.title')}</h2><p className="mt-1 text-[11px] text-slate-500">{t('settings.agents.delegation.description')}</p></div></div>
-              {testableRoutes.length === 0 ? <div className="mt-4 border-t border-dashed border-slate-200 py-7 text-[12px] text-slate-500">{t('settings.agents.delegation.empty')}</div> : (
+              <div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitFork size={18} /></span><div><h2 className="text-[14px] font-semibold text-ink-900">{t('settings.agents.delegation.title')}</h2><p className="mt-1 text-[11px] text-ink-muted-500">{t('settings.agents.delegation.description')}</p></div></div>
+              {testableRoutes.length === 0 ? <div className="mt-4 border-t border-dashed border-line-200 py-7 text-[12px] text-ink-muted-500">{t('settings.agents.delegation.empty')}</div> : (
                 <form className="mt-4 grid gap-3" aria-label={t('settings.agents.delegation.form')} onSubmit={handleDelegationTest}>
                   <Field label={t('settings.agents.field.delegationRoute')}><select className="settings-input" value={delegationRouteId} onChange={(event) => { setDelegationRouteId(event.target.value); onClearDelegation(); }} disabled={busy}>{testableRoutes.map((route) => <option key={route.id} value={route.id}>{route.label}</option>)}</select></Field>
                   <Field label={t('settings.agents.field.taskSummary')}><textarea className="settings-input min-h-[88px] resize-y" value={taskSummary} onChange={(event) => { setTaskSummary(event.target.value); setDelegationFormError(null); onClearDelegation(); }} disabled={busy} /></Field>
@@ -434,9 +445,9 @@ function DelegationRouteRow({
   const target = snapshot.templates.find((template) => template.id === route.targetAgentId);
   const available = Boolean(route.enabled && source?.enabled && target?.enabled);
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-[7px] border border-slate-200 px-4 py-3">
-      <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]', available ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'].join(' ')}><GitFork size={15} /></span>
-      <div className="min-w-0 flex-1 basis-[220px]"><div className="flex flex-wrap items-center gap-2"><span className="break-all text-[12px] font-semibold text-slate-800">{route.label}</span><StatusChip tone={available ? 'success' : 'muted'}>{t(available ? 'settings.agents.routes.testable' : 'settings.agents.routes.unavailable')}</StatusChip></div><p className="mt-1 break-all text-[10px] text-slate-400">{source?.displayName ?? route.sourceAgentId} → {target?.displayName ?? route.targetAgentId} · {t(`settings.agents.trigger.${route.triggerPolicy}`)}</p></div>
+    <div className="flex flex-wrap items-center gap-3 rounded-[7px] border border-line-200 px-4 py-3">
+      <span className={['flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]', available ? 'bg-emerald-50 text-emerald-700' : 'bg-surface-raised text-ink-muted-400'].join(' ')}><GitFork size={15} /></span>
+      <div className="min-w-0 flex-1 basis-[220px]"><div className="flex flex-wrap items-center gap-2"><span className="break-all text-[12px] font-semibold text-ink-800">{route.label}</span><StatusChip tone={available ? 'success' : 'muted'}>{t(available ? 'settings.agents.routes.testable' : 'settings.agents.routes.unavailable')}</StatusChip></div><p className="mt-1 break-all text-[10px] text-ink-muted-400">{source?.displayName ?? route.sourceAgentId} → {target?.displayName ?? route.targetAgentId} · {t(`settings.agents.trigger.${route.triggerPolicy}`)}</p></div>
       <div className="flex flex-wrap items-center gap-1.5"><button type="button" className="settings-mini-button" onClick={onEdit} disabled={busy}>{t('settings.agents.action.edit')}</button><button type="button" className="settings-mini-button" onClick={onToggle} disabled={busy}>{t(route.enabled ? 'settings.agents.action.disable' : 'settings.agents.action.enable')}</button><button type="button" className="settings-mini-button text-rose-600" onClick={onRemove} disabled={busy} aria-label={t('settings.agents.routes.deleteAria', { action: t(confirmingDelete ? 'settings.agents.action.confirmDelete' : 'settings.agents.action.delete'), label: route.label })}>{t(confirmingDelete ? 'settings.agents.action.confirmDelete' : 'settings.agents.action.delete')}</button></div>
     </div>
   );
@@ -453,18 +464,18 @@ function DelegationReceiptView({ receipt }: { receipt: DelegationReceipt }) {
 }
 
 function ReceiptField({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
-  return <div className={wide ? 'sm:col-span-2' : ''}><dt className="font-semibold text-emerald-700">{label}</dt><dd className="mt-0.5 break-words text-slate-700">{value}</dd></div>;
+  return <div className={wide ? 'sm:col-span-2' : ''}><dt className="font-semibold text-emerald-700">{label}</dt><dd className="mt-0.5 break-words text-ink-700">{value}</dd></div>;
 }
 
 function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
-  return <label className={['block text-[11px] font-semibold text-slate-600', className].join(' ')}><span className="mb-1.5 block">{label}</span>{children}</label>;
+  return <label className={['block text-[11px] font-semibold text-ink-muted-600', className].join(' ')}><span className="mb-1.5 block">{label}</span>{children}</label>;
 }
 
 function StatusChip({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'muted' | 'success' }) {
   const color = tone === 'success'
     ? 'bg-emerald-50 text-emerald-700'
     : tone === 'muted'
-      ? 'bg-slate-100 text-slate-500'
+      ? 'bg-surface-raised text-ink-muted-500'
       : 'bg-sky-50 text-sky-700';
   return <span className={['rounded-[5px] px-2 py-0.5 text-[10px] font-medium', color].join(' ')}>{children}</span>;
 }
@@ -485,10 +496,10 @@ function ErrorBanner({
 
 function LoadingState() {
   const { t } = useI18n();
-  return <div className="flex min-h-0 flex-1 items-center justify-center text-slate-500" role="status"><LoaderCircle size={18} className="mr-2 animate-spin" />{t('settings.agents.loading')}</div>;
+  return <div className="flex min-h-0 flex-1 items-center justify-center text-ink-muted-500" role="status"><LoaderCircle size={18} className="mr-2 animate-spin" />{t('settings.agents.loading')}</div>;
 }
 
 function EmptyState({ onRefresh }: { onRefresh: () => void }) {
   const { t } = useI18n();
-  return <div className="flex min-h-0 flex-1 items-center justify-center px-8"><div className="text-center"><Bot size={30} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">{t('settings.agents.empty.title')}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('settings.agents.empty.reload')}</button></div></div>;
+  return <div className="flex min-h-0 flex-1 items-center justify-center px-8"><div className="text-center"><Bot size={30} className="mx-auto text-ink-faint" /><p className="mt-3 text-[13px] font-semibold text-ink-700">{t('settings.agents.empty.title')}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('settings.agents.empty.reload')}</button></div></div>;
 }

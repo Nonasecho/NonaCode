@@ -96,6 +96,11 @@ pub struct MessageBusSnapshotDto {
     pub capabilities: MessageBusCapabilitiesDto,
     pub participants: Vec<AgentIdentityDto>,
     pub messages: Vec<MessageBusMessageDto>,
+    /// True when the bounded page dropped older messages. `messages` stays
+    /// oldest-first, so the dropped rows are always the oldest ones. Defaults to
+    /// `false` so a payload without the field means "not truncated".
+    #[serde(default)]
+    pub has_more: bool,
 }
 
 /// Request payload for `execution_coordination_message_load`. Mirrors

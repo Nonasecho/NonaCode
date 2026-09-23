@@ -292,7 +292,7 @@ export function ToolDockView({
             role="menu"
             aria-label={t('dock.availableTabs')}
             className={[
-              'absolute z-30 w-48 overflow-hidden rounded-[8px] border border-slate-200 bg-white p-1 shadow-lg',
+              'absolute z-30 w-48 overflow-hidden rounded-[8px] border border-line-200 bg-surface p-1 shadow-lg',
               compact ? 'bottom-0 right-12' : 'right-0 top-10',
             ].join(' ')}
             onKeyDown={(event) => {
@@ -308,7 +308,7 @@ export function ToolDockView({
                 ref={index === 0 ? firstMenuItemRef : undefined}
                 type="button"
                 role="menuitem"
-                className="flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12px] text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                className="flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12px] text-ink-700 hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
                 onClick={() => openSurface(surface.id)}
               >
                 <ToolDockIcon icon={surface.icon} size={15} />
@@ -326,7 +326,7 @@ export function ToolDockView({
       <aside
         aria-label={t('dock.aria')}
         data-tool-dock-version="t03"
-        className="flex h-full w-[64px] shrink-0 flex-col items-center border-l border-slate-200 bg-white py-4"
+        className="flex h-full w-[64px] shrink-0 flex-col items-center border-l border-line-200 bg-surface py-4"
       >
         <button
           type="button"
@@ -345,8 +345,8 @@ export function ToolDockView({
               className={[
                 'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300',
                 snapshot.activeSurfaceId === surface.id
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900',
+                  ? 'bg-accent text-white shadow-sm'
+                  : 'text-ink-muted-500 hover:bg-surface-raised hover:text-ink-900',
               ].join(' ')}
               aria-label={surfaceLabel(surface, t, locale)}
               title={surfaceLabel(surface, t, locale)}
@@ -370,7 +370,7 @@ export function ToolDockView({
     <aside
       aria-label={t('dock.aria')}
       data-tool-dock-version="t03"
-      className="relative flex h-full shrink-0 flex-col border-l border-slate-200 bg-white"
+      className="relative flex h-full shrink-0 flex-col border-l border-line-200 bg-surface"
       style={{ width: snapshot.width }}
     >
       <div
@@ -391,7 +391,7 @@ export function ToolDockView({
         })}
       />
 
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 px-3">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line-200 px-3">
         <button
           type="button"
           className="panel-toggle shrink-0"
@@ -415,7 +415,7 @@ export function ToolDockView({
                 key={surface.id}
                 className={[
                   'flex h-7 shrink-0 items-center rounded-md border transition',
-                  active ? 'border-slate-300 bg-slate-100 text-blue-600 shadow-2xs font-semibold' : 'border-transparent bg-white text-slate-600 hover:bg-slate-50',
+                  active ? 'border-line-300 bg-surface-raised text-blue-600 shadow-2xs font-semibold' : 'border-transparent bg-surface text-ink-muted-600 hover:bg-surface-base',
                   draggingSurfaceId === surface.id ? 'opacity-70' : '',
                 ].join(' ')}
               >
@@ -441,14 +441,14 @@ export function ToolDockView({
                   <ToolDockIcon icon={surface.icon} size={13} />
                   <span className="truncate">{surfaceLabel(surface, t, locale)}</span>
                   {badges[surface.id] !== undefined ? (
-                    <span className="min-w-4 rounded-full bg-slate-200 px-1 text-center text-[9px] text-slate-600 font-mono">
+                    <span className="min-w-4 rounded-full bg-surface-block px-1 text-center text-[9px] text-ink-muted-600 font-mono">
                       {compactBadge(badges[surface.id])}
                     </span>
                   ) : null}
                 </button>
                 <button
                   type="button"
-                  className="mr-0.5 flex h-5 w-4 items-center justify-center rounded text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                  className="mr-0.5 flex h-5 w-4 items-center justify-center rounded text-ink-muted-400 hover:bg-surface-block-70 hover:text-ink-800"
                   aria-label={t('dock.closeTab', { label: surfaceLabel(surface, t, locale) })}
                   title={t('dock.closeTab', { label: surfaceLabel(surface, t, locale) })}
                   onClick={() => closeSurface(surface.id)}
@@ -482,8 +482,8 @@ export function ToolDockView({
         </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <Wrench size={24} className="text-slate-300" />
-          <p className="text-[13px] font-medium text-slate-600">{t('dock.empty')}</p>
+          <Wrench size={24} className="text-ink-faint" />
+          <p className="text-[13px] font-medium text-ink-muted-600">{t('dock.empty')}</p>
           <button
             type="button"
             className="icon-button"

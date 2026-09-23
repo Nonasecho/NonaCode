@@ -11,6 +11,7 @@ import type {
 import { AppError } from '../shared/types';
 import { MockGitRepositoryStore } from '../mocks/MockGitRepositoryStore';
 import { mockScmCapabilities } from '../mocks/fixtures/gitRepositoryFixtures';
+import { mockPullNoRemoteResult, mockPushNoRemoteResult } from '../mocks/fixtures/scmFixtures';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 
 const LOAD_DELAY_MS = 75;
@@ -66,13 +67,13 @@ export class MockScmService implements ScmService {
     this.runtime.logEvent('scm.pull');
     this.runtime.maybeThrow('scm.pull');
     await this.runtime.delay(REMOTE_DELAY_MS);
-    return { success: true, message: 'Mock pull: no remote configured; branch is up to date.' };
+    return mockPullNoRemoteResult();
   }
 
   async pushRemote(_input: GitRemoteOpInput): Promise<GitRemoteOpResult> {
     this.runtime.logEvent('scm.push');
     this.runtime.maybeThrow('scm.push');
     await this.runtime.delay(REMOTE_DELAY_MS);
-    return { success: true, message: 'Mock push: no remote configured; nothing to push.' };
+    return mockPushNoRemoteResult();
   }
 }

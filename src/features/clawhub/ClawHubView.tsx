@@ -68,16 +68,16 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/70"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50"
       data-testid="clawhub-view"
       aria-busy={state.loading || operationPending}
     >
-      <header className="shrink-0 border-b border-slate-200 bg-white px-5 py-4">
+      <header className="shrink-0 border-b border-line-200 bg-surface px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Store size={19} className="shrink-0 text-emerald-600" aria-hidden="true" />
-              <h1 className="text-[18px] font-semibold text-slate-900">{t('clawhub.title')}</h1>
+              <h1 className="text-[18px] font-semibold text-ink-900">{t('clawhub.title')}</h1>
               <StatusChip tone="emerald">{adapterLabel}</StatusChip>
               <StatusChip tone="slate">{persistenceLabel}</StatusChip>
               <StatusChip tone="amber">{t('clawhub.capabilities.disabled')}</StatusChip>
@@ -85,7 +85,7 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
           </div>
           <button
             type="button"
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => void state.refresh()}
             disabled={state.loading}
             aria-label={t('clawhub.refresh')}
@@ -96,18 +96,18 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
         </div>
       </header>
 
-      <div className="shrink-0 border-b border-slate-200 bg-white px-5 py-3">
+      <div className="shrink-0 border-b border-line-200 bg-surface px-5 py-3">
         <form className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_160px_auto_auto]" role="search" onSubmit={submitSearch}>
           <label className="relative min-w-0">
             <span className="sr-only">{t('clawhub.search.label')}</span>
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted-400" aria-hidden="true" />
             <input
               type="search"
               value={state.draftQuery}
               maxLength={CLAW_HUB_QUERY_MAX_LENGTH}
               onChange={(event) => state.setDraftQuery(event.target.value)}
               placeholder={t('clawhub.search.placeholder')}
-              className="h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 pl-9 pr-3 text-[12px] text-slate-800 outline-none focus:border-emerald-300 focus:bg-white focus:ring-2 focus:ring-emerald-100"
+              className="h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface-base pl-9 pr-3 text-[12px] text-ink-800 outline-none focus:border-emerald-300 focus:bg-surface focus:ring-2 focus:ring-emerald-100"
             />
           </label>
           <select
@@ -117,7 +117,7 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
               const next = CLAW_HUB_SORT_OPTIONS.find((option) => option.value === event.target.value)?.value;
               if (next) void state.setSort(next);
             }}
-            className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100"
+            className="h-9 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100"
           >
             {CLAW_HUB_SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{clawHubSortLabel(option.value, t)}</option>
@@ -125,7 +125,7 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
           </select>
           <button
             type="submit"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] bg-slate-900 px-4 text-[12px] font-medium text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] bg-accent px-4 text-[12px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
             disabled={state.loading}
           >
             <Search size={14} aria-hidden="true" />
@@ -133,7 +133,7 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
           </button>
           <button
             type="button"
-            className="inline-flex h-9 items-center justify-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40"
+            className="inline-flex h-9 items-center justify-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-40"
             onClick={() => void state.clearSearch()}
             disabled={state.loading || (!state.draftQuery && !state.committedQuery)}
           >
@@ -143,6 +143,20 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
       </div>
 
       <Feedback state={state} />
+
+      {state.result?.hasMore ? (
+        <div
+          className="mx-5 mt-3 flex shrink-0 items-start gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+          role="status"
+          data-testid="clawhub-catalog-truncated"
+        >
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">
+            <span className="font-semibold">{t('clawhub.catalog.truncatedTitle')}</span>{' '}
+            {t('clawhub.catalog.truncatedMessage')}
+          </span>
+        </div>
+      ) : null}
 
       {!state.result && state.loading ? (
         <CenteredState icon={<LoaderCircle size={26} className="animate-spin text-emerald-600" />} title={t('clawhub.loading')} />
@@ -156,15 +170,15 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
         />
       ) : state.result.entries.length === 0 ? (
         <CenteredState
-          icon={<PackageSearch size={30} className="text-slate-300" />}
+          icon={<PackageSearch size={30} className="text-ink-faint" />}
           title={t(state.result.normalizedQuery ? 'clawhub.empty.filtered' : 'clawhub.empty.catalog')}
           actionLabel={state.result.normalizedQuery ? t('clawhub.search.clear') : undefined}
           onAction={state.result.normalizedQuery ? () => void state.clearSearch() : undefined}
         />
       ) : (
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(270px,0.78fr)_minmax(0,1.42fr)] lg:divide-x lg:divide-slate-200">
-          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label={t('clawhub.catalog.aria')}>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 text-[10px] text-slate-500">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(270px,0.78fr)_minmax(0,1.42fr)] lg:divide-x lg:divide-divide-line">
+          <section className="flex min-h-0 min-w-0 flex-col bg-surface" aria-label={t('clawhub.catalog.aria')}>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-100 px-4 py-2.5 text-[10px] text-ink-muted-500">
               <span>{t('clawhub.catalog.count', { count: state.result.total })}</span>
               <span className="break-words text-right">{t('clawhub.catalog.revision', { catalog: state.result.catalogRevision, skill: state.result.libraryCatalogRevision })}</span>
             </div>
@@ -182,9 +196,9 @@ export function ClawHubView({ state }: { state: ClawHubState }) {
             </div>
           </section>
 
-          <section className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50/70" aria-label={t('clawhub.detail.aria')} data-testid="clawhub-detail-scroll-pane">
+          <section className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-block-50" aria-label={t('clawhub.detail.aria')} data-testid="clawhub-detail-scroll-pane">
             {!selected ? (
-              <CenteredState icon={<PackageSearch size={28} className="text-slate-300" />} title={t('clawhub.detail.select')} />
+              <CenteredState icon={<PackageSearch size={28} className="text-ink-faint" />} title={t('clawhub.detail.select')} />
             ) : (
               <EntryDetail entry={selected} state={state} operation={operation} />
             )}
@@ -215,26 +229,26 @@ function CatalogRow({
       role="option"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
-      className={`flex w-full min-w-0 items-start gap-3 border-b border-slate-100 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 ${selected
+      className={`flex w-full min-w-0 items-start gap-3 border-b border-line-100 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 ${selected
         ? 'bg-emerald-50/70'
-        : 'bg-white hover:bg-slate-50'}`}
+        : 'bg-surface hover:bg-surface-base'}`}
       onClick={onSelect}
       onKeyDown={onKeyDown}
       data-clawhub-entry-id={entry.id}
     >
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] ${selected
         ? 'bg-emerald-100 text-emerald-700'
-        : 'bg-slate-100 text-slate-500'}`} aria-hidden="true">
+        : 'bg-surface-raised text-ink-muted-500'}`} aria-hidden="true">
         {pending ? <LoaderCircle size={15} className="animate-spin" /> : <Store size={15} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="break-words text-[12px] font-semibold leading-5 text-slate-900">{entry.name}</span>
+          <span className="break-words text-[12px] font-semibold leading-5 text-ink-900">{entry.name}</span>
           <InstallStatusChip status={entry.installStatus} />
         </span>
-        <span className="mt-0.5 block break-all font-mono text-[9px] text-slate-400">{entry.slug}</span>
-        <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-500">{entry.summary}</span>
-        <span className="mt-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-slate-400">
+        <span className="mt-0.5 block break-all font-mono text-[9px] text-ink-muted-400">{entry.slug}</span>
+        <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-ink-muted-500">{entry.summary}</span>
+        <span className="mt-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-ink-muted-400">
           <span className="break-words">{entry.publisher}</span>
           <span>v{entry.latestVersion}</span>
           <span>{new Intl.NumberFormat(locale).format(entry.downloads)}</span>
@@ -267,19 +281,19 @@ function EntryDetail({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="break-words text-[17px] font-semibold text-slate-900">{entry.name}</h2>
+            <h2 className="break-words text-[17px] font-semibold text-ink-900">{entry.name}</h2>
             <InstallStatusChip status={entry.installStatus} />
           </div>
-          <p className="mt-1 break-all font-mono text-[10px] text-slate-400">{entry.slug} · {entry.id}</p>
-          <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{entry.summary}</p>
+          <p className="mt-1 break-all font-mono text-[10px] text-ink-muted-400">{entry.slug} · {entry.id}</p>
+          <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">{entry.summary}</p>
         </div>
-        <span className="min-w-0 max-w-full text-right text-[10px] text-slate-400 sm:max-w-[45%]">
+        <span className="min-w-0 max-w-full text-right text-[10px] text-ink-muted-400 sm:max-w-[45%]">
           <span className="block break-all">{entry.publisher}</span>
           <span className="mt-1 block break-words">{formatI18nDateTime(entry.updatedAt, locale)}</span>
         </span>
       </div>
 
-      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[10px] sm:grid-cols-4">
+      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-line-200 py-4 text-[10px] sm:grid-cols-4">
         <Metadata label={t('clawhub.metadata.latest')} value={entry.latestVersion} mono />
         <Metadata label={t('clawhub.metadata.installed')} value={entry.installedVersion ?? t('clawhub.metadata.notInstalled')} mono />
         <Metadata label={t('clawhub.metadata.downloads')} value={new Intl.NumberFormat(locale).format(entry.downloads)} />
@@ -298,20 +312,20 @@ function EntryDetail({
       ) : null}
 
       <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(150px,0.8fr)_minmax(180px,1fr)_auto] sm:items-end">
-        <label className="min-w-0 text-[10px] font-medium text-slate-500">
+        <label className="min-w-0 text-[10px] font-medium text-ink-muted-500">
           {t('clawhub.targetVersion')}
           <select
             aria-label={t('clawhub.targetVersion')}
             value={state.targetVersion}
             onChange={(event) => state.setTargetVersion(event.target.value)}
             disabled={pending}
-            className="mt-1 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[11px] text-slate-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:opacity-50"
+            className="mt-1 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 font-mono text-[11px] text-ink-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:opacity-50"
           >
             {entry.versions.map((version) => <option key={version} value={version}>{version}</option>)}
           </select>
         </label>
 
-        <label className={`min-w-0 text-[10px] font-medium text-slate-500 ${entry.installStatus === 'conflict' ? '' : 'invisible'}`} aria-hidden={entry.installStatus !== 'conflict'}>
+        <label className={`min-w-0 text-[10px] font-medium text-ink-muted-500 ${entry.installStatus === 'conflict' ? '' : 'invisible'}`} aria-hidden={entry.installStatus !== 'conflict'}>
           {t('clawhub.conflictPolicy')}
           <select
             aria-label={t('clawhub.conflictPolicy')}
@@ -321,7 +335,7 @@ function EntryDetail({
               if (next) state.setConflictPolicy(next);
             }}
             disabled={pending || entry.installStatus !== 'conflict'}
-            className="mt-1 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-amber-300 focus:ring-2 focus:ring-amber-100 disabled:opacity-50"
+            className="mt-1 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-amber-300 focus:ring-2 focus:ring-amber-100 disabled:opacity-50"
           >
             {CLAW_HUB_CONFLICT_POLICY_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{clawHubConflictPolicyLabel(option.value, t)}</option>
@@ -347,7 +361,7 @@ function EntryDetail({
           {operation.retryAvailable ? (
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               onClick={() => void state.retryMutation(entry.id)}
             >
               {t('clawhub.retry')}
@@ -358,21 +372,21 @@ function EntryDetail({
 
       <section className="mt-5 min-w-0" aria-labelledby={`clawhub-tags-${entry.id}`}>
         <div className="flex items-center gap-2">
-          <Tags size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`clawhub-tags-${entry.id}`} className="text-[11px] font-semibold text-slate-700">{t('clawhub.tags')}</h3>
+          <Tags size={14} className="text-ink-muted-400" aria-hidden="true" />
+          <h3 id={`clawhub-tags-${entry.id}`} className="text-[11px] font-semibold text-ink-700">{t('clawhub.tags')}</h3>
         </div>
         <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">
           {entry.tags.map((tag) => (
-            <span key={tag} className="max-w-full break-words rounded-full border border-slate-200 bg-white px-2 py-1 text-[9px] text-slate-600">{tag}</span>
+            <span key={tag} className="max-w-full break-words rounded-full border border-line-200 bg-surface px-2 py-1 text-[9px] text-ink-muted-600">{tag}</span>
           ))}
         </div>
       </section>
 
-      <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`clawhub-detail-${entry.id}`}>
+      <section className="mt-5 min-w-0 border-t border-line-200 pt-5" aria-labelledby={`clawhub-detail-${entry.id}`}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <h3 id={`clawhub-detail-${entry.id}`} className="text-[12px] font-semibold text-slate-800">{t('clawhub.detail.sourceTitle')}</h3>
+          <h3 id={`clawhub-detail-${entry.id}`} className="text-[12px] font-semibold text-ink-800">{t('clawhub.detail.sourceTitle')}</h3>
           {state.detail.loading ? (
-            <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500" role="status">
+            <span className="inline-flex items-center gap-1.5 text-[10px] text-ink-muted-500" role="status">
               <LoaderCircle size={13} className="animate-spin" />{t('clawhub.detail.reading')}
             </span>
           ) : null}
@@ -386,7 +400,7 @@ function EntryDetail({
             </span>
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               onClick={() => void state.retryDetail()}
             >
               {t('clawhub.retry')}
@@ -396,13 +410,13 @@ function EntryDetail({
 
         {state.detail.data?.entry.id === entry.id ? (
           <>
-            <p className="mt-3 break-words text-[11px] leading-5 text-slate-600">{state.detail.data.description}</p>
-            <pre className="mt-3 max-h-[360px] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-slate-200 bg-slate-950 p-4 font-mono text-[10px] leading-5 text-slate-100" data-testid="clawhub-markdown-source">
+            <p className="mt-3 break-words text-[11px] leading-5 text-ink-muted-600">{state.detail.data.description}</p>
+            <pre className="mt-3 max-h-[360px] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-line-200 bg-accent-strong p-4 font-mono text-[10px] leading-5 text-ink-on-dark-100" data-testid="clawhub-markdown-source">
               {state.detail.data.markdown}
             </pre>
           </>
         ) : state.detail.loading ? (
-          <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-[11px] text-slate-500">
+          <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-line-200 bg-surface text-[11px] text-ink-muted-500">
             <LoaderCircle size={18} className="mr-2 animate-spin text-emerald-600" />{t('clawhub.detail.loading')}
           </div>
         ) : null}
@@ -421,7 +435,7 @@ function Feedback({ state }: { state: ClawHubState }) {
           <span className="min-w-0 flex-1 break-words">
             {t(state.showingRetainedData ? 'clawhub.feedback.retainedError' : 'clawhub.feedback.error')} {state.browseError}
           </span>
-          <button type="button" className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" onClick={() => void state.refresh()}>{t('clawhub.retry')}</button>
+          <button type="button" className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" onClick={() => void state.refresh()}>{t('clawhub.retry')}</button>
         </div>
       ) : null}
       {state.successMessage ? (
@@ -451,7 +465,7 @@ function InstallStatusChip({ status }: { status: ClawHubInstallStatus }) {
         ? 'border-amber-200 bg-amber-50 text-amber-800'
         : status === 'protected-conflict'
           ? 'border-rose-200 bg-rose-50 text-rose-700'
-          : 'border-slate-200 bg-slate-50 text-slate-600';
+          : 'border-line-200 bg-surface-base text-ink-muted-600';
   return <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${tone}`}>{clawHubInstallStatusLabel(status, t)}</span>;
 }
 
@@ -477,8 +491,8 @@ function mutationButtonLabel(
 function Metadata({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <dt className="text-slate-400">{label}</dt>
-      <dd className={`mt-1 min-w-0 break-all text-slate-700 ${mono ? 'font-mono' : ''}`}>{value}</dd>
+      <dt className="text-ink-muted-400">{label}</dt>
+      <dd className={`mt-1 min-w-0 break-all text-ink-700 ${mono ? 'font-mono' : ''}`}>{value}</dd>
     </div>
   );
 }
@@ -488,7 +502,7 @@ function StatusChip({ children, tone }: { children: React.ReactNode; tone: 'emer
     ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
     : tone === 'amber'
       ? 'border-amber-200 bg-amber-50 text-amber-800'
-      : 'border-slate-200 bg-slate-50 text-slate-600';
+      : 'border-line-200 bg-surface-base text-ink-muted-600';
   return <span className={`rounded-full border px-2 py-0.5 text-[9px] font-medium ${classes}`}>{children}</span>;
 }
 
@@ -509,10 +523,10 @@ function CenteredState({
     <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center px-6 py-10 text-center" role="status">
       <div className="min-w-0 max-w-md">
         <div className="flex justify-center" aria-hidden="true">{icon}</div>
-        <h2 className="mt-3 break-words text-[14px] font-semibold text-slate-800">{title}</h2>
-        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-slate-500">{description}</p> : null}
+        <h2 className="mt-3 break-words text-[14px] font-semibold text-ink-800">{title}</h2>
+        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-500">{description}</p> : null}
         {actionLabel && onAction ? (
-          <button type="button" className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400" onClick={onAction}>{actionLabel}</button>
+          <button type="button" className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400" onClick={onAction}>{actionLabel}</button>
         ) : null}
       </div>
     </div>

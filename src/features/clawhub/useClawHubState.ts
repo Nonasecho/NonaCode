@@ -1,21 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 import type { ClawHubService } from '../../contracts/ClawHubService';
 import type { ConfirmPort } from '../../contracts/PlatformPort';
-import type {
-  ClawHubBrowseResult,
-  ClawHubConflictPolicy,
-  ClawHubDetail,
-  ClawHubEntryProjection,
-  ClawHubMutationAction,
-  ClawHubMutationInput,
-  ClawHubMutationResult,
-  ClawHubSort,
-} from '../../domain/clawHub';
+import type { ClawHubBrowseResult, ClawHubConflictPolicy, ClawHubDetail, ClawHubEntryProjection, ClawHubMutationInput, ClawHubMutationResult, ClawHubSort } from '../../domain/clawHub';
 import {
+  buildClawHubMutationInput,
   clawHubMutationActionForStatus,
   createClawHubBrowseInput,
   createClawHubDetailInput,
-  createClawHubMutationInput,
   mergeClawHubDetailMutationResult,
   mergeClawHubMutationResult,
 } from '../../domain/clawHub';
@@ -71,7 +63,7 @@ export function useClawHubState(
   const policyIntentsRef = useRef(new Map<string, ClawHubConflictPolicy>());
   const retryIntentsRef = useRef(new Map<string, ClawHubRetryIntent>());
   const activeRef = useRef(active);
-  const serviceEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const browseTokenRef = useRef<symbol | null>(null);
   const detailTokenRef = useRef<symbol | null>(null);
   const targetTokensRef = useRef(new Map<string, symbol>());
@@ -133,7 +125,7 @@ export function useClawHubState(
     if (!activeRef.current) return false;
     const input = createClawHubBrowseInput(query, nextSort);
     const token = Symbol('clawhub-browse');
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     browseTokenRef.current = token;
     setLoading(true);
     setBrowseError(null);
@@ -142,13 +134,13 @@ export function useClawHubState(
       const next = await controller.browse(input);
       if (!next
         || browseTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch
+        || !requestEpoch.isCurrent(serviceEpoch)
         || !activeRef.current) return false;
       applyResult(next);
       return true;
     } catch {
       if (browseTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && activeRef.current) {
         setBrowseError(t('clawhub.error.browse'));
         setShowingRetainedData(resultRef.current !== null);
@@ -194,14 +186,14 @@ export function useClawHubState(
       : null;
     const input = createClawHubDetailInput(entry.id, resultRef.current?.catalogRevision ?? 0);
     const token = Symbol('clawhub-detail');
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     detailTokenRef.current = token;
     setDetail({ data: retained, loading: true, error: null, showingRetainedData: false });
     try {
       const next = await controller.loadDetail(input);
       if (!next
         || detailTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch
+        || !requestEpoch.isCurrent(serviceEpoch)
         || !activeRef.current
         || selectedEntryIdRef.current !== entry.id) return false;
       detailDataRef.current = next;
@@ -209,7 +201,7 @@ export function useClawHubState(
       return true;
     } catch {
       if (detailTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && activeRef.current
         && selectedEntryIdRef.current === entry.id) {
         detailDataRef.current = retained;
@@ -226,30 +218,11 @@ export function useClawHubState(
     }
   }, [controller, t]);
 
-  const buildMutationInput = useCallback((intent: ClawHubRetryIntent): ClawHubMutationInput | null => {
-    const currentResult = resultRef.current;
-    if (!currentResult) return null;
-    const browseEntry = currentResult.entries.find((entry) => entry.id === intent.entryId);
-    const currentDetail = detailDataRef.current?.entry.id === intent.entryId
-      && detailDataRef.current.catalogRevision === currentResult.catalogRevision
-      && detailDataRef.current.libraryCatalogRevision === currentResult.libraryCatalogRevision
-      ? detailDataRef.current
-      : null;
-    const entry = currentDetail?.entry ?? browseEntry;
-    if (!entry || !entry.versions.includes(intent.targetVersion)) return null;
-    const action = clawHubMutationActionForStatus(entry.installStatus);
-    if (action !== intent.action) return null;
-    return createClawHubMutationInput(
-      intent.action,
-      intent.entryId,
-      intent.targetVersion,
-      intent.conflictPolicy,
-      currentResult.catalogRevision,
-      currentDetail?.libraryCatalogRevision ?? currentResult.libraryCatalogRevision,
-      entry.installedSkillId,
-      entry.installedSkillRevision,
-    );
-  }, []);
+  // The derivation itself lives in the domain layer; the wrapper is kept only so the two
+  // callers below keep the same callback identity they had before the move (empty deps).
+  const buildMutationInput = useCallback((intent: ClawHubRetryIntent): ClawHubMutationInput | null => (
+    buildClawHubMutationInput(intent, resultRef.current, detailDataRef.current)
+  ), []);
 
   const runMutation = useCallback(async (intent: ClawHubRetryIntent): Promise<boolean> => {
     if (!activeRef.current || targetTokensRef.current.has(intent.entryId)) return false;
@@ -259,7 +232,7 @@ export function useClawHubState(
       ? detailDataRef.current.entry
       : resultRef.current?.entries.find((entry) => entry.id === intent.entryId) ?? null;
     const token = Symbol(`clawhub-${intent.action}`);
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     targetTokensRef.current.set(intent.entryId, token);
     retryIntentsRef.current.delete(intent.entryId);
     updateTargetOperation(
@@ -275,7 +248,7 @@ export function useClawHubState(
         );
         if (!confirmed
           || targetTokensRef.current.get(intent.entryId) !== token
-          || serviceEpochRef.current !== serviceEpoch
+          || !requestEpoch.isCurrent(serviceEpoch)
           || !activeRef.current) {
           updateTargetOperation(intent.entryId, null);
           return false;
@@ -289,7 +262,7 @@ export function useClawHubState(
       const mutation = await controller.mutate(input);
       if (!mutation
         || targetTokensRef.current.get(intent.entryId) !== token
-        || serviceEpochRef.current !== serviceEpoch) return false;
+        || !requestEpoch.isCurrent(serviceEpoch)) return false;
       const canonicalChanged = mutation.outcome !== 'blocked';
       if (canonicalChanged) setLibraryMutationVersion((version) => version + 1);
       retryIntentsRef.current.delete(intent.entryId);
@@ -312,7 +285,7 @@ export function useClawHubState(
       return true;
     } catch {
       if (targetTokensRef.current.get(intent.entryId) === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && activeRef.current) {
         retryIntentsRef.current.set(intent.entryId, { ...intent });
         updateTargetOperation(
@@ -382,7 +355,7 @@ export function useClawHubState(
   }, []);
 
   useEffect(() => {
-    serviceEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     browseTokenRef.current = null;
     detailTokenRef.current = null;

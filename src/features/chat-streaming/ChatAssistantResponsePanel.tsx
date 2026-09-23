@@ -83,8 +83,8 @@ export function ChatAssistantResponsePanel({
         </p>
       ) : null}
 
-      <footer className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[10px] text-slate-400">
-        <span role="status" aria-live="polite" className="font-medium text-slate-500">
+      <footer className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-100 pt-2 text-[10px] text-ink-muted-400">
+        <span role="status" aria-live="polite" className="font-medium text-ink-muted-500">
           {t(`chat.assistant.status.${assistant.status}`)}
         </span>
         {assistant.attempt > 1 ? <span>{t('chat.assistant.attempt', { count: assistant.attempt })}</span> : null}
@@ -119,7 +119,7 @@ export function ChatAssistantResponsePanel({
         ) : null}
         {retryable && onRetry ? (
           <button
-            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line-200 bg-surface px-2.5 font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
             onClick={() => onRetry(message)}
             disabled={actionPending}
             aria-label={t('chat.assistant.retryAria')}

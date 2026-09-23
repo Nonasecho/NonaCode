@@ -15,6 +15,7 @@ import type {
   CronRunSnapshot,
 } from '../domain/cronRun';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // The run history projects task snapshots that carry authored scripts and
 // headers, so the adapter preserves only a validated error code and replaces
@@ -96,13 +97,7 @@ export class TauriCronRunService implements CronRunService {
 }
 
 function normalizeCronRunError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, CRON_RUN_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, CRON_RUN_ERROR_MESSAGES);
 }
 
 function projectMutationInput(input: CronRunMutationInput): Record<string, unknown> {

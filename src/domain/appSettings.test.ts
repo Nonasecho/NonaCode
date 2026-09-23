@@ -177,6 +177,11 @@ describe('app settings domain', () => {
       expectedRevision: 1,
     })).toContain('语言');
     expect(appSettingsMutationValidationError({
+      action: 'set-language',
+      language: 'system',
+      expectedRevision: 1,
+    })).toBeNull();
+    expect(appSettingsMutationValidationError({
       action: 'set-confirm-before-quit',
       enabled: true,
       expectedRevision: 0,

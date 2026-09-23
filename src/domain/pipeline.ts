@@ -87,6 +87,14 @@ export interface PipelineLedgerEntry {
 export interface PipelineDetail {
   pipeline: PipelineRecord;
   entries: PipelineLedgerEntry[];
+  /**
+   * True when the backend dropped older ledger entries because the pipeline has
+   * more history than one bounded read returns. `entries` is still oldest-first
+   * and still ends on the newest entry, so the summary/lifecycle invariants
+   * hold; only the oldest history is missing. Optional because the Mock adapter
+   * and the fixtures never truncate.
+   */
+  hasMore?: boolean;
 }
 
 export interface PipelineLifecycleScopeInput {
@@ -155,6 +163,9 @@ export function clonePipelineDetail(detail: PipelineDetail): PipelineDetail {
   return {
     pipeline: { ...detail.pipeline },
     entries: detail.entries.map(clonePipelineLedgerEntry),
+    // Must be carried over: the controller clones every detail it returns, and a
+    // dropped flag would hide the truncation notice from the UI.
+    hasMore: detail.hasMore,
   };
 }
 

@@ -52,6 +52,35 @@ export type ModelRole = typeof MODEL_ROLE_KEYS[number];
 
 export type ModelRoles = Record<ModelRole, string | null>;
 
+/**
+ * Roles a user may route explicitly. `search` always follows the default model,
+ * so the routing editor exposes this strict subset of the role catalog.
+ */
+export const CONFIGURABLE_MODEL_ROLE_KEYS = [
+  'judge',
+  'direct',
+  'plan',
+  'execute',
+  'review',
+] as const satisfies readonly ModelRole[];
+
+export type ConfigurableModelRole = typeof CONFIGURABLE_MODEL_ROLE_KEYS[number];
+
+/**
+ * Named role groupings behind the routing editor's simplified controls and the
+ * explanation previews. They live beside the role catalog so the view renders
+ * typed data instead of re-declaring which roles a task shape touches.
+ */
+export const MODEL_ROLE_GROUPS = {
+  answer: ['judge', 'direct'],
+  reasoning: ['judge', 'plan'],
+  complex: ['judge', 'plan', 'execute', 'review'],
+  execute: ['execute'],
+  review: ['review'],
+} as const satisfies Record<string, readonly ConfigurableModelRole[]>;
+
+export type ModelRoleGroupKey = keyof typeof MODEL_ROLE_GROUPS;
+
 export interface ProviderCredentialState {
   status: ProviderCredentialStatus;
   source: ProviderCredentialSource | null;

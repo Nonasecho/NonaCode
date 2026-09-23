@@ -36,7 +36,7 @@ pub fn find_active_skill_bindings(
 ) -> Result<Vec<StageSkillBindingReference>> {
     let mut bindings = Vec::new();
 
-    db.with_chat_history(|conn| {
+    db.with_chat_history_read(|conn| {
         let placeholders = std::iter::repeat("?")
             .take(ACTIVE_PIPELINE_STATUSES.len())
             .collect::<Vec<_>>()

@@ -3,4 +3,4 @@ pub(crate) mod migrations;
 #[cfg(test)]
 mod recovery;
 
-pub use connection::AppDatabase;
+pub use connection::{AppDatabase, ReadHandle};

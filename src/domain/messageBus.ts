@@ -37,6 +37,13 @@ export interface MessageBusSnapshot {
   capabilities: MessageBusCapabilities;
   participants: MessageBusParticipant[];
   messages: MessageBusMessage[];
+  /**
+   * True when the bounded snapshot page dropped older messages. `messages` stays
+   * oldest-first, so the dropped rows are always the oldest. Optional because the
+   * backend DTO declares the flag with a default: an absent flag means the page
+   * was not truncated.
+   */
+  hasMore?: boolean;
 }
 
 export interface LoadMessageBusInput {
@@ -139,6 +146,9 @@ export function projectMessageBusSnapshot(
     capabilities: { ...MESSAGE_BUS_CAPABILITIES },
     participants: participants.map(cloneMessageBusParticipant),
     messages: state.messages.map(cloneMessageBusMessage),
+    // The session-only Mock projection keeps every message it holds, so it is
+    // never truncated. Only the config-backed backend pages its history.
+    hasMore: false,
   });
 }
 
@@ -206,6 +216,11 @@ export function messageBusSnapshotValidationError(value: unknown): string | null
   if (!Array.isArray(value.messages)) return 'Message Bus messages must be an array';
   if (value.messages.length > MAX_MESSAGE_BUS_MESSAGES) {
     return `Message Bus messages exceed ${MAX_MESSAGE_BUS_MESSAGES}`;
+  }
+  // The page flag may be true (the backend pages its history) but must stay a
+  // boolean, and an absent flag means the page was not truncated.
+  if (value.hasMore !== undefined && typeof value.hasMore !== 'boolean') {
+    return 'Message Bus has-more flag must be a boolean';
   }
   return messageCollectionValidationError(value.messages);
 }

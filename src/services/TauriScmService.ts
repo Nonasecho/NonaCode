@@ -22,6 +22,7 @@ import {
 } from '../adapters/tauri/mappers/scmMapper';
 import { tauriScmCapabilities } from '../domain/workspaceGit';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const SCM_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'SCM operation failed',
@@ -111,17 +112,5 @@ function requireScope(workspacePath: string): void {
 }
 
 function normalizeScmError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  // The backend reports a failed/shelled git op as `UNAVAILABLE`; surface it
-  // under the existing "operation unavailable" code so the UI can react.
-  if (code === 'IPC_ERROR' && typeof error === 'object' && error !== null
-    && (error as { code?: unknown }).code === 'UNAVAILABLE') {
-    code = 'UNSUPPORTED_OPERATION';
-  }
-  return new AppError(code, SCM_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, SCM_ERROR_MESSAGES);
 }

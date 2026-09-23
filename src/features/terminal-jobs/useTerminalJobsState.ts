@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 import type { BackgroundJobService } from '../../contracts/BackgroundJobService';
 import type { TerminalService } from '../../contracts/TerminalService';
 import type {
@@ -55,7 +56,7 @@ export function useTerminalJobsState(
   const terminalSnapshotRef = useRef<TerminalWorkspaceSnapshot | null>(null);
   const jobsSnapshotRef = useRef<BackgroundJobWorkspaceSnapshot | null>(null);
   const activeScopeRef = useRef<string | null>(null);
-  const scopeEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const terminalReadTokenRef = useRef<symbol | null>(null);
   const terminalMutationTokenRef = useRef<symbol | null>(null);
   const jobsReadTokenRef = useRef<symbol | null>(null);
@@ -92,7 +93,7 @@ export function useTerminalJobsState(
   const refreshTerminal = useCallback(async (): Promise<boolean> => {
     const scope = activeScopeRef.current;
     if (!scope) return false;
-    const scopeEpoch = scopeEpochRef.current;
+    const scopeEpoch = requestEpoch.current();
     const token = Symbol('terminal-read');
     terminalReadTokenRef.current = token;
     setTerminalLoading(true);
@@ -102,7 +103,7 @@ export function useTerminalJobsState(
       if (
         !snapshot
         || terminalReadTokenRef.current !== token
-        || scopeEpochRef.current !== scopeEpoch
+        || !requestEpoch.isCurrent(scopeEpoch)
         || activeScopeRef.current !== scope
       ) return false;
       applyTerminalSnapshot(snapshot);
@@ -110,7 +111,7 @@ export function useTerminalJobsState(
     } catch {
       if (
         terminalReadTokenRef.current === token
-        && scopeEpochRef.current === scopeEpoch
+        && requestEpoch.isCurrent(scopeEpoch)
         && activeScopeRef.current === scope
       ) setTerminalError(t('dock.error.terminalLoad'));
       return false;
@@ -125,7 +126,7 @@ export function useTerminalJobsState(
   const refreshJobs = useCallback(async (): Promise<boolean> => {
     const scope = activeScopeRef.current;
     if (!scope) return false;
-    const scopeEpoch = scopeEpochRef.current;
+    const scopeEpoch = requestEpoch.current();
     const token = Symbol('jobs-read');
     jobsReadTokenRef.current = token;
     setJobsLoading(true);
@@ -135,7 +136,7 @@ export function useTerminalJobsState(
       if (
         !snapshot
         || jobsReadTokenRef.current !== token
-        || scopeEpochRef.current !== scopeEpoch
+        || !requestEpoch.isCurrent(scopeEpoch)
         || activeScopeRef.current !== scope
       ) return false;
       applyJobsSnapshot(snapshot);
@@ -143,7 +144,7 @@ export function useTerminalJobsState(
     } catch {
       if (
         jobsReadTokenRef.current === token
-        && scopeEpochRef.current === scopeEpoch
+        && requestEpoch.isCurrent(scopeEpoch)
         && activeScopeRef.current === scope
       ) setJobsError(t('dock.error.jobsLoad'));
       return false;
@@ -167,7 +168,7 @@ export function useTerminalJobsState(
     const scope = activeScopeRef.current;
     const current = terminalSnapshotRef.current;
     if (!scope || !current || terminalMutationTokenRef.current) return false;
-    const scopeEpoch = scopeEpochRef.current;
+    const scopeEpoch = requestEpoch.current();
     const token = Symbol(`terminal-${pending}`);
     terminalMutationTokenRef.current = token;
     setTerminalMutationPending(pending);
@@ -177,7 +178,7 @@ export function useTerminalJobsState(
       if (
         !snapshot
         || terminalMutationTokenRef.current !== token
-        || scopeEpochRef.current !== scopeEpoch
+        || !requestEpoch.isCurrent(scopeEpoch)
         || activeScopeRef.current !== scope
       ) return false;
       applyTerminalSnapshot(snapshot, preferredSession(snapshot));
@@ -185,7 +186,7 @@ export function useTerminalJobsState(
     } catch {
       if (
         terminalMutationTokenRef.current === token
-        && scopeEpochRef.current === scopeEpoch
+        && requestEpoch.isCurrent(scopeEpoch)
         && activeScopeRef.current === scope
       ) setTerminalMutationError(t('dock.error.terminalMutation'));
       return false;
@@ -209,7 +210,7 @@ export function useTerminalJobsState(
     const scope = activeScopeRef.current;
     const current = jobsSnapshotRef.current;
     if (!scope || !current || jobsMutationTokenRef.current) return false;
-    const scopeEpoch = scopeEpochRef.current;
+    const scopeEpoch = requestEpoch.current();
     const token = Symbol(`jobs-${pending}`);
     jobsMutationTokenRef.current = token;
     setJobsMutationPending(pending);
@@ -219,7 +220,7 @@ export function useTerminalJobsState(
       if (
         !snapshot
         || jobsMutationTokenRef.current !== token
-        || scopeEpochRef.current !== scopeEpoch
+        || !requestEpoch.isCurrent(scopeEpoch)
         || activeScopeRef.current !== scope
       ) return false;
       applyJobsSnapshot(snapshot, preferredJob(snapshot));
@@ -227,7 +228,7 @@ export function useTerminalJobsState(
     } catch {
       if (
         jobsMutationTokenRef.current === token
-        && scopeEpochRef.current === scopeEpoch
+        && requestEpoch.isCurrent(scopeEpoch)
         && activeScopeRef.current === scope
       ) setJobsMutationError(t('dock.error.jobsMutation'));
       return false;
@@ -314,7 +315,7 @@ export function useTerminalJobsState(
 
   useEffect(() => {
     const normalized = workspacePath?.trim() || null;
-    scopeEpochRef.current += 1;
+    requestEpoch.invalidate();
     activeScopeRef.current = normalized;
     controller.setActiveWorkspace(normalized);
     terminalReadTokenRef.current = null;
@@ -342,7 +343,7 @@ export function useTerminalJobsState(
     return () => {
       controller.cancelAll();
       if (activeScopeRef.current === normalized) {
-        scopeEpochRef.current += 1;
+        requestEpoch.invalidate();
         activeScopeRef.current = null;
         terminalReadTokenRef.current = null;
         terminalMutationTokenRef.current = null;

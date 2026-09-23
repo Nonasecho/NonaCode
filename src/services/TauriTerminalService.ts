@@ -14,6 +14,7 @@ import type {
 import { terminalTauriCapabilities } from '../domain/terminalJobs';
 import { mapTerminalSnapshotIpc } from '../adapters/tauri/mappers/terminalJobsMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // Terminal inputs carry authored commands, so the adapter preserves only a
 // validated error code and replaces every message/context with code-owned
@@ -131,11 +132,5 @@ function assertNeverTerminalAction(input: never): never {
 }
 
 function normalizeTerminalError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, TERMINAL_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, TERMINAL_ERROR_MESSAGES);
 }

@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ConversationSummary } from '../../domain/conversation';
-import { ConversationCatalogPanel } from './ConversationCatalogPanel';
+import {
+  ConversationCatalogPanel,
+  type ConversationCatalogPanelActions,
+  type ConversationCatalogPanelProps,
+  type ConversationCatalogPanelState,
+} from './ConversationCatalogPanel';
+
+/** 测试侧仍按扁平写法传 props，由 createPanelProps 负责转成 { state, actions }。 */
+type PanelFlatProps = ConversationCatalogPanelState & ConversationCatalogPanelActions;
 
 const conversation: ConversationSummary = {
   id: 'conversation-1',
@@ -16,9 +24,9 @@ const conversation: ConversationSummary = {
 };
 
 function createPanelProps(
-  overrides: Partial<React.ComponentProps<typeof ConversationCatalogPanel>> = {},
-): React.ComponentProps<typeof ConversationCatalogPanel> {
-  return {
+  overrides: Partial<PanelFlatProps> = {},
+): ConversationCatalogPanelProps {
+  const flat: PanelFlatProps = {
     conversations: [conversation],
     total: 1,
     activeConversationId: conversation.id,
@@ -37,9 +45,31 @@ function createPanelProps(
     onToggleShared: vi.fn(),
     ...overrides,
   };
+  return {
+    state: {
+      conversations: flat.conversations,
+      total: flat.total,
+      activeConversationId: flat.activeConversationId,
+      loading: flat.loading,
+      loadingMore: flat.loadingMore,
+      mutation: flat.mutation,
+      error: flat.error,
+      hasMore: flat.hasMore,
+      statusMessage: flat.statusMessage,
+    },
+    actions: {
+      onRefresh: flat.onRefresh,
+      onLoadMore: flat.onLoadMore,
+      onSelect: flat.onSelect,
+      onRename: flat.onRename,
+      onDelete: flat.onDelete,
+      onTogglePinned: flat.onTogglePinned,
+      onToggleShared: flat.onToggleShared,
+    },
+  };
 }
 
-function renderPanel(overrides: Partial<React.ComponentProps<typeof ConversationCatalogPanel>> = {}) {
+function renderPanel(overrides: Partial<PanelFlatProps> = {}) {
   const props = createPanelProps(overrides);
   return { ...render(<ConversationCatalogPanel {...props} />), props };
 }
@@ -54,8 +84,7 @@ describe('ConversationCatalogPanel', () => {
 
     rerender(
       <ConversationCatalogPanel
-        {...createPanelProps({ conversations: [], error: 'catalog failed', onRefresh })}
-        loading={false}
+        {...createPanelProps({ conversations: [], error: 'catalog failed', onRefresh, loading: false })}
       />,
     );
     expect(screen.getByText('catalog failed')).toBeInTheDocument();

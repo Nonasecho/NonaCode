@@ -13,6 +13,7 @@ import type {
 } from '../adapters/tauri/ipc/stageWorkflow';
 import { mapStageWorkflowSnapshotIpc } from '../adapters/tauri/mappers/stageWorkflowMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 /**
  * Stage 名称与描述来自用户自有配置，后端文本一律不透传：
@@ -74,13 +75,7 @@ export class TauriStageWorkflowService implements StageWorkflowService {
 }
 
 function normalizeStageWorkflowError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, STAGE_WORKFLOW_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, STAGE_WORKFLOW_ERROR_MESSAGES);
 }
 
 /**

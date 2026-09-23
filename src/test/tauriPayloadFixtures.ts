@@ -238,6 +238,7 @@ export function createPipelineDetailPayload(): PipelineDetailIpcDto {
         retry_count: 0,
       },
     ],
+    has_more: false,
   };
 }
 
@@ -1160,6 +1161,7 @@ export function createMessageBusSnapshotPayload(
         body: 'Inspect the policy boundary.',
       },
     ],
+    hasMore: false,
     ...overrides,
   };
 }

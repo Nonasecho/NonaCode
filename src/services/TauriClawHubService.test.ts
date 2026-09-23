@@ -30,7 +30,7 @@ describe('TauriClawHubService', () => {
       networkAccess: 'disabled',
       filesystemAccess: 'disabled',
       packageExecution: 'disabled',
-      pagination: 'bounded-complete',
+      pagination: 'bounded-truncated',
       scope: 'application',
     });
   });

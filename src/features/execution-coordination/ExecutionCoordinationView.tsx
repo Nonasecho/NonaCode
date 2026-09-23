@@ -31,11 +31,11 @@ import type {
   RestoreExecutionPolicyDefaultsInput,
   UpdateStageExecutionPolicyInput,
 } from '../../domain/executionPolicy';
-import type { ExecutionCoordinationTab } from '../../domain/executionCoordinationPresentation';
+import type { ExecutionCoordinationTab } from './executionCoordinationPresentation';
 import {
   EXECUTION_COORDINATION_TAB_OPTIONS,
   EXECUTION_COORDINATION_TAB_ORDER,
-} from '../../domain/executionCoordinationPresentation';
+} from './executionCoordinationPresentation';
 import {
   EXECUTION_APPLY_POLICY_OPTIONS,
   EXECUTION_ISOLATION_MODE_OPTIONS,
@@ -70,7 +70,7 @@ const MAX_ALLOWED_OUTPUT_PATH_TEXT_LENGTH = (
   MAX_ALLOWED_OUTPUT_PATHS * MAX_ALLOWED_OUTPUT_PATH_LENGTH
 ) + (MAX_ALLOWED_OUTPUT_PATHS - 1);
 
-export interface ExecutionCoordinationViewProps {
+export interface ExecutionCoordinationViewState {
   workspacePath: string;
   policySnapshot: ExecutionPolicySnapshot | null;
   policyLoading: boolean;
@@ -89,6 +89,9 @@ export interface ExecutionCoordinationViewProps {
   todoMutationPending: boolean;
   todoMutationError: string | null;
   todoRetryAvailable: boolean;
+}
+
+export interface ExecutionCoordinationViewActions {
   onRefreshAll: () => void;
   onRefreshPolicy: () => void;
   onUpdatePolicy: (input: UpdateStageExecutionPolicyInput) => Promise<boolean>;
@@ -101,33 +104,70 @@ export interface ExecutionCoordinationViewProps {
   onRetryTodo: () => void;
 }
 
-export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps) {
+export interface ExecutionCoordinationViewProps {
+  state: ExecutionCoordinationViewState;
+  actions: ExecutionCoordinationViewActions;
+}
+
+export function ExecutionCoordinationView({ state, actions }: ExecutionCoordinationViewProps) {
+  const {
+    workspacePath,
+    policySnapshot,
+    policyLoading,
+    policyError,
+    policyMutationPending,
+    policyMutationError,
+    policyRetryAvailable,
+    messageSnapshot,
+    messageLoading,
+    messageError,
+    messageSendPending,
+    messageSendError,
+    todoSnapshot,
+    todoLoading,
+    todoError,
+    todoMutationPending,
+    todoMutationError,
+    todoRetryAvailable,
+  } = state;
+  const {
+    onRefreshAll,
+    onRefreshPolicy,
+    onUpdatePolicy,
+    onRestorePolicyDefaults,
+    onRetryPolicy,
+    onRefreshMessages,
+    onSendMessage,
+    onRefreshTodos,
+    onMutateTodo,
+    onRetryTodo,
+  } = actions;
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<ExecutionCoordinationTab>('policy');
-  const busy = props.policyLoading
-    || props.policyMutationPending
-    || props.messageLoading
-    || props.messageSendPending
-    || props.todoLoading
-    || props.todoMutationPending;
+  const busy = policyLoading
+    || policyMutationPending
+    || messageLoading
+    || messageSendPending
+    || todoLoading
+    || todoMutationPending;
 
-  useEffect(() => setActiveTab('policy'), [props.workspacePath]);
+  useEffect(() => setActiveTab('policy'), [workspacePath]);
 
   return (
     <section
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/60"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50"
       aria-label={t('components.coordination.aria')}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-line-200 bg-surface px-5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[15px] font-bold text-slate-900">{t('components.coordination.title')}</h1>
+            <h1 className="text-[15px] font-bold text-ink-900">{t('components.coordination.title')}</h1>
             <StatusChip tone="warning">{t('components.coordination.mock')}</StatusChip>
             <StatusChip>{t('components.coordination.sessionOnly')}</StatusChip>
             <StatusChip tone="muted">{t('components.coordination.disabled')}</StatusChip>
           </div>
-          <p className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{t('components.coordination.workspace', { path: props.workspacePath })}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">{t('components.coordination.description')}</p>
+          <p className="mt-0.5 break-all font-mono text-[11px] text-ink-muted-400">{t('components.coordination.workspace', { path: workspacePath })}</p>
+          <p className="mt-0.5 text-[11px] text-ink-muted-500">{t('components.coordination.description')}</p>
         </div>
         <button
           type="button"
@@ -135,7 +175,7 @@ export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps)
           aria-label={t('components.coordination.refresh')}
           aria-busy={busy}
           title={t('components.coordination.refresh')}
-          onClick={props.onRefreshAll}
+          onClick={onRefreshAll}
           disabled={busy}
         >
           <RefreshCw size={17} className={busy ? 'animate-spin' : ''} />
@@ -146,43 +186,43 @@ export function ExecutionCoordinationView(props: ExecutionCoordinationViewProps)
 
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden" hidden={activeTab !== 'policy'}>
         <PolicyPanel
-          workspacePath={props.workspacePath}
-          snapshot={props.policySnapshot}
-          loading={props.policyLoading}
-          error={props.policyError}
-          mutationPending={props.policyMutationPending}
-          mutationError={props.policyMutationError}
-          retryAvailable={props.policyRetryAvailable}
-          onRefresh={props.onRefreshPolicy}
-          onUpdate={props.onUpdatePolicy}
-          onRestore={props.onRestorePolicyDefaults}
-          onRetry={props.onRetryPolicy}
+          workspacePath={workspacePath}
+          snapshot={policySnapshot}
+          loading={policyLoading}
+          error={policyError}
+          mutationPending={policyMutationPending}
+          mutationError={policyMutationError}
+          retryAvailable={policyRetryAvailable}
+          onRefresh={onRefreshPolicy}
+          onUpdate={onUpdatePolicy}
+          onRestore={onRestorePolicyDefaults}
+          onRetry={onRetryPolicy}
         />
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden" hidden={activeTab !== 'messages'}>
         <MessagesPanel
-          workspacePath={props.workspacePath}
-          snapshot={props.messageSnapshot}
-          loading={props.messageLoading}
-          error={props.messageError}
-          sendPending={props.messageSendPending}
-          sendError={props.messageSendError}
-          onRefresh={props.onRefreshMessages}
-          onSend={props.onSendMessage}
+          workspacePath={workspacePath}
+          snapshot={messageSnapshot}
+          loading={messageLoading}
+          error={messageError}
+          sendPending={messageSendPending}
+          sendError={messageSendError}
+          onRefresh={onRefreshMessages}
+          onSend={onSendMessage}
         />
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden" hidden={activeTab !== 'todos'}>
         <TodoPanel
-          workspacePath={props.workspacePath}
-          snapshot={props.todoSnapshot}
-          loading={props.todoLoading}
-          error={props.todoError}
-          mutationPending={props.todoMutationPending}
-          mutationError={props.todoMutationError}
-          retryAvailable={props.todoRetryAvailable}
-          onRefresh={props.onRefreshTodos}
-          onMutate={props.onMutateTodo}
-          onRetry={props.onRetryTodo}
+          workspacePath={workspacePath}
+          snapshot={todoSnapshot}
+          loading={todoLoading}
+          error={todoError}
+          mutationPending={todoMutationPending}
+          mutationError={todoMutationError}
+          retryAvailable={todoRetryAvailable}
+          onRefresh={onRefreshTodos}
+          onMutate={onMutateTodo}
+          onRetry={onRetryTodo}
         />
       </div>
     </section>
@@ -219,7 +259,7 @@ function ExecutionLocalTabs({
   }
 
   return (
-    <div className="flex h-11 shrink-0 items-center border-b border-slate-200 bg-white px-6">
+    <div className="flex h-11 shrink-0 items-center border-b border-line-200 bg-surface px-6">
       <div ref={tabListRef} className="flex items-center gap-1" role="tablist" aria-label={t('components.coordination.views')}>
         {EXECUTION_COORDINATION_TAB_OPTIONS.map((tab) => (
           <button
@@ -232,7 +272,7 @@ function ExecutionLocalTabs({
             tabIndex={activeTab === tab.id ? 0 : -1}
             className={[
               'inline-flex h-8 items-center gap-1.5 rounded-[6px] px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300',
-              activeTab === tab.id ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800',
+              activeTab === tab.id ? 'bg-accent text-white' : 'text-ink-muted-500 hover:bg-surface-raised hover:text-ink-800',
             ].join(' ')}
             onClick={() => onChange(tab.id)}
             onKeyDown={(event) => handleKeyDown(event, tab.id)}
@@ -388,7 +428,7 @@ function PolicyPanel({
       {!loading && !snapshot && !error ? <UnavailableState label={t('components.coordination.policy.unavailable')} onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
-          <aside className="w-[220px] shrink-0 overflow-y-auto rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[260px]" aria-label={t('components.coordination.policy.listAria')}>
+          <aside className="w-[220px] shrink-0 overflow-y-auto rounded-l-[8px] border border-r-0 border-line-200 bg-surface xl:w-[260px]" aria-label={t('components.coordination.policy.listAria')}>
             {snapshot.stages.length === 0 ? (
               <EmptyInline icon={<CircleOff size={22} />} label={t('components.coordination.policy.empty')} />
             ) : snapshot.stages.map((stage) => (
@@ -396,15 +436,15 @@ function PolicyPanel({
                 key={stage.stageId}
                 type="button"
                 className={[
-                  'block w-full min-w-0 border-b border-slate-100 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300',
-                  stage.stageId === selectedStage?.stageId ? 'bg-sky-50' : 'hover:bg-slate-50',
+                  'block w-full min-w-0 border-b border-line-100 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300',
+                  stage.stageId === selectedStage?.stageId ? 'bg-sky-50' : 'hover:bg-surface-base',
                 ].join(' ')}
                 aria-pressed={stage.stageId === selectedStage?.stageId}
                 onClick={() => setSelectedStageId(stage.stageId)}
                 disabled={busy}
               >
-                <span className="block break-all text-[12px] font-semibold text-slate-800">{stage.stageLabel}</span>
-                <span className="mt-1 block break-all font-mono text-[9px] text-slate-400">{stage.stageId}</span>
+                <span className="block break-all text-[12px] font-semibold text-ink-800">{stage.stageLabel}</span>
+                <span className="mt-1 block break-all font-mono text-[9px] text-ink-muted-400">{stage.stageId}</span>
                 <span className="mt-2 flex flex-wrap gap-1">
                   <StatusChip tone={stage.mode === 'worktree' ? 'warning' : 'muted'}>{executionIsolationModeLabel(stage.mode, t)}</StatusChip>
                   <StatusChip>{executionApplyPolicyLabel(stage.applyPolicy, t)}</StatusChip>
@@ -413,12 +453,12 @@ function PolicyPanel({
               </button>
             ))}
           </aside>
-          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
+          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-line-200 bg-surface">
             {selectedStage ? (
               <form className="mx-auto max-w-[760px] space-y-5 p-6" aria-label={t('components.coordination.policy.formAria')} onSubmit={handleSubmit}>
-                <div className="flex min-w-0 items-start gap-3 border-b border-slate-100 pb-5">
+                <div className="flex min-w-0 items-start gap-3 border-b border-line-100 pb-5">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><GitBranch size={17} /></span>
-                  <div className="min-w-0"><h2 className="break-all text-[14px] font-semibold text-slate-900">{selectedStage.stageLabel}</h2><p className="mt-1 break-all font-mono text-[10px] text-slate-400">{selectedStage.stageId}</p></div>
+                  <div className="min-w-0"><h2 className="break-all text-[14px] font-semibold text-ink-900">{selectedStage.stageLabel}</h2><p className="mt-1 break-all font-mono text-[10px] text-ink-muted-400">{selectedStage.stageId}</p></div>
                 </div>
                 <Field label={t('components.coordination.policy.isolation')} labelId="execution-policy-mode-label">
                   <div
@@ -471,7 +511,7 @@ function PolicyPanel({
                   {t('components.coordination.policy.autoNote')}
                 </div>
                 {formError ? <p id="execution-policy-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
-                <div className="flex justify-end border-t border-slate-100 pt-5">
+                <div className="flex justify-end border-t border-line-100 pt-5">
                   <button type="submit" className="settings-primary-button" disabled={busy}><Save size={14} />{t('components.coordination.policy.save')}</button>
                 </div>
               </form>
@@ -551,29 +591,42 @@ function MessagesPanel({
       </PanelToolbar>
       {error ? <ErrorBanner message={error} actionLabel={t('components.coordination.common.retry')} onAction={onRefresh} disabled={loading} /> : null}
       {sendError ? <ErrorBanner message={sendError} actionLabel={null} disabled={busy} /> : null}
+      {snapshot?.hasMore ? (
+        <div
+          className="mx-5 mt-3 flex shrink-0 items-start gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+          role="status"
+          data-testid="execution-messages-truncated"
+        >
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">
+            <span className="font-semibold">{t('components.coordination.messages.truncatedTitle')}</span>{' '}
+            {t('components.coordination.messages.truncatedMessage')}
+          </span>
+        </div>
+      ) : null}
       {loading && !snapshot ? <LoadingState label={t('components.coordination.messages.loading')} /> : null}
       {!loading && !snapshot && !error ? <UnavailableState label={t('components.coordination.messages.unavailable')} onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-h-0 min-w-0 overflow-y-auto border-r border-slate-200 bg-white" aria-label={t('components.coordination.messages.history')}>
+          <div className="min-h-0 min-w-0 overflow-y-auto border-r border-line-200 bg-surface" aria-label={t('components.coordination.messages.history')}>
             {snapshot.messages.length === 0 ? <EmptyInline icon={<MessagesSquare size={28} />} label={t('components.coordination.messages.empty')} /> : snapshot.messages.map((message) => (
-              <article key={message.id} className="min-w-0 border-b border-slate-100 px-6 py-4">
+              <article key={message.id} className="min-w-0 border-b border-line-100 px-6 py-4">
                 <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px]">
-                  <strong className="break-all text-slate-800">{message.source.displayName}</strong>
-                  <span className="text-slate-300">→</span>
-                  <strong className="break-all text-slate-800">{message.target.displayName}</strong>
+                  <strong className="break-all text-ink-800">{message.source.displayName}</strong>
+                  <span className="text-ink-faint">→</span>
+                  <strong className="break-all text-ink-800">{message.target.displayName}</strong>
                   <StatusChip>{t('components.coordination.messages.outcome')}</StatusChip>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-5 text-slate-700">{message.body}</p>
-                <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400">
+                <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-5 text-ink-700">{message.body}</p>
+                <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-ink-muted-400">
                   <span className="break-all">{message.id}</span><span className="break-all">{formatI18nDateTime(message.sentAt, locale)}</span>
                 </div>
-                <p className="mt-2 break-words text-[10px] text-slate-400">{message.source.role} · {message.target.role}</p>
+                <p className="mt-2 break-words text-[10px] text-ink-muted-400">{message.source.role} · {message.target.role}</p>
               </article>
             ))}
           </div>
-          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label={t('components.coordination.messages.formAria')} onSubmit={handleSubmit}>
-            <div className="flex items-center gap-2"><Send size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">{t('components.coordination.messages.send')}</h2></div>
+          <form className="min-h-0 min-w-0 overflow-y-auto bg-surface-base p-5" aria-label={t('components.coordination.messages.formAria')} onSubmit={handleSubmit}>
+            <div className="flex items-center gap-2"><Send size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-ink-800">{t('components.coordination.messages.send')}</h2></div>
             <div className="mt-5 space-y-4">
               <Field label={t('components.coordination.messages.source')} htmlFor="execution-message-source">
                 <select
@@ -613,7 +666,7 @@ function MessagesPanel({
                   aria-describedby={`execution-message-body-count${formError ? ' execution-message-form-error' : ''}`}
                 />
               </Field>
-              <div id="execution-message-body-count" className="text-right text-[10px] text-slate-400" aria-live="polite" aria-atomic="true">{body.length} / {MAX_MESSAGE_BUS_BODY_LENGTH}</div>
+              <div id="execution-message-body-count" className="text-right text-[10px] text-ink-muted-400" aria-live="polite" aria-atomic="true">{body.length} / {MAX_MESSAGE_BUS_BODY_LENGTH}</div>
               {snapshot.participants.length < 2 ? <p className="text-[11px] leading-5 text-amber-700" role="status">{t('components.coordination.messages.participantsRequired')}</p> : null}
               {formError ? <p id="execution-message-form-error" className="text-[11px] text-rose-600" role="alert">{formError}</p> : null}
               <button type="submit" className="settings-primary-button w-full" disabled={busy || snapshot.participants.length < 2}><Send size={14} />{t(sendPending ? 'components.coordination.messages.sending' : 'components.coordination.messages.send')}</button>
@@ -736,20 +789,20 @@ function TodoPanel({
       {!loading && !snapshot && !error ? <UnavailableState label={t('components.coordination.todos.unavailable')} onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
-            <div className="flex shrink-0 flex-wrap gap-1 border-b border-slate-100 px-5 py-3" aria-label={t('components.coordination.todos.filterAria')}>
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-line-200 bg-surface">
+            <div className="flex shrink-0 flex-wrap gap-1 border-b border-line-100 px-5 py-3" aria-label={t('components.coordination.todos.filterAria')}>
               {(['all', ...TODO_STATUS_OPTIONS.map((option) => option.value)] as const).map((status) => (
                 <button key={status} type="button" className={filterClass(filter === status)} aria-pressed={filter === status} onClick={() => setFilter(status)} disabled={busy}>{status === 'all' ? t('components.coordination.todos.all') : todoStatusLabel(status, t)}</button>
               ))}
             </div>
             <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
               {visibleItems.length === 0 ? <EmptyInline icon={<ListTodo size={28} />} label={t(snapshot.items.length === 0 ? 'components.coordination.todos.empty' : 'components.coordination.todos.filteredEmpty')} /> : visibleItems.map((item) => (
-                <article key={item.id} className="min-w-0 border-b border-slate-100 px-5 py-4">
+                <article key={item.id} className="min-w-0 border-b border-line-100 px-5 py-4">
                   <div className="flex min-w-0 items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2"><h3 className="break-words text-[12px] font-semibold text-slate-800">{item.title}</h3><StatusChip tone={todoStatusTone(item.status)}>{todoStatusLabel(item.status, t)}</StatusChip></div>
-                      {item.description ? <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-slate-600">{item.description}</p> : null}
-                      <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-slate-400"><span className="break-all">{item.id}</span><span className="break-all">{t('components.coordination.todos.createdAt', { date: formatI18nDateTime(item.createdAt, locale) })}</span><span className="break-all">{t('components.coordination.todos.updatedAt', { date: formatI18nDateTime(item.updatedAt, locale) })}</span></div>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2"><h3 className="break-words text-[12px] font-semibold text-ink-800">{item.title}</h3><StatusChip tone={todoStatusTone(item.status)}>{todoStatusLabel(item.status, t)}</StatusChip></div>
+                      {item.description ? <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-ink-muted-600">{item.description}</p> : null}
+                      <div className="mt-3 flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-ink-muted-400"><span className="break-all">{item.id}</span><span className="break-all">{t('components.coordination.todos.createdAt', { date: formatI18nDateTime(item.createdAt, locale) })}</span><span className="break-all">{t('components.coordination.todos.updatedAt', { date: formatI18nDateTime(item.updatedAt, locale) })}</span></div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button type="button" className="icon-button h-8 w-8" aria-label={t('components.coordination.todos.editAria', { title: item.title })} title={t('components.coordination.todos.edit')} onClick={() => beginEdit(item.id)} disabled={busy}><Pencil size={14} /></button>
@@ -758,7 +811,7 @@ function TodoPanel({
                     </div>
                   </div>
                   <div className="mt-3 max-w-[220px]">
-                    <label className="text-[10px] font-semibold text-slate-500">{t('components.coordination.todos.status')}
+                    <label className="text-[10px] font-semibold text-ink-muted-500">{t('components.coordination.todos.status')}
                       <select className="settings-input mt-1 py-1.5" value={item.status} onChange={(event) => changeStatus(item.id, event.target.value as TodoStatus)} disabled={busy} aria-label={t('components.coordination.todos.statusAria', { title: item.title })}>
                         <option value={item.status}>{todoStatusLabel(item.status, t)}</option>
                         {availableTodoStatusTransitions(item.status).map((status) => <option key={status} value={status}>{todoStatusLabel(status, t)}</option>)}
@@ -769,8 +822,8 @@ function TodoPanel({
               ))}
             </div>
           </div>
-          <form className="min-h-0 min-w-0 overflow-y-auto bg-slate-50 p-5" aria-label={t(editingTodoId ? 'components.coordination.todos.editFormAria' : 'components.coordination.todos.createFormAria')} onSubmit={handleSubmit}>
-            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><ListTodo size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-slate-800">{t(editingTodoId ? 'components.coordination.todos.edit' : 'components.coordination.todos.new')}</h2></div>{editingTodoId ? <button type="button" className="icon-button h-8 w-8" aria-label={t('components.coordination.todos.cancelEdit')} title={t('components.coordination.common.cancel')} onClick={beginCreate} disabled={busy}><X size={14} /></button> : null}</div>
+          <form className="min-h-0 min-w-0 overflow-y-auto bg-surface-base p-5" aria-label={t(editingTodoId ? 'components.coordination.todos.editFormAria' : 'components.coordination.todos.createFormAria')} onSubmit={handleSubmit}>
+            <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><ListTodo size={16} className="text-sky-600" /><h2 className="text-[13px] font-semibold text-ink-800">{t(editingTodoId ? 'components.coordination.todos.edit' : 'components.coordination.todos.new')}</h2></div>{editingTodoId ? <button type="button" className="icon-button h-8 w-8" aria-label={t('components.coordination.todos.cancelEdit')} title={t('components.coordination.common.cancel')} onClick={beginCreate} disabled={busy}><X size={14} /></button> : null}</div>
             <div className="mt-5 space-y-4">
               <Field label={t('components.coordination.todos.fieldTitle')} htmlFor="execution-todo-title">
                 <input
@@ -796,7 +849,7 @@ function TodoPanel({
                   aria-describedby={`execution-todo-description-count${formError ? ' execution-todo-form-error' : ''}`}
                 />
               </Field>
-              <div className="text-right text-[10px] text-slate-400" aria-live="polite" aria-atomic="true">
+              <div className="text-right text-[10px] text-ink-muted-400" aria-live="polite" aria-atomic="true">
                 <span id="execution-todo-title-count">{title.length} / {MAX_TODO_TITLE_LENGTH}</span>
                 {' · '}
                 <span id="execution-todo-description-count">{description.length} / {MAX_TODO_DESCRIPTION_LENGTH}</span>
@@ -812,7 +865,7 @@ function TodoPanel({
 }
 
 function PanelToolbar({ title, detail, children }: { title: string; detail: string | null; children: ReactNode }) {
-  return <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3"><div className="min-w-0"><h2 className="text-[13px] font-semibold text-slate-800">{title}</h2>{detail ? <p className="mt-0.5 break-all font-mono text-[9px] text-slate-400">{detail}</p> : null}</div><div className="flex flex-wrap items-center gap-2">{children}</div></div>;
+  return <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-200 bg-surface px-6 py-3"><div className="min-w-0"><h2 className="text-[13px] font-semibold text-ink-800">{title}</h2>{detail ? <p className="mt-0.5 break-all font-mono text-[9px] text-ink-muted-400">{detail}</p> : null}</div><div className="flex flex-wrap items-center gap-2">{children}</div></div>;
 }
 
 function RefreshButton({ label, loading, disabled, onClick }: { label: string; loading: boolean; disabled: boolean; onClick: () => void }) {
@@ -831,7 +884,7 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="block text-[11px] font-semibold text-slate-600">
+    <div className="block text-[11px] font-semibold text-ink-muted-600">
       {htmlFor ? (
         <label id={labelId} className="mb-1.5 block" htmlFor={htmlFor}>{label}</label>
       ) : (
@@ -843,7 +896,7 @@ function Field({
 }
 
 function StatusChip({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'muted' | 'success' | 'warning' }) {
-  const color = tone === 'success' ? 'bg-emerald-50 text-emerald-700' : tone === 'warning' ? 'bg-amber-50 text-amber-700' : tone === 'muted' ? 'bg-slate-100 text-slate-500' : 'bg-sky-50 text-sky-700';
+  const color = tone === 'success' ? 'bg-emerald-50 text-emerald-700' : tone === 'warning' ? 'bg-amber-50 text-amber-700' : tone === 'muted' ? 'bg-surface-raised text-ink-muted-500' : 'bg-sky-50 text-sky-700';
   return <span className={['rounded-[5px] px-2 py-0.5 text-[10px] font-medium', color].join(' ')}>{children}</span>;
 }
 
@@ -852,24 +905,24 @@ function ErrorBanner({ message, actionLabel, onAction, disabled }: { message: st
 }
 
 function LoadingState({ label }: { label: string }) {
-  return <div className="flex min-h-0 flex-1 items-center justify-center text-[12px] text-slate-500" role="status" aria-live="polite"><LoaderCircle size={18} className="mr-2 animate-spin" />{label}</div>;
+  return <div className="flex min-h-0 flex-1 items-center justify-center text-[12px] text-ink-muted-500" role="status" aria-live="polite"><LoaderCircle size={18} className="mr-2 animate-spin" />{label}</div>;
 }
 
 function UnavailableState({ label, onRefresh }: { label: string; onRefresh: () => void }) {
   const { t } = useI18n();
-  return <div className="flex min-h-0 flex-1 items-center justify-center px-8" role="status"><div className="text-center"><AlertTriangle size={28} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">{label}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('components.coordination.common.reload')}</button></div></div>;
+  return <div className="flex min-h-0 flex-1 items-center justify-center px-8" role="status"><div className="text-center"><AlertTriangle size={28} className="mx-auto text-ink-faint" /><p className="mt-3 text-[13px] font-semibold text-ink-700">{label}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('components.coordination.common.reload')}</button></div></div>;
 }
 
 function EmptyInline({ icon, label }: { icon: ReactNode; label: string }) {
-  return <div className="flex min-h-[180px] items-center justify-center px-6 py-10 text-center text-[11px] text-slate-500"><div><span className="mx-auto block w-fit text-slate-300">{icon}</span><p className="mt-3 break-words">{label}</p></div></div>;
+  return <div className="flex min-h-[180px] items-center justify-center px-6 py-10 text-center text-[11px] text-ink-muted-500"><div><span className="mx-auto block w-fit text-ink-faint">{icon}</span><p className="mt-3 break-words">{label}</p></div></div>;
 }
 
 function segmentClass(active: boolean): string {
-  return ['h-9 rounded-[7px] border px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'].join(' ');
+  return ['h-9 rounded-[7px] border px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'border-accent bg-accent text-white' : 'border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base'].join(' ');
 }
 
 function filterClass(active: boolean): string {
-  return ['h-7 rounded-[6px] px-2.5 text-[10px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-500 hover:text-slate-800'].join(' ');
+  return ['h-7 rounded-[6px] px-2.5 text-[10px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300', active ? 'bg-accent text-white' : 'bg-surface-raised text-ink-muted-500 hover:text-ink-800'].join(' ');
 }
 
 function coordinationTabLabel(tab: ExecutionCoordinationTab, t: Translate): string {

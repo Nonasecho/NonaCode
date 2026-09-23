@@ -16,7 +16,7 @@ import {
 import { conversationMarqueeText, type ConversationSummary } from '../../domain/conversation';
 import { useI18n } from '../../i18n';
 
-export interface ConversationCatalogPanelProps {
+export interface ConversationCatalogPanelState {
   conversations: ConversationSummary[];
   total: number;
   activeConversationId: string | null;
@@ -26,6 +26,9 @@ export interface ConversationCatalogPanelProps {
   error: string | null;
   hasMore: boolean;
   statusMessage: string;
+}
+
+export interface ConversationCatalogPanelActions {
   onRefresh: () => void;
   onLoadMore: () => void;
   onSelect: (conversation: ConversationSummary) => void;
@@ -35,24 +38,32 @@ export interface ConversationCatalogPanelProps {
   onToggleShared: (conversation: ConversationSummary) => void;
 }
 
-export function ConversationCatalogPanel({
-  conversations,
-  total,
-  activeConversationId,
-  loading,
-  loadingMore,
-  mutation,
-  error,
-  hasMore,
-  statusMessage,
-  onRefresh,
-  onLoadMore,
-  onSelect,
-  onRename,
-  onDelete,
-  onTogglePinned,
-  onToggleShared,
-}: ConversationCatalogPanelProps) {
+export interface ConversationCatalogPanelProps {
+  state: ConversationCatalogPanelState;
+  actions: ConversationCatalogPanelActions;
+}
+
+export function ConversationCatalogPanel({ state, actions }: ConversationCatalogPanelProps) {
+  const {
+    conversations,
+    total,
+    activeConversationId,
+    loading,
+    loadingMore,
+    mutation,
+    error,
+    hasMore,
+    statusMessage,
+  } = state;
+  const {
+    onRefresh,
+    onLoadMore,
+    onSelect,
+    onRename,
+    onDelete,
+    onTogglePinned,
+    onToggleShared,
+  } = actions;
   const { t } = useI18n();
   const [menuConversationId, setMenuConversationId] = useState<string | null>(null);
   const [editingConversationId, setEditingConversationId] = useState<string | null>(null);
@@ -102,11 +113,11 @@ export function ConversationCatalogPanel({
 
       <div className="space-y-0.5" role="list" aria-label={t('chat.conversations.listAria')}>
         {loading && conversations.length === 0 ? (
-          <div className="flex h-10 items-center justify-center text-slate-400" role="status" aria-label={t('chat.conversations.loading')}>
+          <div className="flex h-10 items-center justify-center text-ink-muted-400" role="status" aria-label={t('chat.conversations.loading')}>
             <Loader2 className="animate-spin" size={15} />
           </div>
         ) : conversations.length === 0 ? (
-          <div className="px-8 py-2 text-[12px] text-slate-500">{t('chat.conversations.empty')}</div>
+          <div className="px-8 py-2 text-[12px] text-ink-muted-500">{t('chat.conversations.empty')}</div>
         ) : (
           <>
             {conversations.map((conversation) => {
@@ -119,8 +130,8 @@ export function ConversationCatalogPanel({
                 <div
                   key={conversation.id}
                   className={[
-                    'group relative flex items-center rounded-[8px] pr-1 transition focus-within:bg-white/80',
-                    active ? 'bg-slate-200/80' : 'hover:bg-white/80',
+                    'group relative flex items-center rounded-[8px] pr-1 transition focus-within:bg-surface-panel',
+                    active ? 'bg-surface-muted' : 'hover:bg-surface-panel',
                   ].join(' ')}
                   role="listitem"
                   onMouseEnter={() => setHoveredConversationId(conversation.id)}
@@ -129,7 +140,7 @@ export function ConversationCatalogPanel({
                   {editing ? (
                     <div className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-7 pr-1">
                       <input
-                        className="min-w-0 flex-1 rounded-[5px] border border-sky-300 bg-white px-2 py-1 text-[13px] text-slate-800 outline-none ring-2 ring-sky-100"
+                        className="min-w-0 flex-1 rounded-[5px] border border-sky-300 bg-surface px-2 py-1 text-[13px] text-ink-800 outline-none ring-2 ring-sky-100"
                         value={editingTitle}
                         onChange={(event) => setEditingTitle(event.target.value)}
                         onKeyDown={(event) => {
@@ -140,7 +151,7 @@ export function ConversationCatalogPanel({
                         autoFocus
                       />
                       <button
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-emerald-600 hover:bg-emerald-50 disabled:text-slate-300"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-emerald-600 hover:bg-emerald-50 disabled:text-ink-faint"
                         onClick={() => saveRename(conversation)}
                         disabled={busy || !editingTitle.trim()}
                         aria-label={t('chat.conversations.saveName')}
@@ -149,7 +160,7 @@ export function ConversationCatalogPanel({
                         <Check size={14} />
                       </button>
                       <button
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-slate-400 hover:bg-slate-100"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-ink-muted-400 hover:bg-surface-raised"
                         onClick={cancelRename}
                         aria-label={t('chat.conversations.cancelRename')}
                         title={t('chat.conversations.cancel')}
@@ -166,7 +177,7 @@ export function ConversationCatalogPanel({
                         aria-pressed={active}
                         aria-label={`${conversation.title}${conversation.unreadCount ? t('chat.conversations.unread', { count: conversation.unreadCount }) : ''}`}
                       >
-                        <MessageSquareText className={['shrink-0', active ? 'text-sky-600' : 'text-slate-400'].join(' ')} size={15} />
+                        <MessageSquareText className={['shrink-0', active ? 'text-sky-600' : 'text-ink-muted-400'].join(' ')} size={15} />
                         <span className="min-w-0 flex-1">
                           <span className="flex min-w-0 items-center gap-1.5">
                             <ConversationTitleMarquee
@@ -185,7 +196,7 @@ export function ConversationCatalogPanel({
                         </span>
                       </button>
                       <button
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 opacity-0 transition hover:bg-white hover:text-slate-700 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-0 transition hover:bg-surface hover:text-ink-700 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => setMenuConversationId(menuOpen ? null : conversation.id)}
                         disabled={busy}
                         title={t('chat.conversations.actions')}
@@ -195,7 +206,7 @@ export function ConversationCatalogPanel({
                         <MoreHorizontal size={16} />
                       </button>
                       {menuOpen ? (
-                        <div className="absolute right-1 top-9 z-10 w-40 rounded-[7px] border border-slate-200 bg-white p-1 shadow-lg" role="menu">
+                        <div className="absolute right-1 top-9 z-10 w-40 rounded-[7px] border border-line-200 bg-surface p-1 shadow-lg" role="menu">
                           <CatalogMenuButton icon={Pencil} label={t('chat.conversations.rename')} onClick={() => beginRename(conversation)} />
                           <CatalogMenuButton
                             icon={Pin}
@@ -231,7 +242,7 @@ export function ConversationCatalogPanel({
             })}
             {hasMore ? (
               <button
-                className="ml-5 mt-1 flex h-8 w-[calc(100%-1.25rem)] items-center justify-center gap-2 rounded-[6px] text-[11px] text-slate-500 hover:bg-white hover:text-slate-800 disabled:cursor-not-allowed disabled:text-slate-300"
+                className="ml-5 mt-1 flex h-8 w-[calc(100%-1.25rem)] items-center justify-center gap-2 rounded-[6px] text-[11px] text-ink-muted-500 hover:bg-surface hover:text-ink-800 disabled:cursor-not-allowed disabled:text-ink-faint"
                 onClick={onLoadMore}
                 disabled={loadingMore || mutation !== null}
               >
@@ -277,7 +288,7 @@ function ConversationTitleMarquee({
       <span
         ref={textRef}
         className={[
-          'conversation-title-marquee-text text-[13px] font-medium text-slate-800',
+          'conversation-title-marquee-text text-[13px] font-medium text-ink-800',
           hovering ? 'is-hovering' : '',
           scrolling ? 'is-scrolling' : '',
         ].join(' ')}
@@ -307,7 +318,7 @@ function CatalogMenuButton({
     <button
       className={[
         'flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] transition',
-        danger ? 'text-rose-600 hover:bg-rose-50' : 'text-slate-700 hover:bg-slate-100',
+        danger ? 'text-rose-600 hover:bg-rose-50' : 'text-ink-700 hover:bg-surface-raised',
       ].join(' ')}
       onClick={onClick}
       role="menuitem"

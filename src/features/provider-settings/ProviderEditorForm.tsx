@@ -82,7 +82,7 @@ export function ProviderEditorForm({
 
       {error ? <p className="text-[11px] text-rose-600" role="alert">{error}</p> : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-100 pt-3">
         {provider.kind === 'custom' ? (
           <button
             type="button"

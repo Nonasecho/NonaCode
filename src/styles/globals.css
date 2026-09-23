@@ -3,85 +3,132 @@
 @tailwind utilities;
 
 :root {
+  /* Light-mode counterparts of the dark tokens further below. The values are exactly
+     the Tailwind colours these classes already render (stone-700 / stone-400 /
+     stone-300, from node_modules/tailwindcss/src/public/colors.js), so moving a
+     component onto a token utility leaves light mode pixel-identical. */
+  --app-text: #44403c;
+  --app-text-muted: #a8a29e;
+  --app-border: #d6d3d1;
+  --app-surface-sunken: #fbfcfe;
+  --app-border-strong: #cbd5e1;
+  --app-surface: #ffffff;
+  --app-border-subtle: #e2e8f0;
+  --app-text-form: #334155;
+  --app-text-secondary: #475569;
+  --app-text-subtle: #64748b;
+  --app-surface-muted: rgba(226, 232, 240, 0.8);   /* slate-200 @ 80% = Tailwind bg-slate-200/80 */
+  --app-surface-raised: #f1f5f9;
+  /* Shade tokens for the remaining raw utility classes (#9 cleanup).
+     Light values are the Tailwind palette entries these classes already
+     render; dark values mirror what the dark override list applied. */
+  --app-surface-base: #f8fafc;          /* slate-50 */
+  --app-surface-base-warm: #fafaf9;     /* stone-50 */
+  --app-surface-canvas: #f7f8fb;       /* arbitrary bg-[#f7f8fb] */
+  --app-surface-block: #e2e8f0;         /* slate-200 */
+  --app-surface-block-70: rgba(226, 232, 240, 0.7);  /* slate-200 @ 70% */
+  --app-line-100: #f1f5f9;              /* slate-100 */
+  --app-line-200: #e2e8f0;              /* slate-200 */
+  --app-line-300: #cbd5e1;              /* slate-300 */
+  --app-line-warm-200: #e7e5e4;         /* stone-200 */
+  --app-ink-950: #020617;               /* slate-950 */
+  --app-ink-900: #0f172a;               /* slate-900 */
+  --app-ink-800: #1e293b;               /* slate-800 */
+  --app-ink-700: #334155;               /* slate-700 */
+  --app-ink-warm-900: #1c1917;         /* stone-900 */
+  --app-ink-warm-800: #292524;         /* stone-800 */
+  --app-ink-muted-600: #475569;         /* slate-600 */
+  --app-ink-muted-500: #64748b;         /* slate-500 */
+  --app-ink-muted-400: #94a3b8;         /* slate-400 */
+  --app-ink-warm-600: #57534e;          /* stone-600 */
+  --app-ink-warm-500: #78716c;          /* stone-500 */
+  /* Finalization tokens for the last raw utility classes (#9 cleanup).
+     Light values are what Tailwind renders today; dark values mirror the
+     dark override list verbatim so the migration is value-neutral. */
+  --app-surface-block-50: rgba(226, 232, 240, 0.6);   /* bg-slate-50/60 band (50-70) */
+  --app-surface-block-100: rgba(241, 245, 249, 0.7);  /* bg-slate-100/70 */
+  --app-surface-panel: rgba(255, 255, 255, 0.8);      /* bg-white/80 band (60-95) */
+  --app-divide-line: #e2e8f0;           /* divide-slate-200 */
+  --app-divide-line-subtle: #f1f5f9;    /* divide-slate-100 */
+  --app-ink-faint: #cbd5e1;             /* text-slate-300 decorative */
+  --app-ink-on-dark-100: #f1f5f9;       /* text-slate-100 on code surfaces */
+  --app-ink-on-dark-200: #e2e8f0;       /* text-slate-200 on code surfaces */
+  --app-accent: #0f172a;                /* bg-slate-900 primary action */
+  --app-accent-hover: #334155;          /* hover:bg-slate-700/800 */
+  --app-accent-strong: #020617;         /* bg-slate-950 emphasis */
+  --app-accent-muted: #334155;          /* slate-700 as a background */
+  --app-code-bg: #020617;               /* bg-slate-950 code/terminal surfaces */
+  --app-code-border: #1e293b;           /* border-slate-800 code chrome */
+  --app-overlay: rgba(2, 6, 23, 0.3);   /* bg-slate-950/25|35 dialog scrims */
+  --app-dot-idle: #94a3b8;              /* bg-slate-400 idle status dot */
   color-scheme: light;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: #f8fafc;
 }
 
 :root[data-app-theme="dark"] {
+  --app-bg: #090d16;
+  --app-surface: #0f172a;
+  --app-surface-sunken: #0b1120;
+  --app-surface-raised: #1e293b;
+  --app-surface-muted: #24324d;
+  --app-border: #22304a;
+  --app-border-strong: #334155;
+  --app-text: #f8fafc;
+  --app-text-muted: #94a3b8;
+  --app-border-subtle: #22304a;
+  --app-text-form: #f8fafc;
+  --app-text-secondary: #f8fafc;
+  --app-text-subtle: #f8fafc;
+  /* Shade tokens: dark values mirror the dark override list verbatim. */
+  --app-surface-base: #0b1120;
+  --app-surface-base-warm: #0b1120;
+  --app-surface-canvas: #0b1120;
+  --app-surface-block: #24324d;
+  --app-surface-block-70: #24324d;
+  --app-line-100: #22304a;
+  --app-line-200: #22304a;
+  --app-line-300: #22304a;
+  --app-line-warm-200: #22304a;
+  --app-ink-950: #f8fafc;
+  --app-ink-900: #f8fafc;
+  --app-ink-800: #f8fafc;
+  --app-ink-700: #f8fafc;
+  --app-ink-warm-900: #f8fafc;
+  --app-ink-warm-800: #f8fafc;
+  --app-ink-muted-600: #94a3b8;
+  --app-ink-muted-500: #94a3b8;
+  --app-ink-muted-400: #94a3b8;
+  --app-ink-warm-600: #94a3b8;
+  --app-ink-warm-500: #94a3b8;
+  /* Finalization tokens: dark values mirror the override list being retired. */
+  --app-surface-block-50: rgba(36, 50, 77, 0.6);
+  --app-surface-block-100: rgba(36, 50, 77, 0.7);
+  --app-surface-panel: rgba(30, 41, 59, 0.8);
+  --app-divide-line: #22304a;
+  --app-divide-line-subtle: #22304a;
+  --app-ink-faint: #64748b;
+  --app-ink-on-dark-100: #f8fafc;
+  --app-ink-on-dark-200: #f8fafc;
+  --app-accent: #f8fafc;
+  --app-accent-hover: #cbd5e1;
+  --app-accent-strong: #f8fafc;
+  --app-accent-muted: #cbd5e1;
+  --app-code-bg: #020617;
+  --app-code-border: #1e293b;
+  --app-overlay: rgba(2, 6, 23, 0.3);
+  --app-dot-idle: #94a3b8;
   color-scheme: dark;
-  background: #090d16;
+  background: var(--app-bg);
 }
 
 :root[data-app-theme="dark"] body {
-  background: #090d16;
+  background: var(--app-bg);
   color: #f8fafc;
 }
 
-:root[data-app-theme="dark"] .bg-white {
-  background-color: #0f172a !important;
-}
-
-:root[data-app-theme="dark"] .bg-slate-50,
-:root[data-app-theme="dark"] .bg-stone-50,
-:root[data-app-theme="dark"] .bg-\[\#f7f8fb\],
-:root[data-app-theme="dark"] .bg-\[\#f2f4f8\],
-:root[data-app-theme="dark"] .bg-\[\#f8fafc\],
-:root[data-app-theme="dark"] .bg-\[\#fbfcfe\] {
-  background-color: #0b1120 !important;
-}
-
-:root[data-app-theme="dark"] .bg-slate-100 {
-  background-color: #1e293b !important;
-}
-
-:root[data-app-theme="dark"] .bg-slate-200,
-:root[data-app-theme="dark"] .bg-slate-200\/70,
-:root[data-app-theme="dark"] .bg-slate-200\/80 {
-  background-color: #24324d !important;
-}
-
-:root[data-app-theme="dark"] .bg-slate-300 {
-  background-color: #334155 !important;
-}
-
-:root[data-app-theme="dark"] .text-slate-900,
-:root[data-app-theme="dark"] .text-slate-800,
-:root[data-app-theme="dark"] .text-slate-700,
-:root[data-app-theme="dark"] .text-slate-950,
-:root[data-app-theme="dark"] .text-stone-900,
-:root[data-app-theme="dark"] .text-stone-800,
-:root[data-app-theme="dark"] .text-stone-700 {
-  color: #f8fafc !important;
-}
-
-:root[data-app-theme="dark"] .text-slate-600,
-:root[data-app-theme="dark"] .text-slate-500,
-:root[data-app-theme="dark"] .text-slate-400,
-:root[data-app-theme="dark"] .text-stone-600,
-:root[data-app-theme="dark"] .text-stone-500,
-:root[data-app-theme="dark"] .text-stone-400 {
-  color: #94a3b8 !important;
-}
-
-:root[data-app-theme="dark"] .border-slate-100,
-:root[data-app-theme="dark"] .border-slate-200,
-:root[data-app-theme="dark"] .border-slate-300,
-:root[data-app-theme="dark"] .border-stone-200,
-:root[data-app-theme="dark"] .border-stone-300 {
-  border-color: #22304a !important;
-}
-
-:root[data-app-theme="dark"] .settings-input,
-:root[data-app-theme="dark"] .settings-secondary-button,
-:root[data-app-theme="dark"] .settings-mini-button {
-  border-color: #22304a !important;
-  background-color: #0f172a !important;
-  color: #f8fafc !important;
-}
 
 :root[data-app-theme="dark"] .icon-button:hover,
-:root[data-app-theme="dark"] .composer-icon:hover,
 :root[data-app-theme="dark"] .document-mode-button:hover {
   background-color: #1e293b;
   color: #f8fafc;
@@ -162,7 +209,7 @@ textarea {
 }
 
 .settings-input {
-  @apply w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-normal text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400;
+  @apply w-full rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-[12px] font-normal text-ink-form outline-none transition placeholder:text-ink-muted-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-50 disabled:cursor-not-allowed disabled:bg-surface-base disabled:text-ink-muted-400;
 }
 
 .settings-primary-button {
@@ -170,28 +217,25 @@ textarea {
 }
 
 .settings-secondary-button {
-  @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[11.5px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 text-[11.5px] font-medium text-ink-secondary transition hover:bg-surface-base hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .settings-mini-button {
-  @apply inline-flex h-6 items-center justify-center rounded-md border border-slate-200 bg-white px-2 text-[10px] font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-6 items-center justify-center rounded-md border border-border-subtle bg-surface px-2 text-[10px] font-medium text-ink-subtle transition hover:bg-surface-base hover:text-ink-800 disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .icon-button:focus-visible,
-.panel-toggle:focus-visible,
-.composer-icon:focus-visible {
+.panel-toggle:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: 2px;
 }
 
-.icon-button:disabled,
-.composer-icon:disabled {
+.icon-button:disabled {
   cursor: not-allowed;
   color: #cbd5e1;
 }
 
-.icon-button:disabled:hover,
-.composer-icon:disabled:hover {
+.icon-button:disabled:hover {
   background: transparent;
   color: #cbd5e1;
 }
@@ -214,22 +258,6 @@ textarea {
   border-color: #cbd5e1;
   background: #f8fafc;
   color: #0f172a;
-}
-
-.composer-icon {
-  display: inline-flex;
-  height: 28px;
-  width: 28px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  color: #94a3b8;
-  transition: all 140ms ease;
-}
-
-.composer-icon:hover {
-  background: #f1f5f9;
-  color: #334155;
 }
 
 .file-action-button {
@@ -328,4 +356,3 @@ textarea {
     transform: none;
   }
 }
-

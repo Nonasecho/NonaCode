@@ -105,7 +105,7 @@ export function McpServerManagementView({ state }: { state: McpServerState }) {
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/60 px-5 pb-5"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50 px-5 pb-5"
       aria-label={t('mcp.server.aria')}
       data-testid="m02-mcp-server-management"
     >
@@ -113,12 +113,12 @@ export function McpServerManagementView({ state }: { state: McpServerState }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <ServerCog size={19} className="shrink-0 text-emerald-600" aria-hidden="true" />
-            <h1 className="text-[18px] font-semibold text-slate-900">{t('mcp.server.title')}</h1>
+            <h1 className="text-[18px] font-semibold text-ink-900">{t('mcp.server.title')}</h1>
             <CapabilityBadge label={t('mcp.server.capability.mock')} tone="emerald" />
             <CapabilityBadge label={t('mcp.server.capability.session')} tone="slate" />
             <CapabilityBadge label={t('mcp.server.capability.noHost')} tone="amber" />
           </div>
-          <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
+          <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-ink-muted-500">
             {t('mcp.server.description')}
           </p>
         </div>
@@ -176,7 +176,7 @@ export function McpServerManagementView({ state }: { state: McpServerState }) {
         </div>
       ) : null}
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden rounded-[8px] border border-slate-200 bg-white shadow-sm">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden rounded-[8px] border border-line-200 bg-surface shadow-sm">
         {state.loading && state.snapshot === null ? (
           <CenteredState
             icon={<LoaderCircle size={25} className="animate-spin text-emerald-600" />}
@@ -193,7 +193,7 @@ export function McpServerManagementView({ state }: { state: McpServerState }) {
         ) : state.snapshot ? (
           <div className="grid min-h-full min-w-0 grid-cols-1 lg:grid-cols-[minmax(230px,0.78fr)_minmax(0,2.22fr)]">
             <ServerRail state={state} onCreate={openCreate} />
-            <div className="min-h-[420px] min-w-0 overflow-hidden lg:border-l lg:border-slate-200">
+            <div className="min-h-[420px] min-w-0 overflow-hidden lg:border-l lg:border-line-200">
               {form ? (
                 <ServerEditor
                   key={form.key}
@@ -215,7 +215,7 @@ export function McpServerManagementView({ state }: { state: McpServerState }) {
                 />
               ) : (
                 <CenteredState
-                  icon={<ServerCog size={28} className="text-slate-300" />}
+                  icon={<ServerCog size={28} className="text-ink-faint" />}
                   title={state.snapshot.servers.length === 0 ? t('mcp.server.empty') : t('mcp.server.select')}
                   description={state.snapshot.servers.length === 0 ? t('mcp.server.emptyDescription') : undefined}
                   actionLabel={state.snapshot.servers.length === 0 ? t('mcp.server.create') : undefined}
@@ -240,12 +240,12 @@ function ServerRail({
   const { t } = useI18n();
   const servers = state.snapshot?.servers ?? [];
   return (
-    <aside className="min-w-0 bg-slate-50/70" aria-label={t('mcp.server.listAria')}>
-      <div className="flex h-11 items-center justify-between border-b border-slate-200 px-3">
-        <span className="text-[11px] font-semibold uppercase text-slate-500">{t('mcp.server.railCount', { count: servers.length })}</span>
+    <aside className="min-w-0 bg-surface-block-50" aria-label={t('mcp.server.listAria')}>
+      <div className="flex h-11 items-center justify-between border-b border-line-200 px-3">
+        <span className="text-[11px] font-semibold uppercase text-ink-muted-500">{t('mcp.server.railCount', { count: servers.length })}</span>
         <button
           type="button"
-          className="rounded-[6px] p-1.5 text-slate-500 hover:bg-white hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="rounded-[6px] p-1.5 text-ink-muted-500 hover:bg-surface hover:text-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           onClick={onCreate}
           aria-label={t('mcp.server.createAria')}
           title={t('mcp.server.createTitle')}
@@ -254,9 +254,9 @@ function ServerRail({
         </button>
       </div>
       {servers.length === 0 ? (
-        <div className="px-4 py-10 text-center text-[11px] text-slate-500">{t('mcp.server.listEmpty')}</div>
+        <div className="px-4 py-10 text-center text-[11px] text-ink-muted-500">{t('mcp.server.listEmpty')}</div>
       ) : (
-        <div className="min-w-0 divide-y divide-slate-200">
+        <div className="min-w-0 divide-y divide-divide-line">
           {servers.map((server) => {
             const operation = state.targetOperations[server.id];
             const pending = operation?.pendingAction ?? null;
@@ -265,22 +265,22 @@ function ServerRail({
                 key={server.id}
                 type="button"
                 className={`block w-full min-w-0 px-3 py-3 text-left transition focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 ${state.selectedServerId === server.id
-                  ? 'bg-white shadow-[inset_3px_0_0_0_#059669]'
-                  : 'hover:bg-white/80'}`}
+                  ? 'bg-surface shadow-[inset_3px_0_0_0_#059669]'
+                  : 'hover:bg-surface-panel'}`}
                 aria-pressed={state.selectedServerId === server.id}
                 onClick={() => state.selectServer(server.id)}
               >
                 <span className="flex min-w-0 items-start justify-between gap-2">
-                  <span className="min-w-0 break-words text-[12px] font-semibold text-slate-800">{server.name}</span>
+                  <span className="min-w-0 break-words text-[12px] font-semibold text-ink-800">{server.name}</span>
                   {pending ? <LoaderCircle size={13} className="mt-0.5 shrink-0 animate-spin text-emerald-600" /> : null}
                 </span>
                 <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
                   <StatusBadge status={server.lifecycleStatus} />
-                  <span className="rounded-[5px] border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] text-slate-500">
+                  <span className="rounded-[5px] border border-line-200 bg-surface px-1.5 py-0.5 text-[9px] text-ink-muted-500">
                     {t(`mcp.server.transport.${server.transport.kind}`)}
                   </span>
                 </span>
-                <span className="mt-1.5 block break-all text-[9px] text-slate-400">{server.id} · {t('mcp.server.revision')} {server.revision}</span>
+                <span className="mt-1.5 block break-all text-[9px] text-ink-muted-400">{server.id} · {t('mcp.server.revision')} {server.revision}</span>
               </button>
             );
           })}
@@ -322,18 +322,18 @@ function ServerDetail({
   };
   return (
     <article className="min-w-0" aria-label={t('mcp.server.detailAria', { name: server.name })}>
-      <div className="min-w-0 border-b border-slate-200 px-4 py-4 sm:px-5">
+      <div className="min-w-0 border-b border-line-200 px-4 py-4 sm:px-5">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="min-w-0 break-words text-[16px] font-semibold text-slate-900">{server.name}</h2>
+              <h2 className="min-w-0 break-words text-[16px] font-semibold text-ink-900">{server.name}</h2>
               <StatusBadge status={server.lifecycleStatus} />
-              <span className="rounded-[5px] border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] text-slate-600">
+              <span className="rounded-[5px] border border-line-200 bg-surface-base px-2 py-0.5 text-[10px] text-ink-muted-600">
                 {t(`mcp.server.health.${server.healthStatus === 'healthy' ? 'healthy' : server.healthStatus === 'unhealthy' ? 'unhealthy' : 'untested'}`)}
               </span>
             </div>
-            <p className="mt-1 break-all text-[10px] text-slate-400">{server.id} · {t('mcp.server.revision')} {server.revision}</p>
-            {server.description ? <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{server.description}</p> : null}
+            <p className="mt-1 break-all text-[10px] text-ink-muted-400">{server.id} · {t('mcp.server.revision')} {server.revision}</p>
+            {server.description ? <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">{server.description}</p> : null}
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-2">
             <ActionButton
@@ -396,7 +396,7 @@ function ServerDetail({
         ) : null}
       </div>
 
-      <div className="flex h-11 min-w-0 items-end gap-1 overflow-x-auto border-b border-slate-200 px-4" role="tablist" aria-label={t('mcp.server.detail.aria')}>
+      <div className="flex h-11 min-w-0 items-end gap-1 overflow-x-auto border-b border-line-200 px-4" role="tablist" aria-label={t('mcp.server.detail.aria')}>
         <DetailTabButton tab="overview" active={detailTab === 'overview'} onSelect={setDetailTab} onKeyDown={handleTabKey}>
           {t('mcp.server.tab.overview')}
         </DetailTabButton>
@@ -437,7 +437,7 @@ function OverviewPanel({ server, state }: { server: McpServer; state: McpServerS
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0" aria-labelledby="transport-heading">
-        <h3 id="transport-heading" className="text-[12px] font-semibold text-slate-800">{t('mcp.server.overview.transport')}</h3>
+        <h3 id="transport-heading" className="text-[12px] font-semibold text-ink-800">{t('mcp.server.overview.transport')}</h3>
         <dl className="mt-2 grid min-w-0 grid-cols-1 gap-x-5 gap-y-3 text-[11px] sm:grid-cols-2">
           <DetailValue label={t('mcp.server.overview.type')} value={t(`mcp.server.transport.${server.transport.kind}`)} />
           <DetailValue label={t('mcp.server.overview.hubSource')} value={source ? `${source.name} · ${source.publisher}` : t('mcp.server.overview.standalone')} />
@@ -460,22 +460,22 @@ function OverviewPanel({ server, state }: { server: McpServer; state: McpServerS
           <DetailValue label={t('mcp.server.overview.lastRestarted')} value={server.lastRestartedAt ? formatI18nDateTime(server.lastRestartedAt, locale) : t('mcp.server.overview.notRestarted')} breakAll />
         </dl>
       </section>
-      <section className="min-w-0 border-t border-slate-200 pt-4" aria-labelledby="configured-values-heading">
+      <section className="min-w-0 border-t border-line-200 pt-4" aria-labelledby="configured-values-heading">
         <div className="flex items-center gap-2">
-          <KeyRound size={14} className="text-slate-500" aria-hidden="true" />
-          <h3 id="configured-values-heading" className="text-[12px] font-semibold text-slate-800">
+          <KeyRound size={14} className="text-ink-muted-500" aria-hidden="true" />
+          <h3 id="configured-values-heading" className="text-[12px] font-semibold text-ink-800">
             {server.transport.kind === 'stdio' ? t('mcp.server.overview.environment') : t('mcp.server.overview.headers')}
           </h3>
-          <span className="text-[10px] text-slate-400">{t('mcp.server.overview.statusRecord')}</span>
+          <span className="text-[10px] text-ink-muted-400">{t('mcp.server.overview.statusRecord')}</span>
         </div>
         {configuredValues.length === 0 ? (
-          <p className="mt-3 text-[11px] text-slate-500">{t('mcp.server.overview.noConfiguredValues')}</p>
+          <p className="mt-3 text-[11px] text-ink-muted-500">{t('mcp.server.overview.noConfiguredValues')}</p>
         ) : (
-          <div className="mt-3 min-w-0 divide-y divide-slate-100 border-y border-slate-100">
+          <div className="mt-3 min-w-0 divide-y divide-divide-line-subtle border-y border-line-100">
             {configuredValues.map((value) => (
               <div key={value.name} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2 text-[11px]">
-                <span className="min-w-0 break-all font-medium text-slate-700">{value.name}</span>
-                <span className="shrink-0 text-[10px] text-slate-500">
+                <span className="min-w-0 break-all font-medium text-ink-700">{value.name}</span>
+                <span className="shrink-0 text-[10px] text-ink-muted-500">
                   {t(`mcp.server.value.${value.status === 'configured' ? 'configured' : 'needsAttention'}`)} · {formatI18nDateTime(value.updatedAt, locale)}
                 </span>
               </div>
@@ -494,8 +494,8 @@ function ChecksPanel({ server, state, busy }: { server: McpServer; state: McpSer
       <section className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-[12px] font-semibold text-slate-800">{t('mcp.server.checks.connection')}</h3>
-            <p className="mt-1 text-[10px] text-slate-500">{t('mcp.server.checks.health', { status: t(`mcp.server.health.${server.healthStatus === 'healthy' ? 'healthy' : server.healthStatus === 'unhealthy' ? 'unhealthy' : 'untested'}`) })}</p>
+            <h3 className="text-[12px] font-semibold text-ink-800">{t('mcp.server.checks.connection')}</h3>
+            <p className="mt-1 text-[10px] text-ink-muted-500">{t('mcp.server.checks.health', { status: t(`mcp.server.health.${server.healthStatus === 'healthy' ? 'healthy' : server.healthStatus === 'unhealthy' ? 'unhealthy' : 'untested'}`) })}</p>
           </div>
           <ActionButton
             label={t('mcp.server.checks.test')}
@@ -506,19 +506,19 @@ function ChecksPanel({ server, state, busy }: { server: McpServer; state: McpSer
         </div>
         {server.lastTest ? (
           <div className="mt-3 min-w-0 border-l-2 border-emerald-300 pl-3">
-            <p className="break-words text-[11px] font-medium text-slate-700">{server.lastTest.summary}</p>
-            <p className="mt-1 break-all text-[10px] text-slate-400">
+            <p className="break-words text-[11px] font-medium text-ink-700">{server.lastTest.summary}</p>
+            <p className="mt-1 break-all text-[10px] text-ink-muted-400">
               {t(`mcp.server.health.${server.lastTest.outcome}`)} · {formatI18nDateTime(server.lastTest.testedAt, locale)} · {server.lastTest.id}
             </p>
           </div>
-        ) : <p className="mt-3 text-[11px] text-slate-500">{t('mcp.server.checks.noTest')}</p>}
+        ) : <p className="mt-3 text-[11px] text-ink-muted-500">{t('mcp.server.checks.noTest')}</p>}
       </section>
 
-      <section className="min-w-0 border-t border-slate-200 pt-4">
+      <section className="min-w-0 border-t border-line-200 pt-4">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-[12px] font-semibold text-slate-800">{t('mcp.server.checks.diagnostics')}</h3>
-            <p className="mt-1 text-[10px] text-slate-500">{t('mcp.server.checks.fixture')}</p>
+            <h3 className="text-[12px] font-semibold text-ink-800">{t('mcp.server.checks.diagnostics')}</h3>
+            <p className="mt-1 text-[10px] text-ink-muted-500">{t('mcp.server.checks.fixture')}</p>
           </div>
           <ActionButton
             label={t('mcp.server.checks.run')}
@@ -529,23 +529,23 @@ function ChecksPanel({ server, state, busy }: { server: McpServer; state: McpSer
         </div>
         {server.lastDiagnostics ? (
           <div className="mt-3 min-w-0">
-            <p className="break-all text-[10px] text-slate-400">
+            <p className="break-all text-[10px] text-ink-muted-400">
               {t(`mcp.server.severity.${server.lastDiagnostics.overallSeverity}`)} · {formatI18nDateTime(server.lastDiagnostics.generatedAt, locale)} · {server.lastDiagnostics.id}
             </p>
-            <div className="mt-2 min-w-0 divide-y divide-slate-100 border-y border-slate-100">
+            <div className="mt-2 min-w-0 divide-y divide-divide-line-subtle border-y border-line-100">
               {server.lastDiagnostics.checks.map((check) => (
                 <div key={check.id} className="min-w-0 py-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className={severityClass(check.severity)}>{t(`mcp.server.severity.${check.severity}`)}</span>
-                    <span className="min-w-0 break-words text-[11px] font-medium text-slate-700">{check.summary}</span>
+                    <span className="min-w-0 break-words text-[11px] font-medium text-ink-700">{check.summary}</span>
                   </div>
-                  <p className="mt-1.5 break-words text-[10px] leading-5 text-slate-500">{check.detail}</p>
-                  <p className="mt-1 break-all text-[9px] text-slate-400">{check.id}</p>
+                  <p className="mt-1.5 break-words text-[10px] leading-5 text-ink-muted-500">{check.detail}</p>
+                  <p className="mt-1 break-all text-[9px] text-ink-muted-400">{check.id}</p>
                 </div>
               ))}
             </div>
           </div>
-        ) : <p className="mt-3 text-[11px] text-slate-500">{t('mcp.server.checks.noReport')}</p>}
+        ) : <p className="mt-3 text-[11px] text-ink-muted-500">{t('mcp.server.checks.noReport')}</p>}
       </section>
     </div>
   );
@@ -558,8 +558,8 @@ function ToolsPanel({ server, state, busy }: { server: McpServer; state: McpServ
     <section className="min-w-0">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-[12px] font-semibold text-slate-800">{t('mcp.server.tools.title')}</h3>
-          <p className="mt-1 text-[10px] text-slate-500">
+          <h3 className="text-[12px] font-semibold text-ink-800">{t('mcp.server.tools.title')}</h3>
+          <p className="mt-1 text-[10px] text-ink-muted-500">
             {tools.result ? t('mcp.server.tools.count', { count: tools.result.total, revision: tools.result.toolsRevision }) : t('mcp.server.tools.notLoaded')}
           </p>
         </div>
@@ -589,23 +589,23 @@ function ToolsPanel({ server, state, busy }: { server: McpServer; state: McpServ
         </p>
       ) : null}
       {tools.loading && tools.result === null ? (
-        <p className="mt-6 flex items-center gap-2 text-[11px] text-slate-500" role="status">
+        <p className="mt-6 flex items-center gap-2 text-[11px] text-ink-muted-500" role="status">
           <LoaderCircle size={14} className="animate-spin" /> {t('mcp.server.tools.loading')}
         </p>
       ) : tools.result?.tools.length === 0 ? (
-        <p className="mt-6 text-[11px] text-slate-500">{t('mcp.server.tools.empty')}</p>
+        <p className="mt-6 text-[11px] text-ink-muted-500">{t('mcp.server.tools.empty')}</p>
       ) : tools.result ? (
-        <div className="mt-4 min-w-0 divide-y divide-slate-200 border-y border-slate-200">
+        <div className="mt-4 min-w-0 divide-y divide-divide-line border-y border-line-200">
           {tools.result.tools.map((tool) => (
             <article key={tool.id} className="min-w-0 py-4">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h4 className="min-w-0 break-words text-[12px] font-semibold text-slate-800">{tool.name}</h4>
+                <h4 className="min-w-0 break-words text-[12px] font-semibold text-ink-800">{tool.name}</h4>
                 {tool.hints?.readOnly ? <span className={toolHintClass}>{t('mcp.server.tools.readOnly')}</span> : null}
                 {tool.hints?.destructive ? <span className={destructiveHintClass}>{t('mcp.server.tools.destructive')}</span> : null}
               </div>
-              <p className="mt-1.5 break-words text-[11px] leading-5 text-slate-600">{tool.description}</p>
-              <p className="mt-1 break-all text-[9px] text-slate-400">{tool.id}</p>
-              <pre className="mt-3 max-h-48 min-w-0 overflow-auto rounded-[6px] bg-slate-950 p-3 text-[10px] leading-5 text-slate-200">
+              <p className="mt-1.5 break-words text-[11px] leading-5 text-ink-muted-600">{tool.description}</p>
+              <p className="mt-1 break-all text-[9px] text-ink-muted-400">{tool.id}</p>
+              <pre className="mt-3 max-h-48 min-w-0 overflow-auto rounded-[6px] bg-accent-strong p-3 text-[10px] leading-5 text-ink-on-dark-200">
                 {JSON.stringify(tool.inputSchema, null, 2)}
               </pre>
             </article>
@@ -666,14 +666,14 @@ function ServerEditor({
 
   return (
     <form className="min-w-0" onSubmit={(event) => void submit(event)} onKeyDown={handleKeyDown} aria-label={form.mode === 'create' ? t('mcp.server.editor.createAria') : t('mcp.server.editor.editAria')}>
-      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-line-200 px-4 py-4 sm:px-5">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-slate-900">{form.mode === 'create' ? t('mcp.server.editor.createAria') : t('mcp.server.editor.editAria')}</h2>
-          <p className="mt-1 text-[10px] text-slate-500">{t(`mcp.server.transport.${form.transportKind}`)} · {t('mcp.server.editor.statusOnly')}</p>
+          <h2 className="text-[15px] font-semibold text-ink-900">{form.mode === 'create' ? t('mcp.server.editor.createAria') : t('mcp.server.editor.editAria')}</h2>
+          <p className="mt-1 text-[10px] text-ink-muted-500">{t(`mcp.server.transport.${form.transportKind}`)} · {t('mcp.server.editor.statusOnly')}</p>
         </div>
         <button
           type="button"
-          className="rounded-[6px] p-1.5 text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="rounded-[6px] p-1.5 text-ink-muted-500 hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           onClick={onCancel}
           disabled={submitting}
           aria-label={t('mcp.server.editor.cancelAria')}
@@ -719,8 +719,8 @@ function ServerEditor({
           />
         </Field>
 
-        <fieldset className="min-w-0 border-t border-slate-200 pt-4">
-          <legend className="px-0 text-[11px] font-semibold text-slate-700">{t('mcp.server.editor.transport')}</legend>
+        <fieldset className="min-w-0 border-t border-line-200 pt-4">
+          <legend className="px-0 text-[11px] font-semibold text-ink-700">{t('mcp.server.editor.transport')}</legend>
           <div className="mt-2 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t('mcp.server.editor.transportAria')}>
             {(['stdio', 'streamable-http', 'sse'] as const).map((kind) => (
               <button
@@ -730,7 +730,7 @@ function ServerEditor({
                 aria-checked={form.transportKind === kind}
                 className={`min-w-0 rounded-[7px] border px-3 py-2 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${form.transportKind === kind
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                  : 'border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base'}`}
                 onClick={() => update({ transportKind: kind, configuredValues: [] })}
                 disabled={submitting}
               >
@@ -784,11 +784,11 @@ function ServerEditor({
           </Field>
         )}
 
-        <section className="min-w-0 border-t border-slate-200 pt-4" aria-label={t('mcp.server.editor.configured', { label: configuredLabel })}>
+        <section className="min-w-0 border-t border-line-200 pt-4" aria-label={t('mcp.server.editor.configured', { label: configuredLabel })}>
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-[11px] font-semibold text-slate-700">{configuredLabel}</h3>
-              <p className="mt-1 text-[10px] text-slate-500">{t('mcp.server.editor.configuredDescription')}</p>
+              <h3 className="text-[11px] font-semibold text-ink-700">{configuredLabel}</h3>
+              <p className="mt-1 text-[10px] text-ink-muted-500">{t('mcp.server.editor.configuredDescription')}</p>
             </div>
             <button
               type="button"
@@ -805,7 +805,7 @@ function ServerEditor({
             </button>
           </div>
           {form.configuredValues.length === 0 ? (
-            <p className="mt-3 text-[11px] text-slate-500">{t('mcp.server.overview.noConfiguredValues')}</p>
+            <p className="mt-3 text-[11px] text-ink-muted-500">{t('mcp.server.overview.noConfiguredValues')}</p>
           ) : (
             <div className="mt-3 min-w-0 space-y-2">
               {form.configuredValues.map((row) => (
@@ -827,7 +827,7 @@ function ServerEditor({
         </section>
       </div>
 
-      <footer className="flex min-w-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
+      <footer className="flex min-w-0 flex-wrap justify-end gap-2 border-t border-line-200 bg-surface-base px-4 py-3 sm:px-5">
         <button type="button" className={secondaryButtonClass} onClick={onCancel} disabled={submitting}>{t('mcp.common.cancel')}</button>
         <button type="submit" className={primaryButtonClass} disabled={submitting}>
           {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
@@ -883,14 +883,14 @@ function ConfiguredValueEditor({
           autoComplete="off"
         />
         {row.status && row.updatedAt ? (
-          <span className="mt-1 block break-all text-[9px] text-slate-400">
+          <span className="mt-1 block break-all text-[9px] text-ink-muted-400">
             {t(`mcp.server.value.${row.status === 'configured' ? 'configured' : 'needsAttention'}`)} · {formatI18nDateTime(row.updatedAt, locale)}
           </span>
         ) : null}
       </label>
       <button
         type="button"
-        className="flex h-9 w-8 items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+        className="flex h-9 w-8 items-center justify-center rounded-[6px] text-ink-muted-400 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
         onClick={onRemove}
         disabled={disabled}
         aria-label={t('mcp.server.editor.removeAria', { label, name: row.name || t('mcp.common.none') })}
@@ -926,7 +926,7 @@ function DetailTabButton({
       tabIndex={active ? 0 : -1}
       className={`h-10 shrink-0 border-b-2 px-3 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 ${active
         ? 'border-emerald-600 text-emerald-700'
-        : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+        : 'border-transparent text-ink-muted-500 hover:text-ink-800'}`}
       onClick={() => onSelect(tab)}
       onKeyDown={(event) => onKeyDown(event, tab)}
     >
@@ -938,7 +938,7 @@ function DetailTabButton({
 function Field({ label, required = false, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
-      <span className="mb-1.5 block text-[10px] font-medium text-slate-600">
+      <span className="mb-1.5 block text-[10px] font-medium text-ink-muted-600">
         {label}{required ? <span className="text-rose-500"> *</span> : null}
       </span>
       {children}
@@ -949,8 +949,8 @@ function Field({ label, required = false, children }: { label: string; required?
 function DetailValue({ label, value, breakAll = false }: { label: string; value: string; breakAll?: boolean }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[9px] font-medium uppercase text-slate-400">{label}</dt>
-      <dd className={`mt-1 min-w-0 text-slate-700 ${breakAll ? 'break-all' : 'break-words'}`}>{value}</dd>
+      <dt className="text-[9px] font-medium uppercase text-ink-muted-400">{label}</dt>
+      <dd className={`mt-1 min-w-0 text-ink-700 ${breakAll ? 'break-all' : 'break-words'}`}>{value}</dd>
     </div>
   );
 }
@@ -972,8 +972,8 @@ function ActionButton({
     <button
       type="button"
       className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-[10px] font-medium focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40 ${destructive
-        ? 'border-rose-200 bg-white text-rose-600 hover:bg-rose-50 focus-visible:ring-rose-400'
-        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 focus-visible:ring-emerald-400'}`}
+        ? 'border-rose-200 bg-surface text-rose-600 hover:bg-rose-50 focus-visible:ring-rose-400'
+        : 'border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base focus-visible:ring-emerald-400'}`}
       onClick={onClick}
       disabled={disabled}
     >
@@ -1013,8 +1013,8 @@ function CenteredState({
     <div className="flex min-h-[420px] items-center justify-center px-6 py-10 text-center" role="status">
       <div className="max-w-md min-w-0">
         <div className="flex justify-center" aria-hidden="true">{icon}</div>
-        <h2 className="mt-3 break-words text-[14px] font-semibold text-slate-800">{title}</h2>
-        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-slate-500">{description}</p> : null}
+        <h2 className="mt-3 break-words text-[14px] font-semibold text-ink-800">{title}</h2>
+        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-500">{description}</p> : null}
         {actionLabel && onAction ? (
           <button type="button" className={`${secondaryButtonClass} mt-4`} onClick={onAction}>{actionLabel}</button>
         ) : null}
@@ -1028,7 +1028,7 @@ function CapabilityBadge({ label, tone }: { label: string; tone: 'emerald' | 'sl
     ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
     : tone === 'amber'
       ? 'border-amber-200 bg-amber-50 text-amber-700'
-      : 'border-slate-200 bg-white text-slate-500';
+      : 'border-line-200 bg-surface text-ink-muted-500';
   return <span className={`rounded-full border px-2 py-0.5 text-[9px] font-medium ${toneClass}`}>{label}</span>;
 }
 
@@ -1041,7 +1041,7 @@ function StatusBadge({ status }: { status: McpServer['lifecycleStatus'] }) {
       ? 'border-rose-200 bg-rose-50 text-rose-700'
       : tone === 'warning'
         ? 'border-amber-200 bg-amber-50 text-amber-700'
-        : 'border-slate-200 bg-slate-50 text-slate-600';
+        : 'border-line-200 bg-surface-base text-ink-muted-600';
   return <span className={`rounded-[5px] border px-1.5 py-0.5 text-[9px] font-medium ${toneClass}`}>{t(`mcp.server.lifecycle.${status}`)}</span>;
 }
 
@@ -1075,9 +1075,9 @@ function assertNever(value: never): never {
   throw new Error(`Unhandled MCP Server view value: ${String(value)}`);
 }
 
-const inputClass = 'h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500';
-const primaryButtonClass = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[7px] bg-slate-900 px-3 text-[11px] font-medium text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-45';
-const secondaryButtonClass = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-45';
-const alertButtonClass = 'shrink-0 rounded-[6px] border border-current/20 bg-white px-2.5 py-1 text-[10px] font-medium hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current disabled:opacity-45';
+const inputClass = 'h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none transition placeholder:text-ink-muted-400 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-ink-muted-500';
+const primaryButtonClass = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[7px] bg-accent px-3 text-[11px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-45';
+const secondaryButtonClass = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-45';
+const alertButtonClass = 'shrink-0 rounded-[6px] border border-current/20 bg-surface px-2.5 py-1 text-[10px] font-medium hover:bg-surface-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current disabled:opacity-45';
 const toolHintClass = 'rounded-[5px] bg-emerald-50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700';
 const destructiveHintClass = 'rounded-[5px] bg-rose-50 px-1.5 py-0.5 text-[9px] font-medium text-rose-700';

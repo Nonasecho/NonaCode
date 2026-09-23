@@ -47,6 +47,7 @@ function createSnapshotPayload() {
         body: 'The boundary remains simulated.',
       },
     ],
+    hasMore: false,
   };
 }
 
@@ -73,6 +74,20 @@ describe('messageBusMapper', () => {
     expect(snapshot.capabilities.persistence).toBe('session-only');
   });
 
+  it('accepts a truncated page that reports older messages', () => {
+    const payload = createSnapshotPayload();
+    const snapshot = mapMessageBusSnapshotIpc({ ...payload, hasMore: true });
+
+    expect(snapshot.hasMore).toBe(true);
+    expect(snapshot.messages).toHaveLength(2);
+  });
+
+  it('treats an absent has-more flag as an untruncated page', () => {
+    const { hasMore: _hasMore, ...withoutFlag } = createSnapshotPayload();
+
+    expect(mapMessageBusSnapshotIpc(withoutFlag).hasMore).toBe(false);
+  });
+
   it.each([
     ['workspacePath', 7],
     ['workspacePath', null],
@@ -83,6 +98,8 @@ describe('messageBusMapper', () => {
     ['participants', null],
     ['messages', {}],
     ['messages', null],
+    ['hasMore', 'yes'],
+    ['hasMore', null],
   ])('rejects malformed snapshot field %s', (field, value) => {
     expectIpcMapperError(
       () => mapMessageBusSnapshotIpc({ ...createSnapshotPayload(), [field]: value }),

@@ -36,6 +36,7 @@ import {
   mapMcpServerUpdateResultIpc,
 } from '../adapters/tauri/mappers/mcpServerMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // MCP Server drafts carry authored env/header values that can be secrets, so
 // every error message is a code-owned constant (see ipc-convention.md
@@ -247,11 +248,5 @@ function projectTargetOperation(input: {
 }
 
 function normalizeMcpServerError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, MCP_SERVER_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, MCP_SERVER_ERROR_MESSAGES);
 }

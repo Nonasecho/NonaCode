@@ -10,7 +10,7 @@ import { MermaidDiagram } from './MermaidDiagram';
 
 export function StrictMarkdownContent({ content }: { content: string }) {
   return (
-    <div className="min-w-0 break-words text-[13px] leading-6 text-slate-700">
+    <div className="min-w-0 break-words text-[13px] leading-6 text-ink-700">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
@@ -43,9 +43,9 @@ const safeMarkdownUrl: UrlTransform = (url, key) => {
 };
 
 const markdownComponents: Components = {
-  h1: ({ children }) => <h1 className="mb-3 mt-5 text-[18px] font-semibold text-slate-950">{children}</h1>,
-  h2: ({ children }) => <h2 className="mb-2 mt-4 text-[16px] font-semibold text-slate-950">{children}</h2>,
-  h3: ({ children }) => <h3 className="mb-2 mt-4 text-[14px] font-semibold text-slate-900">{children}</h3>,
+  h1: ({ children }) => <h1 className="mb-3 mt-5 text-[18px] font-semibold text-ink-950">{children}</h1>,
+  h2: ({ children }) => <h2 className="mb-2 mt-4 text-[16px] font-semibold text-ink-950">{children}</h2>,
+  h3: ({ children }) => <h3 className="mb-2 mt-4 text-[14px] font-semibold text-ink-900">{children}</h3>,
   p: ({ children }) => <p className="my-2 whitespace-pre-wrap">{children}</p>,
   ul: ({ children, className }) => (
     <ul className={`my-2 space-y-1 pl-5 ${className?.includes('contains-task-list') ? 'list-none pl-1' : 'list-disc'}`}>
@@ -55,13 +55,13 @@ const markdownComponents: Components = {
   ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5">{children}</ol>,
   li: ({ children }) => <li className="pl-0.5">{children}</li>,
   blockquote: ({ children }) => (
-    <blockquote className="my-3 border-l-2 border-sky-300 bg-sky-50/60 px-3 py-1 text-slate-600">
+    <blockquote className="my-3 border-l-2 border-sky-300 bg-sky-50/60 px-3 py-1 text-ink-muted-600">
       {children}
     </blockquote>
   ),
   a: ({ href, children, ...props }) => {
     if (!href) {
-      return <span className="text-slate-500 underline decoration-dotted">{children}</span>;
+      return <span className="text-ink-muted-500 underline decoration-dotted">{children}</span>;
     }
     const external = /^https?:\/\//i.test(href);
     return (
@@ -82,26 +82,26 @@ const markdownComponents: Components = {
   code: ({ children, className, ...props }) => (
     <code
       {...props}
-      className={`${className ?? ''} rounded-[4px] bg-slate-100 px-1 py-0.5 font-mono text-[12px] text-slate-900`}
+      className={`${className ?? ''} rounded-[4px] bg-surface-raised px-1 py-0.5 font-mono text-[12px] text-ink-900`}
     >
       {children}
     </code>
   ),
   table: ({ children }) => (
-    <div className="my-3 max-w-full overflow-x-auto rounded-[6px] border border-slate-200">
+    <div className="my-3 max-w-full overflow-x-auto rounded-[6px] border border-line-200">
       <table className="w-full min-w-[480px] border-collapse text-left text-[12px]">{children}</table>
     </div>
   ),
-  thead: ({ children }) => <thead className="bg-slate-50 text-slate-600">{children}</thead>,
-  th: ({ children }) => <th className="border-b border-slate-200 px-3 py-2 font-semibold">{children}</th>,
-  td: ({ children }) => <td className="border-b border-slate-100 px-3 py-2 align-top last:border-b-0">{children}</td>,
-  hr: () => <hr className="my-4 border-slate-200" />,
+  thead: ({ children }) => <thead className="bg-surface-base text-ink-muted-600">{children}</thead>,
+  th: ({ children }) => <th className="border-b border-line-200 px-3 py-2 font-semibold">{children}</th>,
+  td: ({ children }) => <td className="border-b border-line-100 px-3 py-2 align-top last:border-b-0">{children}</td>,
+  hr: () => <hr className="my-4 border-line-200" />,
 };
 
 function MarkdownCodeBlock({ children }: { children: ReactNode }) {
   const element = Children.toArray(children).find((child) => isValidElement(child));
   if (!isValidElement<{ className?: string; children?: ReactNode }>(element)) {
-    return <pre className="my-3 overflow-x-auto rounded-[7px] bg-slate-950 p-3 text-slate-100">{children}</pre>;
+    return <pre className="my-3 overflow-x-auto rounded-[7px] bg-accent-strong p-3 text-ink-on-dark-100">{children}</pre>;
   }
 
   const source = String(element.props.children ?? '').replace(/\n$/, '');
@@ -111,11 +111,11 @@ function MarkdownCodeBlock({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="my-3 max-w-full overflow-hidden rounded-[7px] border border-slate-800 bg-slate-950">
-      <div className="flex h-8 items-center border-b border-slate-800 px-3 text-[10px] font-medium uppercase text-slate-400">
+    <div className="my-3 max-w-full overflow-hidden rounded-[7px] border border-code-border bg-accent-strong">
+      <div className="flex h-8 items-center border-b border-code-border px-3 text-[10px] font-medium uppercase text-ink-muted-400">
         {language || 'code'}
       </div>
-      <pre className="max-w-full overflow-x-auto p-3 text-[12px] leading-5 text-slate-100">
+      <pre className="max-w-full overflow-x-auto p-3 text-[12px] leading-5 text-ink-on-dark-100">
         <code className="font-mono">{source}</code>
       </pre>
     </div>
@@ -133,7 +133,7 @@ function MarkdownImage({ src, alt, title }: { src: string; alt: string; title?: 
   if (!src || failed) {
     return (
       <span
-        className="my-3 flex min-h-24 items-center justify-center gap-2 rounded-[7px] border border-dashed border-slate-300 bg-slate-50 px-4 text-[11px] text-slate-500"
+        className="my-3 flex min-h-24 items-center justify-center gap-2 rounded-[7px] border border-dashed border-line-300 bg-surface-base px-4 text-[11px] text-ink-muted-500"
         role="img"
         aria-label={alt || t('components.markdown.imageFailed')}
       >
@@ -149,7 +149,7 @@ function MarkdownImage({ src, alt, title }: { src: string; alt: string; title?: 
       alt={alt}
       title={title}
       loading="lazy"
-      className="my-3 block max-h-[420px] w-auto max-w-full rounded-[7px] border border-slate-200 object-contain"
+      className="my-3 block max-h-[420px] w-auto max-w-full rounded-[7px] border border-line-200 object-contain"
       onError={() => setFailed(true)}
     />
   );

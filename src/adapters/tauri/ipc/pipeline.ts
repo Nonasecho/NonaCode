@@ -66,6 +66,8 @@ export interface PipelineLedgerEntryIpcDto {
 export interface PipelineDetailIpcDto {
   pipeline: PipelineRecordIpcDto;
   entries: PipelineLedgerEntryIpcDto[];
+  /** True when the backend dropped older entries because the read is bounded. */
+  has_more: boolean;
 }
 
 export interface QueryPipelineLifecycleIpcArgs extends Record<string, unknown> {

@@ -10,7 +10,7 @@ import { projectAgentSettingsSnapshot } from '../../domain/agentSettings';
 import { createAgentSettingsFixture } from '../../mocks/fixtures/agentSettingsFixtures';
 import { createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { I18nProvider } from '../../i18n';
-import { AgentSettingsView, type AgentSettingsViewProps } from './AgentSettingsView';
+import { AgentSettingsView, type AgentSettingsViewProps, type AgentSettingsViewState, type AgentSettingsViewActions } from './AgentSettingsView';
 
 describe('AgentSettingsView', () => {
   it('renders loading, error/retry, and valid no-Subagent/no-route states', () => {
@@ -212,8 +212,8 @@ function receipt(current: AgentSettingsSnapshot): DelegationReceipt {
   };
 }
 
-function props(overrides: Partial<AgentSettingsViewProps> = {}): AgentSettingsViewProps {
-  return {
+function props(overrides: Partial<AgentSettingsViewState & AgentSettingsViewActions> = {}): AgentSettingsViewProps {
+  const flat: AgentSettingsViewState & AgentSettingsViewActions = {
     snapshot: snapshot(),
     loading: false,
     error: null,
@@ -229,5 +229,25 @@ function props(overrides: Partial<AgentSettingsViewProps> = {}): AgentSettingsVi
     onTestDelegation: vi.fn(async (_input: DelegationRequestInput) => true),
     onClearDelegation: vi.fn(),
     ...overrides,
+  };
+  return {
+    state: {
+      snapshot: flat.snapshot,
+      loading: flat.loading,
+      error: flat.error,
+      mutationPending: flat.mutationPending,
+      mutationError: flat.mutationError,
+      mutationRetryAvailable: flat.mutationRetryAvailable,
+      delegationPending: flat.delegationPending,
+      delegationError: flat.delegationError,
+      delegationReceipt: flat.delegationReceipt,
+    },
+    actions: {
+      onRefresh: flat.onRefresh,
+      onMutate: flat.onMutate,
+      onRetryMutation: flat.onRetryMutation,
+      onTestDelegation: flat.onTestDelegation,
+      onClearDelegation: flat.onClearDelegation,
+    },
   };
 }

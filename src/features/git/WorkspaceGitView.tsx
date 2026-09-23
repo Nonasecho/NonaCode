@@ -21,6 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import type { GitRemoteNotice } from '../../shared/gitMessage';
 import type { Workspace } from '../../domain/workspace';
 import {
   gitChangeAreaPresentation,
@@ -34,103 +35,64 @@ import {
   type GitCommit,
   type GitFileDiff,
   type GitHistorySnapshot,
-  type GitReviewCapabilities,
   type GitReviewState,
   type GitReviewTargetKind,
-  type ScmCapabilities,
   type ScmWorkspaceSnapshot,
 } from '../../domain/workspaceGit';
+import type { GitViewState, WorkspaceGitCapabilities, WorkspaceGitTarget } from './gitViewState';
 
 type GitNavigationTab = 'changes' | 'history';
 
 /** A scroll position within this many pixels of the pane bottom counts as "at the bottom". */
 const DIFF_SCROLL_BOTTOM_PX = 12;
 
-export interface WorkspaceGitTarget {
-  kind: GitReviewTargetKind;
-  id: string;
-}
-
-export interface WorkspaceGitCapabilities {
-  scm: ScmCapabilities;
-  review: GitReviewCapabilities;
-}
-
-export function WorkspaceGitView({
-  workspace,
-  capabilities,
-  repository,
-  history,
-  target,
-  selectedChangeId,
-  diff,
-  review,
-  repositoryLoading,
-  historyLoading,
-  diffLoading,
-  reviewLoading,
-  viewedMutationPending,
-  repositoryError,
-  historyError,
-  diffError,
-  reviewError,
-  onRefresh,
-  onPullRemote,
-  onPushRemote,
-  remoteOpPending,
-  remoteNotice,
-  onDismissRemoteNotice,
-  onRetryRepository,
-  onRetryHistory,
-  onRetryDiff,
-  onRetryReview,
-  onSelectBranch,
-  onSelectWorkingTree,
-  onSelectCommit,
-  onSelectChange,
-  onToggleViewed,
-  onAutoMarkViewed,
-  onDiscardChange,
-  discardPending,
-  onShowInFiles,
-}: {
-  workspace: Workspace | null;
-  capabilities: WorkspaceGitCapabilities;
-  repository: ScmWorkspaceSnapshot | null;
-  history: GitHistorySnapshot | null;
-  target: WorkspaceGitTarget | null;
-  selectedChangeId: string | null;
-  diff: GitFileDiff | null;
-  review: GitReviewState | null;
-  repositoryLoading: boolean;
-  historyLoading: boolean;
-  diffLoading: boolean;
-  reviewLoading: boolean;
-  viewedMutationPending: boolean;
-  repositoryError: string | null;
-  historyError: string | null;
-  diffError: string | null;
-  reviewError: string | null;
-  onRefresh: () => void;
-  onPullRemote: () => void;
-  onPushRemote: () => void;
-  remoteOpPending: 'refresh' | 'pull' | 'push' | null;
-  remoteNotice: { message: string; tone: 'success' | 'error' } | null;
-  onDismissRemoteNotice: () => void;
-  onRetryRepository: () => void;
-  onRetryHistory: () => void;
-  onRetryDiff: () => void;
-  onRetryReview: () => void;
-  onSelectBranch: (branchName: string) => void;
-  onSelectWorkingTree: () => void;
-  onSelectCommit: (commitHash: string) => void;
-  onSelectChange: (changeId: string) => void;
-  onToggleViewed: () => void;
-  onAutoMarkViewed: (changeId: string) => void;
-  onDiscardChange: () => void;
-  discardPending: boolean;
-  onShowInFiles: (path: string) => void;
-}) {
+export function WorkspaceGitView({ state }: { state: GitViewState }) {
+  // The body keeps its flat local names: the boundary is the single `state` prop (#7), and
+  // spreading it here leaves all ~90 uses below untouched.
+  const {
+    workspace,
+    capabilities,
+    repository,
+    history,
+    target,
+    selectedChangeId,
+    diff,
+    review,
+    remoteOpPending,
+    remoteNotice,
+  } = state;
+  const {
+    repository: repositoryLoading,
+    history: historyLoading,
+    diff: diffLoading,
+    review: reviewLoading,
+    viewedMutation: viewedMutationPending,
+    discard: discardPending,
+  } = state.loading;
+  const {
+    repository: repositoryError,
+    history: historyError,
+    diff: diffError,
+    review: reviewError,
+  } = state.errors;
+  const {
+    onRefresh,
+    onPullRemote,
+    onPushRemote,
+    onDismissRemoteNotice,
+    onRetryRepository,
+    onRetryHistory,
+    onRetryDiff,
+    onRetryReview,
+    onSelectBranch,
+    onSelectWorkingTree,
+    onSelectCommit,
+    onSelectChange,
+    onToggleViewed,
+    onAutoMarkViewed,
+    onDiscardChange,
+    onShowInFiles,
+  } = state.actions;
   const { t } = useI18n();
   const [tab, setTab] = useState<GitNavigationTab>('changes');
   const [navigationHint, setNavigationHint] = useState<'prev' | 'next' | null>(null);
@@ -390,9 +352,9 @@ export function WorkspaceGitView({
         <GitRepositoryEmpty repository={repository} />
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(250px,0.82fr)_minmax(0,1.18fr)] gap-4 overflow-hidden">
-          <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-slate-50/60">
+          <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-line-200 bg-surface-block-50">
             <div
-              className="grid h-11 shrink-0 grid-cols-2 border-b border-slate-200 p-1"
+              className="grid h-11 shrink-0 grid-cols-2 border-b border-line-200 p-1"
               role="tablist"
               aria-label={t('git.tabs.aria')}
             >
@@ -518,7 +480,7 @@ function GitHeader({
   onPullRemote: () => void;
   onPushRemote: () => void;
   remoteOpPending: 'refresh' | 'pull' | 'push' | null;
-  remoteNotice: { message: string; tone: 'success' | 'error' } | null;
+  remoteNotice: GitRemoteNotice | null;
   onDismissRemoteNotice: () => void;
   onSelectBranch: (branchName: string) => void;
 }) {
@@ -533,11 +495,11 @@ function GitHeader({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <GitBranch size={18} className="text-violet-600" />
-            <h1 className="text-[17px] font-semibold text-slate-900">{t('git.title')}</h1>
+            <h1 className="text-[17px] font-semibold text-ink-900">{t('git.title')}</h1>
             <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
               {capabilities.scm.source === 'mock-scenario' ? t('git.badge.mockSource') : capabilities.scm.source}
             </span>
-            <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600">
+            <span className="rounded-full border border-line-200 bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted-600">
               {capabilities.scm.access === 'read-only' ? t('git.badge.readOnly') : capabilities.scm.access}
             </span>
             {repositoryPresentation ? (
@@ -549,19 +511,19 @@ function GitHeader({
               </span>
             ) : null}
           </div>
-          <p className="mt-1 break-all text-[11px] text-slate-500">{workspace.path}</p>
-          <p className="mt-1 text-[10px] leading-4 text-slate-400">
+          <p className="mt-1 break-all text-[11px] text-ink-muted-500">{workspace.path}</p>
+          <p className="mt-1 text-[10px] leading-4 text-ink-muted-400">
             {t('git.header.branchNote')}
           </p>
         </div>
 
         <div className="flex shrink-0 items-end gap-2">
           {repository?.repositoryState !== 'no-repository' && repository?.inspectedBranch ? (
-            <label className="block min-w-[210px] text-[10px] font-medium text-slate-500" htmlFor="git-inspection-branch">
+            <label className="block min-w-[210px] text-[10px] font-medium text-ink-muted-500" htmlFor="git-inspection-branch">
               {t('git.branch.label')}
               <select
                 id="git-inspection-branch"
-                className="mt-1 block h-9 w-full rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] text-slate-800 shadow-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 disabled:opacity-50"
+                className="mt-1 block h-9 w-full rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] text-ink-800 shadow-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 disabled:opacity-50"
                 value={repository.inspectedBranch}
                 onChange={(event) => onSelectBranch(event.target.value)}
                 disabled={loading}
@@ -596,7 +558,7 @@ function GitHeader({
             </label>
           ) : null}
           <button
-            className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onRefresh}
             disabled={loading || remoteOpPending !== null}
             aria-label={t('git.refreshAria')}
@@ -605,7 +567,7 @@ function GitHeader({
             {t('git.refresh')}
           </button>
           <button
-            className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onPullRemote}
             disabled={loading || remoteOpPending !== null}
             aria-label={t('git.pullAria')}
@@ -615,7 +577,7 @@ function GitHeader({
             {t('git.pull')}
           </button>
           <button
-            className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onPushRemote}
             disabled={loading || remoteOpPending !== null}
             aria-label={t('git.pushAria')}
@@ -740,7 +702,7 @@ function GitHistoryNavigation({
                   expanded ? 'sticky top-0 z-10' : '',
                   selected
                     ? 'border-b border-violet-100 bg-violet-50 text-violet-950'
-                    : 'text-slate-700 hover:bg-white',
+                    : 'text-ink-700 hover:bg-surface',
                 ].join(' ')}
                 onClick={() => {
                   if (expanded) {
@@ -761,7 +723,7 @@ function GitHistoryNavigation({
                   <GitCommitHorizontal size={15} className="mt-0.5 shrink-0 text-violet-500" />
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-[12px] font-medium leading-4">{commit.subject}</span>
-                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500">
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-ink-muted-500">
                       <span className="font-mono">{commit.shortHash}</span>
                       <span>{commit.authorName}</span>
                       <time dateTime={commit.authoredAt}>{formatGitTimestamp(commit.authoredAt)}</time>
@@ -777,7 +739,7 @@ function GitHistoryNavigation({
                   </span>
                   <ChevronRight
                     size={14}
-                    className={`mt-0.5 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-90' : ''}`}
+                    className={`mt-0.5 shrink-0 text-ink-muted-400 transition-transform ${expanded ? 'rotate-90' : ''}`}
                   />
                 </span>
               </button>
@@ -802,7 +764,7 @@ function GitHistoryNavigation({
                       />
                     </div>
                   ) : (
-                    <div className="px-3 py-2 text-[11px] text-slate-500">{t('git.history.noFiles')}</div>
+                    <div className="px-3 py-2 text-[11px] text-ink-muted-500">{t('git.history.noFiles')}</div>
                   )}
                 </div>
               ) : null}
@@ -851,7 +813,7 @@ function GitChangeGroups({
             aria-label={t('git.changes.groupAria', { area: t(presentation.labelKey) })}
             className="min-w-0 pb-2"
           >
-            <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+            <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted-500">
               <span>{t(presentation.labelKey)}</span>
               <span>{areaChanges.length}</span>
             </div>
@@ -893,7 +855,7 @@ function GitChangeButton({
       id={`git-change-${change.id}`}
       className={[
         'flex w-full min-w-0 items-center gap-2 rounded-[6px] px-2 py-1.5 text-left transition',
-        selected ? 'bg-sky-100 text-sky-950' : 'text-slate-700 hover:bg-white',
+        selected ? 'bg-sky-100 text-sky-950' : 'text-ink-700 hover:bg-surface',
       ].join(' ')}
       onClick={() => onSelect(change.id)}
       aria-pressed={selected}
@@ -917,7 +879,7 @@ function GitChangeButton({
             {display.basename}
           </span>
           {display.relativeDir ? (
-            <span className="min-w-0 flex-1 truncate text-[10px] leading-4 text-slate-400">
+            <span className="min-w-0 flex-1 truncate text-[10px] leading-4 text-ink-muted-400">
               {display.relativeDir}
             </span>
           ) : null}
@@ -1073,22 +1035,22 @@ function GitDiffPane({
   }, [diff, scrollPaneRef, suppressSpyRef]);
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-white" aria-label={t('git.diffPane.detailsAria')}>
-      <div className="shrink-0 border-b border-slate-200 px-4 py-3">
+    <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-line-200 bg-surface" aria-label={t('git.diffPane.detailsAria')}>
+      <div className="shrink-0 border-b border-line-200 px-4 py-3">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <FileDiff size={16} className="text-sky-600" />
-              <h2 className="text-[12px] font-semibold text-slate-900">
+              <h2 className="text-[12px] font-semibold text-ink-900">
                 {targetPresentation ? t(targetPresentation.labelKey) : t('git.diffPane.fallbackTitle')}
               </h2>
               {commit ? (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                <span className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px] text-ink-muted-600">
                   {commit.shortHash}
                 </span>
               ) : null}
             </div>
-            <p className="mt-1 text-[10px] leading-4 text-slate-500">
+            <p className="mt-1 text-[10px] leading-4 text-ink-muted-500">
               {commit?.subject
                 ?? (targetPresentation ? t(targetPresentation.descriptionKey) : t('git.diffPane.selectTarget'))}
             </p>
@@ -1097,7 +1059,7 @@ function GitDiffPane({
             <div className="flex shrink-0 flex-col items-end gap-1.5">
               <div className="flex items-center gap-1.5">
                 <button
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-line-200 bg-surface text-ink-700 shadow-sm hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={onPreviousChange}
                   disabled={!navigationAvailable}
                   aria-label={t('git.nav.previous')}
@@ -1106,7 +1068,7 @@ function GitDiffPane({
                   <ChevronUp size={15} />
                 </button>
                 <button
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-line-200 bg-surface text-ink-700 shadow-sm hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={onNextChange}
                   disabled={!navigationAvailable}
                   aria-label={t('git.nav.next')}
@@ -1114,7 +1076,7 @@ function GitDiffPane({
                 >
                   <ChevronDown size={15} />
                 </button>
-                <span className="min-w-[42px] text-center font-mono text-[10px] text-slate-500">
+                <span className="min-w-[42px] text-center font-mono text-[10px] text-ink-muted-500">
                   {diff && diff.hunks.length > 0
                     ? `${Math.min(activeHunkIndex + 1, diff.hunks.length)} / ${diff.hunks.length}`
                     : '—'}
@@ -1124,7 +1086,7 @@ function GitDiffPane({
                     'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50',
                     viewed
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                      : 'border-line-200 bg-surface text-ink-700 hover:bg-surface-base',
                   ].join(' ')}
                   onClick={onToggleViewed}
                   disabled={!review || reviewLoading || viewedMutationPending}
@@ -1142,7 +1104,7 @@ function GitDiffPane({
                 ) : null}
                 {canDiscard ? (
                   <button
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-white px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-surface px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={onDiscardChange}
                     disabled={discardPending}
                     aria-label={t('git.discard.aria', { path: selectedChange.path })}
@@ -1152,7 +1114,7 @@ function GitDiffPane({
                   </button>
                 ) : null}
                 <button
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-line-200 bg-surface px-2.5 text-[11px] font-medium text-ink-700 hover:bg-surface-base"
                   onClick={() => onShowInFiles(selectedChange.path)}
                   aria-label={t('git.showInFiles.aria', { path: selectedChange.path })}
                 >
@@ -1166,7 +1128,7 @@ function GitDiffPane({
 
         {review || reviewLoading ? (
           <div className="mt-3" aria-label={t('git.review.progressAria')}>
-            <div className="flex items-center justify-between text-[10px] text-slate-500">
+            <div className="flex items-center justify-between text-[10px] text-ink-muted-500">
               <span>
                 {reviewLoading && !review
                   ? t('git.review.progressLoading')
@@ -1177,7 +1139,7 @@ function GitDiffPane({
               </span>
               <span>{review ? `${progress}%` : '—'}</span>
             </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-raised">
               <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${progress}%` }} />
             </div>
           </div>
@@ -1226,20 +1188,20 @@ function GitUnifiedDiff({
   const area = gitChangeAreaPresentation(diff.area);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+      <div className="shrink-0 border-b border-line-100 bg-surface-block-50 px-4 py-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className={[
             'rounded-[5px] border px-1.5 py-0.5 text-[10px] font-semibold',
             changeToneClass(status.tone),
           ].join(' ')}>{status.code} · {t(status.labelKey)}</span>
-          <span className="rounded-[5px] bg-white px-1.5 py-0.5 text-[10px] text-slate-500">{t(area.labelKey)}</span>
+          <span className="rounded-[5px] bg-surface px-1.5 py-0.5 text-[10px] text-ink-muted-500">{t(area.labelKey)}</span>
           <span className="text-[10px] text-emerald-600">+{diff.additions}</span>
           <span className="text-[10px] text-rose-600">-{diff.deletions}</span>
-          {diff.binary ? <Binary size={13} className="text-slate-500" aria-label={t('git.diff.binaryAria')} /> : null}
+          {diff.binary ? <Binary size={13} className="text-ink-muted-500" aria-label={t('git.diff.binaryAria')} /> : null}
         </div>
-        <p className="mt-2 break-all font-mono text-[11px] leading-4 text-slate-700">{diff.path}</p>
+        <p className="mt-2 break-all font-mono text-[11px] leading-4 text-ink-700">{diff.path}</p>
         {diff.oldPath ? (
-          <p className="mt-1 break-all font-mono text-[10px] leading-4 text-slate-400">
+          <p className="mt-1 break-all font-mono text-[10px] leading-4 text-ink-muted-400">
             {t('git.diff.renamedFrom', { path: diff.oldPath })}
           </p>
         ) : null}
@@ -1254,11 +1216,11 @@ function GitUnifiedDiff({
       {diff.binary || diff.truncated ? (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6 text-center">
           <div className="max-w-md">
-            <Binary size={28} className="mx-auto text-slate-400" />
-            <h3 className="mt-3 text-[13px] font-semibold text-slate-800">
+            <Binary size={28} className="mx-auto text-ink-muted-400" />
+            <h3 className="mt-3 text-[13px] font-semibold text-ink-800">
               {diff.binary ? t('git.diff.binaryTitle') : t('git.diff.truncatedTitle')}
             </h3>
-            <p className="mt-2 break-words text-[11px] leading-5 text-slate-500">
+            <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-500">
               {diff.truncated ? t('git.diff.truncatedMessage') : diff.message}
             </p>
           </div>
@@ -1270,7 +1232,7 @@ function GitUnifiedDiff({
           description={t('git.diff.noTextDescription')}
         />
       ) : (
-        <div ref={scrollPaneRef} className="min-h-0 min-w-0 flex-1 overflow-auto bg-[#fbfcfe]" data-testid="git-diff-scroll-pane">
+        <div ref={scrollPaneRef} className="min-h-0 min-w-0 flex-1 overflow-auto bg-surface-sunken" data-testid="git-diff-scroll-pane">
           <table
             className="w-max min-w-full border-collapse font-mono text-[11px] leading-5"
             aria-label={t('git.diff.tableAria', { path: diff.path })}
@@ -1291,9 +1253,9 @@ function GitUnifiedDiff({
                 </tr>,
                 ...hunk.lines.map((line, lineIndex) => (
                   <tr key={`line:${hunkIndex}:${lineIndex}`} className={diffLineClass(line.kind)}>
-                    <td className="w-12 select-none border-r border-slate-100 px-2 text-right font-mono text-[10.5px] text-slate-400">{line.oldLine ?? ''}</td>
-                    <td className="w-12 select-none border-r border-slate-100 px-2 text-right font-mono text-[10.5px] text-slate-400">{line.newLine ?? ''}</td>
-                    <td className="w-6 select-none px-1 text-center font-mono text-[11px] font-bold text-slate-400">{diffLinePrefix(line.kind)}</td>
+                    <td className="w-12 select-none border-r border-line-100 px-2 text-right font-mono text-[10.5px] text-ink-muted-400">{line.oldLine ?? ''}</td>
+                    <td className="w-12 select-none border-r border-line-100 px-2 text-right font-mono text-[10.5px] text-ink-muted-400">{line.newLine ?? ''}</td>
+                    <td className="w-6 select-none px-1 text-center font-mono text-[11px] font-bold text-ink-muted-400">{diffLinePrefix(line.kind)}</td>
                     <td className="whitespace-pre pr-6 font-mono text-[11.5px]">{line.text || ' '}</td>
                   </tr>
                 )),
@@ -1329,7 +1291,7 @@ function GitTabButton({
       role="tab"
       className={[
         'flex items-center justify-center gap-2 rounded-[6px] text-[11px] font-medium transition',
-        active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:bg-white/70 hover:text-slate-700',
+        active ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-muted-500 hover:bg-surface-panel hover:text-ink-700',
       ].join(' ')}
       onClick={onClick}
       onKeyDown={(event) => {
@@ -1344,7 +1306,7 @@ function GitTabButton({
       tabIndex={active ? 0 : -1}
     >
       {label}
-      <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-500">{count}</span>
+      <span className="rounded-full bg-surface-raised px-1.5 py-0.5 text-[9px] text-ink-muted-500">{count}</span>
     </button>
   );
 }
@@ -1361,7 +1323,7 @@ function GitInlineError({
   return (
     <div role="alert" className="mb-3 flex min-w-0 shrink-0 items-center gap-3 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
       <span className="min-w-0 flex-1 break-words">{message}</span>
-      <button className="shrink-0 rounded-[5px] border border-rose-200 bg-white px-2.5 py-1 font-medium hover:bg-rose-100" onClick={onRetry}>
+      <button className="shrink-0 rounded-[5px] border border-rose-200 bg-surface px-2.5 py-1 font-medium hover:bg-rose-100" onClick={onRetry}>
         {retryLabel}
       </button>
     </div>
@@ -1370,7 +1332,7 @@ function GitInlineError({
 
 function GitCenteredState({
   icon: Icon,
-  iconClassName = 'text-slate-500',
+  iconClassName = 'text-ink-muted-500',
   title,
   description,
 }: {
@@ -1382,11 +1344,11 @@ function GitCenteredState({
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-24 text-center" role="status" aria-live="polite">
       <div className="max-w-md">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-slate-100">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-surface-raised">
           <Icon size={23} className={iconClassName} />
         </div>
-        <h2 className="mt-4 text-[15px] font-semibold text-slate-900">{title}</h2>
-        <p className="mt-2 text-[11px] leading-5 text-slate-500">{description}</p>
+        <h2 className="mt-4 text-[15px] font-semibold text-ink-900">{title}</h2>
+        <p className="mt-2 text-[11px] leading-5 text-ink-muted-500">{description}</p>
       </div>
     </div>
   );
@@ -1406,7 +1368,7 @@ function GitRepositoryEmpty({ repository }: { repository: ScmWorkspaceSnapshot }
 
 function GitListLoading({ label }: { label: string }) {
   return (
-    <div className="flex h-full min-h-40 items-center justify-center gap-2 px-4 text-center text-[11px] text-slate-500" role="status" aria-live="polite">
+    <div className="flex h-full min-h-40 items-center justify-center gap-2 px-4 text-center text-[11px] text-ink-muted-500" role="status" aria-live="polite">
       <Loader2 size={16} className="animate-spin" />
       {label}
     </div>
@@ -1425,9 +1387,9 @@ function GitListEmpty({
   return (
     <div className="flex h-full min-h-40 items-center justify-center px-5 py-8 text-center" role="status" aria-live="polite">
       <div className="max-w-sm">
-        <Icon size={22} className="mx-auto text-slate-400" />
-        <h3 className="mt-3 text-[12px] font-semibold text-slate-800">{title}</h3>
-        <p className="mt-1.5 text-[10px] leading-4 text-slate-500">{description}</p>
+        <Icon size={22} className="mx-auto text-ink-muted-400" />
+        <h3 className="mt-3 text-[12px] font-semibold text-ink-800">{title}</h3>
+        <p className="mt-1.5 text-[10px] leading-4 text-ink-muted-500">{description}</p>
       </div>
     </div>
   );
@@ -1437,11 +1399,11 @@ function GitUnavailable({ title, description }: { title: string; description: st
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-24 text-center">
       <div className="max-w-md">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-slate-100 text-slate-500">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-surface-raised text-ink-muted-500">
           <GitBranch size={24} />
         </div>
-        <h1 className="mt-4 text-[17px] font-semibold text-slate-900">{title}</h1>
-        <p className="mt-2 break-all text-[12px] leading-5 text-slate-500">{description}</p>
+        <h1 className="mt-4 text-[17px] font-semibold text-ink-900">{title}</h1>
+        <p className="mt-2 break-all text-[12px] leading-5 text-ink-muted-500">{description}</p>
       </div>
     </div>
   );
@@ -1455,7 +1417,7 @@ function stateToneClass(tone: ReturnType<typeof gitRepositoryStatePresentation>[
   if (tone === 'emerald') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
   if (tone === 'sky') return 'border-sky-200 bg-sky-50 text-sky-700';
   if (tone === 'amber') return 'border-amber-200 bg-amber-50 text-amber-700';
-  return 'border-slate-200 bg-slate-50 text-slate-600';
+  return 'border-line-200 bg-surface-base text-ink-muted-600';
 }
 
 function changeToneClass(tone: ReturnType<typeof gitChangePresentation>['tone']): string {
@@ -1464,13 +1426,13 @@ function changeToneClass(tone: ReturnType<typeof gitChangePresentation>['tone'])
   if (tone === 'amber') return 'border-amber-200 bg-amber-50 text-amber-700';
   if (tone === 'rose') return 'border-rose-200 bg-rose-50 text-rose-700';
   if (tone === 'violet') return 'border-violet-200 bg-violet-50 text-violet-700';
-  return 'border-slate-200 bg-slate-50 text-slate-600';
+  return 'border-line-200 bg-surface-base text-ink-muted-600';
 }
 
 function diffLineClass(kind: 'context' | 'addition' | 'deletion'): string {
   if (kind === 'addition') return 'bg-emerald-50/80 text-emerald-950';
   if (kind === 'deletion') return 'bg-rose-50/80 text-rose-950';
-  return 'text-slate-700';
+  return 'text-ink-700';
 }
 
 function diffLinePrefix(kind: 'context' | 'addition' | 'deletion'): string {

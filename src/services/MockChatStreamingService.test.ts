@@ -5,6 +5,7 @@ import {
   type ChatStreamingUpdate,
 } from '../domain/chatStreaming';
 import type { ChatMessage } from '../domain/chatTranscript';
+import type { ChatComposerModeId } from '../domain/chatComposer';
 import { MockChatMessageStore } from '../mocks/chatMessageStore';
 import { CHAT_STREAM_FAILURE_PROMPT_FIXTURE } from '../mocks/fixtures/chatStreamingFixtures';
 import {
@@ -440,7 +441,12 @@ describe('MockChatStreamingService', () => {
       startChatResponseInput('', 'conversation-architecture', 'message-architecture-user-11', 'gpt-5-codex', 'agent'),
       startChatResponseInput('/mock/workspace', 'conversation-architecture', 'missing', 'gpt-5-codex', 'agent'),
       startChatResponseInput('/mock/workspace', 'conversation-architecture', 'message-architecture-user-11', 'missing', 'agent'),
-      startChatResponseInput('/mock/workspace', 'conversation-architecture', 'message-architecture-user-11', 'gpt-5-codex', 'missing' as 'agent'),
+      // A legacy modeId is only interpreted when no Auto Work constraint was
+      // sent, so send it alone to exercise the strict legacy-mode catalog.
+      {
+        ...startChatResponseInput('/mock/workspace', 'conversation-architecture', 'message-architecture-user-11', 'gpt-5-codex'),
+        modeId: 'missing' as ChatComposerModeId,
+      },
     ];
     for (const input of invalidStarts) {
       const rejection = expect(service.startResponse(input, vi.fn())).rejects.toMatchObject({
@@ -478,6 +484,44 @@ describe('MockChatStreamingService', () => {
     ), vi.fn())).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     await vi.advanceTimersByTimeAsync(25);
     await retry;
+  });
+
+  it('records a supplied legacy modeId as the audit intent when no Auto Work constraint is sent', async () => {
+    const pending = service.startResponse({
+      ...startChatResponseInput(
+        '/mock/workspace',
+        'conversation-architecture',
+        'message-architecture-user-11',
+        'gpt-5-codex',
+      ),
+      modeId: 'plan',
+    }, vi.fn());
+    await vi.advanceTimersByTimeAsync(260);
+    const result = await pending;
+
+    // Matches `chat_streaming_start`: a legacy mode is persisted as modeId and
+    // never rewritten into an Auto Work constraint.
+    expect(result.message.assistant?.modeId).toBe('plan');
+    expect(result.message.assistant?.taskConstraint).toBeUndefined();
+  });
+
+  it('prefers an Auto Work taskConstraint over the legacy modeId it accompanies', async () => {
+    const pending = service.startResponse(startChatResponseInput(
+      '/mock/workspace',
+      'conversation-architecture',
+      'message-architecture-user-11',
+      'gpt-5-codex',
+      'plan',
+    ), vi.fn());
+    await vi.advanceTimersByTimeAsync(260);
+    const result = await pending;
+
+    expect(result.message.assistant?.modeId).toBeUndefined();
+    expect(result.message.assistant?.taskConstraint).toEqual({
+      requestedAction: 'plan',
+      reviewPolicy: 'auto',
+      writeAuthorization: 'notGranted',
+    });
   });
 
   it('rejects a Model disabled in the shared Provider catalog', async () => {

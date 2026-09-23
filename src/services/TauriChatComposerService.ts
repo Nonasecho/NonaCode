@@ -19,6 +19,7 @@ import {
   mapSendMessageResultIpc,
 } from '../adapters/tauri/mappers/chatComposerMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const CHAT_COMPOSER_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Chat composer operation failed',
@@ -85,11 +86,5 @@ function requireScope(workspacePath: string): void {
 }
 
 function normalizeChatComposerError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, CHAT_COMPOSER_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, CHAT_COMPOSER_ERROR_MESSAGES);
 }

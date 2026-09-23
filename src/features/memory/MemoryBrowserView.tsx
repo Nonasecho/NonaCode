@@ -168,15 +168,15 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/70"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50"
       data-testid="memory-browser-view"
       aria-busy={state.loading || state.detailLoading || state.mutationPending !== null}
     >
-      <header className="shrink-0 border-b border-slate-200 bg-white px-5 py-4">
+      <header className="shrink-0 border-b border-line-200 bg-surface px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Brain size={19} className="shrink-0 text-teal-600" aria-hidden="true" />
-            <h1 className="text-[18px] font-semibold text-slate-900">{t('memory.browser.title')}</h1>
+            <h1 className="text-[18px] font-semibold text-ink-900">{t('memory.browser.title')}</h1>
             <StatusChip tone="teal">{t('memory.common.mock')}</StatusChip>
             <StatusChip tone="amber">{t('memory.common.sessionOnly')}</StatusChip>
           </div>
@@ -192,7 +192,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             </button>
             <button
               type="button"
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => void state.refresh()}
               disabled={state.loading && !state.loadingMore}
               aria-label={t('memory.browser.refreshAria')}
@@ -206,7 +206,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
         </div>
       </header>
 
-      <div className="shrink-0 border-b border-slate-200 bg-white px-5 py-3">
+      <div className="shrink-0 border-b border-line-200 bg-surface px-5 py-3">
         <form
           className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-[minmax(180px,1fr)_140px_150px_auto_auto]"
           role="search"
@@ -214,14 +214,14 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
         >
           <label className="relative min-w-0">
             <span className="sr-only">{t('memory.browser.searchAria')}</span>
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted-400" aria-hidden="true" />
             <input
               type="search"
               value={state.draftQuery}
               maxLength={MEMORY_QUERY_MAX_LENGTH}
               onChange={(event) => state.setDraftQuery(event.target.value)}
               placeholder={t('memory.browser.searchPlaceholder')}
-              className="h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 pl-9 pr-3 text-[12px] text-slate-800 outline-none focus:border-teal-300 focus:bg-white focus:ring-2 focus:ring-teal-100"
+              className="h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface-base pl-9 pr-3 text-[12px] text-ink-800 outline-none focus:border-teal-300 focus:bg-surface focus:ring-2 focus:ring-teal-100"
             />
           </label>
           <select
@@ -231,7 +231,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               const value = MEMORY_SCOPE_FILTER_OPTIONS.find((option) => option.value === event.target.value)?.value;
               if (value) void state.selectScopeFilter(value);
             }}
-            className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
+            className="h-9 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
           >
             {MEMORY_SCOPE_FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{t(`memory.scope.${option.value}`)}</option>
@@ -244,7 +244,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               const value = MEMORY_TYPE_FILTER_OPTIONS.find((option) => option.value === event.target.value)?.value;
               if (value) void state.selectTypeFilter(value);
             }}
-            className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
+            className="h-9 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
           >
             {MEMORY_TYPE_FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{t(`memory.type.${option.value}`)}</option>
@@ -252,14 +252,14 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
           </select>
           <button
             type="submit"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] bg-slate-900 px-4 text-[12px] font-medium text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] bg-accent px-4 text-[12px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
           >
             <Search size={14} aria-hidden="true" />
             {t('memory.common.search')}
           </button>
           <button
             type="button"
-            className="inline-flex h-9 items-center justify-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
+            className="inline-flex h-9 items-center justify-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
             onClick={() => void state.clearAll()}
             disabled={!hasDraftOrFilters}
           >
@@ -292,12 +292,12 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
         />
       ) : !page ? (
         <CenteredState
-          icon={<Brain size={30} className="text-slate-300" />}
+          icon={<Brain size={30} className="text-ink-faint" />}
           title={t('memory.browser.workspaceUnavailable')}
         />
       ) : page.items.length === 0 ? (
         <CenteredState
-          icon={<Search size={30} className="text-slate-300" />}
+          icon={<Search size={30} className="text-ink-faint" />}
           title={page.normalizedQuery || page.scopeFilter !== 'all' || page.typeFilter !== 'all'
             ? t('memory.browser.noMatches')
             : t('memory.browser.empty')}
@@ -309,9 +309,9 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             : undefined}
         />
       ) : (
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(280px,0.82fr)_minmax(0,1.38fr)] lg:divide-x lg:divide-slate-200">
-          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label={t('memory.browser.listAria')}>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 text-[10px] text-slate-500">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(280px,0.82fr)_minmax(0,1.38fr)] lg:divide-x lg:divide-divide-line">
+          <section className="flex min-h-0 min-w-0 flex-col bg-surface" aria-label={t('memory.browser.listAria')}>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-100 px-4 py-2.5 text-[10px] text-ink-muted-500">
               <span>{t('memory.browser.shown', { shown: page.items.length, total: page.total })}</span>
               <span className="min-w-0 break-words text-right">
                 {page.normalizedQuery
@@ -337,10 +337,10 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               ))}
             </div>
             {page.nextCursor ? (
-              <div className="shrink-0 border-t border-slate-100 bg-white p-3">
+              <div className="shrink-0 border-t border-line-100 bg-surface p-3">
                 <button
                   type="button"
-                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-[7px] border border-slate-200 bg-white text-[11px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-[7px] border border-line-200 bg-surface text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
                   onClick={() => void state.loadMore()}
                   disabled={state.loading}
                 >
@@ -352,7 +352,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
           </section>
 
           <section
-            className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50/70"
+            className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-block-50"
             aria-label={t('memory.detail.aria')}
             data-testid="memory-detail-scroll-pane"
           >
@@ -395,32 +395,32 @@ function MemoryRow({
       role="option"
       aria-selected={selected}
       tabIndex={tabStop ? 0 : -1}
-      className={`flex w-full min-w-0 items-start gap-3 border-b border-slate-100 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-400 ${selected
+      className={`flex w-full min-w-0 items-start gap-3 border-b border-line-100 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-400 ${selected
         ? 'bg-teal-50/70'
-        : 'bg-white hover:bg-slate-50'}`}
+        : 'bg-surface hover:bg-surface-base'}`}
       onClick={onSelect}
       onKeyDown={onKeyDown}
       data-memory-id={memory.id}
     >
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] ${selected
         ? 'bg-teal-100 text-teal-700'
-        : 'bg-slate-100 text-slate-500'}`} aria-hidden="true">
+        : 'bg-surface-raised text-ink-muted-500'}`} aria-hidden="true">
         <Brain size={15} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="break-all font-mono text-[11px] font-semibold leading-5 text-slate-900">{memory.slug}</span>
+          <span className="break-all font-mono text-[11px] font-semibold leading-5 text-ink-900">{memory.slug}</span>
           <ConfidenceChip confidence={memory.confidence} />
           <ReviewChip status={memory.reviewStatus} />
         </span>
-        <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-500">{memory.description}</span>
+        <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-ink-muted-500">{memory.description}</span>
         {item.match ? (
-          <span className="mt-2 block min-w-0 rounded-[6px] bg-slate-100 px-2 py-1.5 text-[9px] leading-4 text-slate-600">
+          <span className="mt-2 block min-w-0 rounded-[6px] bg-surface-raised px-2 py-1.5 text-[9px] leading-4 text-ink-muted-600">
             <span className="font-medium text-teal-700">{t(`memory.match.${item.match.field}`)}</span>
             <span className="ml-1 break-words">{item.match.excerpt}</span>
           </span>
         ) : null}
-        <span className="mt-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-slate-400">
+        <span className="mt-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-ink-muted-400">
           <span>{t(`memory.scope.${memory.scope}`)}</span>
           <span>{t(`memory.type.${memory.type}`)}</span>
           {memory.relationCounts.supersedes > 0
@@ -445,7 +445,7 @@ function MemoryDetailPane({
   const { t } = useI18n();
   const detail = state.detail?.id === state.selectedMemoryId ? state.detail : null;
   if (!state.selectedMemoryId) {
-    return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title={t('memory.detail.notSelected')} />;
+    return <CenteredState icon={<FileText size={28} className="text-ink-faint" />} title={t('memory.detail.notSelected')} />;
   }
   if (!detail && state.detailLoading) {
     return <CenteredState icon={<LoaderCircle size={26} className="animate-spin text-teal-600" />} title={t('memory.detail.loading')} />;
@@ -463,7 +463,7 @@ function MemoryDetailPane({
     );
   }
   if (!detail) {
-    return <CenteredState icon={<FileText size={28} className="text-slate-300" />} title={t('memory.detail.unavailable')} />;
+    return <CenteredState icon={<FileText size={28} className="text-ink-faint" />} title={t('memory.detail.unavailable')} />;
   }
 
   return <MemoryDetailContent detail={detail} state={state} onEdit={onEdit} />;
@@ -488,19 +488,19 @@ function MemoryDetailContent({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="break-all font-mono text-[16px] font-semibold text-slate-900">{detail.slug}</h2>
+            <h2 className="break-all font-mono text-[16px] font-semibold text-ink-900">{detail.slug}</h2>
             <ConfidenceChip confidence={detail.confidence} />
             <ReviewChip status={detail.reviewStatus} />
             {detail.confidenceAutoDowngraded
               ? <StatusChip tone="amber">{t('memory.detail.autoDowngraded')}</StatusChip>
               : null}
           </div>
-          <p className="mt-1 break-all font-mono text-[9px] text-slate-400">{detail.id}</p>
-          <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{detail.description}</p>
+          <p className="mt-1 break-all font-mono text-[9px] text-ink-muted-400">{detail.id}</p>
+          <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">{detail.description}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {state.detailLoading ? (
-            <span className="inline-flex h-8 shrink-0 items-center gap-1.5 text-[10px] text-slate-500" role="status">
+            <span className="inline-flex h-8 shrink-0 items-center gap-1.5 text-[10px] text-ink-muted-500" role="status">
               <LoaderCircle size={13} className="animate-spin" />{t('memory.detail.refreshing')}
             </span>
           ) : null}
@@ -519,7 +519,7 @@ function MemoryDetailContent({
           ) : null}
           <button
             type="button"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-slate-200 bg-white px-3 text-[10px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-3 text-[10px] font-medium text-ink-700 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
             onClick={(event) => onEdit(detail, event.currentTarget)}
             disabled={mutationBusy}
           >
@@ -528,7 +528,7 @@ function MemoryDetailContent({
           </button>
           <button
             type="button"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-rose-200 bg-white px-3 text-[10px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-rose-200 bg-surface px-3 text-[10px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
             onClick={() => void state.deleteMemory(detail.id)}
             disabled={mutationBusy}
           >
@@ -547,7 +547,7 @@ function MemoryDetailContent({
           {state.detailRetryMemoryId ? (
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               onClick={() => void state.retryDetail()}
             >
               {t('memory.common.retry')}
@@ -556,7 +556,7 @@ function MemoryDetailContent({
         </div>
       ) : null}
 
-      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[10px] sm:grid-cols-5">
+      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-line-200 py-4 text-[10px] sm:grid-cols-5">
         <Metadata label={t('memory.metadata.scope')} value={t(`memory.scope.${detail.scope}`)} />
         <Metadata label={t('memory.metadata.type')} value={t(`memory.type.${detail.type}`)} />
         <Metadata label={t('memory.metadata.confidence')} value={t(`memory.confidence.${detail.confidence}`)} />
@@ -571,16 +571,16 @@ function MemoryDetailContent({
 
       <section className="mt-5 min-w-0" aria-labelledby={`memory-body-${detail.id}`}>
         <div className="flex items-center gap-2">
-          <FileText size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-body-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.body')}</h3>
+          <FileText size={14} className="text-ink-muted-400" aria-hidden="true" />
+          <h3 id={`memory-body-${detail.id}`} className="text-[11px] font-semibold text-ink-700">{t('memory.detail.body')}</h3>
         </div>
-        <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-6 text-slate-700">{detail.body}</p>
+        <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-6 text-ink-700">{detail.body}</p>
       </section>
 
-      <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`memory-evidence-${detail.id}`}>
+      <section className="mt-5 min-w-0 border-t border-line-200 pt-5" aria-labelledby={`memory-evidence-${detail.id}`}>
         <div className="flex items-center gap-2">
-          <Quote size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-evidence-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.evidence')}</h3>
+          <Quote size={14} className="text-ink-muted-400" aria-hidden="true" />
+          <h3 id={`memory-evidence-${detail.id}`} className="text-[11px] font-semibold text-ink-700">{t('memory.detail.evidence')}</h3>
         </div>
         <dl className="mt-3 min-w-0 space-y-3 text-[10px]">
           <Evidence label={t('memory.detail.sourceQuote')} value={detail.sourceQuote} />
@@ -588,24 +588,24 @@ function MemoryDetailContent({
         </dl>
       </section>
 
-      <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`memory-aliases-${detail.id}`}>
+      <section className="mt-5 min-w-0 border-t border-line-200 pt-5" aria-labelledby={`memory-aliases-${detail.id}`}>
         <div className="flex items-center gap-2">
-          <Tags size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-aliases-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.aliases')}</h3>
+          <Tags size={14} className="text-ink-muted-400" aria-hidden="true" />
+          <h3 id={`memory-aliases-${detail.id}`} className="text-[11px] font-semibold text-ink-700">{t('memory.detail.aliases')}</h3>
         </div>
         {detail.aliases.length > 0 ? (
           <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">
             {detail.aliases.map((alias) => (
-              <span key={alias} className="max-w-full break-words rounded-full border border-slate-200 bg-white px-2 py-1 text-[9px] text-slate-600">{alias}</span>
+              <span key={alias} className="max-w-full break-words rounded-full border border-line-200 bg-surface px-2 py-1 text-[9px] text-ink-muted-600">{alias}</span>
             ))}
           </div>
-        ) : <p className="mt-2 text-[10px] text-slate-400">{t('memory.detail.noAliases')}</p>}
+        ) : <p className="mt-2 text-[10px] text-ink-muted-400">{t('memory.detail.noAliases')}</p>}
       </section>
 
-      <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`memory-relations-${detail.id}`}>
+      <section className="mt-5 min-w-0 border-t border-line-200 pt-5" aria-labelledby={`memory-relations-${detail.id}`}>
         <div className="flex items-center gap-2">
-          <Network size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`memory-relations-${detail.id}`} className="text-[11px] font-semibold text-slate-700">{t('memory.detail.relations')}</h3>
+          <Network size={14} className="text-ink-muted-400" aria-hidden="true" />
+          <h3 id={`memory-relations-${detail.id}`} className="text-[11px] font-semibold text-ink-700">{t('memory.detail.relations')}</h3>
         </div>
         <div className="mt-3 grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
           <RelationGroup
@@ -640,26 +640,26 @@ function RelationGroup({
   const { t } = useI18n();
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium text-ink-muted-500">
         <span aria-hidden="true">{icon}</span>
         <span>{title} · {relations.length}</span>
       </div>
       {relations.length === 0 ? (
-        <p className="mt-2 text-[10px] text-slate-400">{t('memory.common.noRecords')}</p>
+        <p className="mt-2 text-[10px] text-ink-muted-400">{t('memory.common.noRecords')}</p>
       ) : (
-        <div className="mt-2 min-w-0 divide-y divide-slate-200 border-y border-slate-200">
+        <div className="mt-2 min-w-0 divide-y divide-divide-line border-y border-line-200">
           {relations.map((relation) => (
             <div key={`${relation.kind}:${relation.targetSlug}`} className="flex min-w-0 items-start gap-3 py-3">
               <div className="min-w-0 flex-1">
-                <p className="break-all font-mono text-[10px] font-medium text-slate-700">{relation.targetSlug}</p>
+                <p className="break-all font-mono text-[10px] font-medium text-ink-700">{relation.targetSlug}</p>
                 {relation.targetDescription ? (
-                  <p className="mt-1 break-words text-[9px] leading-4 text-slate-500">{relation.targetDescription}</p>
+                  <p className="mt-1 break-words text-[9px] leading-4 text-ink-muted-500">{relation.targetDescription}</p>
                 ) : null}
               </div>
               {relation.availability === 'available' && relation.targetId ? (
                 <button
                   type="button"
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-slate-200 bg-white px-2 text-[9px] font-medium text-slate-600 hover:border-teal-200 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-line-200 bg-surface px-2 text-[9px] font-medium text-ink-muted-600 hover:border-teal-200 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
                   onClick={() => onOpen(relation)}
                   aria-label={t('memory.relation.openAria', { slug: relation.targetSlug })}
                 >
@@ -691,7 +691,7 @@ function BrowseFeedback({ state }: { state: MemoryBrowserState }) {
           {state.browseRetryAvailable ? (
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               onClick={() => void state.retryBrowse()}
               disabled={state.loading}
             >
@@ -729,7 +729,7 @@ function MutationFeedback({
           {state.mutationRetryAvailable ? (
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
               onClick={() => void state.retryMutation()}
               disabled={state.mutationPending !== null}
             >
@@ -842,27 +842,27 @@ function MemoryEditorDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={handleDialogKeyDown}
     >
-      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] min-w-0 flex-col overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-2xl">
-        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] min-w-0 flex-col overflow-hidden rounded-[8px] border border-line-200 bg-surface shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line-200 px-5 py-4">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-[15px] font-semibold text-slate-900">
+            <h2 id={titleId} className="text-[15px] font-semibold text-ink-900">
               {editor.mode === 'create'
                 ? t('memory.editor.createTitle')
                 : t('memory.editor.editTitle')}
             </h2>
             {editor.mode === 'edit' ? (
-              <p className="mt-1 break-all font-mono text-[10px] text-slate-500">{editor.slug}</p>
+              <p className="mt-1 break-all font-mono text-[10px] text-ink-muted-500">{editor.slug}</p>
             ) : null}
           </div>
           <button
             type="button"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] text-ink-muted-500 hover:bg-surface-raised hover:text-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
             onClick={onClose}
             disabled={state.mutationPending !== null}
             aria-label={t('memory.editor.closeAria')}
@@ -880,7 +880,7 @@ function MemoryEditorDialog({
           >
             {editor.mode === 'create' ? (
               <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
-                <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                   {t('memory.editor.field.slug')}
                   <input
                     autoFocus
@@ -898,7 +898,7 @@ function MemoryEditorDialog({
                         draft: { ...editor.draft, slug: event.target.value },
                       });
                     }}
-                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 px-3 font-mono text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 px-3 font-mono text-[11px] text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                   />
                   {validationErrors.slug ? (
                     <span id="memory-editor-slug-error" className="mt-1 block text-[9px] text-rose-700">
@@ -906,7 +906,7 @@ function MemoryEditorDialog({
                     </span>
                   ) : null}
                 </label>
-                <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                   {t('memory.editor.field.scope')}
                   <select
                     value={editor.draft.scope}
@@ -921,14 +921,14 @@ function MemoryEditorDialog({
                         },
                       });
                     }}
-                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                   >
                     {MEMORY_SCOPES.map((scope) => (
                       <option key={scope} value={scope}>{t(`memory.scope.${scope}`)}</option>
                     ))}
                   </select>
                 </label>
-                <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                   {t('memory.editor.field.type')}
                   <select
                     value={editor.draft.type}
@@ -936,7 +936,7 @@ function MemoryEditorDialog({
                       const type = MEMORY_WRITABLE_TYPE_OPTIONS.find((option) => option.value === event.target.value)?.value;
                       if (type) onChange({ ...editor, draft: { ...editor.draft, type } });
                     }}
-                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                   >
                     {MEMORY_WRITABLE_TYPE_OPTIONS.map((option) => (
                       <option key={option.value} value={option.value}>{t(`memory.type.${option.value}`)}</option>
@@ -945,7 +945,7 @@ function MemoryEditorDialog({
                 </label>
               </div>
             ) : (
-              <dl className="grid min-w-0 grid-cols-2 gap-4 border-b border-slate-200 pb-4 text-[10px] sm:grid-cols-4">
+              <dl className="grid min-w-0 grid-cols-2 gap-4 border-b border-line-200 pb-4 text-[10px] sm:grid-cols-4">
                 <Metadata label={t('memory.metadata.slug')} value={editor.slug} mono />
                 <Metadata label={t('memory.metadata.scope')} value={t(`memory.scope.${editor.scope}`)} />
                 <Metadata label={t('memory.metadata.type')} value={t(`memory.type.${editor.type}`)} />
@@ -954,7 +954,7 @@ function MemoryEditorDialog({
             )}
 
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
-              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+              <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                 {t('memory.editor.field.description')}
                 <input
                   autoFocus={editor.mode === 'edit'}
@@ -968,7 +968,7 @@ function MemoryEditorDialog({
                     setValidationErrors((current) => ({ ...current, description: undefined }));
                     onChange(updateMemoryEditorDraft(editor, { description: event.target.value }));
                   }}
-                  className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 px-3 text-[11px] text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                 />
                 {validationErrors.description ? (
                   <span id="memory-editor-description-error" className="mt-1 block text-[9px] text-rose-700">
@@ -976,7 +976,7 @@ function MemoryEditorDialog({
                   </span>
                 ) : null}
               </label>
-              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+              <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                 {t('memory.editor.field.confidence')}
                 <select
                   value={editor.draft.confidence}
@@ -984,7 +984,7 @@ function MemoryEditorDialog({
                     const confidence = MEMORY_CONFIDENCE_LEVELS.find((value) => value === event.target.value);
                     if (confidence) onChange(updateMemoryEditorDraft(editor, { confidence }));
                   }}
-                  className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                 >
                   {MEMORY_CONFIDENCE_LEVELS.map((confidence) => (
                     <option key={confidence} value={confidence}>{t(`memory.confidence.${confidence}`)}</option>
@@ -993,7 +993,7 @@ function MemoryEditorDialog({
               </label>
             </div>
 
-            <label className="mt-4 block min-w-0 text-[10px] font-medium text-slate-600">
+            <label className="mt-4 block min-w-0 text-[10px] font-medium text-ink-muted-600">
               {t('memory.editor.field.body')}
               <textarea
                 required
@@ -1007,7 +1007,7 @@ function MemoryEditorDialog({
                   setValidationErrors((current) => ({ ...current, body: undefined }));
                   onChange(updateMemoryEditorDraft(editor, { body: event.target.value }));
                 }}
-                className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-line-200 px-3 py-2 text-[11px] leading-5 text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
               />
               {validationErrors.body ? (
                 <span id="memory-editor-body-error" className="mt-1 block text-[9px] text-rose-700">
@@ -1017,7 +1017,7 @@ function MemoryEditorDialog({
             </label>
 
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+              <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                 {t('memory.editor.field.sourceQuote')}
                 <textarea
                   value={editor.draft.sourceQuote ?? ''}
@@ -1026,10 +1026,10 @@ function MemoryEditorDialog({
                   onChange={(event) => onChange(updateMemoryEditorDraft(editor, {
                     sourceQuote: event.target.value || null,
                   }))}
-                  className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-line-200 px-3 py-2 text-[11px] leading-5 text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                 />
               </label>
-              <label className="min-w-0 text-[10px] font-medium text-slate-600">
+              <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                 {t('memory.editor.field.reasoning')}
                 <textarea
                   value={editor.draft.reasoning ?? ''}
@@ -1038,12 +1038,12 @@ function MemoryEditorDialog({
                   onChange={(event) => onChange(updateMemoryEditorDraft(editor, {
                     reasoning: event.target.value || null,
                   }))}
-                  className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                  className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-line-200 px-3 py-2 text-[11px] leading-5 text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
                 />
               </label>
             </div>
 
-            <label className="mt-4 block min-w-0 text-[10px] font-medium text-slate-600">
+            <label className="mt-4 block min-w-0 text-[10px] font-medium text-ink-muted-600">
               {t('memory.editor.field.aliases')}
               <textarea
                 value={editor.draft.aliases.join('\n')}
@@ -1052,21 +1052,21 @@ function MemoryEditorDialog({
                 onChange={(event) => onChange(updateMemoryEditorDraft(editor, {
                   aliases: event.target.value.split(/\r?\n/),
                 }))}
-                className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-slate-200 px-3 py-2 text-[11px] leading-5 text-slate-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
+                className="mt-1.5 w-full min-w-0 resize-y rounded-[7px] border border-line-200 px-3 py-2 text-[11px] leading-5 text-ink-800 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100"
               />
             </label>
 
-            <fieldset className="mt-5 min-w-0 border-t border-slate-200 pt-4">
-              <legend className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
-                <GitCompareArrows size={14} className="text-slate-400" aria-hidden="true" />
+            <fieldset className="mt-5 min-w-0 border-t border-line-200 pt-4">
+              <legend className="flex items-center gap-2 text-[11px] font-semibold text-ink-700">
+                <GitCompareArrows size={14} className="text-ink-muted-400" aria-hidden="true" />
                 {t('memory.editor.conflicts')}
               </legend>
               {conflictOptions.length === 0 ? (
-                <p className="mt-3 text-[10px] text-slate-400">{t('memory.editor.noConflictTargets')}</p>
+                <p className="mt-3 text-[10px] text-ink-muted-400">{t('memory.editor.noConflictTargets')}</p>
               ) : (
-                <div className="mt-3 grid max-h-48 min-w-0 grid-cols-1 gap-px overflow-y-auto rounded-[7px] border border-slate-200 bg-slate-200 sm:grid-cols-2">
+                <div className="mt-3 grid max-h-48 min-w-0 grid-cols-1 gap-px overflow-y-auto rounded-[7px] border border-line-200 bg-surface-block sm:grid-cols-2">
                   {conflictOptions.map((option) => (
-                    <label key={option.slug} className="flex min-w-0 cursor-pointer items-start gap-3 bg-white px-3 py-2.5 text-[10px] hover:bg-slate-50">
+                    <label key={option.slug} className="flex min-w-0 cursor-pointer items-start gap-3 bg-surface px-3 py-2.5 text-[10px] hover:bg-surface-base">
                       <input
                         type="checkbox"
                         checked={selectedConflicts.has(option.slug)}
@@ -1075,11 +1075,11 @@ function MemoryEditorDialog({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="break-all font-mono font-medium text-slate-700">{option.slug}</span>
+                          <span className="break-all font-mono font-medium text-ink-700">{option.slug}</span>
                           {option.missing ? <StatusChip tone="amber">{t('memory.editor.missing')}</StatusChip> : null}
                         </span>
                         {option.description ? (
-                          <span className="mt-1 block break-words leading-4 text-slate-500">{option.description}</span>
+                          <span className="mt-1 block break-words leading-4 text-ink-muted-500">{option.description}</span>
                         ) : null}
                       </span>
                     </label>
@@ -1096,10 +1096,10 @@ function MemoryEditorDialog({
             ) : null}
           </fieldset>
 
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line-200 bg-surface-base px-5 py-3">
             <button
               type="button"
-              className="inline-flex h-9 items-center justify-center rounded-[7px] border border-slate-200 bg-white px-4 text-[11px] font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
+              className="inline-flex h-9 items-center justify-center rounded-[7px] border border-line-200 bg-surface px-4 text-[11px] font-medium text-ink-700 hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
               onClick={onClose}
               disabled={state.mutationPending !== null}
             >
@@ -1251,15 +1251,15 @@ function StatusChip({ children, tone }: { children: ReactNode; tone: 'teal' | 's
     ? 'border-teal-200 bg-teal-50 text-teal-700'
     : tone === 'amber'
       ? 'border-amber-200 bg-amber-50 text-amber-800'
-      : 'border-slate-200 bg-slate-50 text-slate-600';
+      : 'border-line-200 bg-surface-base text-ink-muted-600';
   return <span className={`rounded-full border px-2 py-0.5 text-[9px] font-medium ${classes}`}>{children}</span>;
 }
 
 function Metadata({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <dt className="text-slate-400">{label}</dt>
-      <dd className={`mt-1 min-w-0 break-all text-slate-700 ${mono ? 'font-mono' : ''}`}>{value}</dd>
+      <dt className="text-ink-muted-400">{label}</dt>
+      <dd className={`mt-1 min-w-0 break-all text-ink-700 ${mono ? 'font-mono' : ''}`}>{value}</dd>
     </div>
   );
 }
@@ -1268,8 +1268,8 @@ function Evidence({ label, value }: { label: string; value: string | null }) {
   const { t } = useI18n();
   return (
     <div className="min-w-0">
-      <dt className="text-slate-400">{label}</dt>
-      <dd className="mt-1 whitespace-pre-wrap break-words leading-5 text-slate-600">{value ?? t('memory.common.notRecorded')}</dd>
+      <dt className="text-ink-muted-400">{label}</dt>
+      <dd className="mt-1 whitespace-pre-wrap break-words leading-5 text-ink-muted-600">{value ?? t('memory.common.notRecorded')}</dd>
     </div>
   );
 }
@@ -1293,12 +1293,12 @@ function CenteredState({
     <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center px-6 py-10 text-center" role={role}>
       <div className="min-w-0 max-w-md">
         <div className="flex justify-center" aria-hidden="true">{icon}</div>
-        <h2 className="mt-3 break-words text-[14px] font-semibold text-slate-800">{title}</h2>
-        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-slate-500">{description}</p> : null}
+        <h2 className="mt-3 break-words text-[14px] font-semibold text-ink-800">{title}</h2>
+        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-500">{description}</p> : null}
         {actionLabel && onAction ? (
           <button
             type="button"
-            className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+            className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
             onClick={onAction}
           >
             {actionLabel}

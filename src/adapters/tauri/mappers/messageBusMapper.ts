@@ -9,6 +9,7 @@ import {
   expectArray,
   expectEnum,
   expectNumber,
+  expectOptionalBoolean,
   expectRecord,
   expectRecordField,
   expectString,
@@ -49,6 +50,10 @@ export function mapMessageBusSnapshotIpc(value: unknown): MessageBusSnapshot {
     capabilities,
     participants,
     messages,
+    // The backend pages its history and reports the truncation with this flag.
+    // It is optional on the wire (the Rust DTO defaults it), so an absent flag
+    // means the page was not truncated rather than a malformed payload.
+    hasMore: expectOptionalBoolean(record, 'hasMore', context) ?? false,
   };
 
   const error = messageBusSnapshotValidationError(snapshot);

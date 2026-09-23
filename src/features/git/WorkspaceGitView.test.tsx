@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '../../domain/workspace';
 import {
@@ -16,6 +15,7 @@ import {
 import { MockGitRepositoryStore } from '../../mocks/MockGitRepositoryStore';
 import { MockWorkspaceFileStore } from '../../mocks/MockWorkspaceFileStore';
 import { WorkspaceGitView } from './WorkspaceGitView';
+import type { GitViewState } from './gitViewState';
 import { gitMessages } from '../../i18n/messages/git';
 
 // 断言渲染文案时按默认 zh-CN 字典解析 presentation key。
@@ -54,9 +54,90 @@ const legacyWorkspace: Workspace = {
   kind: 'history',
 };
 
+/**
+ * The tests author the view's input as the flat prop list it had before #7; this mirror and
+ * `toViewState` are the only places that know the four-part shape, so the individual tests read
+ * exactly as they did before the change.
+ */
+type GitViewFlatState = Omit<GitViewState, 'loading' | 'errors' | 'actions'> & {
+  repositoryLoading: boolean;
+  historyLoading: boolean;
+  diffLoading: boolean;
+  reviewLoading: boolean;
+  viewedMutationPending: boolean;
+  discardPending: boolean;
+  repositoryError: string | null;
+  historyError: string | null;
+  diffError: string | null;
+  reviewError: string | null;
+  onRefresh: () => void;
+  onPullRemote: () => void;
+  onPushRemote: () => void;
+  onDismissRemoteNotice: () => void;
+  onRetryRepository: () => void;
+  onRetryHistory: () => void;
+  onRetryDiff: () => void;
+  onRetryReview: () => void;
+  onSelectBranch: (branchName: string) => void;
+  onSelectWorkingTree: () => void;
+  onSelectCommit: (commitHash: string) => void;
+  onSelectChange: (changeId: string) => void;
+  onToggleViewed: () => void;
+  onAutoMarkViewed: (changeId: string) => void;
+  onDiscardChange: () => void;
+  onShowInFiles: (path: string) => void;
+};
+
+function toViewState(flat: GitViewFlatState): GitViewState {
+  return {
+    workspace: flat.workspace,
+    capabilities: flat.capabilities,
+    repository: flat.repository,
+    history: flat.history,
+    target: flat.target,
+    selectedChangeId: flat.selectedChangeId,
+    diff: flat.diff,
+    review: flat.review,
+    remoteOpPending: flat.remoteOpPending,
+    remoteNotice: flat.remoteNotice,
+    loading: {
+      repository: flat.repositoryLoading,
+      history: flat.historyLoading,
+      diff: flat.diffLoading,
+      review: flat.reviewLoading,
+      viewedMutation: flat.viewedMutationPending,
+      discard: flat.discardPending,
+    },
+    errors: {
+      repository: flat.repositoryError,
+      history: flat.historyError,
+      diff: flat.diffError,
+      review: flat.reviewError,
+    },
+    actions: {
+      onRefresh: flat.onRefresh,
+      onPullRemote: flat.onPullRemote,
+      onPushRemote: flat.onPushRemote,
+      onDismissRemoteNotice: flat.onDismissRemoteNotice,
+      onRetryRepository: flat.onRetryRepository,
+      onRetryHistory: flat.onRetryHistory,
+      onRetryDiff: flat.onRetryDiff,
+      onRetryReview: flat.onRetryReview,
+      onSelectBranch: flat.onSelectBranch,
+      onSelectWorkingTree: flat.onSelectWorkingTree,
+      onSelectCommit: flat.onSelectCommit,
+      onSelectChange: flat.onSelectChange,
+      onToggleViewed: flat.onToggleViewed,
+      onAutoMarkViewed: flat.onAutoMarkViewed,
+      onDiscardChange: flat.onDiscardChange,
+      onShowInFiles: flat.onShowInFiles,
+    },
+  };
+}
+
 function createWorkspaceGitProps(
   workspace: Workspace = defaultWorkspace,
-): ComponentProps<typeof WorkspaceGitView> {
+): GitViewFlatState {
   const store = new MockGitRepositoryStore(new MockWorkspaceFileStore());
   const repository = store.load(scmScopeInput(workspace.path));
   const branchName = repository.inspectedBranch;
@@ -114,11 +195,12 @@ function createWorkspaceGitProps(
 }
 
 function renderGitView(
-  overrides: Partial<ComponentProps<typeof WorkspaceGitView>> = {},
+  overrides: Partial<GitViewFlatState> = {},
   workspace: Workspace = defaultWorkspace,
 ) {
-  const props = { ...createWorkspaceGitProps(workspace), ...overrides };
-  return { props, ...render(<WorkspaceGitView {...props} />) };
+  const flat = { ...createWorkspaceGitProps(workspace), ...overrides };
+  const state = toViewState(flat);
+  return { props: { state }, flat, state, ...render(<WorkspaceGitView state={state} />) };
 }
 
 describe('WorkspaceGitView', () => {
@@ -145,9 +227,9 @@ describe('WorkspaceGitView', () => {
     expect(screen.getByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
     expect(screen.getByTestId('git-navigation-scroll-pane')).toHaveClass('overflow-auto');
     expect(screen.getByTestId('git-diff-scroll-pane')).toHaveClass('overflow-auto');
-    expect(screen.getByText(`1 / ${props.diff!.hunks.length}`)).toBeInTheDocument();
+    expect(screen.getByText(`1 / ${props.state.diff!.hunks.length}`)).toBeInTheDocument();
     expect(screen.getByLabelText('审查进度')).toHaveTextContent('已查看 0 / 7');
-    fireEvent.click(screen.getByRole('button', { name: `标记 ${props.repository!.changes[0].path} 为已查看` }));
+    fireEvent.click(screen.getByRole('button', { name: `标记 ${props.state.repository!.changes[0].path} 为已查看` }));
     expect(onToggleViewed).toHaveBeenCalledOnce();
   });
 
@@ -213,11 +295,7 @@ describe('WorkspaceGitView', () => {
     expect(success.closest('[role="status"]')).not.toBeNull();
     expect(success.closest('[role="alert"]')).toBeNull();
 
-    rerender(<WorkspaceGitView
-      {...createWorkspaceGitProps()}
-      remoteNotice={{ message: '拉取失败', tone: 'error' }}
-      onDismissRemoteNotice={() => undefined}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...createWorkspaceGitProps(), remoteNotice: { message: '拉取失败', tone: 'error' }, onDismissRemoteNotice: () => undefined })} />);
     const error = screen.getByText('拉取失败');
     expect(error.closest('[role="alert"]')).not.toBeNull();
     expect(error.closest('[role="status"]')).toBeNull();
@@ -227,7 +305,7 @@ describe('WorkspaceGitView', () => {
     const onSelectCommit = vi.fn();
     const base = createWorkspaceGitProps();
     const { rerender } = render(
-      <WorkspaceGitView {...base} onSelectCommit={onSelectCommit} />,
+      <WorkspaceGitView state={toViewState({ ...base, onSelectCommit: onSelectCommit })} />,
     );
 
     expect(screen.getByRole('tablist', { name: 'Git 审查导航' })).toBeInTheDocument();
@@ -252,14 +330,7 @@ describe('WorkspaceGitView', () => {
       target.kind,
       target.id,
     ));
-    rerender(<WorkspaceGitView
-      {...base}
-      target={target}
-      selectedChangeId={selectedChangeId}
-      diff={diff}
-      review={review}
-      onSelectCommit={onSelectCommit}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, target: target, selectedChangeId: selectedChangeId, diff: diff, review: review, onSelectCommit: onSelectCommit })} />);
 
     expect(screen.getByRole('button', {
       name: `查看提交 ${commit.shortHash} ${commit.subject}`,
@@ -308,13 +379,7 @@ describe('WorkspaceGitView', () => {
       target.id,
       selectedChange.id,
     ));
-    render(<WorkspaceGitView
-      {...base}
-      target={target}
-      selectedChangeId={selectedChange.id}
-      diff={diff}
-      onSelectChange={onSelectChange}
-    />);
+    render(<WorkspaceGitView state={toViewState({ ...base, target: target, selectedChangeId: selectedChange.id, diff: diff, onSelectChange: onSelectChange })} />);
     fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
 
     const areaLabel = zhGit[gitChangeAreaPresentation('commit').labelKey];
@@ -337,12 +402,7 @@ describe('WorkspaceGitView', () => {
     const commit = base.history!.commits[0];
     const target = { kind: 'commit' as const, id: commit.hash };
     const selectedChange = commit.changes[0];
-    render(<WorkspaceGitView
-      {...base}
-      target={target}
-      selectedChangeId={selectedChange.id}
-      onSelectCommit={onSelectCommit}
-    />);
+    render(<WorkspaceGitView state={toViewState({ ...base, target: target, selectedChangeId: selectedChange.id, onSelectCommit: onSelectCommit })} />);
     fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
 
     const commitButton = screen.getByRole('button', {
@@ -372,82 +432,44 @@ describe('WorkspaceGitView', () => {
     const renamed = repository.changes.find((change) => change.status === 'renamed')!;
     const deleted = repository.changes.find((change) => change.status === 'deleted')!;
     const conflicted = repository.changes.find((change) => change.status === 'conflicted')!;
-    const { rerender } = render(<WorkspaceGitView
-      {...base}
-      repository={repository}
-      target={target}
-      selectedChangeId={renamed.id}
-      diff={store.diff(gitDiffInput(defaultWorkspace.path, branchName, target.kind, target.id, renamed.id))}
-    />);
+    const { rerender } = render(<WorkspaceGitView state={toViewState({ ...base, repository: repository, target: target, selectedChangeId: renamed.id, diff: store.diff(gitDiffInput(defaultWorkspace.path, branchName, target.kind, target.id, renamed.id)) })} />);
 
     expect(screen.getAllByText(`from ${renamed.oldPath!}`).some(
       (element) => element.classList.contains('break-all'),
     )).toBe(true);
     expect(screen.getByRole('heading', { name: '二进制差异不可按文本渲染' })).toBeInTheDocument();
 
-    rerender(<WorkspaceGitView
-      {...base}
-      repository={repository}
-      target={target}
-      selectedChangeId={deleted.id}
-      diff={store.diff(gitDiffInput(defaultWorkspace.path, branchName, target.kind, target.id, deleted.id))}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, repository: repository, target: target, selectedChangeId: deleted.id, diff: store.diff(gitDiffInput(defaultWorkspace.path, branchName, target.kind, target.id, deleted.id)) })} />);
     expect(screen.getByText('D · 删除')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: `统一差异 ${deleted.path}` })).toBeInTheDocument();
 
-    rerender(<WorkspaceGitView
-      {...base}
-      repository={repository}
-      target={target}
-      selectedChangeId={conflicted.id}
-      diff={store.diff(gitDiffInput(defaultWorkspace.path, branchName, target.kind, target.id, conflicted.id))}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, repository: repository, target: target, selectedChangeId: conflicted.id, diff: store.diff(gitDiffInput(defaultWorkspace.path, branchName, target.kind, target.id, conflicted.id)) })} />);
     expect(screen.getByText(/不提供冲突解决或写回操作/)).toBeInTheDocument();
   });
 
   it('distinguishes loading, repository error, clean, no-repository, and unavailable states', () => {
     const base = createWorkspaceGitProps();
     const onRetryRepository = vi.fn();
-    const { rerender } = render(<WorkspaceGitView
-      {...base}
-      repository={null}
-      history={null}
-      target={null}
-      selectedChangeId={null}
-      diff={null}
-      review={null}
-      repositoryLoading
-    />);
+    const { rerender } = render(<WorkspaceGitView state={toViewState({ ...base, repository: null, history: null, target: null, selectedChangeId: null, diff: null, review: null, repositoryLoading: true })} />);
     expect(screen.getByRole('heading', { name: '正在加载 Git 状态' })).toBeInTheDocument();
 
-    rerender(<WorkspaceGitView
-      {...base}
-      repository={null}
-      history={null}
-      target={null}
-      selectedChangeId={null}
-      diff={null}
-      review={null}
-      repositoryLoading={false}
-      repositoryError="repository unavailable"
-      onRetryRepository={onRetryRepository}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, repository: null, history: null, target: null, selectedChangeId: null, diff: null, review: null, repositoryLoading: false, repositoryError: 'repository unavailable', onRetryRepository: onRetryRepository })} />);
     fireEvent.click(screen.getByRole('button', { name: '重试仓库状态' }));
     expect(onRetryRepository).toHaveBeenCalledOnce();
 
     const clean = createWorkspaceGitProps(posixWorkspace);
-    rerender(<WorkspaceGitView {...clean} />);
+    rerender(<WorkspaceGitView state={toViewState(clean)} />);
     expect(screen.getAllByText('工作树干净').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('此检查分支没有待审查变更。')).toBeInTheDocument();
 
     const legacy = createWorkspaceGitProps(legacyWorkspace);
-    rerender(<WorkspaceGitView {...legacy} />);
+    rerender(<WorkspaceGitView state={toViewState(legacy)} />);
     expect(screen.getAllByText('未检测到仓库').length).toBeGreaterThanOrEqual(1);
 
-    rerender(<WorkspaceGitView {...base} workspace={{ ...defaultWorkspace, status: 'missing' }} />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, workspace: { ...defaultWorkspace, status: 'missing' } })} />);
     expect(screen.getByRole('heading', { name: '工作空间不可用' })).toBeInTheDocument();
 
-    rerender(<WorkspaceGitView {...base} workspace={null} />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, workspace: null })} />);
     expect(screen.getByRole('heading', { name: '未选择工作空间' })).toBeInTheDocument();
   });
 
@@ -456,71 +478,30 @@ describe('WorkspaceGitView', () => {
     const onRetryHistory = vi.fn();
     const onRetryDiff = vi.fn();
     const onToggleViewed = vi.fn();
-    const { rerender } = render(<WorkspaceGitView
-      {...base}
-      onRetryHistory={onRetryHistory}
-      onRetryDiff={onRetryDiff}
-      onToggleViewed={onToggleViewed}
-    />);
+    const { rerender } = render(<WorkspaceGitView state={toViewState({ ...base, onRetryHistory: onRetryHistory, onRetryDiff: onRetryDiff, onToggleViewed: onToggleViewed })} />);
 
     fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
-    rerender(<WorkspaceGitView
-      {...base}
-      history={null}
-      historyLoading
-      onRetryHistory={onRetryHistory}
-      onRetryDiff={onRetryDiff}
-      onToggleViewed={onToggleViewed}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, history: null, historyLoading: true, onRetryHistory: onRetryHistory, onRetryDiff: onRetryDiff, onToggleViewed: onToggleViewed })} />);
     expect(screen.getByText('正在加载提交历史')).toBeInTheDocument();
 
-    rerender(<WorkspaceGitView
-      {...base}
-      history={null}
-      historyLoading={false}
-      historyError="history unavailable"
-      onRetryHistory={onRetryHistory}
-      onRetryDiff={onRetryDiff}
-      onToggleViewed={onToggleViewed}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, history: null, historyLoading: false, historyError: 'history unavailable', onRetryHistory: onRetryHistory, onRetryDiff: onRetryDiff, onToggleViewed: onToggleViewed })} />);
     fireEvent.click(screen.getByRole('button', { name: '重试提交历史' }));
     expect(onRetryHistory).toHaveBeenCalledOnce();
 
-    rerender(<WorkspaceGitView
-      {...base}
-      diff={null}
-      diffLoading
-      onRetryHistory={onRetryHistory}
-      onRetryDiff={onRetryDiff}
-      onToggleViewed={onToggleViewed}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, diff: null, diffLoading: true, onRetryHistory: onRetryHistory, onRetryDiff: onRetryDiff, onToggleViewed: onToggleViewed })} />);
     expect(screen.getByText(`正在加载 ${base.repository!.changes[0].path} 的差异`)).toBeInTheDocument();
 
-    rerender(<WorkspaceGitView
-      {...base}
-      diff={null}
-      diffLoading={false}
-      diffError="diff unavailable"
-      onRetryHistory={onRetryHistory}
-      onRetryDiff={onRetryDiff}
-      onToggleViewed={onToggleViewed}
-    />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, diff: null, diffLoading: false, diffError: 'diff unavailable', onRetryHistory: onRetryHistory, onRetryDiff: onRetryDiff, onToggleViewed: onToggleViewed })} />);
     fireEvent.click(screen.getByRole('button', { name: '重试文件差异' }));
     expect(onRetryDiff).toHaveBeenCalledOnce();
 
     const selectedChangeId = base.selectedChangeId!;
-    rerender(<WorkspaceGitView
-      {...base}
-      review={{
+    rerender(<WorkspaceGitView state={toViewState({ ...base, review: {
         ...base.review!,
         viewedChangeIds: [selectedChangeId],
         viewedChanges: 1,
         revision: base.review!.revision + 1,
-      }}
-      onRetryHistory={onRetryHistory}
-      onRetryDiff={onRetryDiff}
-      onToggleViewed={onToggleViewed}
-    />);
+      }, onRetryHistory: onRetryHistory, onRetryDiff: onRetryDiff, onToggleViewed: onToggleViewed })} />);
     fireEvent.click(screen.getByRole('button', {
       name: `取消标记 ${base.repository!.changes[0].path} 为已查看`,
     }));
@@ -546,7 +527,7 @@ describe('WorkspaceGitView', () => {
       hunks: buildGitTextDiffHunks(oldLines.join('\n'), newLines.join('\n')),
     };
 
-    render(<WorkspaceGitView {...base} diff={twoHunkDiff} onSelectChange={onSelectChange} />);
+    render(<WorkspaceGitView state={toViewState({ ...base, diff: twoHunkDiff, onSelectChange: onSelectChange })} />);
 
     expect(screen.getByText(`1 / ${twoHunkDiff.hunks.length}`)).toBeInTheDocument();
     expect(screen.queryByText(`1 / ${changes.length}`)).not.toBeInTheDocument();
@@ -588,7 +569,7 @@ describe('WorkspaceGitView', () => {
       deletions: 1,
       hunks: buildGitTextDiffHunks('a\nb\nc\n', 'a\nB\nc\n'),
     };
-    render(<WorkspaceGitView {...base} diff={singleHunkDiff} onSelectChange={onSelectChange} onAutoMarkViewed={onAutoMarkViewed} />);
+    render(<WorkspaceGitView state={toViewState({ ...base, diff: singleHunkDiff, onSelectChange: onSelectChange, onAutoMarkViewed: onAutoMarkViewed })} />);
 
     const nextButton = screen.getByRole('button', { name: '下一个变更' });
     fireEvent.click(nextButton);
@@ -638,7 +619,7 @@ describe('WorkspaceGitView', () => {
           Array.from({ length: 30 }, (_, i) => (i === 2 || i === 25 ? `LINE ${i}` : `line ${i}`)).join('\n'),
         ),
       };
-      render(<WorkspaceGitView {...base} diff={multiHunkDiff} />);
+      render(<WorkspaceGitView state={toViewState({ ...base, diff: multiHunkDiff })} />);
       const pane = screen.getByTestId('git-diff-scroll-pane');
       Object.defineProperties(pane, {
         scrollHeight: { configurable: true, value: 600 },
@@ -676,7 +657,7 @@ describe('WorkspaceGitView', () => {
     try {
       const base = createWorkspaceGitProps();
       const onAutoMarkViewed = vi.fn();
-      render(<WorkspaceGitView {...base} onAutoMarkViewed={onAutoMarkViewed} />);
+      render(<WorkspaceGitView state={toViewState({ ...base, onAutoMarkViewed: onAutoMarkViewed })} />);
       expect(onAutoMarkViewed).toHaveBeenCalledWith(base.selectedChangeId);
     } finally {
       clientHeight.mockRestore();
@@ -687,7 +668,7 @@ describe('WorkspaceGitView', () => {
   it('retries the bottom auto-mark after a review error cleared the pending mark', () => {
     const base = createWorkspaceGitProps();
     const onAutoMarkViewed = vi.fn();
-    const { rerender } = render(<WorkspaceGitView {...base} onAutoMarkViewed={onAutoMarkViewed} />);
+    const { rerender } = render(<WorkspaceGitView state={toViewState({ ...base, onAutoMarkViewed: onAutoMarkViewed })} />);
     const pane = screen.getByTestId('git-diff-scroll-pane');
     Object.defineProperties(pane, {
       scrollHeight: { configurable: true, value: 600 },
@@ -702,7 +683,7 @@ describe('WorkspaceGitView', () => {
     expect(onAutoMarkViewed).toHaveBeenCalledOnce();
 
     // ...but after the mutation failed (review error), scrolling retries.
-    rerender(<WorkspaceGitView {...base} onAutoMarkViewed={onAutoMarkViewed} reviewError="mark failed" />);
+    rerender(<WorkspaceGitView state={toViewState({ ...base, onAutoMarkViewed: onAutoMarkViewed, reviewError: 'mark failed' })} />);
     fireEvent.scroll(pane);
     expect(onAutoMarkViewed).toHaveBeenCalledTimes(2);
   });
@@ -720,17 +701,10 @@ describe('WorkspaceGitView', () => {
     ));
     const onDiscardChange = vi.fn();
     const onShowInFiles = vi.fn();
-    render(<WorkspaceGitView
-      {...base}
-      selectedChangeId={change.id}
-      diff={diff}
-      capabilities={{
+    render(<WorkspaceGitView state={toViewState({ ...base, selectedChangeId: change.id, diff: diff, capabilities: {
         scm: { source: 'tauri-git', access: 'read-write', persistence: 'filesystem' },
         review: { source: 'tauri-git', reviewState: 'memory', comments: 'deferred' },
-      }}
-      onDiscardChange={onDiscardChange}
-      onShowInFiles={onShowInFiles}
-    />);
+      }, onDiscardChange: onDiscardChange, onShowInFiles: onShowInFiles })} />);
 
     fireEvent.click(screen.getByRole('button', { name: `放弃 ${change.path} 的更改` }));
     expect(onDiscardChange).toHaveBeenCalledOnce();
@@ -741,7 +715,7 @@ describe('WorkspaceGitView', () => {
 
   it('hides the discard button for read-only backends', () => {
     const base = createWorkspaceGitProps();
-    render(<WorkspaceGitView {...base} />);
+    render(<WorkspaceGitView state={toViewState(base)} />);
     expect(screen.queryByRole('button', { name: /^放弃 .+ 的更改$/ })).toBeNull();
   });
 
@@ -761,10 +735,7 @@ describe('WorkspaceGitView', () => {
 
   it('disables the navigation arrows when the target has at most one change', () => {
     const base = createWorkspaceGitProps();
-    render(<WorkspaceGitView
-      {...base}
-      repository={{ ...base.repository!, changes: base.repository!.changes.slice(0, 1) }}
-    />);
+    render(<WorkspaceGitView state={toViewState({ ...base, repository: { ...base.repository!, changes: base.repository!.changes.slice(0, 1) } })} />);
 
     expect(screen.getByRole('button', { name: '下一个变更' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '上一个变更' })).toBeDisabled();
@@ -772,7 +743,7 @@ describe('WorkspaceGitView', () => {
 
   it('bounds a long Windows path inside local navigation and diff panes', () => {
     const props = createWorkspaceGitProps(windowsWorkspace);
-    render(<WorkspaceGitView {...props} />);
+    render(<WorkspaceGitView state={toViewState(props)} />);
     const longPath = props.repository!.changes[0].path;
 
     expect(screen.getAllByText(longPath).some((element) => element.classList.contains('break-all'))).toBe(true);

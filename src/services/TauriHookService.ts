@@ -8,6 +8,8 @@ import type {
 } from '../domain/systemTools';
 import { mapHookSnapshotIpc } from '../adapters/tauri/mappers/systemToolsMapper';
 import { AppError } from '../shared/types';
+import { invokeAndMap } from '../adapters/tauri/invokeAndMap';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 /**
  * Hook enablement 的真实路由（Task 9.3.1）：config DB application-scoped 单例
@@ -20,12 +22,7 @@ import { AppError } from '../shared/types';
  */
 export class TauriHookService implements HookService {
   async load(): Promise<HookSnapshot> {
-    try {
-      const response: unknown = await invoke('hook_settings_load');
-      return mapHookSnapshotIpc(response);
-    } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
-    }
+    return invokeAndMap('hook_settings_load', mapHookSnapshotIpc);
   }
 
   async setEnabled(input: SetHookEnabledInput): Promise<HookSnapshot> {
@@ -46,7 +43,7 @@ export class TauriHookService implements HookService {
       });
       return mapHookSnapshotIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

@@ -3,6 +3,7 @@ mod db;
 mod model_protocol_catalog;
 mod services;
 
+use anyhow::{Context, Result};
 use std::{sync::Mutex, time::Duration};
 
 use commands::{
@@ -88,80 +89,83 @@ pub struct AppState {
     pub supervisor: LifecycleSupervisor,
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    init_tracing();
+impl AppState {
+    /// Builds every store in dependency order.
+    ///
+    /// The order used to be enforced by comments inside `run()`: chat streaming
+    /// needs the lifecycle supervisor and the tool catalog, the catalog needs the
+    /// Skill, MCP Server and system-tools stores before it can be assembled, the
+    /// system-tools store has to exist before both, and the recovery passes have to
+    /// run before any command is served. Collecting them here keeps that ordering
+    /// in one place and makes the whole wiring exercisable without a Tauri app
+    /// handle.
+    pub fn bootstrap(db: AppDatabase) -> Result<Self> {
+        let memory_store = MemoryStore::new(db.data_dir());
+        memory_store
+            .initialize(&db)
+            .context("failed to initialize the Memory store")?;
 
-    let db = AppDatabase::open().unwrap_or_else(|err| {
-        panic!("failed to initialize NonaCode database: {err:#}");
-    });
-    let memory_store = MemoryStore::new(db.data_dir());
-    memory_store.initialize(&db).unwrap_or_else(|err| {
-        panic!("failed to initialize NonaCode Memory store: {err:#}");
-    });
-    let ledger_store = PipelineLedgerStore::new(db.chat_history_path());
-    let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
-    let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
-    let history_search_store = HistorySearchStore::new(db.chat_history_conn());
-    let workspace_store = WorkspaceStore::new(db.data_dir());
-    let workspace_file_store = WorkspaceFileStore::new();
-    let provider_model_settings_store = ProviderModelSettingsStore::new();
-    let agent_settings_store = AgentSettingsStore::new();
-    let app_settings_store = AppSettingsStore::new();
-    let memory_organizer_store = MemoryOrganizerStore::new();
-    let skill_library_store = SkillLibraryStore::new(db.data_dir());
-    let stage_workflow_store = StageWorkflowStore::new();
-    let execution_policy_store = ExecutionPolicyStore::new();
-    let execution_coordination_store = ExecutionCoordinationStore::new();
-    let cron_task_store = CronTaskStore::new();
-    let cron_run_store = CronRunStore::new();
-    let mcp_hub_store = McpHubStore::new();
-    let mcp_server_store = McpServerStore::new();
-    let scm_store = ScmStore::new();
-    let git_review_store = GitReviewStore::new();
-    let chat_composer_store = ChatComposerStore::new();
-    let chat_turn_queue_store = ChatTurnQueueStore::new();
-    ChatTurnQueueStore::recover_in_flight(&db).unwrap_or_else(|err| {
-        panic!("failed to recover NonaCode chat turn queue: {err:#}");
-    });
-    ChatContextStore::recover_in_flight(&db).unwrap_or_else(|err| {
-        panic!("failed to recover NonaCode chat context: {err:#}");
-    });
-    // Downgrade orphaned tool approvals from a previous process (1.5): the
-    // history survives, but no executor exists to answer the gate after a
-    // restart, so those messages become `stopped` instead of hanging forever.
-    ChatStreamingStore::recover_orphaned_approvals(&db).unwrap_or_else(|err| {
-        panic!("failed to recover NonaCode orphaned tool approvals: {err:#}");
-    });
-    workspace_store.initialize(&db).unwrap_or_else(|err| {
-        panic!("failed to initialize NonaCode workspaces: {err:#}");
-    });
-    skill_library_store.initialize().unwrap_or_else(|err| {
-        panic!("failed to initialize NonaCode Skill catalog: {err:#}");
-    });
+        let ledger_store = PipelineLedgerStore::new(db.chat_history_path());
+        let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
+        let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
+        let history_search_store = HistorySearchStore::new(db.chat_history_read_handle());
+        let workspace_store = WorkspaceStore::new(db.data_dir());
+        let workspace_file_store = WorkspaceFileStore::new();
+        let provider_model_settings_store = ProviderModelSettingsStore::new();
+        let agent_settings_store = AgentSettingsStore::new();
+        let app_settings_store = AppSettingsStore::new();
+        let memory_organizer_store = MemoryOrganizerStore::new();
+        let skill_library_store = SkillLibraryStore::new(db.data_dir());
+        let stage_workflow_store = StageWorkflowStore::new();
+        let execution_policy_store = ExecutionPolicyStore::new();
+        let execution_coordination_store = ExecutionCoordinationStore::new();
+        let cron_task_store = CronTaskStore::new();
+        let cron_run_store = CronRunStore::new();
+        let mcp_hub_store = McpHubStore::new();
+        let mcp_server_store = McpServerStore::new();
+        let scm_store = ScmStore::new();
+        let git_review_store = GitReviewStore::new();
+        let chat_composer_store = ChatComposerStore::new();
+        let chat_turn_queue_store = ChatTurnQueueStore::new();
 
-    let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
-    let system_tools_store = SystemToolsStore::new();
-    // The tool catalog aggregates the three source stores per workspace
-    // (1.1b). It is shared with chat streaming by value: the source stores are
-    // cheap handles and the catalog cache lives behind an Arc in the inner
-    // store. The system-tools store is constructed here (before
-    // chat_streaming) so it can be shared with the aggregate.
-    let tool_catalog_store = ToolCatalogStore::new(
-        skill_library_store.clone(),
-        mcp_server_store.clone(),
-        system_tools_store.clone(),
-    );
-    let chat_streaming_store =
-        ChatStreamingStore::new_with_tool_catalog(supervisor.clone(), tool_catalog_store);
-    let chat_context_store = ChatContextStore::new(supervisor.clone());
-    let claw_hub_store = ClawHubStore::new();
-    let terminal_jobs_store = TerminalJobsStore::new();
-    let tunnel_store = TunnelStore::new();
+        // Recovery runs before anything can serve a request: in-flight queue and
+        // context turns are re-armed, and orphaned tool approvals from a previous
+        // process are downgraded (1.5) — the history survives, but no executor
+        // exists to answer the gate after a restart, so those messages become
+        // `stopped` instead of hanging forever.
+        ChatTurnQueueStore::recover_in_flight(&db)
+            .context("failed to recover the chat turn queue")?;
+        ChatContextStore::recover_in_flight(&db).context("failed to recover chat context")?;
+        ChatStreamingStore::recover_orphaned_approvals(&db)
+            .context("failed to recover orphaned tool approvals")?;
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .manage(AppState {
+        workspace_store
+            .initialize(&db)
+            .context("failed to initialize workspaces")?;
+        skill_library_store
+            .initialize()
+            .context("failed to initialize the Skill catalog")?;
+
+        let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
+        let system_tools_store = SystemToolsStore::new();
+        // The tool catalog aggregates the three source stores per workspace
+        // (1.1b) and is shared with chat streaming by value: the source stores
+        // are cheap handles and the catalog cache lives behind an Arc in the
+        // inner store. The system-tools store is built here (before chat
+        // streaming) so it can be shared with the aggregate.
+        let tool_catalog_store = ToolCatalogStore::new(
+            skill_library_store.clone(),
+            mcp_server_store.clone(),
+            system_tools_store.clone(),
+        );
+        let chat_streaming_store =
+            ChatStreamingStore::new_with_tool_catalog(supervisor.clone(), tool_catalog_store);
+        let chat_context_store = ChatContextStore::new(supervisor.clone());
+        let claw_hub_store = ClawHubStore::new();
+        let terminal_jobs_store = TerminalJobsStore::new();
+        let tunnel_store = TunnelStore::new();
+
+        Ok(Self {
             db,
             memory_store,
             ledger_store,
@@ -195,6 +199,23 @@ pub fn run() {
             workspace_guard: Mutex::new(()),
             supervisor,
         })
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    init_tracing();
+
+    let db = AppDatabase::open().unwrap_or_else(|err| {
+        panic!("failed to initialize NonaCode database: {err:#}");
+    });
+    let state = AppState::bootstrap(db).unwrap_or_else(|err| {
+        panic!("failed to bootstrap NonaCode services: {err:#}");
+    });
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state)
         .invoke_handler(tauri::generate_handler![
             health_check,
             ledger::create_pipeline,
@@ -376,4 +397,39 @@ pub fn run() {
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The startup wiring used to be untestable: it only existed inside `run()`,
+    /// which needs a Tauri context. Moving it into `bootstrap` means the whole
+    /// sequence — migrations, the three recovery passes, the two catalog
+    /// initializations and the shared-handle assembly — runs against a temporary
+    /// data directory here.
+    #[test]
+    fn bootstrap_wires_every_store_against_a_fresh_data_directory() {
+        let data_dir = tempfile::tempdir().expect("create the temporary data directory");
+        let db = AppDatabase::open_at(data_dir.path().to_path_buf()).expect("open the database");
+
+        let state = AppState::bootstrap(db).expect("bootstrap the application state");
+
+        assert_eq!(state.db.data_dir(), data_dir.path());
+    }
+
+    /// A restart must not need a clean directory: `bootstrap` is what the second
+    /// run of the app executes, and its recovery and `initialize` passes have to be
+    /// safe to repeat on a database that already holds a previous session.
+    #[test]
+    fn bootstrap_is_repeatable_on_an_existing_data_directory() {
+        let data_dir = tempfile::tempdir().expect("create the temporary data directory");
+
+        for attempt in 1..=2 {
+            let db =
+                AppDatabase::open_at(data_dir.path().to_path_buf()).expect("open the database");
+            AppState::bootstrap(db)
+                .unwrap_or_else(|err| panic!("bootstrap attempt {attempt} failed: {err:#}"));
+        }
+    }
 }

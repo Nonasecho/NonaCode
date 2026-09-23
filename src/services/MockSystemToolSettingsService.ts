@@ -22,10 +22,6 @@ export class MockSystemToolSettingsService implements SystemToolSettingsService 
     return this.store.readSystemTools();
   }
 
-  loadSettings(): Promise<SystemToolSettingsSnapshot> {
-    return this.load();
-  }
-
   async setPermission(input: SetSystemToolPermissionInput): Promise<SystemToolSettingsSnapshot> {
     validateMutation(input);
     this.runtime.logEvent('systemTools.setPermission');
@@ -40,10 +36,6 @@ export class MockSystemToolSettingsService implements SystemToolSettingsService 
     await this.runtime.delay();
     this.runtime.maybeThrow('systemTools.reset');
     return this.store.resetSystemTools(input);
-  }
-
-  resetSettings(input: ResetSystemToolSettingsInput): Promise<SystemToolSettingsSnapshot> {
-    return this.reset(input);
   }
 }
 

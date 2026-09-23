@@ -17,6 +17,10 @@ import {
   type ChatToolScopeState,
 } from '../domain/chatTools';
 import { cloneChatMessage, type ChatMessage } from '../domain/chatTranscript';
+import type { ChatComposerModeId } from '../domain/chatComposer';
+import { DEFAULT_AUTO_WORK_TASK_CONSTRAINT } from '../domain/chatComposer';
+import type { TaskConstraint } from '../domain/autoWork';
+import { LEGACY_COMPOSER_MODE_IDS } from '../mocks/chatComposerValidation';
 import { MockChatMessageStore, type ChatMessageStore } from '../mocks/chatMessageStore';
 import { createChatComposerConfigurationFixture } from '../mocks/fixtures/chatComposerFixtures';
 import { MockProviderModelStore, type ProviderModelCatalogSource } from '../mocks/MockProviderModelStore';
@@ -83,6 +87,7 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
     const triggerMessageId = requireText(input.triggerMessageId, 'trigger message ID');
     const trigger = this.requireTrigger(workspacePath, conversationId, triggerMessageId);
     this.validateModel(workspacePath, conversationId, input.modelId);
+    const startIntent = resolveStartIntent(input);
     this.assertScopeIdle(workspacePath, conversationId);
     if (this.messageStore.listMessages().some((message) =>
       message.workspacePath === workspacePath &&
@@ -100,7 +105,7 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
       conversationId,
       triggerMessageId,
       input.modelId,
-      input.taskConstraint ?? { requestedAction: 'auto', reviewPolicy: 'auto' },
+      startIntent,
       now,
       this.messageStore.nextSequence(workspacePath, conversationId),
     ));
@@ -483,6 +488,24 @@ export class MockChatStreamingService implements ChatStreamingService, ChatToolA
     this.runtime.maybeThrow(operation);
     await this.runtime.delay(delayMs);
   }
+}
+
+/**
+ * Mirrors the backend precedence in `chat_streaming_start`: an Auto Work
+ * `taskConstraint` is authoritative, a supplied legacy `modeId` is only parsed
+ * when no constraint was sent, and an omitted intent falls back to Auto + Auto.
+ * A legacy mode outside the strict catalog is rejected before any mutation.
+ */
+function resolveStartIntent(input: StartChatResponseInput): TaskConstraint | ChatComposerModeId {
+  if (input.taskConstraint !== undefined) return { ...input.taskConstraint };
+  const legacyModeId = input.modeId?.trim();
+  if (legacyModeId) {
+    if (!(LEGACY_COMPOSER_MODE_IDS as readonly string[]).includes(legacyModeId)) {
+      throw new AppError('VALIDATION_ERROR', 'Assistant response mode is not available');
+    }
+    return legacyModeId as ChatComposerModeId;
+  }
+  return { ...DEFAULT_AUTO_WORK_TASK_CONSTRAINT };
 }
 
 function createApprovalGate(callId: string, runId: string, attempt: number): ApprovalGate {

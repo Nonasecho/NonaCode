@@ -5,7 +5,7 @@ import type { Workspace } from '../../domain/workspace';
 import { cloneFileTreeSnapshot, findFileTreeNode } from '../../domain/fileTree';
 import { initialFileTreeFixtures, mockFileTreeCapabilities } from '../../mocks/fixtures/fileTreeFixtures';
 import { I18nProvider } from '../../i18n';
-import { WorkspaceFilesView } from './WorkspaceFilesView';
+import { WorkspaceFilesView, type WorkspaceFilesViewActions, type WorkspaceFilesViewState } from './WorkspaceFilesView';
 
 const workspace: Workspace = {
   id: 'workspace',
@@ -33,8 +33,8 @@ function emptyDocumentProps() {
   };
 }
 
-function renderView(overrides: Partial<ComponentProps<typeof WorkspaceFilesView>> = {}) {
-  const props: ComponentProps<typeof WorkspaceFilesView> = {
+function renderView(overrides: Partial<FlatProps> = {}) {
+  const props: FlatProps = {
     workspace,
     snapshot: cloneFileTreeSnapshot(defaultSnapshot),
     capabilities: mockFileTreeCapabilities,
@@ -51,9 +51,25 @@ function renderView(overrides: Partial<ComponentProps<typeof WorkspaceFilesView>
     onDelete: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
-  return { props, ...render(<WorkspaceFilesView {...props} />) };
+  return { props, ...render(<FlatView {...props} />) };
 }
 
+
+type FlatProps = WorkspaceFilesViewState & WorkspaceFilesViewActions;
+
+function FlatView(flat: FlatProps) {
+  const {
+    onRefresh, onRetry, onSelect, onCreate, onRename, onDelete,
+    onDocumentRetry, onDocumentDraftChange, onDocumentSave, onDocumentRevert,
+    ...state
+  } = flat;
+  return (
+    <WorkspaceFilesView
+      state={state}
+      actions={{ onRefresh, onRetry, onSelect, onCreate, onRename, onDelete, onDocumentRetry, onDocumentDraftChange, onDocumentSave, onDocumentRevert }}
+    />
+  );
+}
 describe('WorkspaceFilesView', () => {
   it('renders an accessible recursive tree and selects nested files', () => {
     const onSelect = vi.fn();
@@ -65,7 +81,7 @@ describe('WorkspaceFilesView', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择 AppShell.tsx' }));
     expect(onSelect).toHaveBeenCalledWith('/mock/workspace/src/app/AppShell.tsx');
 
-    rerender(<WorkspaceFilesView {...props} selectedPath="/mock/workspace/src/app/AppShell.tsx" />);
+    rerender(<FlatView {...props} selectedPath="/mock/workspace/src/app/AppShell.tsx" />);
     expect(screen.getByRole('heading', { name: 'AppShell.tsx' })).toBeInTheDocument();
     expect(screen.getByText('文档尚未加载。')).toBeInTheDocument();
   });
@@ -86,7 +102,7 @@ describe('WorkspaceFilesView', () => {
     const { rerender } = renderView({ snapshot: null, loading: true, onRetry });
     expect(screen.getByText('正在加载文件树')).toBeInTheDocument();
 
-    rerender(<WorkspaceFilesView
+    rerender(<FlatView
       {...emptyDocumentProps()}
       workspace={workspace}
       snapshot={null}
@@ -106,7 +122,7 @@ describe('WorkspaceFilesView', () => {
     expect(onRetry).toHaveBeenCalledOnce();
 
     const missing = { ...workspace, status: 'missing' as const };
-    rerender(<WorkspaceFilesView
+    rerender(<FlatView
       {...emptyDocumentProps()}
       workspace={missing}
       snapshot={null}
@@ -126,7 +142,7 @@ describe('WorkspaceFilesView', () => {
 
     const empty = cloneFileTreeSnapshot(initialFileTreeFixtures.find((item) => item.workspacePath === '/home/user/projects/legacy-project')!);
     const emptyWorkspace = { ...workspace, id: 'legacy', name: 'legacy-project', path: empty.workspacePath, kind: 'history' as const };
-    rerender(<WorkspaceFilesView
+    rerender(<FlatView
       {...emptyDocumentProps()}
       workspace={emptyWorkspace}
       snapshot={empty}
@@ -158,7 +174,7 @@ describe('WorkspaceFilesView', () => {
     await waitFor(() => expect(onCreate).toHaveBeenCalledWith('/mock/workspace', 'file', 'notes.md'));
     await waitFor(() => expect(screen.queryByRole('form', { name: '新建文件' })).not.toBeInTheDocument());
 
-    rerender(<WorkspaceFilesView {...props} selectedPath="/mock/workspace/README.md" onCreate={onCreate} onRename={onRename} />);
+    rerender(<FlatView {...props} selectedPath="/mock/workspace/README.md" onCreate={onCreate} onRename={onRename} />);
     fireEvent.click(screen.getByRole('button', { name: '重命名' }));
     const renameForm = screen.getByRole('form', { name: '重命名节点' });
     const renameInput = within(renameForm).getByLabelText('新名称');
@@ -180,7 +196,7 @@ describe('WorkspaceFilesView', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除' }));
     expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ path: selected.path }));
 
-    rerender(<WorkspaceFilesView
+    rerender(<FlatView
       {...emptyDocumentProps()}
       workspace={workspace}
       snapshot={cloneFileTreeSnapshot(defaultSnapshot)}
@@ -235,7 +251,7 @@ describe('WorkspaceFilesView', () => {
   it('renders the file surface in en-US while preserving workspace data', () => {
     render(
       <I18nProvider initialLocale="en-US">
-        <WorkspaceFilesView
+        <FlatView
           workspace={workspace}
           snapshot={cloneFileTreeSnapshot(defaultSnapshot)}
           capabilities={mockFileTreeCapabilities}

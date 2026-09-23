@@ -6,7 +6,7 @@ import { formatModelCapacity, type ModelDraft } from '../../domain/providerModel
 import { useI18n } from '../../i18n';
 import { Field } from './ProviderSettingsShared';
 
-export interface ProviderModelListPanelProps {
+export interface ProviderModelListPanelState {
   provider: ProviderDefinition;
   snapshot: ProviderModelSettingsSnapshot;
   busy: boolean;
@@ -17,6 +17,9 @@ export interface ProviderModelListPanelProps {
   modelFormError: string | null;
   /** Catalog prefill for a newly typed model id (null while loading / none). */
   modelProtocolSuggestion: ModelProtocolSuggestion | null;
+}
+
+export interface ProviderModelListPanelActions {
   onDiscoverModels: () => void;
   onAddModel: () => void;
   onSetDefault: (modelId: string) => void;
@@ -30,35 +33,43 @@ export interface ProviderModelListPanelProps {
   onModelCancel: () => void;
 }
 
-export function ProviderModelListPanel({
-  provider,
-  snapshot,
-  busy,
-  discoveryPending,
-  discoveryError,
-  editingModelId,
-  modelDraft,
-  modelFormError,
-  modelProtocolSuggestion,
-  onDiscoverModels,
-  onAddModel,
-  onSetDefault,
-  onToggleModel,
-  onEditModel,
-  onRemoveModel,
-  onModelDraftChange,
-  onModelIdBlur,
-  onModelSave,
-  onModelCancel,
-}: ProviderModelListPanelProps) {
+export interface ProviderModelListPanelProps {
+  state: ProviderModelListPanelState;
+  actions: ProviderModelListPanelActions;
+}
+
+export function ProviderModelListPanel({ state, actions }: ProviderModelListPanelProps) {
+  const {
+    provider,
+    snapshot,
+    busy,
+    discoveryPending,
+    discoveryError,
+    editingModelId,
+    modelDraft,
+    modelFormError,
+    modelProtocolSuggestion,
+  } = state;
+  const {
+    onDiscoverModels,
+    onAddModel,
+    onSetDefault,
+    onToggleModel,
+    onEditModel,
+    onRemoveModel,
+    onModelDraftChange,
+    onModelIdBlur,
+    onModelSave,
+    onModelCancel,
+  } = actions;
   const { t } = useI18n();
   const creating = !editingModelId;
   return (
-    <section className="rounded-2xl border border-slate-200 p-5" aria-label={t('settings.providers.models.aria')}>
+    <section className="rounded-2xl border border-line-200 p-5" aria-label={t('settings.providers.models.aria')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-[14px] font-semibold text-slate-900">{t('settings.providers.models.title')}</h2>
-          <p className="mt-1 text-[11px] text-slate-500">{t('settings.providers.models.description')}</p>
+          <h2 className="text-[14px] font-semibold text-ink-900">{t('settings.providers.models.title')}</h2>
+          <p className="mt-1 text-[11px] text-ink-muted-500">{t('settings.providers.models.description')}</p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" className="settings-secondary-button" onClick={onDiscoverModels} disabled={busy}>
@@ -71,26 +82,26 @@ export function ProviderModelListPanel({
       </div>
       {discoveryError ? <p className="mt-3 text-[11px] text-rose-600" role="alert">{discoveryError}</p> : null}
       {provider.models.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-[12px] text-slate-400">{t('settings.providers.models.empty')}</div>
+        <div className="mt-4 rounded-xl border border-dashed border-line-200 px-4 py-8 text-center text-[12px] text-ink-muted-400">{t('settings.providers.models.empty')}</div>
       ) : (
         <div className="mt-4 space-y-1.5">
           {provider.models.map((model) => {
             const isDefault = snapshot.defaultModelId === model.id;
             return (
-              <div key={model.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
+              <div key={model.id} className="flex items-center gap-2 rounded-xl border border-line-200 px-3 py-2">
                 <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate text-[12px] font-semibold text-slate-800">{model.label}</span>
+                  <span className="truncate text-[12px] font-semibold text-ink-800">{model.label}</span>
                   {model.label !== model.id ? (
-                    <span className="truncate font-mono text-[10px] text-slate-400">{model.id}</span>
+                    <span className="truncate font-mono text-[10px] text-ink-muted-400">{model.id}</span>
                   ) : null}
                   {isDefault ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">{t('settings.providers.models.default')}</span> : null}
-                  {!model.enabled ? <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">{t('settings.providers.models.disabled')}</span> : null}
+                  {!model.enabled ? <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-[10px] text-ink-muted-500">{t('settings.providers.models.disabled')}</span> : null}
                   <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] text-sky-700" title={t('settings.providers.field.protocol')}>
                     {model.protocol}
                   </span>
                 </span>
                 {model.contextWindow ? (
-                  <span className="shrink-0 text-[10px] tabular-nums text-slate-500" title={t('settings.providers.models.contextWindow')}>
+                  <span className="shrink-0 text-[10px] tabular-nums text-ink-muted-500" title={t('settings.providers.models.contextWindow')}>
                     {formatModelCapacity(model.contextWindow)}
                   </span>
                 ) : null}
@@ -106,7 +117,7 @@ export function ProviderModelListPanel({
         </div>
       )}
       {editingModelId !== null ? (
-        <form className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 lg:grid-cols-2" aria-label={t(editingModelId ? 'settings.providers.models.editForm' : 'settings.providers.models.addForm')} onSubmit={onModelSave}>
+        <form className="mt-4 grid gap-3 rounded-xl bg-surface-base p-4 lg:grid-cols-2" aria-label={t(editingModelId ? 'settings.providers.models.editForm' : 'settings.providers.models.addForm')} onSubmit={onModelSave}>
           <Field label={t('settings.providers.field.modelId')}>
             <input className="settings-input font-mono" value={modelDraft.id} onChange={(event) => onModelDraftChange((current) => ({ ...current, id: event.target.value }))} onBlur={onModelIdBlur} disabled={busy || Boolean(editingModelId)} />
           </Field>
@@ -139,8 +150,8 @@ export function ProviderModelListPanel({
           </Field>
           {/* The description is no longer edited here, but an imported Model may
               carry one — the draft keeps it so saving cannot silently drop it. */}
-          <details className="lg:col-span-2 rounded-lg border border-slate-200 bg-white p-3">
-            <summary className="flex cursor-pointer list-none items-center gap-2 text-[11px] font-semibold text-slate-600"><ChevronDown size={14} />{t('settings.providers.models.advanced')}</summary>
+          <details className="lg:col-span-2 rounded-lg border border-line-200 bg-surface p-3">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-[11px] font-semibold text-ink-muted-600"><ChevronDown size={14} />{t('settings.providers.models.advanced')}</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <Field label={t('settings.providers.models.contextWindow')}>
                 <input className="settings-input" inputMode="decimal" value={modelDraft.contextWindow} placeholder="128K" onChange={(event) => onModelDraftChange((current) => ({ ...current, contextWindow: event.target.value }))} disabled={busy} />
@@ -150,7 +161,7 @@ export function ProviderModelListPanel({
               </Field>
             </div>
           </details>
-          <label className="flex items-center gap-2 text-[12px] text-slate-600">
+          <label className="flex items-center gap-2 text-[12px] text-ink-muted-600">
             <input type="checkbox" checked={modelDraft.enabled} onChange={(event) => onModelDraftChange((current) => ({ ...current, enabled: event.target.checked }))} disabled={busy} />
             {t('settings.providers.models.enableModel')}
           </label>

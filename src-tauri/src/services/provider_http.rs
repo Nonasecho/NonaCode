@@ -135,7 +135,7 @@ impl ProviderProxy {
     /// undecryptable credential degrades to [`ProviderProxy::System`] with a
     /// code-owned warning (never the URL or credential material).
     pub(crate) fn resolve(db: &AppDatabase) -> Self {
-        db.with_config(|connection| {
+        db.with_config_read(|connection| {
             let network = crate::services::app_settings::store::read_network_settings(connection);
             match network.proxy_mode.as_str() {
                 "direct" => Ok(ProviderProxy::Direct),

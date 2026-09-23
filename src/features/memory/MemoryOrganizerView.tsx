@@ -30,7 +30,7 @@ import {
 import {
   MEMORY_ORGANIZER_WEEKDAY_OPTIONS,
   memoryOrganizerRunCanApply,
-} from '../../domain/memoryOrganizerPresentation';
+} from './memoryOrganizerPresentation';
 import { formatI18nDateTime, useI18n, type Translate } from '../../i18n';
 import type { MemoryOrganizerState } from './useMemoryOrganizerState';
 
@@ -41,20 +41,20 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
   const settingsChanged = Boolean(state.settings && draft && !settingsDraftMatches(state.settings, draft));
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/70"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50"
       data-testid="memory-organizer-view"
       aria-busy={busy || state.settingsLoading || state.quotaLoading || state.historyLoading || state.runLoading}
     >
-      <header className="shrink-0 border-b border-slate-200 bg-white px-5 py-4">
+      <header className="shrink-0 border-b border-line-200 bg-surface px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <BrainCircuit size={19} className="shrink-0 text-cyan-700" aria-hidden="true" />
-              <h1 className="text-[18px] font-semibold text-slate-900">{t('memory.organizer.title')}</h1>
+              <h1 className="text-[18px] font-semibold text-ink-900">{t('memory.organizer.title')}</h1>
               <StatusChip tone="cyan">{t('memory.common.mock')}</StatusChip>
               <StatusChip tone="amber">{t('memory.common.sessionOnly')}</StatusChip>
             </div>
-            <p className="mt-1 text-[10px] text-slate-500">
+            <p className="mt-1 text-[10px] text-ink-muted-500">
               {state.settings?.nextRunAt
                 ? t('memory.organizer.nextRun', { time: formatI18nDateTime(state.settings.nextRunAt, locale) })
                 : t('memory.organizer.noSchedule')}
@@ -63,7 +63,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[7px] border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:opacity-50"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[7px] border border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:opacity-50"
               onClick={() => void state.refreshAll()}
               disabled={busy || state.settingsLoading || state.quotaLoading || state.historyLoading}
               aria-label={t('memory.organizer.refreshAria')}
@@ -90,15 +90,15 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
 
       <OrganizerFeedback state={state} />
 
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto overflow-x-hidden xl:grid-cols-[minmax(300px,0.7fr)_minmax(0,1.45fr)] xl:overflow-hidden xl:divide-x xl:divide-slate-200">
-        <aside className="min-w-0 bg-white xl:min-h-0 xl:overflow-y-auto" aria-label={t('memory.organizer.settingsQuotaAria')}>
-          <section className="min-w-0 border-b border-slate-200 px-5 py-4" aria-labelledby="organizer-settings-title">
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto overflow-x-hidden xl:grid-cols-[minmax(300px,0.7fr)_minmax(0,1.45fr)] xl:overflow-hidden xl:divide-x xl:divide-divide-line">
+        <aside className="min-w-0 bg-surface xl:min-h-0 xl:overflow-y-auto" aria-label={t('memory.organizer.settingsQuotaAria')}>
+          <section className="min-w-0 border-b border-line-200 px-5 py-4" aria-labelledby="organizer-settings-title">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <ShieldCheck size={15} className="text-slate-400" aria-hidden="true" />
-                <h2 id="organizer-settings-title" className="text-[12px] font-semibold text-slate-800">{t('memory.organizer.settings.title')}</h2>
+                <ShieldCheck size={15} className="text-ink-muted-400" aria-hidden="true" />
+                <h2 id="organizer-settings-title" className="text-[12px] font-semibold text-ink-800">{t('memory.organizer.settings.title')}</h2>
               </div>
-              {state.settings ? <span className="text-[9px] text-slate-400">{t('memory.common.revision', { revision: state.settings.revision })}</span> : null}
+              {state.settings ? <span className="text-[9px] text-ink-muted-400">{t('memory.common.revision', { revision: state.settings.revision })}</span> : null}
             </div>
             {!draft && state.settingsLoading ? (
               <InlineLoading label={t('memory.organizer.settings.loading')} />
@@ -106,10 +106,10 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
               <InlineError message={state.settingsError ?? t('memory.organizer.settings.unavailable')} onRetry={() => void state.refreshSettings()} t={t} />
             ) : (
               <fieldset className="mt-4 min-w-0 space-y-4 disabled:opacity-60" disabled={busy}>
-                <label className="flex min-w-0 cursor-pointer items-center justify-between gap-4 border-b border-slate-100 pb-3">
+                <label className="flex min-w-0 cursor-pointer items-center justify-between gap-4 border-b border-line-100 pb-3">
                   <span className="min-w-0">
-                    <span className="block text-[11px] font-medium text-slate-700">{t('memory.organizer.settings.enabled')}</span>
-                    <span className="mt-0.5 block text-[9px] text-slate-400">{t('memory.organizer.settings.note')}</span>
+                    <span className="block text-[11px] font-medium text-ink-700">{t('memory.organizer.settings.enabled')}</span>
+                    <span className="mt-0.5 block text-[9px] text-ink-muted-400">{t('memory.organizer.settings.note')}</span>
                   </span>
                   <input
                     type="checkbox"
@@ -120,7 +120,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                   />
                 </label>
 
-                <label className="block min-w-0 text-[10px] font-medium text-slate-600">
+                <label className="block min-w-0 text-[10px] font-medium text-ink-muted-600">
                   {t('memory.organizer.settings.model')}
                   <select
                     value={draft.model?.id ?? ''}
@@ -128,7 +128,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                       const model = state.models.find((candidate) => candidate.id === event.target.value) ?? null;
                       state.setSettingsDraft({ ...draft, model });
                     }}
-                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
                   >
                     <option value="">{t('memory.organizer.settings.notConfigured')}</option>
                     {state.models.map((model) => (
@@ -138,7 +138,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                 </label>
 
                 <div className="grid min-w-0 grid-cols-2 gap-3">
-                  <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                  <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                     {t('memory.organizer.settings.frequency')}
                     <select
                       value={draft.frequency}
@@ -150,31 +150,31 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                           weekday: frequency === 'weekly' ? (draft.weekday ?? 1) : null,
                         });
                       }}
-                      className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
+                      className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
                     >
                       {MEMORY_ORGANIZER_FREQUENCIES.map((frequency) => (
                         <option key={frequency} value={frequency}>{t(`memory.organizer.frequency.${frequency}`)}</option>
                       ))}
                     </select>
                   </label>
-                  <label className="min-w-0 text-[10px] font-medium text-slate-600">
+                  <label className="min-w-0 text-[10px] font-medium text-ink-muted-600">
                     {t('memory.organizer.settings.time')}
                     <input
                       type="time"
                       value={draft.localTime}
                       onChange={(event) => state.setSettingsDraft({ ...draft, localTime: event.target.value })}
-                      className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
+                      className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
                     />
                   </label>
                 </div>
 
                 {draft.frequency === 'weekly' ? (
-                  <label className="block min-w-0 text-[10px] font-medium text-slate-600">
+                  <label className="block min-w-0 text-[10px] font-medium text-ink-muted-600">
                     {t('memory.organizer.settings.weekday')}
                     <select
                       value={draft.weekday ?? 1}
                       onChange={(event) => state.setSettingsDraft({ ...draft, weekday: Number(event.target.value) })}
-                      className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
+                      className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
                     >
                       {MEMORY_ORGANIZER_WEEKDAY_OPTIONS.map((weekday) => (
                         <option key={weekday.value} value={weekday.value}>{t(`memory.organizer.weekday.${weekday.value}`)}</option>
@@ -183,7 +183,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                   </label>
                 ) : null}
 
-                <label className="block min-w-0 text-[10px] font-medium text-slate-600">
+                <label className="block min-w-0 text-[10px] font-medium text-ink-muted-600">
                   {t('memory.organizer.settings.targetScope')}
                   <select
                     value={draft.targetScope}
@@ -191,7 +191,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                       const targetScope = MEMORY_ORGANIZER_TARGET_SCOPES.find((value) => value === event.target.value);
                       if (targetScope) state.setSettingsDraft({ ...draft, targetScope });
                     }}
-                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] text-slate-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
+                    className="mt-1.5 h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] text-ink-800 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
                   >
                     {MEMORY_ORGANIZER_TARGET_SCOPES.map((scope) => (
                       <option key={scope} value={scope}>{t(`memory.organizer.target.${scope}`)}</option>
@@ -200,12 +200,12 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
                 </label>
 
                 <fieldset className="min-w-0">
-                  <legend className="text-[10px] font-medium text-slate-600">{t('memory.organizer.settings.mode')}</legend>
-                  <div className="mt-1.5 grid h-9 grid-cols-3 overflow-hidden rounded-[7px] border border-slate-200 bg-slate-50">
+                  <legend className="text-[10px] font-medium text-ink-muted-600">{t('memory.organizer.settings.mode')}</legend>
+                  <div className="mt-1.5 grid h-9 grid-cols-3 overflow-hidden rounded-[7px] border border-line-200 bg-surface-base">
                     {MEMORY_ORGANIZER_MODES.map((mode) => (
-                      <label key={mode} className={`flex min-w-0 cursor-pointer items-center justify-center border-r border-slate-200 px-1 text-[9px] last:border-r-0 ${draft.mode === mode
+                      <label key={mode} className={`flex min-w-0 cursor-pointer items-center justify-center border-r border-line-200 px-1 text-[9px] last:border-r-0 ${draft.mode === mode
                         ? 'bg-cyan-50 font-medium text-cyan-800'
-                        : 'text-slate-500 hover:bg-white'}`}>
+                        : 'text-ink-muted-500 hover:bg-surface'}`}>
                         <input
                           type="radio"
                           name="organizer-mode"
@@ -239,10 +239,10 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
 
           <section className="min-w-0 px-5 py-4" aria-labelledby="memory-danger-title">
             <h2 id="memory-danger-title" className="text-[11px] font-semibold text-rose-800">{t('memory.organizer.memory.title')}</h2>
-            <p className="mt-1 break-words text-[9px] leading-4 text-slate-500">{t('memory.organizer.memory.description')}</p>
+            <p className="mt-1 break-words text-[9px] leading-4 text-ink-muted-500">{t('memory.organizer.memory.description')}</p>
             <button
               type="button"
-              className="mt-3 inline-flex h-8 items-center gap-2 rounded-[7px] border border-rose-200 bg-white px-3 text-[10px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
+              className="mt-3 inline-flex h-8 items-center gap-2 rounded-[7px] border border-rose-200 bg-surface px-3 text-[10px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
               onClick={() => void state.clearMemory()}
               disabled={busy || !state.quota}
             >
@@ -254,7 +254,7 @@ export function MemoryOrganizerView({ state }: { state: MemoryOrganizerState }) 
           </section>
         </aside>
 
-        <main className="grid min-h-0 min-w-0 grid-cols-1 bg-slate-50/70 lg:grid-cols-[250px_minmax(0,1fr)] lg:divide-x lg:divide-slate-200 xl:overflow-hidden" aria-label={t('memory.organizer.history.mainAria')}>
+        <main className="grid min-h-0 min-w-0 grid-cols-1 bg-surface-block-50 lg:grid-cols-[250px_minmax(0,1fr)] lg:divide-x lg:divide-divide-line xl:overflow-hidden" aria-label={t('memory.organizer.history.mainAria')}>
           <HistoryPane state={state} />
           <ReportPane state={state} />
         </main>
@@ -269,11 +269,11 @@ function QuotaSection({ state }: { state: MemoryOrganizerState }) {
   const level = quota?.level ?? 'normal';
   const presentation = { tone: quotaTone(level), label: t(`memory.organizer.quotaLevel.${level}`) };
   return (
-    <section className="min-w-0 border-b border-slate-200 px-5 py-4" aria-labelledby="memory-quota-title">
+    <section className="min-w-0 border-b border-line-200 px-5 py-4" aria-labelledby="memory-quota-title">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Gauge size={15} className="text-slate-400" aria-hidden="true" />
-          <h2 id="memory-quota-title" className="text-[12px] font-semibold text-slate-800">{t('memory.organizer.quota.title')}</h2>
+          <Gauge size={15} className="text-ink-muted-400" aria-hidden="true" />
+          <h2 id="memory-quota-title" className="text-[12px] font-semibold text-ink-800">{t('memory.organizer.quota.title')}</h2>
         </div>
         {quota ? <StatusChip tone={presentation.tone}>{presentation.label}</StatusChip> : null}
       </div>
@@ -289,20 +289,20 @@ function QuotaSection({ state }: { state: MemoryOrganizerState }) {
               <span className="min-w-0 break-words">{t('memory.organizer.quota.warning', { count: Math.min(...quota.rows.map((row) => row.headroom)) })}</span>
             </div>
           ) : null}
-          <div className="mt-3 min-w-0 divide-y divide-slate-100 border-y border-slate-200">
+          <div className="mt-3 min-w-0 divide-y divide-divide-line-subtle border-y border-line-200">
             {quota.rows.map((row) => (
               <div key={`${row.scope}:${row.workspacePath ?? ''}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 py-3 text-[9px]">
                 <div className="min-w-0">
-                  <p className="break-all font-medium text-slate-700">{row.scope === 'global' ? 'Global' : row.workspacePath}</p>
-                  <p className="mt-1 text-slate-400">{t('memory.organizer.quota.row', {
+                  <p className="break-all font-medium text-ink-700">{row.scope === 'global' ? 'Global' : row.workspacePath}</p>
+                  <p className="mt-1 text-ink-muted-400">{t('memory.organizer.quota.row', {
                     unreviewed: row.unreviewedCount,
                     archived: row.archivedCount,
                     days: row.oldestUnreviewedAgeDays ?? 0,
                   })}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="font-mono font-semibold text-slate-700">{row.used} / {row.limit}</p>
-                  <p className="mt-1 text-slate-400">{t('memory.organizer.quota.remaining', { count: row.headroom })}</p>
+                  <p className="font-mono font-semibold text-ink-700">{row.used} / {row.limit}</p>
+                  <p className="mt-1 text-ink-muted-400">{t('memory.organizer.quota.remaining', { count: row.headroom })}</p>
                 </div>
               </div>
             ))}
@@ -317,16 +317,16 @@ function HistoryPane({ state }: { state: MemoryOrganizerState }) {
   const { locale, t } = useI18n();
   const history = state.history;
   return (
-    <section className="flex min-h-[260px] min-w-0 flex-col bg-white lg:min-h-0" aria-labelledby="organizer-history-title">
-      <div className="shrink-0 border-b border-slate-200 px-4 py-3">
+    <section className="flex min-h-[260px] min-w-0 flex-col bg-surface lg:min-h-0" aria-labelledby="organizer-history-title">
+      <div className="shrink-0 border-b border-line-200 px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <History size={14} className="text-slate-400" aria-hidden="true" />
-            <h2 id="organizer-history-title" className="text-[11px] font-semibold text-slate-800">{t('memory.organizer.history.title')}</h2>
+            <History size={14} className="text-ink-muted-400" aria-hidden="true" />
+            <h2 id="organizer-history-title" className="text-[11px] font-semibold text-ink-800">{t('memory.organizer.history.title')}</h2>
           </div>
           <button
             type="button"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:opacity-40"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-ink-muted-500 hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:opacity-40"
             onClick={() => void state.clearHistory()}
             disabled={state.pending !== null || !history || history.runs.length === 0}
             aria-label={t('memory.organizer.history.clearAria')}
@@ -344,7 +344,7 @@ function HistoryPane({ state }: { state: MemoryOrganizerState }) {
             const filter = MEMORY_ORGANIZER_HISTORY_FILTERS.find((value) => value === event.target.value);
             if (filter) void state.selectStatusFilter(filter);
           }}
-          className="mt-3 h-8 w-full min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[10px] text-slate-700 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
+          className="mt-3 h-8 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[10px] text-ink-700 outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-100"
         >
           {MEMORY_ORGANIZER_HISTORY_FILTERS.map((filter) => (
               <option key={filter} value={filter}>{organizerHistoryFilterLabel(filter, t)}</option>
@@ -356,7 +356,7 @@ function HistoryPane({ state }: { state: MemoryOrganizerState }) {
       ) : !history ? (
         <InlineError message={state.historyError ?? t('memory.organizer.history.unavailable')} onRetry={() => void state.refreshHistory()} t={t} />
       ) : history.runs.length === 0 ? (
-        <div className="flex min-h-36 flex-1 items-center justify-center px-4 text-center text-[10px] text-slate-400">{t('memory.organizer.history.empty')}</div>
+        <div className="flex min-h-36 flex-1 items-center justify-center px-4 text-center text-[10px] text-ink-muted-400">{t('memory.organizer.history.empty')}</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto" role="listbox" aria-label={t('memory.organizer.history.listAria')}>
           {history.runs.map((summary) => (
@@ -365,21 +365,21 @@ function HistoryPane({ state }: { state: MemoryOrganizerState }) {
               type="button"
               role="option"
               aria-selected={state.selectedRunId === summary.id}
-              className={`w-full min-w-0 border-b border-slate-100 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-500 ${state.selectedRunId === summary.id
+              className={`w-full min-w-0 border-b border-line-100 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-500 ${state.selectedRunId === summary.id
                 ? 'bg-cyan-50/70'
-                : 'bg-white hover:bg-slate-50'}`}
+                : 'bg-surface hover:bg-surface-base'}`}
               onClick={() => void state.selectRun(summary.id)}
             >
               <span className="flex min-w-0 items-center justify-between gap-2">
-                <span className="min-w-0 truncate font-mono text-[9px] font-medium text-slate-700">{summary.id}</span>
+                <span className="min-w-0 truncate font-mono text-[9px] font-medium text-ink-700">{summary.id}</span>
                 <RunStatusChip status={summary.status} />
               </span>
-              <span className="mt-1.5 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-slate-400">
+              <span className="mt-1.5 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[9px] text-ink-muted-400">
                 <span>{t(`memory.organizer.trigger.${summary.trigger}`)}</span>
                 <span>{t(`memory.organizer.mode.${summary.mode}`)}</span>
                 <span>{formatI18nDateTime(summary.startedAt, locale)}</span>
               </span>
-              <span className="mt-1.5 block text-[9px] text-slate-500">{t('memory.organizer.history.summary', {
+              <span className="mt-1.5 block text-[9px] text-ink-muted-500">{t('memory.organizer.history.summary', {
                 input: summary.inputCount,
                 decisions: summary.totalDecisionCount,
                 applied: summary.appliedDecisionCount,
@@ -412,16 +412,16 @@ function ReportPane({ state }: { state: MemoryOrganizerState }) {
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 id="organizer-report-title" className="break-all font-mono text-[13px] font-semibold text-slate-900">{run.id}</h2>
+            <h2 id="organizer-report-title" className="break-all font-mono text-[13px] font-semibold text-ink-900">{run.id}</h2>
             <RunStatusChip status={run.status} />
             <StatusChip tone="slate">{t('memory.common.revision', { revision: run.revision })}</StatusChip>
           </div>
-          <p className="mt-1 text-[9px] text-slate-400">{run.model.label} · {t(`memory.organizer.target.${run.targetScope}`)} · {formatI18nDateTime(run.startedAt, locale)}</p>
+          <p className="mt-1 text-[9px] text-ink-muted-400">{run.model.label} · {t(`memory.organizer.target.${run.targetScope}`)} · {formatI18nDateTime(run.startedAt, locale)}</p>
         </div>
         {memoryOrganizerRunCanApply(run) ? (
           <button
             type="button"
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] bg-slate-900 px-4 text-[11px] font-medium text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:opacity-50"
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] bg-accent px-4 text-[11px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:opacity-50"
             onClick={() => void state.applySelected()}
             disabled={state.pending !== null || selected.size === 0}
           >
@@ -433,7 +433,7 @@ function ReportPane({ state }: { state: MemoryOrganizerState }) {
         ) : null}
       </div>
 
-      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[9px] sm:grid-cols-4 xl:grid-cols-6">
+      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-line-200 py-4 text-[9px] sm:grid-cols-4 xl:grid-cols-6">
         <Metric label={t('memory.organizer.metric.phase')} value={run.phase} />
         <Metric label={t('memory.organizer.metric.input')} value={String(run.inputCount)} />
         <Metric label={t('memory.organizer.metric.final')} value={String(run.finalCount)} />
@@ -458,13 +458,13 @@ function ReportPane({ state }: { state: MemoryOrganizerState }) {
       <section className="mt-5 min-w-0" aria-labelledby="organizer-decisions-title">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Merge size={14} className="text-slate-400" aria-hidden="true" />
-            <h3 id="organizer-decisions-title" className="text-[11px] font-semibold text-slate-700">{t('memory.organizer.report.decisions')}</h3>
+            <Merge size={14} className="text-ink-muted-400" aria-hidden="true" />
+            <h3 id="organizer-decisions-title" className="text-[11px] font-semibold text-ink-700">{t('memory.organizer.report.decisions')}</h3>
           </div>
-          <span className="text-[9px] text-slate-400">{t('memory.organizer.report.count', { count: run.decisions.length })}</span>
+          <span className="text-[9px] text-ink-muted-400">{t('memory.organizer.report.count', { count: run.decisions.length })}</span>
         </div>
         {run.decisions.length === 0 ? (
-          <p className="mt-3 text-[10px] text-slate-400">{t('memory.organizer.report.empty')}</p>
+          <p className="mt-3 text-[10px] text-ink-muted-400">{t('memory.organizer.report.empty')}</p>
         ) : (
           <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 2xl:grid-cols-2">
             {run.decisions.map((decision) => (
@@ -480,7 +480,7 @@ function ReportPane({ state }: { state: MemoryOrganizerState }) {
         )}
       </section>
 
-      <div className="mt-5 grid min-w-0 grid-cols-1 gap-5 border-t border-slate-200 pt-5 lg:grid-cols-2">
+      <div className="mt-5 grid min-w-0 grid-cols-1 gap-5 border-t border-line-200 pt-5 lg:grid-cols-2">
         <ReportList title={t('memory.organizer.report.reviewNotes')} values={run.reviewNotes} t={t} />
         <ReportList
           title={t('memory.organizer.report.rejections')}
@@ -512,8 +512,8 @@ function DecisionRow({
   };
   return (
     <label className={`flex min-w-0 items-start gap-3 rounded-[7px] border px-3 py-3 ${decision.eligible && decision.applyState === 'pending'
-      ? 'cursor-pointer border-slate-200 bg-white hover:border-cyan-200'
-      : 'border-slate-200 bg-slate-50'}`}>
+      ? 'cursor-pointer border-line-200 bg-surface hover:border-cyan-200'
+      : 'border-line-200 bg-surface-base'}`}>
         <input
         type="checkbox"
         checked={selected}
@@ -533,8 +533,8 @@ function DecisionRow({
             ? <StatusChip tone="amber">{t('memory.organizer.decision.acknowledgement')}</StatusChip>
             : null}
         </span>
-        <span className="mt-2 block break-words text-[10px] leading-4 text-slate-600">{decision.reason}</span>
-        <span className="mt-2 block break-all font-mono text-[9px] text-slate-400">{decision.affectedSlugs.join(' → ')}</span>
+        <span className="mt-2 block break-words text-[10px] leading-4 text-ink-muted-600">{decision.reason}</span>
+        <span className="mt-2 block break-all font-mono text-[9px] text-ink-muted-400">{decision.affectedSlugs.join(' → ')}</span>
       </span>
     </label>
   );
@@ -551,7 +551,7 @@ function OrganizerFeedback({ state }: { state: MemoryOrganizerState }) {
           {state.retryAvailable ? (
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               onClick={() => void state.retryMutation()}
               disabled={state.pending !== null}
             >
@@ -592,16 +592,16 @@ function OrganizerFeedback({ state }: { state: MemoryOrganizerState }) {
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-  return <div className="min-w-0"><dt className="text-slate-400">{label}</dt><dd className="mt-1 break-all text-slate-700">{value}</dd></div>;
+  return <div className="min-w-0"><dt className="text-ink-muted-400">{label}</dt><dd className="mt-1 break-all text-ink-700">{value}</dd></div>;
 }
 
 function ReportList({ title, values, t }: { title: string; values: string[]; t: Translate }) {
   return (
     <section className="min-w-0">
-      <h3 className="text-[11px] font-semibold text-slate-700">{title}</h3>
-      {values.length === 0 ? <p className="mt-2 text-[9px] text-slate-400">{t('memory.common.noRecords')}</p> : (
-        <ul className="mt-2 min-w-0 space-y-2 text-[9px] leading-4 text-slate-500">
-          {values.map((value) => <li key={value} className="break-words border-l-2 border-slate-200 pl-2">{value}</li>)}
+      <h3 className="text-[11px] font-semibold text-ink-700">{title}</h3>
+      {values.length === 0 ? <p className="mt-2 text-[9px] text-ink-muted-400">{t('memory.common.noRecords')}</p> : (
+        <ul className="mt-2 min-w-0 space-y-2 text-[9px] leading-4 text-ink-muted-500">
+          {values.map((value) => <li key={value} className="break-words border-l-2 border-line-200 pl-2">{value}</li>)}
         </ul>
       )}
     </section>
@@ -609,14 +609,14 @@ function ReportList({ title, values, t }: { title: string; values: string[]; t: 
 }
 
 function InlineLoading({ label }: { label: string }) {
-  return <div className="mt-4 flex items-center gap-2 text-[10px] text-slate-500" role="status"><LoaderCircle size={14} className="animate-spin" />{label}</div>;
+  return <div className="mt-4 flex items-center gap-2 text-[10px] text-ink-muted-500" role="status"><LoaderCircle size={14} className="animate-spin" />{label}</div>;
 }
 
 function InlineError({ message, onRetry, t }: { message: string; onRetry: () => void; t: Translate }) {
   return (
     <div className="mt-4 min-w-0 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[9px] text-rose-800" role="alert">
       <p className="break-words">{message}</p>
-      <button type="button" className="mt-2 h-7 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium" onClick={onRetry}>{t('memory.common.retry')}</button>
+      <button type="button" className="mt-2 h-7 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium" onClick={onRetry}>{t('memory.common.retry')}</button>
     </div>
   );
 }
@@ -636,11 +636,11 @@ function Centered({
 }) {
   return (
     <section className="flex min-h-[280px] min-w-0 items-center justify-center px-6 py-10 text-center">
-      <div className="max-w-md text-slate-400">
+      <div className="max-w-md text-ink-muted-400">
         <div className="flex justify-center" aria-hidden="true">{icon}</div>
-        <h2 className="mt-3 text-[13px] font-semibold text-slate-700">{title}</h2>
+        <h2 className="mt-3 text-[13px] font-semibold text-ink-700">{title}</h2>
         {description ? <p className="mt-2 break-words text-[10px] leading-5">{description}</p> : null}
-        {actionLabel && onAction ? <button type="button" className="mt-4 h-8 rounded-[7px] border border-slate-200 bg-white px-3 text-[10px] text-slate-700" onClick={onAction}>{actionLabel}</button> : null}
+        {actionLabel && onAction ? <button type="button" className="mt-4 h-8 rounded-[7px] border border-line-200 bg-surface px-3 text-[10px] text-ink-700" onClick={onAction}>{actionLabel}</button> : null}
       </div>
     </section>
   );
@@ -653,7 +653,7 @@ function StatusChip({ children, tone }: { children: ReactNode; tone: MemoryOrgan
       ? 'border-amber-200 bg-amber-50 text-amber-800'
       : tone === 'rose'
         ? 'border-rose-200 bg-rose-50 text-rose-800'
-        : 'border-slate-200 bg-slate-50 text-slate-600';
+        : 'border-line-200 bg-surface-base text-ink-muted-600';
   return <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${classes}`}>{children}</span>;
 }
 

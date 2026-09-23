@@ -77,7 +77,8 @@ export const appUpdateTauriCapabilities: AppUpdateCapabilities = {
 
 export type AppTheme = 'system' | 'light' | 'dark';
 export type AppEffectiveTheme = 'light' | 'dark';
-export type AppLanguage = 'zh-CN' | 'en-US';
+/** `'system'` 表示跟随操作系统语言（由前端在展示层解析为具体 Locale）。 */
+export type AppLanguage = 'system' | 'zh-CN' | 'en-US';
 export type AppReleaseChannel = 'stable' | 'beta' | 'dev';
 export type AppUpdateStatus = 'available' | 'up-to-date' | 'ready';
 export type AppNetworkProxyMode = 'system' | 'custom' | 'direct';
@@ -203,6 +204,7 @@ export const APP_THEME_PRESENTATIONS: ReadonlyArray<{
 export const APP_LANGUAGE_PRESENTATIONS: ReadonlyArray<{
   value: AppLanguage;
 }> = [
+  { value: 'system' },
   { value: 'zh-CN' },
   { value: 'en-US' },
 ];
@@ -534,7 +536,7 @@ function isAppEffectiveTheme(value: unknown): value is AppEffectiveTheme {
 }
 
 function isAppLanguage(value: unknown): value is AppLanguage {
-  return value === 'zh-CN' || value === 'en-US';
+  return value === 'system' || value === 'zh-CN' || value === 'en-US';
 }
 
 function isReleaseChannel(value: unknown): value is AppReleaseChannel {

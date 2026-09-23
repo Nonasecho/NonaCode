@@ -73,7 +73,7 @@ export interface MockClawHubCapabilities {
   networkAccess: 'disabled';
   filesystemAccess: 'disabled';
   packageExecution: 'disabled';
-  pagination: 'bounded-complete';
+  pagination: 'bounded-truncated';
   scope: 'application';
 }
 
@@ -96,7 +96,7 @@ export interface TauriClawHubCapabilities {
   networkAccess: 'disabled';
   filesystemAccess: 'disabled';
   packageExecution: 'disabled';
-  pagination: 'bounded-complete';
+  pagination: 'bounded-truncated';
   scope: 'application';
 }
 
@@ -148,8 +148,13 @@ export interface ClawHubBrowseResult {
   sort: ClawHubSort;
   entries: ClawHubEntryProjection[];
   total: number;
-  hasMore: false;
-  nextCursor: null;
+  /**
+   * True when the bounded catalog page dropped entries. `total` counts only the
+   * entries in this page, so this flag is the single "there is more" signal; the
+   * browse contract has no cursor input, so `nextCursor` stays null.
+   */
+  hasMore: boolean;
+  nextCursor: string | null;
 }
 
 export interface ClawHubDetailInput {
@@ -174,6 +179,20 @@ export interface ClawHubMutationInput {
   expectedLibraryCatalogRevision: number;
   expectedInstalledSkillId: string | null;
   expectedInstalledSkillRevision: number | null;
+}
+
+/**
+ * What a mutation asks for, before it is resolved against the live projections.
+ *
+ * Declared here instead of importing `ClawHubRetryIntent` from `shared/clawHubState` because
+ * that module already imports this one, so depending on it would close an import cycle. The
+ * two shapes are identical field for field, so the hook's intent satisfies this type as-is.
+ */
+export interface ClawHubMutationIntent {
+  entryId: string;
+  action: ClawHubMutationAction;
+  targetVersion: string;
+  conflictPolicy: ClawHubConflictPolicy;
 }
 
 export interface ClawHubMutationResult {
@@ -218,7 +237,7 @@ export const clawHubCapabilities: MockClawHubCapabilities = {
   networkAccess: 'disabled',
   filesystemAccess: 'disabled',
   packageExecution: 'disabled',
-  pagination: 'bounded-complete',
+  pagination: 'bounded-truncated',
   scope: 'application',
 };
 
@@ -234,7 +253,7 @@ export const clawHubTauriCapabilities: TauriClawHubCapabilities = {
   networkAccess: 'disabled',
   filesystemAccess: 'disabled',
   packageExecution: 'disabled',
-  pagination: 'bounded-complete',
+  pagination: 'bounded-truncated',
   scope: 'application',
 };
 
@@ -303,6 +322,51 @@ export function createClawHubMutationInput(
   const error = clawHubMutationInputValidationError(input);
   if (error) throw new AppError('VALIDATION_ERROR', error);
   return { ...input };
+}
+
+/**
+ * Resolves a mutation intent against the current projections and builds the mutation input,
+ * or returns null when the projections disagree with the intent.
+ *
+ * Moved here from `features/clawhub/useClawHubState` (item #8, small batch). The closure it
+ * was in read no React state and no React ref other than the two projections it compares, so
+ * the seam falls exactly at those two reads: they become parameters, and everything else -
+ * the intent, the browse result, the detail - is already a domain value. The decision it
+ * makes (which projection is authoritative, and whether the projected install status still
+ * allows the requested action) is catalog semantics, so it belongs next to the validators
+ * rather than in the screen layer. The hook keeps a `useCallback` wrapper so the identity
+ * this function is called with across renders does not change.
+ *
+ * The detail projection wins only while its entry id and both catalog revisions still match
+ * the browse result; otherwise the browse projection is authoritative, and the library
+ * revision then falls back to the browse result as well.
+ */
+export function buildClawHubMutationInput(
+  intent: ClawHubMutationIntent,
+  browseResult: ClawHubBrowseResult | null,
+  detail: ClawHubDetail | null,
+): ClawHubMutationInput | null {
+  if (!browseResult) return null;
+  const browseEntry = browseResult.entries.find((entry) => entry.id === intent.entryId);
+  const currentDetail = detail?.entry.id === intent.entryId
+    && detail.catalogRevision === browseResult.catalogRevision
+    && detail.libraryCatalogRevision === browseResult.libraryCatalogRevision
+    ? detail
+    : null;
+  const entry = currentDetail?.entry ?? browseEntry;
+  if (!entry || !entry.versions.includes(intent.targetVersion)) return null;
+  const action = clawHubMutationActionForStatus(entry.installStatus);
+  if (action !== intent.action) return null;
+  return createClawHubMutationInput(
+    intent.action,
+    intent.entryId,
+    intent.targetVersion,
+    intent.conflictPolicy,
+    browseResult.catalogRevision,
+    currentDetail?.libraryCatalogRevision ?? browseResult.libraryCatalogRevision,
+    entry.installedSkillId,
+    entry.installedSkillRevision,
+  );
 }
 
 export function normalizeClawHubQuery(value: string): string {
@@ -681,7 +745,9 @@ export function clawHubBrowseResultValidationError(value: unknown): string | nul
   if (!Number.isInteger(value.total) || value.total !== value.entries.length) {
     return 'ClawHub browse total is inconsistent';
   }
-  return value.hasMore === false && value.nextCursor === null
+  // `hasMore` may be true because the browse page is bounded, but the contract
+  // has no continuation cursor, so a non-null nextCursor stays invalid.
+  return typeof value.hasMore === 'boolean' && value.nextCursor === null
     ? null
     : 'ClawHub bounded-result metadata is invalid';
 }

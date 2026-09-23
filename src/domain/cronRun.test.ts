@@ -43,6 +43,19 @@ describe('cronRun domain', () => {
     );
   });
 
+  it('accepts a bounded history flag while keeping the returned count honest', () => {
+    const snapshot = createCronRunFixture();
+    // Absent (the Mock store and fixtures omit it) and true are both valid.
+    expect(cronRunSnapshotValidationError(snapshot)).toBeNull();
+    expect(cronRunSnapshotValidationError({ ...snapshot, hasMore: true })).toBeNull();
+    expect(cronRunSnapshotValidationError({ ...snapshot, hasMore: 'yes' })).toBe(
+      'Cron run history truncation flag is invalid',
+    );
+    // `runs` counts only the returned page, so the flag is carried through the
+    // clone the controller uses to detach every snapshot.
+    expect(cloneCronRunSnapshot({ ...snapshot, hasMore: true }).hasMore).toBe(true);
+  });
+
   it('accepts persisted Tauri capabilities and rejects unknown capability values', () => {
     const snapshot = createCronRunFixture();
     const persisted = {

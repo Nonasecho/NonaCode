@@ -1,42 +1,53 @@
 //! Encrypted API-key storage for LLM providers (Task 5.3.1).
 //!
-//! Keys are encrypted with AES-256-GCM using a machine-bound key derived from
-//! hostname + username + a fixed salt via SHA-256. This is NOT secure against
-//! a local attacker with the same machine, but prevents casual plaintext
-//! exposure in the DB file.
+//! Credentials are encrypted with AES-256-GCM under a random 256-bit master key.
+//! The master key lives in the OS credential store (Windows Credential Manager,
+//! DPAPI-backed and scoped to the logged-in account) — see `master_key`. On a
+//! target without a store adapter, or when the store is unusable, the key falls
+//! back to a machine-bound derivation from hostname + username + a fixed salt.
+//!
+//! Threat model, stated honestly: the OS store protects the key with the account's
+//! logon credentials, so a local attacker running as that user can ask the OS to
+//! decrypt it. The fallback derivation is worse — such an attacker can recompute
+//! it outright. Either way the encrypted column defeats offline DB theft (a copied
+//! `config.sqlite3` without the account), which is what this layer is for.
 
-use aes_gcm::aead::rand_core::RngCore;
-use aes_gcm::aead::{Aead, KeyInit, OsRng};
-use aes_gcm::{Aes256Gcm, Key, Nonce};
+mod master_key;
+
 use anyhow::Result;
 use rusqlite::OptionalExtension;
-use sha2::{Digest, Sha256};
 
 pub struct Keystore;
 
 impl Keystore {
     /// Encrypt a plaintext API key. Returns `(ciphertext, nonce)`.
     pub fn encrypt(plaintext: &str) -> Result<(Vec<u8>, Vec<u8>)> {
-        let key = derive_machine_key();
-        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-        let nonce_bytes = generate_nonce();
-        let nonce = Nonce::from_slice(&nonce_bytes);
-        let ciphertext = cipher
-            .encrypt(nonce, plaintext.as_bytes())
-            .map_err(|e| anyhow::anyhow!("encryption failed: {e}"))?;
-        Ok((ciphertext, nonce_bytes))
+        let resolved = master_key::resolve();
+        master_key::encrypt_with(&resolved.key, plaintext)
     }
 
     /// Decrypt a `ciphertext` + `nonce` pair back to plaintext.
+    ///
+    /// Credentials written before the master key moved to the OS credential store
+    /// were encrypted with the machine-bound derivation, so a failure under the
+    /// active key is retried with that derivation. Nothing is rewritten here: the
+    /// next [`Keystore::store_credential`] re-encrypts under the active key.
     #[allow(dead_code)]
     pub fn decrypt(ciphertext: &[u8], nonce: &[u8]) -> Result<String> {
-        let key = derive_machine_key();
-        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-        let nonce = Nonce::from_slice(nonce);
-        let plaintext = cipher
-            .decrypt(nonce, ciphertext)
-            .map_err(|e| anyhow::anyhow!("decryption failed: {e}"))?;
-        Ok(String::from_utf8(plaintext)?)
+        let resolved = master_key::resolve();
+        match master_key::decrypt_with(&resolved.key, ciphertext, nonce) {
+            Ok(plaintext) => Ok(plaintext),
+            Err(primary) => {
+                let legacy = master_key::machine_bound_key();
+                if legacy == resolved.key {
+                    return Err(primary);
+                }
+                match master_key::decrypt_with(&legacy, ciphertext, nonce) {
+                    Ok(plaintext) => Ok(plaintext),
+                    Err(_) => Err(primary),
+                }
+            }
+        }
     }
 
     /// Store an encrypted credential for a provider in the config DB.
@@ -76,7 +87,7 @@ impl Keystore {
         db: &crate::db::AppDatabase,
         provider_id: &str,
     ) -> Result<Option<String>> {
-        db.with_config(|conn| {
+        db.with_config_read(|conn| {
             let row: Option<(Vec<u8>, Vec<u8>)> = conn
                 .query_row(
                     "SELECT ciphertext, nonce FROM provider_credential WHERE provider_id = ?1",
@@ -114,34 +125,9 @@ impl Keystore {
     }
 }
 
-/// Derive a 256-bit key from machine identity. A determined local attacker on
-/// the same machine can reconstruct this; it only defeats offline DB theft.
-fn derive_machine_key() -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    if let Ok(hostname) = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")) {
-        hasher.update(hostname.as_bytes());
-    }
-    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
-        hasher.update(user.as_bytes());
-    }
-    // Fixed application salt; rotates the derived key away from a raw machine
-    // identity hash without adding per-install entropy.
-    hasher.update(b"nonacode-provider-keystore-v1");
-    let result = hasher.finalize();
-    let mut key = [0u8; 32];
-    key.copy_from_slice(&result);
-    key
-}
-
-/// Generate a random 12-byte nonce for AES-GCM.
-fn generate_nonce() -> Vec<u8> {
-    let mut nonce = vec![0u8; 12];
-    OsRng.fill_bytes(&mut nonce);
-    nonce
-}
-
 #[cfg(test)]
 mod tests {
+    use super::master_key::{self, MasterKeySource};
     use super::Keystore;
     use crate::db::AppDatabase;
     use std::path::PathBuf;
@@ -151,9 +137,36 @@ mod tests {
         let plaintext = "sk-ant-api03-secret-key-12345";
         let (ciphertext, nonce) = Keystore::encrypt(plaintext).expect("encrypt");
         assert_ne!(ciphertext, plaintext.as_bytes());
-        assert_eq!(nonce.len(), 12);
+        assert_eq!(nonce.len(), master_key::NONCE_LEN);
         let recovered = Keystore::decrypt(&ciphertext, &nonce).expect("decrypt");
         assert_eq!(recovered, plaintext);
+    }
+
+    /// An install that predates the OS credential store has credentials encrypted
+    /// with the machine-bound key. Reading them must keep working after the
+    /// upgrade, whichever key this process happens to use.
+    #[test]
+    fn decrypt_reads_credentials_written_with_the_machine_bound_key() {
+        let plaintext = "sk-legacy-machine-bound";
+        let (ciphertext, nonce) =
+            master_key::encrypt_with(&master_key::machine_bound_key(), plaintext).expect("encrypt");
+        let recovered =
+            Keystore::decrypt(&ciphertext, &nonce).expect("legacy credential must stay readable");
+        assert_eq!(recovered, plaintext);
+    }
+
+    /// The other direction: once the OS store supplies the key, new ciphertext must
+    /// be unreachable with the reproducible derivation.
+    #[test]
+    fn encrypt_uses_the_active_key_rather_than_the_legacy_derivation() {
+        let (ciphertext, nonce) = Keystore::encrypt("sk-active").expect("encrypt");
+        if master_key::resolve().source == MasterKeySource::MachineBound {
+            return;
+        }
+        assert!(
+            master_key::decrypt_with(&master_key::machine_bound_key(), &ciphertext, &nonce).is_err(),
+            "a credential written under the OS-store key must not decrypt under the derivation"
+        );
     }
 
     #[test]

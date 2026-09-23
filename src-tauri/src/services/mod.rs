@@ -2,6 +2,12 @@ pub mod agent_settings;
 pub mod app_settings;
 pub mod attachment;
 pub mod auto_work_contract;
+// Dormant Stage C Auto Work pipeline: production chat streaming still runs the
+// legacy dispatcher until the Stage D capability handshake lands. Compiled for
+// tests only so the design and its `#[cfg(test)]` integration tests keep
+// running while the shipped binary does not carry an unwired pipeline; removing
+// the gate is the activation step.
+#[cfg(test)]
 pub mod auto_work_orchestrator;
 #[cfg(test)]
 mod automation_integration_tests;

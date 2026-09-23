@@ -82,6 +82,19 @@ describe('ClawHubView', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('正在显示上次结果');
   });
 
+  it('shows a visible notice when the bounded catalog page is truncated', () => {
+    const view = render(<ClawHubView state={state()} />);
+    expect(screen.queryByTestId('clawhub-catalog-truncated')).toBeNull();
+
+    view.rerender(<ClawHubView state={state({
+      result: { ...browse, hasMore: true },
+    })} />);
+    const notice = screen.getByTestId('clawhub-catalog-truncated');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent('目录已截断');
+    expect(notice).toHaveTextContent('仅加载了前一部分条目');
+  });
+
   it('renders pending/failure retry, protected conflict, and long contained content', () => {
     const failed = state({
       targetOperations: {

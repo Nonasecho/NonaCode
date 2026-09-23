@@ -46,7 +46,7 @@ export function ChatRequestInspectorDevPanel({ message }: { message: ChatMessage
               <h4 className="text-[9.5px] font-semibold tracking-wide text-amber-700 uppercase">
                 {t('chat.inspector.system')}
               </h4>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-white/80 px-2.5 py-2 font-mono text-[9.5px] leading-4 text-amber-900">
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-panel px-2.5 py-2 font-mono text-[9.5px] leading-4 text-amber-900">
                 {payload.system ?? '(none)'}
               </pre>
             </section>
@@ -64,7 +64,7 @@ export function ChatRequestInspectorDevPanel({ message }: { message: ChatMessage
                   {payload.tools.map((tool) => (
                     <li
                       key={tool.name}
-                      className="rounded border border-amber-200/70 bg-white/70 px-2 py-1.5 text-[9.5px]"
+                      className="rounded border border-amber-200/70 bg-surface-panel px-2 py-1.5 text-[9.5px]"
                     >
                       <span className="font-mono font-semibold text-amber-900">{tool.name}</span>
                       <span className="ml-1.5 text-amber-700">{tool.description}</span>
@@ -89,7 +89,7 @@ export function ChatRequestInspectorDevPanel({ message }: { message: ChatMessage
                   {payload.messages.map((messageEntry, index) => (
                     <li
                       key={index}
-                      className="rounded border border-amber-200/70 bg-white/70 px-2 py-1.5 text-[9.5px]"
+                      className="rounded border border-amber-200/70 bg-surface-panel px-2 py-1.5 text-[9.5px]"
                     >
                       <span className="font-mono font-semibold text-amber-900">
                         {messageEntry.role}
@@ -112,7 +112,7 @@ export function ChatRequestInspectorDevPanel({ message }: { message: ChatMessage
               <h4 className="text-[9.5px] font-semibold tracking-wide text-amber-700 uppercase">
                 {t('chat.inspector.mode')}
               </h4>
-              <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[9.5px] text-amber-900">
+              <code className="rounded bg-surface-panel px-1.5 py-0.5 font-mono text-[9.5px] text-amber-900">
                 {payload.mode}
               </code>
               <span className="ml-2 text-[9.5px] text-amber-700">

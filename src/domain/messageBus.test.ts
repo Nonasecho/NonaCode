@@ -136,6 +136,16 @@ describe('messageBus domain', () => {
     })).toContain('outcome');
   });
 
+  it('accepts a truncated page flag while keeping it optional and boolean', () => {
+    const projected = snapshot();
+    expect(messageBusSnapshotValidationError(projected)).toBeNull();
+    expect(messageBusSnapshotValidationError({ ...projected, hasMore: false })).toBeNull();
+    expect(messageBusSnapshotValidationError({ ...projected, hasMore: true })).toBeNull();
+    expect(messageBusSnapshotValidationError({ ...projected, hasMore: 'yes' })).toBe(
+      'Message Bus has-more flag must be a boolean',
+    );
+  });
+
   it('validates chronological state and clone detachment', () => {
     const projected = snapshot();
     const clone = cloneMessageBusSnapshot(projected);

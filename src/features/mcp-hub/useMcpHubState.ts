@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 import type { McpHubService } from '../../contracts/McpHubService';
 import type { McpHubBrowseResult } from '../../domain/mcpHub';
 import {
@@ -51,7 +52,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
   const categoryRef = useRef<string | null>(null);
   const resultRef = useRef<McpHubBrowseResult | null>(null);
   const activeRef = useRef(active);
-  const serviceEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const readTokenRef = useRef<symbol | null>(null);
   const installTokenRef = useRef<symbol | null>(null);
   const installRetryEntryIdRef = useRef<string | null>(null);
@@ -71,7 +72,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
   const runBrowse = useCallback(async (query: string, categoryId: string | null): Promise<boolean> => {
     if (!activeRef.current) return false;
     const input = createMcpHubBrowseInput(query, categoryId);
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     const token = Symbol('mcp-hub-browse');
     readTokenRef.current = token;
     setLoading(true);
@@ -81,13 +82,13 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
       const next = await controller.browse(input);
       if (!next
         || readTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch
+        || !requestEpoch.isCurrent(serviceEpoch)
         || !activeRef.current) return false;
       applyResult(next);
       return true;
     } catch {
       if (readTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && activeRef.current) {
         setError(t('mcp.error.hubBrowse'));
         setShowingRetainedData(resultRef.current !== null);
@@ -134,7 +135,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
       return false;
     }
     const input = createMcpHubInstallInput(entryId, current.revision);
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     const token = Symbol('mcp-hub-install');
     installTokenRef.current = token;
     installRetryEntryIdRef.current = null;
@@ -147,12 +148,12 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
       const installed = await controller.install(input);
       if (!installed
         || installTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch) return false;
+        || !requestEpoch.isCurrent(serviceEpoch)) return false;
       if (resultRef.current) applyResult(mergeMcpHubInstallResult(resultRef.current, installed));
       setSuccessMessage(t('mcp.feedback.installed', { name: installed.entry.name }));
       return true;
     } catch {
-      if (installTokenRef.current === token && serviceEpochRef.current === serviceEpoch) {
+      if (installTokenRef.current === token && requestEpoch.isCurrent(serviceEpoch)) {
         const visible = resultRef.current?.entries.some((candidate) => candidate.id === entryId);
         if (visible && resultRef.current) {
           applyResult(projectMcpHubEntryInstallation(resultRef.current, entryId, 'available', null));
@@ -176,7 +177,7 @@ export function useMcpHubState(service: McpHubService, active: boolean): McpHubS
   }, [install]);
 
   useEffect(() => {
-    serviceEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     readTokenRef.current = null;
     installTokenRef.current = null;

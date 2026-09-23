@@ -31,31 +31,7 @@ export type FileTreeMutationAction = 'create' | 'rename' | 'delete';
 
 type FileFormMode = 'create-file' | 'create-directory' | 'rename' | null;
 
-export function WorkspaceFilesView({
-  workspace,
-  snapshot,
-  capabilities,
-  selectedPath,
-  loading,
-  mutation,
-  error,
-  document,
-  documentDraft,
-  documentLoading,
-  documentSaving,
-  documentLoadError,
-  documentSaveError,
-  onRefresh,
-  onRetry,
-  onSelect,
-  onCreate,
-  onRename,
-  onDelete,
-  onDocumentRetry,
-  onDocumentDraftChange,
-  onDocumentSave,
-  onDocumentRevert,
-}: {
+export interface WorkspaceFilesViewState {
   workspace: Workspace | null;
   snapshot: FileTreeSnapshot | null;
   capabilities: FileTreeCapabilities;
@@ -69,6 +45,9 @@ export function WorkspaceFilesView({
   documentSaving: boolean;
   documentLoadError: string | null;
   documentSaveError: string | null;
+}
+
+export interface WorkspaceFilesViewActions {
   onRefresh: () => void;
   onRetry: () => void;
   onSelect: (path: string) => void;
@@ -79,7 +58,41 @@ export function WorkspaceFilesView({
   onDocumentDraftChange: (content: string) => void;
   onDocumentSave: () => void;
   onDocumentRevert: () => void;
-}) {
+}
+
+export interface WorkspaceFilesViewProps {
+  state: WorkspaceFilesViewState;
+  actions: WorkspaceFilesViewActions;
+}
+
+export function WorkspaceFilesView({ state, actions }: WorkspaceFilesViewProps) {
+  const {
+    workspace,
+    snapshot,
+    capabilities,
+    selectedPath,
+    loading,
+    mutation,
+    error,
+    document,
+    documentDraft,
+    documentLoading,
+    documentSaving,
+    documentLoadError,
+    documentSaveError,
+  } = state;
+  const {
+    onRefresh,
+    onRetry,
+    onSelect,
+    onCreate,
+    onRename,
+    onDelete,
+    onDocumentRetry,
+    onDocumentDraftChange,
+    onDocumentSave,
+    onDocumentRevert,
+  } = actions;
   const { t, locale } = useI18n();
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
   const [formMode, setFormMode] = useState<FileFormMode>(null);
@@ -189,15 +202,15 @@ export function WorkspaceFilesView({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <HardDrive size={18} className="text-orange-500" />
-            <h1 className="text-[17px] font-semibold text-slate-900">{t('files.title')}</h1>
+            <h1 className="text-[17px] font-semibold text-ink-900">{t('files.title')}</h1>
             <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
               {capabilities.source === 'mock-scenario' ? t('files.source.mock') : capabilities.source}
             </span>
           </div>
-          <p className="mt-1 break-all text-[11px] text-slate-500">{workspace.path}</p>
+          <p className="mt-1 break-all text-[11px] text-ink-muted-500">{workspace.path}</p>
         </div>
         <button
-          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
           onClick={onRefresh}
           disabled={busy}
           aria-label={t('files.refreshAria')}
@@ -211,7 +224,7 @@ export function WorkspaceFilesView({
         <div role="alert" className="mb-3 flex shrink-0 items-center gap-3 rounded-[7px] border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
           <span className="min-w-0 flex-1 break-words">{error}</span>
           <button
-            className="shrink-0 rounded-[5px] border border-rose-200 bg-white px-2.5 py-1 font-medium hover:bg-rose-100 disabled:opacity-50"
+            className="shrink-0 rounded-[5px] border border-rose-200 bg-surface px-2.5 py-1 font-medium hover:bg-rose-100 disabled:opacity-50"
             onClick={onRetry}
             disabled={busy}
           >
@@ -221,14 +234,14 @@ export function WorkspaceFilesView({
       ) : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,0.85fr)_minmax(320px,1.15fr)] gap-4 overflow-hidden">
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-slate-50/60">
-          <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 px-3">
-            <h2 className="text-[12px] font-semibold text-slate-800">{t('files.tree.title')}</h2>
-            {snapshot ? <span className="text-[10px] text-slate-400">{t('files.tree.revision', { revision: snapshot.revision })}</span> : null}
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[10px] border border-line-200 bg-surface-block-50">
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-line-200 px-3">
+            <h2 className="text-[12px] font-semibold text-ink-800">{t('files.tree.title')}</h2>
+            {snapshot ? <span className="text-[10px] text-ink-muted-400">{t('files.tree.revision', { revision: snapshot.revision })}</span> : null}
           </div>
           <div className="min-h-0 flex-1 overflow-auto py-2" data-testid="file-tree-scroll-pane">
             {loading && !snapshot ? (
-              <div className="flex h-full min-h-40 items-center justify-center gap-2 text-[12px] text-slate-500">
+              <div className="flex h-full min-h-40 items-center justify-center gap-2 text-[12px] text-ink-muted-500">
                 <Loader2 size={17} className="animate-spin" />
                 {t('files.tree.loading')}
               </div>
@@ -245,14 +258,14 @@ export function WorkspaceFilesView({
                 />
               </div>
             ) : error ? null : (
-              <div className="flex h-full min-h-40 items-center justify-center text-[12px] text-slate-500">
+              <div className="flex h-full min-h-40 items-center justify-center text-[12px] text-ink-muted-500">
                 {t('files.tree.notLoaded')}
               </div>
             )}
           </div>
         </section>
 
-        <section className="min-h-0 min-w-0 overflow-auto rounded-lg border border-slate-200 bg-white p-4 shadow-card" data-testid="file-details-scroll-pane">
+        <section className="min-h-0 min-w-0 overflow-auto rounded-lg border border-line-200 bg-surface p-4 shadow-card" data-testid="file-details-scroll-pane">
           {selectedNode && snapshot ? (
             <div className="min-w-0">
               <div className="flex min-w-0 items-start gap-3">
@@ -260,22 +273,22 @@ export function WorkspaceFilesView({
                   {selectedNode.kind === 'directory' ? <Folder size={18} /> : <File size={18} />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h2 className="break-all text-[14px] font-bold text-slate-900">{selectedNode.name}</h2>
-                  <p className="mt-0.5 break-all font-mono text-[10.5px] leading-4 text-slate-400">{selectedNode.path}</p>
+                  <h2 className="break-all text-[14px] font-bold text-ink-900">{selectedNode.name}</h2>
+                  <p className="mt-0.5 break-all font-mono text-[10.5px] leading-4 text-ink-muted-400">{selectedNode.path}</p>
                 </div>
               </div>
 
-              <dl className="mt-4 grid grid-cols-[100px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-slate-100 py-3 text-[11.5px]">
-                <dt className="text-slate-400 font-medium">{t('files.meta.type')}</dt>
-                <dd className="font-semibold text-slate-800">{t(selectedNode.kind === 'directory' ? 'files.meta.directory' : 'files.meta.file')}</dd>
-                <dt className="text-slate-400 font-medium">{t('files.meta.nodeId')}</dt>
-                <dd className="break-all font-mono text-[10.5px] text-slate-600">{selectedNode.id}</dd>
-                <dt className="text-slate-400 font-medium">{t('files.meta.parentPath')}</dt>
-                <dd className="break-all font-mono text-[10.5px] text-slate-600">{selectedNode.parentPath ?? t('files.meta.workspaceRoot')}</dd>
-                <dt className="text-slate-400 font-medium">{t('files.meta.modifiedAt')}</dt>
-                <dd className="break-all text-slate-600">{formatI18nDateTime(selectedNode.modifiedAt, locale)}</dd>
-                <dt className="text-slate-400 font-medium">{t('files.meta.size')}</dt>
-                <dd className="text-slate-600">{selectedNode.sizeBytes === null ? '—' : t('files.meta.sizeBytes', { size: selectedNode.sizeBytes })}</dd>
+              <dl className="mt-4 grid grid-cols-[100px_minmax(0,1fr)] gap-x-3 gap-y-2 border-y border-line-100 py-3 text-[11.5px]">
+                <dt className="text-ink-muted-400 font-medium">{t('files.meta.type')}</dt>
+                <dd className="font-semibold text-ink-800">{t(selectedNode.kind === 'directory' ? 'files.meta.directory' : 'files.meta.file')}</dd>
+                <dt className="text-ink-muted-400 font-medium">{t('files.meta.nodeId')}</dt>
+                <dd className="break-all font-mono text-[10.5px] text-ink-muted-600">{selectedNode.id}</dd>
+                <dt className="text-ink-muted-400 font-medium">{t('files.meta.parentPath')}</dt>
+                <dd className="break-all font-mono text-[10.5px] text-ink-muted-600">{selectedNode.parentPath ?? t('files.meta.workspaceRoot')}</dd>
+                <dt className="text-ink-muted-400 font-medium">{t('files.meta.modifiedAt')}</dt>
+                <dd className="break-all text-ink-muted-600">{formatI18nDateTime(selectedNode.modifiedAt, locale)}</dd>
+                <dt className="text-ink-muted-400 font-medium">{t('files.meta.size')}</dt>
+                <dd className="text-ink-muted-600">{selectedNode.sizeBytes === null ? '—' : t('files.meta.sizeBytes', { size: selectedNode.sizeBytes })}</dd>
               </dl>
 
               <div className="mt-3.5 flex flex-wrap gap-1.5">
@@ -308,24 +321,24 @@ export function WorkspaceFilesView({
                   aria-label={fileFormLabel(formMode, t)}
                   onSubmit={(event) => void submitForm(event)}
                 >
-                  <label className="block text-[11px] font-medium text-slate-700" htmlFor="file-action-name">
+                  <label className="block text-[11px] font-medium text-ink-700" htmlFor="file-action-name">
                     {t(formMode === 'rename' ? 'files.form.newName' : 'files.form.name')}
                   </label>
                   <input
                     id="file-action-name"
-                    className="mt-1.5 h-9 w-full rounded-[6px] border border-slate-300 bg-white px-3 text-[12px] text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                    className="mt-1.5 h-9 w-full rounded-[6px] border border-line-300 bg-surface px-3 text-[12px] text-ink-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
                     value={formName}
                     onChange={(event) => setFormName(event.target.value)}
                     autoFocus
                     disabled={formSubmitting || mutation !== null}
                   />
-                  <p className="mt-1.5 break-all text-[10px] text-slate-500">
+                  <p className="mt-1.5 break-all text-[10px] text-ink-muted-500">
                     {formMode === 'rename'
                       ? selectedNode.path
                       : t('files.form.createAt', { path: createParent?.path ?? snapshot.root.path })}
                   </p>
                   <div className="mt-3 flex justify-end gap-2">
-                    <button type="button" className="rounded-[6px] px-3 py-1.5 text-[11px] text-slate-600 hover:bg-white" onClick={closeForm} disabled={formSubmitting}>
+                    <button type="button" className="rounded-[6px] px-3 py-1.5 text-[11px] text-ink-muted-600 hover:bg-surface" onClick={closeForm} disabled={formSubmitting}>
                       {t('files.form.cancel')}
                     </button>
                     <button type="submit" className="rounded-[6px] bg-sky-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" disabled={busy || !formName.trim()}>
@@ -350,7 +363,7 @@ export function WorkspaceFilesView({
                   onRevert={onDocumentRevert}
                 />
               ) : (
-                <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-[12px] leading-5 text-slate-500">
+                <div className="mt-5 rounded-[8px] border border-dashed border-line-300 bg-surface-base px-4 py-4 text-[12px] leading-5 text-ink-muted-500">
                   {selectedNode.children.length === 0
                     ? t('files.directory.emptyDescription')
                     : t('files.directory.childCount', { count: selectedNode.children.length })}
@@ -358,7 +371,7 @@ export function WorkspaceFilesView({
               )}
             </div>
           ) : (
-            <div className="flex min-h-60 items-center justify-center text-center text-[12px] leading-5 text-slate-500">
+            <div className="flex min-h-60 items-center justify-center text-center text-[12px] leading-5 text-ink-muted-500">
               {t('files.detail.selectNode')}
             </div>
           )}
@@ -395,17 +408,17 @@ function FileTreeRow({
       <div
         className={[
           'flex h-8 min-w-[250px] items-center rounded-[6px] pr-2 text-[12px]',
-          selected ? 'bg-sky-100 text-sky-900' : 'text-slate-700 hover:bg-white',
+          selected ? 'bg-sky-100 text-sky-900' : 'text-ink-700 hover:bg-surface',
         ].join(' ')}
         style={{ paddingLeft: `${8 + depth * 16}px` }}
       >
         {isDirectory && depth === 0 ? (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-400" aria-hidden="true">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center text-ink-muted-400" aria-hidden="true">
             <ChevronDown size={14} />
           </span>
         ) : isDirectory ? (
           <button
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-slate-500 hover:bg-slate-200/70"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-ink-muted-500 hover:bg-surface-block-70"
             onClick={() => onToggle(node.path)}
             aria-label={t(expanded ? 'files.tree.collapse' : 'files.tree.expand', { name: node.name })}
           >
@@ -424,14 +437,14 @@ function FileTreeRow({
         >
           {isDirectory
             ? expanded ? <FolderOpen size={15} className="shrink-0 text-orange-500" /> : <Folder size={15} className="shrink-0 text-orange-500" />
-            : <File size={15} className="shrink-0 text-slate-400" />}
+            : <File size={15} className="shrink-0 text-ink-muted-400" />}
           <span className="whitespace-nowrap">{node.name}</span>
         </button>
       </div>
       {expanded ? (
         <div role="group">
           {node.children.length === 0 ? (
-            <div className="h-7 whitespace-nowrap pr-3 text-[11px] leading-7 text-slate-400" style={{ paddingLeft: `${51 + depth * 16}px` }}>
+            <div className="h-7 whitespace-nowrap pr-3 text-[11px] leading-7 text-ink-muted-400" style={{ paddingLeft: `${51 + depth * 16}px` }}>
               {t('files.tree.emptyDirectory')}
             </div>
           ) : node.children.map((child) => (
@@ -456,11 +469,11 @@ function FilesUnavailable({ title, description }: { title: string; description: 
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-24 text-center">
       <div className="max-w-md">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-slate-100 text-slate-500">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[10px] bg-surface-raised text-ink-muted-500">
           <HardDrive size={24} />
         </div>
-        <h1 className="mt-4 text-[17px] font-semibold text-slate-900">{title}</h1>
-        <p className="mt-2 break-all text-[12px] leading-5 text-slate-500">{description}</p>
+        <h1 className="mt-4 text-[17px] font-semibold text-ink-900">{title}</h1>
+        <p className="mt-2 break-all text-[12px] leading-5 text-ink-muted-500">{description}</p>
       </div>
     </div>
   );

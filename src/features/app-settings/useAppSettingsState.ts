@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 
 import type { AppSettingsService } from '../../contracts/AppSettingsService';
 import type { AppUpdateService } from '../../contracts/AppUpdateService';
 import {
   cloneAppSettingsSnapshot,
-  cloneAppUpdateSnapshot,
   cloneRetriableAppSettingsMutation,
   createAppGeneralMutation,
   createAppLanguageMutation,
@@ -16,21 +16,12 @@ import {
   type AppSettingsMutationInput,
   type AppSettingsSnapshot,
   type AppTheme,
-  type AppUpdateSnapshot,
   type RetriableAppSettingsMutationInput,
 } from '../../domain/appSettings';
-import type {
-  AppSettingsState,
-  AppUpdatePendingAction,
-} from '../../shared/appSettingsState';
-import { AppError } from '../../shared/types';
+import type { AppSettingsState } from '../../shared/appSettingsState';
 import { AppSettingsController } from './AppSettingsController';
+import { isRetryableFailure, useAppUpdateState } from './useAppUpdateState';
 import { useI18n, type Translate } from '../../i18n';
-
-interface AppUpdateRetryDescriptor {
-  action: AppUpdatePendingAction;
-  expectedRevision: number;
-}
 
 export function useAppSettingsState(
   settingsService: AppSettingsService,
@@ -45,31 +36,39 @@ export function useAppSettingsState(
   const activeRef = useRef(active);
   activeRef.current = active;
   const servicesRef = useRef({ settingsService, updateService });
-  const projectionEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const settingsSnapshotRef = useRef<AppSettingsSnapshot | null>(null);
-  const updateSnapshotRef = useRef<AppUpdateSnapshot | null>(null);
   const settingsLoadTokenRef = useRef<symbol | null>(null);
   const settingsMutationTokenRef = useRef<symbol | null>(null);
-  const updateLoadTokenRef = useRef<symbol | null>(null);
-  const updateActionTokenRef = useRef<symbol | null>(null);
   const settingsRetryRef = useRef<RetriableAppSettingsMutationInput | null>(null);
-  const updateRetryRef = useRef<AppUpdateRetryDescriptor | null>(null);
 
   const [settingsSnapshot, setSettingsSnapshot] = useState<AppSettingsSnapshot | null>(null);
-  const [updateSnapshot, setUpdateSnapshot] = useState<AppUpdateSnapshot | null>(null);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [showingRetainedSettings, setShowingRetainedSettings] = useState(false);
   const [settingsMutationPending, setSettingsMutationPending] = useState(false);
   const [settingsMutationError, setSettingsMutationError] = useState<string | null>(null);
   const [settingsMutationRetryAvailable, setSettingsMutationRetryAvailable] = useState(false);
-  const [updateLoading, setUpdateLoading] = useState(false);
-  const [updateError, setUpdateError] = useState<string | null>(null);
-  const [showingRetainedUpdate, setShowingRetainedUpdate] = useState(false);
-  const [updatePendingAction, setUpdatePendingAction] = useState<AppUpdatePendingAction | null>(null);
-  const [updateActionError, setUpdateActionError] = useState<string | null>(null);
-  const [updateRetryAvailable, setUpdateRetryAvailable] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // The update half owns its own state, refs and callbacks; the parent injects only the
+  // infrastructure the two halves share, and keeps the activation effect and the resets
+  // that span both (see `useAppUpdateState` for why the seam falls exactly here).
+  const {
+    updateSnapshot,
+    updateLoading,
+    updateError,
+    showingRetainedUpdate,
+    updatePendingAction,
+    updateActionError,
+    updateRetryAvailable,
+    refreshUpdate,
+    checkForUpdates,
+    downloadUpdate,
+    retryUpdateAction,
+    cancelUpdateWork,
+    clearUpdateSnapshot,
+  } = useAppUpdateState({ controller, activeRef, requestEpoch, t, setFeedback });
 
   const commitSettingsSnapshot = useCallback((next: AppSettingsSnapshot) => {
     const detached = cloneAppSettingsSnapshot(next);
@@ -84,37 +83,24 @@ export function useAppSettingsState(
     }
   }, []);
 
-  const commitUpdateSnapshot = useCallback((next: AppUpdateSnapshot) => {
-    const detached = cloneAppUpdateSnapshot(next);
-    updateSnapshotRef.current = detached;
-    setUpdateSnapshot(detached);
-    setUpdateError(null);
-    setShowingRetainedUpdate(false);
-    const retry = updateRetryRef.current;
-    if (retry && retry.expectedRevision !== detached.revision) {
-      updateRetryRef.current = null;
-      setUpdateRetryAvailable(false);
-    }
-  }, []);
-
   const refreshSettings = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current || settingsMutationTokenRef.current || settingsLoadTokenRef.current) return false;
     const token = Symbol('app-settings-load');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     settingsLoadTokenRef.current = token;
     setSettingsLoading(true);
     setSettingsError(null);
     try {
       const next = await controller.loadSettings();
       if (!next || settingsLoadTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSettingsSnapshot(next);
       return true;
     } catch {
       if (settingsLoadTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setSettingsError(t('appSettings.error.settingsLoad'));
         setShowingRetainedSettings(settingsSnapshotRef.current !== null);
       }
@@ -127,36 +113,6 @@ export function useAppSettingsState(
     }
   }, [commitSettingsSnapshot, controller, t]);
 
-  const refreshUpdate = useCallback(async (): Promise<boolean> => {
-    if (!activeRef.current || updateActionTokenRef.current || updateLoadTokenRef.current) return false;
-    const token = Symbol('app-update-load');
-    const epoch = projectionEpochRef.current;
-    updateLoadTokenRef.current = token;
-    setUpdateLoading(true);
-    setUpdateError(null);
-    try {
-      const next = await controller.loadUpdate();
-      if (!next || updateLoadTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
-        return false;
-      }
-      commitUpdateSnapshot(next);
-      return true;
-    } catch {
-      if (updateLoadTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
-        setUpdateError(t('appSettings.error.updateLoad'));
-        setShowingRetainedUpdate(updateSnapshotRef.current !== null);
-      }
-      return false;
-    } finally {
-      if (updateLoadTokenRef.current === token) {
-        updateLoadTokenRef.current = null;
-        setUpdateLoading(false);
-      }
-    }
-  }, [commitUpdateSnapshot, controller, t]);
-
   const mutateSettings = useCallback(async (
     input: AppSettingsMutationInput,
   ): Promise<boolean> => {
@@ -166,7 +122,7 @@ export function useAppSettingsState(
       return false;
     }
     const token = Symbol('app-settings-mutation');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     settingsMutationTokenRef.current = token;
     settingsRetryRef.current = null;
     setSettingsMutationPending(true);
@@ -176,7 +132,7 @@ export function useAppSettingsState(
     try {
       const next = await controller.mutateSettings(input);
       if (!next || settingsMutationTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSettingsSnapshot(next);
@@ -184,7 +140,7 @@ export function useAppSettingsState(
       return true;
     } catch (cause) {
       if (settingsMutationTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         const retry = isRetryableFailure(cause)
           ? cloneRetriableAppSettingsMutation(input)
           : null;
@@ -245,101 +201,25 @@ export function useAppSettingsState(
     void mutateSettings(retry);
   }, [mutateSettings]);
 
-  const runUpdateAction = useCallback(async (
-    action: AppUpdatePendingAction,
-    descriptor?: AppUpdateRetryDescriptor,
-  ): Promise<boolean> => {
-    const current = updateSnapshotRef.current;
-    if (!activeRef.current || !current || updateLoadTokenRef.current || updateActionTokenRef.current) return false;
-    const input = {
-      expectedRevision: descriptor?.expectedRevision ?? current.revision,
-    };
-    if (input.expectedRevision !== current.revision) return false;
-    const token = Symbol('app-update-action');
-    const epoch = projectionEpochRef.current;
-    updateActionTokenRef.current = token;
-    updateRetryRef.current = null;
-    setUpdatePendingAction(action);
-    setUpdateActionError(null);
-    setUpdateRetryAvailable(false);
-    setFeedback(null);
-    try {
-      const next = action === 'check'
-        ? await controller.checkForUpdates(input)
-        : await controller.downloadUpdate(input);
-      if (!next || updateActionTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
-        return false;
-      }
-      commitUpdateSnapshot(next);
-      setFeedback(action === 'check' ? t('appSettings.feedback.updateChecked') : t('appSettings.feedback.updateDownloaded'));
-      return true;
-    } catch (cause) {
-      if (updateActionTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
-        const retry = isRetryableFailure(cause)
-          ? { action, expectedRevision: input.expectedRevision }
-          : null;
-        updateRetryRef.current = retry;
-        setUpdateRetryAvailable(retry !== null);
-        setUpdateActionError(
-          action === 'check' ? t('appSettings.error.updateCheck') : t('appSettings.error.updateDownload'),
-        );
-      }
-      return false;
-    } finally {
-      if (updateActionTokenRef.current === token) {
-        updateActionTokenRef.current = null;
-        setUpdatePendingAction(null);
-      }
-    }
-  }, [commitUpdateSnapshot, controller, t]);
-
-  const checkForUpdates = useCallback(
-    () => runUpdateAction('check'),
-    [runUpdateAction],
-  );
-  const downloadUpdate = useCallback(
-    () => runUpdateAction('download'),
-    [runUpdateAction],
-  );
-
-  const retryUpdateAction = useCallback(() => {
-    const retry = updateRetryRef.current;
-    const current = updateSnapshotRef.current;
-    if (!retry || !current || retry.expectedRevision !== current.revision) {
-      updateRetryRef.current = null;
-      setUpdateRetryAvailable(false);
-      return;
-    }
-    void runUpdateAction(retry.action, retry);
-  }, [runUpdateAction]);
-
   const clearFeedback = useCallback(() => setFeedback(null), []);
 
   const cancelVisibleWork = useCallback(() => {
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     settingsLoadTokenRef.current = null;
     settingsMutationTokenRef.current = null;
-    updateLoadTokenRef.current = null;
-    updateActionTokenRef.current = null;
     settingsRetryRef.current = null;
-    updateRetryRef.current = null;
     setSettingsLoading(false);
     setSettingsError(null);
     setShowingRetainedSettings(false);
     setSettingsMutationPending(false);
     setSettingsMutationError(null);
     setSettingsMutationRetryAvailable(false);
-    setUpdateLoading(false);
-    setUpdateError(null);
-    setShowingRetainedUpdate(false);
-    setUpdatePendingAction(null);
-    setUpdateActionError(null);
-    setUpdateRetryAvailable(false);
+    // The update half resets its own tokens and slots, in the same order as before, so the
+    // parent never has to know which of them exist.
+    cancelUpdateWork();
     setFeedback(null);
-  }, [controller]);
+  }, [cancelUpdateWork, controller]);
 
   useEffect(() => {
     const replaced = servicesRef.current.settingsService !== settingsService
@@ -348,9 +228,10 @@ export function useAppSettingsState(
     if (replaced) {
       cancelVisibleWork();
       settingsSnapshotRef.current = null;
-      updateSnapshotRef.current = null;
       setSettingsSnapshot(null);
-      setUpdateSnapshot(null);
+      // Cleared through the owning hook; the relative order of the two `setState` calls is
+      // unchanged, so no render observes a half-cleared pair.
+      clearUpdateSnapshot();
     }
     if (!active) {
       cancelVisibleWork();
@@ -414,12 +295,4 @@ function settingsFeedback(input: AppSettingsMutationInput, t: Translate): string
     case 'set-network':
       return t('appSettings.feedback.network');
   }
-}
-
-function isRetryableFailure(cause: unknown): boolean {
-  return !(cause instanceof AppError
-    && (cause.code === 'VALIDATION_ERROR'
-      || cause.code === 'NOT_FOUND'
-      || cause.code === 'PERMISSION_DENIED'
-      || cause.code === 'UNSUPPORTED_OPERATION'));
 }

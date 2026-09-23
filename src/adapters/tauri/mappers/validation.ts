@@ -65,6 +65,20 @@ export function expectBoolean(record: WireRecord, key: string, context: string):
   return value;
 }
 
+/**
+ * Reads a boolean field whose absence is legal (a wire field the backend declares
+ * with a default). An absent key resolves to `undefined`; a present key must
+ * still be a boolean.
+ */
+export function expectOptionalBoolean(
+  record: WireRecord,
+  key: string,
+  context: string,
+): boolean | undefined {
+  if (!Object.prototype.hasOwnProperty.call(record, key)) return undefined;
+  return expectBoolean(record, key, context);
+}
+
 export function expectNullableString(record: WireRecord, key: string, context: string): string | null {
   const value = readField(record, key, context);
   if (value === null) return null;

@@ -61,7 +61,7 @@ export function ChatContextBudget({
 
   if (!state) {
     return (
-      <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 text-[10px] text-slate-400">
+      <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border border-line-200 bg-surface-base px-2.5 text-[10px] text-ink-muted-400">
         <Gauge size={12} />
         {t('chat.context.unavailable')}
       </span>
@@ -92,24 +92,24 @@ export function ChatContextBudget({
 
       {open ? (
         <section
-          className="absolute bottom-[38px] right-0 z-40 flex max-h-[min(430px,calc(100vh-230px))] w-[min(390px,calc(100vw-740px))] flex-col overflow-hidden rounded-[10px] border border-slate-200 bg-white text-left shadow-[0_18px_48px_rgba(15,23,42,0.18)]"
+          className="absolute bottom-[38px] right-0 z-40 flex max-h-[min(430px,calc(100vh-230px))] w-[min(390px,calc(100vw-740px))] flex-col overflow-hidden rounded-[10px] border border-line-200 bg-surface text-left shadow-[0_18px_48px_rgba(15,23,42,0.18)]"
           role="dialog"
           aria-label={t('chat.context.details')}
         >
-          <header className="shrink-0 border-b border-slate-100 px-4 py-3">
+          <header className="shrink-0 border-b border-line-100 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-[12px] font-semibold text-slate-800">{t('chat.context.title')}</h3>
+                <h3 className="text-[12px] font-semibold text-ink-800">{t('chat.context.title')}</h3>
                 <p className={`mt-0.5 text-[10px] font-medium ${statusTone.text}`} role="status">
                   {t('chat.context.checkpoint.generation')} {state.generation} · {t(chatContextStatusKey(state.status))}
                 </p>
               </div>
-              <span className="text-[10px] text-slate-400">{t('chat.context.remaining')} {state.budget.remainingTokens}</span>
+              <span className="text-[10px] text-ink-muted-400">{t('chat.context.remaining')} {state.budget.remainingTokens}</span>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" aria-label={`${t('chat.context.used')} ${usedPercent}%`}>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised" aria-label={`${t('chat.context.used')} ${usedPercent}%`}>
               <span className={`block h-full rounded-full transition-all ${statusTone.bar}`} style={{ width: `${usedPercent}%` }} />
             </div>
-            <div className="mt-1.5 flex justify-between text-[9px] text-slate-400">
+            <div className="mt-1.5 flex justify-between text-[9px] text-ink-muted-400">
               <span>{t('chat.context.usedShort')} {state.budget.usedTokens}</span>
               <span>{t('chat.context.reserved')} {state.budget.reservedTokens}</span>
               <span>{t('chat.context.limit')} {state.budget.maxTokens}</span>
@@ -138,44 +138,44 @@ export function ChatContextBudget({
             ) : null}
 
             <section aria-label={t('chat.context.sources')}>
-              <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t('chat.context.source')}</h4>
-              <div className="divide-y divide-slate-100 rounded-[7px] border border-slate-100">
+              <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted-400">{t('chat.context.source')}</h4>
+              <div className="divide-y divide-divide-line-subtle rounded-[7px] border border-line-100">
                 {state.sources.map((source) => (
                   <div key={source.kind} className="flex min-w-0 items-center gap-2 px-2.5 py-2">
-                    <Database size={12} className="shrink-0 text-slate-400" />
+                    <Database size={12} className="shrink-0 text-ink-muted-400" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[10px] font-medium text-slate-700">{source.label}</span>
-                      <span className="block truncate text-[9px] text-slate-400" title={source.description}>{source.description}</span>
+                      <span className="block truncate text-[10px] font-medium text-ink-700">{source.label}</span>
+                      <span className="block truncate text-[9px] text-ink-muted-400" title={source.description}>{source.description}</span>
                     </span>
                     <span className="shrink-0 text-right">
-                      <span className="block text-[10px] font-medium text-slate-600">{source.tokens}</span>
-                      <span className="block text-[9px] text-slate-400">{t(chatContextInjectionStatusKey(source.injectionStatus))}</span>
+                      <span className="block text-[10px] font-medium text-ink-muted-600">{source.tokens}</span>
+                      <span className="block text-[9px] text-ink-muted-400">{t(chatContextInjectionStatusKey(source.injectionStatus))}</span>
                     </span>
                   </div>
                 ))}
               </div>
             </section>
 
-            <div className="mt-3 flex items-center justify-between rounded-[7px] bg-slate-50 px-3 py-2 text-[10px]">
-              <span className="text-slate-500">{t('chat.context.queuedProjection')}</span>
-              <span className="font-semibold text-slate-700">+{state.budget.projectedQueuedTokens}</span>
+            <div className="mt-3 flex items-center justify-between rounded-[7px] bg-surface-base px-3 py-2 text-[10px]">
+              <span className="text-ink-muted-500">{t('chat.context.queuedProjection')}</span>
+              <span className="font-semibold text-ink-700">+{state.budget.projectedQueuedTokens}</span>
             </div>
 
             {state.checkpoints.length > 0 ? (
               <section className="mt-3" aria-label={t('chat.context.latestCheckpoint')}>
-                <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t('chat.context.checkpoint.title')}</h4>
+                <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted-400">{t('chat.context.checkpoint.title')}</h4>
                 <div className="space-y-2">
                   {[...state.checkpoints].reverse().map((checkpoint) => (
-                    <article key={checkpoint.id} className="rounded-[7px] border border-slate-100 px-3 py-2">
+                    <article key={checkpoint.id} className="rounded-[7px] border border-line-100 px-3 py-2">
                       <div className="flex items-center gap-2 text-[10px]">
                         {chatContextCheckpointIsCompleted(checkpoint)
                           ? <CheckCircle2 size={12} className="shrink-0 text-emerald-500" />
                           : <AlertTriangle size={12} className="shrink-0 text-rose-500" />}
-                        <span className="font-medium text-slate-700">{t('chat.context.checkpoint.generation')} {checkpoint.generation}</span>
-                        <span className="ml-auto text-slate-400">{t(checkpoint.trigger === 'automatic' ? 'chat.context.automatic' : 'chat.context.manual')}</span>
+                        <span className="font-medium text-ink-700">{t('chat.context.checkpoint.generation')} {checkpoint.generation}</span>
+                        <span className="ml-auto text-ink-muted-400">{t(checkpoint.trigger === 'automatic' ? 'chat.context.automatic' : 'chat.context.manual')}</span>
                       </div>
-                      {checkpoint.summary ? <p className="mt-1.5 break-words text-[9px] leading-4 text-slate-500">{checkpoint.summary}</p> : null}
-                      <p className="mt-1 text-[9px] text-slate-400">
+                      {checkpoint.summary ? <p className="mt-1.5 break-words text-[9px] leading-4 text-ink-muted-500">{checkpoint.summary}</p> : null}
+                      <p className="mt-1 text-[9px] text-ink-muted-400">
                         {t('chat.context.checkpoint.summary', {
                           before: checkpoint.beforeTokens,
                           after: checkpoint.afterTokens ?? '--',
@@ -189,11 +189,11 @@ export function ChatContextBudget({
             ) : null}
           </div>
 
-          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
-            <span className="text-[9px] text-slate-400">{t('chat.context.thresholds', { warning: state.budget.warningAtTokens, critical: state.budget.criticalAtTokens })}</span>
+          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line-100 px-4 py-3">
+            <span className="text-[9px] text-ink-muted-400">{t('chat.context.thresholds', { warning: state.budget.warningAtTokens, critical: state.budget.criticalAtTokens })}</span>
             {onCompact ? (
               <button
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] bg-slate-900 px-3 text-[10px] font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] bg-accent px-3 text-[10px] font-medium text-white hover:bg-accent-muted disabled:cursor-not-allowed disabled:bg-border-strong"
                 onClick={onCompact}
                 disabled={compactDisabled}
                 aria-label={t(retry ? 'chat.context.retryCompactAria' : 'chat.context.compactAria')}

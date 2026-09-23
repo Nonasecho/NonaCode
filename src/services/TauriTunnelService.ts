@@ -11,6 +11,7 @@ import type {
 import { tunnelTauriCapabilities } from '../domain/tunnel';
 import { mapTunnelSnapshotIpc } from '../adapters/tauri/mappers/tunnelMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // Tunnel inputs carry authored workspace paths and ports, so the adapter
 // preserves only a validated error code and replaces every message/context
@@ -104,11 +105,5 @@ function assertNeverTunnelAction(input: never): never {
 }
 
 function normalizeTunnelError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, TUNNEL_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, TUNNEL_ERROR_MESSAGES);
 }

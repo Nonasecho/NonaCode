@@ -42,7 +42,7 @@ export function MemoryWorkspaceView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="memory-workspace-view">
       <nav
-        className="flex h-11 shrink-0 items-end gap-1 border-b border-slate-200 bg-white px-5"
+        className="flex h-11 shrink-0 items-end gap-1 border-b border-line-200 bg-surface px-5"
         role="tablist"
         aria-label={t('memory.workspace.aria')}
       >
@@ -113,7 +113,7 @@ function WorkspaceTab({
       tabIndex={active ? 0 : -1}
       className={`inline-flex h-9 items-center gap-1.5 border-b-2 px-3 text-[12px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${active
         ? 'border-blue-600 text-blue-600 font-semibold'
-        : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'}`}
+        : 'border-transparent text-ink-muted-500 hover:border-line-300 hover:text-ink-800'}`}
       onClick={() => onSelect(section)}
       onKeyDown={(event) => onKeyDown(event, section)}
     >

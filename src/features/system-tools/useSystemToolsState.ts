@@ -1,28 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 
 import type { HookService } from '../../contracts/HookService';
 import type { ConfirmPort } from '../../contracts/PlatformPort';
 import type { SystemToolSettingsService } from '../../contracts/SystemToolSettingsService';
 import {
-  cloneHookMutation,
-  cloneHookSnapshot,
   cloneSystemToolSettingsMutation,
   cloneSystemToolSettingsSnapshot,
-  createHookEnabledInput,
-  createHookResetInput,
   createSystemToolPermissionInput,
   createSystemToolResetInput,
-  type HookId,
-  type HookSettingsMutationInput,
-  type HookSnapshot,
   type SystemToolId,
   type SystemToolPermission,
   type SystemToolSettingsMutationInput,
   type SystemToolSettingsSnapshot,
 } from '../../domain/systemTools';
 import type { SystemToolsState } from '../../shared/systemToolsState';
-import { isAppErrorInstance } from '../../shared/safeErrorMessage';
 import { SystemToolsController } from './SystemToolsController';
+import { isRetryableFailure, useHookSettingsState } from './useHookSettingsState';
 import { useI18n } from '../../i18n';
 
 export function useSystemToolsState(
@@ -41,32 +35,41 @@ export function useSystemToolsState(
   const confirmPortRef = useRef(confirmPort);
   confirmPortRef.current = confirmPort;
   const servicesRef = useRef({ systemToolSettingsService, hookService });
-  const projectionEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const systemToolsSnapshotRef = useRef<SystemToolSettingsSnapshot | null>(null);
-  const hooksSnapshotRef = useRef<HookSnapshot | null>(null);
   const systemToolsLoadTokenRef = useRef<symbol | null>(null);
   const systemToolsMutationTokenRef = useRef<symbol | null>(null);
-  const hooksLoadTokenRef = useRef<symbol | null>(null);
-  const hooksMutationTokenRef = useRef<symbol | null>(null);
   const systemToolsRetryRef = useRef<SystemToolSettingsMutationInput | null>(null);
-  const hooksRetryRef = useRef<HookSettingsMutationInput | null>(null);
 
   const [systemToolsSnapshot, setSystemToolsSnapshot] = useState<SystemToolSettingsSnapshot | null>(null);
-  const [hooksSnapshot, setHooksSnapshot] = useState<HookSnapshot | null>(null);
   const [systemToolsLoading, setSystemToolsLoading] = useState(false);
   const [systemToolsError, setSystemToolsError] = useState<string | null>(null);
   const [showingRetainedSystemTools, setShowingRetainedSystemTools] = useState(false);
   const [systemToolsMutationPending, setSystemToolsMutationPending] = useState(false);
   const [systemToolsMutationError, setSystemToolsMutationError] = useState<string | null>(null);
   const [systemToolsMutationRetryAvailable, setSystemToolsMutationRetryAvailable] = useState(false);
-  const [hooksLoading, setHooksLoading] = useState(false);
-  const [hooksError, setHooksError] = useState<string | null>(null);
-  const [showingRetainedHooks, setShowingRetainedHooks] = useState(false);
-  const [hooksMutationPending, setHooksMutationPending] = useState(false);
-  const [hooksMutationError, setHooksMutationError] = useState<string | null>(null);
-  const [hooksMutationRetryAvailable, setHooksMutationRetryAvailable] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [viewResetVersion, setViewResetVersion] = useState(0);
+
+  // The hooks half owns its own state, refs and callbacks; the parent injects only the
+  // infrastructure the two halves share, and keeps the activation effect and the resets that
+  // span both (see `useHookSettingsState` for why the seam falls exactly here).
+  const {
+    hooksSnapshot,
+    hooksLoading,
+    hooksError,
+    showingRetainedHooks,
+    hooksMutationPending,
+    hooksMutationError,
+    hooksMutationRetryAvailable,
+    refreshHooks,
+    setHookEnabled,
+    resetHooks,
+    retryHooksMutation,
+    cancelHooksWork,
+    dropHooksTokens,
+    clearHooksSnapshot,
+  } = useHookSettingsState({ controller, activeRef, confirmPortRef, requestEpoch, t, setFeedback });
 
   const commitSystemToolsSnapshot = useCallback((next: SystemToolSettingsSnapshot) => {
     const detached = cloneSystemToolSettingsSnapshot(next);
@@ -81,39 +84,26 @@ export function useSystemToolsState(
     }
   }, []);
 
-  const commitHooksSnapshot = useCallback((next: HookSnapshot) => {
-    const detached = cloneHookSnapshot(next);
-    hooksSnapshotRef.current = detached;
-    setHooksSnapshot(detached);
-    setHooksError(null);
-    setShowingRetainedHooks(false);
-    const retry = hooksRetryRef.current;
-    if (retry && retry.expectedRevision !== detached.revision) {
-      hooksRetryRef.current = null;
-      setHooksMutationRetryAvailable(false);
-    }
-  }, []);
-
   const refreshSystemTools = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current || systemToolsMutationTokenRef.current || systemToolsLoadTokenRef.current) {
       return false;
     }
     const token = Symbol('system-tools-load');
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     systemToolsLoadTokenRef.current = token;
     setSystemToolsLoading(true);
     setSystemToolsError(null);
     try {
       const next = await controller.loadSystemTools();
       if (!next || systemToolsLoadTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSystemToolsSnapshot(next);
       return true;
     } catch (cause) {
       if (systemToolsLoadTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         setSystemToolsError(t('systemTools.error.permissionsLoad'));
         setShowingRetainedSystemTools(systemToolsSnapshotRef.current !== null);
       }
@@ -126,36 +116,6 @@ export function useSystemToolsState(
     }
   }, [commitSystemToolsSnapshot, controller, t]);
 
-  const refreshHooks = useCallback(async (): Promise<boolean> => {
-    if (!activeRef.current || hooksMutationTokenRef.current || hooksLoadTokenRef.current) return false;
-    const token = Symbol('hooks-load');
-    const epoch = projectionEpochRef.current;
-    hooksLoadTokenRef.current = token;
-    setHooksLoading(true);
-    setHooksError(null);
-    try {
-      const next = await controller.loadHooks();
-      if (!next || hooksLoadTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
-        return false;
-      }
-      commitHooksSnapshot(next);
-      return true;
-    } catch (cause) {
-      if (hooksLoadTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
-        setHooksError(t('systemTools.error.hooksLoad'));
-        setShowingRetainedHooks(hooksSnapshotRef.current !== null);
-      }
-      return false;
-    } finally {
-      if (hooksLoadTokenRef.current === token) {
-        hooksLoadTokenRef.current = null;
-        setHooksLoading(false);
-      }
-    }
-  }, [commitHooksSnapshot, controller, t]);
-
   const runSystemToolsMutation = useCallback(async (
     input: SystemToolSettingsMutationInput,
     requireConfirmation: boolean,
@@ -166,7 +126,7 @@ export function useSystemToolsState(
       return false;
     }
     const token = Symbol(input.action);
-    const epoch = projectionEpochRef.current;
+    const epoch = requestEpoch.current();
     systemToolsMutationTokenRef.current = token;
     systemToolsRetryRef.current = null;
     setSystemToolsMutationPending(true);
@@ -182,7 +142,7 @@ export function useSystemToolsState(
             : 'systemTools.confirm.permissionsReset.mock'),
         );
         if (!confirmed || systemToolsMutationTokenRef.current !== token
-          || projectionEpochRef.current !== epoch || !activeRef.current
+          || !requestEpoch.isCurrent(epoch) || !activeRef.current
           || systemToolsSnapshotRef.current?.revision !== input.expectedRevision) {
           return false;
         }
@@ -191,7 +151,7 @@ export function useSystemToolsState(
         ? await controller.setSystemToolPermission(input)
         : await controller.resetSystemTools(input);
       if (!next || systemToolsMutationTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
+        || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       commitSystemToolsSnapshot(next);
@@ -201,7 +161,7 @@ export function useSystemToolsState(
       return true;
     } catch (cause) {
       if (systemToolsMutationTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
+        && requestEpoch.isCurrent(epoch) && activeRef.current) {
         const retry = isRetryableFailure(cause)
           ? cloneSystemToolSettingsMutation(input)
           : null;
@@ -218,66 +178,6 @@ export function useSystemToolsState(
     }
   }, [commitSystemToolsSnapshot, controller, t]);
 
-  const runHooksMutation = useCallback(async (
-    input: HookSettingsMutationInput,
-    requireConfirmation: boolean,
-  ): Promise<boolean> => {
-    const current = hooksSnapshotRef.current;
-    if (!activeRef.current || !current || hooksLoadTokenRef.current
-      || hooksMutationTokenRef.current || input.expectedRevision !== current.revision) {
-      return false;
-    }
-    const token = Symbol(input.action);
-    const epoch = projectionEpochRef.current;
-    hooksMutationTokenRef.current = token;
-    hooksRetryRef.current = null;
-    setHooksMutationPending(true);
-    setHooksMutationError(null);
-    setHooksMutationRetryAvailable(false);
-    setFeedback(null);
-    try {
-      if (requireConfirmation) {
-        const persisted = hooksSnapshotRef.current?.capabilities.adapter === 'tauri';
-        const confirmed = await confirmPortRef.current.confirm(
-          t(persisted
-            ? 'systemTools.confirm.hooksReset.persisted'
-            : 'systemTools.confirm.hooksReset.mock'),
-        );
-        if (!confirmed || hooksMutationTokenRef.current !== token
-          || projectionEpochRef.current !== epoch || !activeRef.current
-          || hooksSnapshotRef.current?.revision !== input.expectedRevision) {
-          return false;
-        }
-      }
-      const next = input.action === 'set-enabled'
-        ? await controller.setHookEnabled(input)
-        : await controller.resetHooks(input);
-      if (!next || hooksMutationTokenRef.current !== token
-        || projectionEpochRef.current !== epoch || !activeRef.current) {
-        return false;
-      }
-      commitHooksSnapshot(next);
-      setFeedback(t(input.action === 'reset'
-        ? 'systemTools.feedback.hooksReset'
-        : 'systemTools.feedback.hooksUpdated'));
-      return true;
-    } catch (cause) {
-      if (hooksMutationTokenRef.current === token
-        && projectionEpochRef.current === epoch && activeRef.current) {
-        const retry = isRetryableFailure(cause) ? cloneHookMutation(input) : null;
-        hooksRetryRef.current = retry;
-        setHooksMutationRetryAvailable(retry !== null);
-        setHooksMutationError(t('systemTools.error.hooksSave'));
-      }
-      return false;
-    } finally {
-      if (hooksMutationTokenRef.current === token) {
-        hooksMutationTokenRef.current = null;
-        setHooksMutationPending(false);
-      }
-    }
-  }, [commitHooksSnapshot, controller, t]);
-
   const setPermission = useCallback((toolId: SystemToolId, permission: SystemToolPermission) => {
     const current = systemToolsSnapshotRef.current;
     return current
@@ -288,26 +188,12 @@ export function useSystemToolsState(
       : Promise.resolve(false);
   }, [runSystemToolsMutation]);
 
-  const setHookEnabled = useCallback((hookId: HookId, enabled: boolean) => {
-    const current = hooksSnapshotRef.current;
-    return current
-      ? runHooksMutation(createHookEnabledInput(current.revision, hookId, enabled), false)
-      : Promise.resolve(false);
-  }, [runHooksMutation]);
-
   const resetSystemTools = useCallback(() => {
     const current = systemToolsSnapshotRef.current;
     return current
       ? runSystemToolsMutation(createSystemToolResetInput(current.revision), true)
       : Promise.resolve(false);
   }, [runSystemToolsMutation]);
-
-  const resetHooks = useCallback(() => {
-    const current = hooksSnapshotRef.current;
-    return current
-      ? runHooksMutation(createHookResetInput(current.revision), true)
-      : Promise.resolve(false);
-  }, [runHooksMutation]);
 
   const retrySystemToolsMutation = useCallback(() => {
     const retry = systemToolsRetryRef.current;
@@ -320,46 +206,32 @@ export function useSystemToolsState(
     void runSystemToolsMutation(retry, retry.action === 'reset');
   }, [runSystemToolsMutation]);
 
-  const retryHooksMutation = useCallback(() => {
-    const retry = hooksRetryRef.current;
-    const current = hooksSnapshotRef.current;
-    if (!retry || !current || retry.expectedRevision !== current.revision) {
-      hooksRetryRef.current = null;
-      setHooksMutationRetryAvailable(false);
-      return;
-    }
-    void runHooksMutation(retry, retry.action === 'reset');
-  }, [runHooksMutation]);
-
   const clearFeedback = useCallback(() => setFeedback(null), []);
 
   const invalidatePendingWork = useCallback(() => {
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     systemToolsLoadTokenRef.current = null;
     systemToolsMutationTokenRef.current = null;
-    hooksLoadTokenRef.current = null;
-    hooksMutationTokenRef.current = null;
-  }, [controller]);
+    // The hooks half drops its own tokens here rather than resetting its slots: this path is
+    // also the activation effect's cleanup, which runs while the component is still mounted.
+    dropHooksTokens();
+  }, [controller, dropHooksTokens]);
 
   const cancelVisibleWork = useCallback(() => {
     invalidatePendingWork();
     systemToolsRetryRef.current = null;
-    hooksRetryRef.current = null;
     setSystemToolsLoading(false);
     setSystemToolsError(null);
     setShowingRetainedSystemTools(false);
     setSystemToolsMutationPending(false);
     setSystemToolsMutationError(null);
     setSystemToolsMutationRetryAvailable(false);
-    setHooksLoading(false);
-    setHooksError(null);
-    setShowingRetainedHooks(false);
-    setHooksMutationPending(false);
-    setHooksMutationError(null);
-    setHooksMutationRetryAvailable(false);
+    // The hooks half resets its own retry intent and slots, in the same order as before, so the
+    // parent never has to know which of them exist.
+    cancelHooksWork();
     setFeedback(null);
-  }, [invalidatePendingWork]);
+  }, [cancelHooksWork, invalidatePendingWork]);
 
   useEffect(() => {
     const replaced = servicesRef.current.systemToolSettingsService !== systemToolSettingsService
@@ -368,9 +240,10 @@ export function useSystemToolsState(
     if (replaced) {
       cancelVisibleWork();
       systemToolsSnapshotRef.current = null;
-      hooksSnapshotRef.current = null;
       setSystemToolsSnapshot(null);
-      setHooksSnapshot(null);
+      // Cleared through the owning hook; the relative order of the three `setState` calls is
+      // unchanged, so no render observes a half-cleared pair.
+      clearHooksSnapshot();
       setViewResetVersion((version) => version + 1);
     }
     if (!active) {
@@ -383,6 +256,7 @@ export function useSystemToolsState(
   }, [
     active,
     cancelVisibleWork,
+    clearHooksSnapshot,
     controller,
     hookService,
     invalidatePendingWork,
@@ -419,16 +293,4 @@ export function useSystemToolsState(
     clearFeedback,
     cancelVisibleWork,
   };
-}
-
-function isRetryableFailure(cause: unknown): boolean {
-  try {
-    return !(isAppErrorInstance(cause)
-      && (cause.code === 'VALIDATION_ERROR'
-        || cause.code === 'NOT_FOUND'
-        || cause.code === 'PERMISSION_DENIED'
-        || cause.code === 'UNSUPPORTED_OPERATION'));
-  } catch {
-    return true;
-  }
 }

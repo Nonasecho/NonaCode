@@ -16,6 +16,7 @@ import {
 } from '../adapters/tauri/mappers/workspaceDocumentMapper';
 import { workspaceDocumentTauriCapabilities } from '../domain/workspaceDocument';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const WORKSPACE_DOCUMENT_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Workspace document operation failed',
@@ -79,11 +80,5 @@ function requireScope(workspacePath: string): void {
 }
 
 function normalizeWorkspaceDocumentError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, WORKSPACE_DOCUMENT_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, WORKSPACE_DOCUMENT_ERROR_MESSAGES);
 }

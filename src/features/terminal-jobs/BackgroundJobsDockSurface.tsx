@@ -51,12 +51,12 @@ export function BackgroundJobsDockSurface({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line-100 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <ListChecks size={17} className="shrink-0 text-slate-600" />
+          <ListChecks size={17} className="shrink-0 text-ink-muted-600" />
           <div className="min-w-0">
-            <h2 className="truncate text-[14px] font-semibold text-slate-900">{t('dock.jobs.title')}</h2>
-            <p className="truncate text-[10px] text-slate-500">{t('dock.jobs.description')}</p>
+            <h2 className="truncate text-[14px] font-semibold text-ink-900">{t('dock.jobs.title')}</h2>
+            <p className="truncate text-[10px] text-ink-muted-500">{t('dock.jobs.description')}</p>
           </div>
         </div>
         <button
@@ -86,7 +86,7 @@ export function BackgroundJobsDockSurface({
               void startJob();
             }}
           >
-            <label className="min-w-0 flex-1 text-[10px] text-slate-500">
+            <label className="min-w-0 flex-1 text-[10px] text-ink-muted-500">
               {t('dock.jobs.command')}
               <input
                 value={draft}
@@ -96,7 +96,7 @@ export function BackgroundJobsDockSurface({
                   setDraft(event.target.value);
                   setDraftError(null);
                 }}
-                className="mt-1 h-9 w-full min-w-0 rounded-[6px] border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50 disabled:text-slate-400"
+                className="mt-1 h-9 w-full min-w-0 rounded-[6px] border border-line-200 bg-surface px-2 font-mono text-[11px] text-ink-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:bg-surface-base disabled:text-ink-muted-400"
                 placeholder={t('dock.jobs.commandPlaceholder')}
               />
             </label>
@@ -134,14 +134,14 @@ export function BackgroundJobsDockSurface({
         ) : null}
 
         {available && state.jobsLoading && !state.jobsSnapshot ? (
-          <div className="flex min-h-32 items-center justify-center text-[12px] text-slate-500" role="status">
+          <div className="flex min-h-32 items-center justify-center text-[12px] text-ink-muted-500" role="status">
             {t('dock.jobs.loading')}
           </div>
         ) : null}
 
         {available && !state.jobsLoading && state.jobsSnapshot?.jobs.length === 0 ? (
-          <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center text-slate-500">
-            <ListChecks size={24} className="text-slate-300" />
+          <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center text-ink-muted-500">
+            <ListChecks size={24} className="text-ink-faint" />
             <p className="text-[12px]">{t('dock.jobs.empty')}</p>
           </div>
         ) : null}
@@ -149,8 +149,8 @@ export function BackgroundJobsDockSurface({
         {available && state.jobsSnapshot && state.jobsSnapshot.jobs.length > 0 ? (
           <div className="grid min-h-0 min-w-0 gap-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[11px] font-semibold text-slate-600">{t('dock.jobs.task')}</h3>
-              <span className="text-[10px] text-slate-400">{t('dock.jobs.running', { count: state.runningJobCount })}</span>
+              <h3 className="text-[11px] font-semibold text-ink-muted-600">{t('dock.jobs.task')}</h3>
+              <span className="text-[10px] text-ink-muted-400">{t('dock.jobs.running', { count: state.runningJobCount })}</span>
             </div>
             <div className="max-h-44 min-w-0 space-y-1 overflow-y-auto" role="listbox" aria-label={t('dock.jobs.list')}>
               {state.jobsSnapshot.jobs.map((job) => (
@@ -162,14 +162,14 @@ export function BackgroundJobsDockSurface({
                   className={[
                     'flex w-full min-w-0 items-center justify-between gap-2 rounded-[7px] border px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-sky-300',
                     job.id === state.selectedBackgroundJobId
-                      ? 'border-slate-300 bg-slate-100'
-                      : 'border-slate-200 bg-white hover:bg-slate-50',
+                      ? 'border-line-300 bg-surface-raised'
+                      : 'border-line-200 bg-surface hover:bg-surface-base',
                   ].join(' ')}
                   onClick={() => state.selectBackgroundJob(job.id)}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-[11px] text-slate-700" title={job.command}>{job.command}</span>
-                    <span className="block truncate text-[9px] text-slate-400" title={job.id}>{job.id}</span>
+                    <span className="block truncate font-mono text-[11px] text-ink-700" title={job.command}>{job.command}</span>
+                    <span className="block truncate text-[9px] text-ink-muted-400" title={job.id}>{job.id}</span>
                   </span>
                   <JobStatus status={job.status} t={t} />
                 </button>
@@ -177,11 +177,11 @@ export function BackgroundJobsDockSurface({
             </div>
 
             {selectedJob ? (
-              <section className="min-w-0 border-t border-slate-100 pt-3" aria-label={t('dock.jobs.details')}>
+              <section className="min-w-0 border-t border-line-100 pt-3" aria-label={t('dock.jobs.details')}>
                 <div className="flex min-w-0 items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-[12px] font-semibold text-slate-800">{t('dock.jobs.detailTitle')}</h3>
-                    <p className="mt-1 break-all font-mono text-[11px] text-slate-600">{selectedJob.command}</p>
+                    <h3 className="text-[12px] font-semibold text-ink-800">{t('dock.jobs.detailTitle')}</h3>
+                    <p className="mt-1 break-all font-mono text-[11px] text-ink-muted-600">{selectedJob.command}</p>
                   </div>
                   {selectedJobRunning ? (
                     <button
@@ -198,26 +198,26 @@ export function BackgroundJobsDockSurface({
                 </div>
                 <dl className="mt-3 grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-[10px]">
                   <div className="min-w-0">
-                    <dt className="text-slate-400">{t('dock.jobs.status')}</dt>
-                    <dd className="mt-0.5 truncate text-slate-700">{localizedJobStatus(selectedJob.status, t)}</dd>
+                    <dt className="text-ink-muted-400">{t('dock.jobs.status')}</dt>
+                    <dd className="mt-0.5 truncate text-ink-700">{localizedJobStatus(selectedJob.status, t)}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-slate-400">{t('dock.jobs.exitCode')}</dt>
-                    <dd className="mt-0.5 truncate text-slate-700">{selectedJob.exitCode ?? '—'}</dd>
+                    <dt className="text-ink-muted-400">{t('dock.jobs.exitCode')}</dt>
+                    <dd className="mt-0.5 truncate text-ink-700">{selectedJob.exitCode ?? '—'}</dd>
                   </div>
                   <div className="col-span-2 min-w-0">
-                    <dt className="text-slate-400">{t('dock.jobs.startedAt')}</dt>
-                    <dd className="mt-0.5 break-all text-slate-700">{formatI18nDateTime(selectedJob.createdAt, locale)}</dd>
+                    <dt className="text-ink-muted-400">{t('dock.jobs.startedAt')}</dt>
+                    <dd className="mt-0.5 break-all text-ink-700">{formatI18nDateTime(selectedJob.createdAt, locale)}</dd>
                   </div>
                 </dl>
                 <div
-                  className="mt-3 min-h-32 max-h-[30vh] min-w-0 overflow-auto rounded-[8px] border border-slate-200 bg-slate-50 p-2 font-mono text-[10px] leading-5 text-slate-700"
+                  className="mt-3 min-h-32 max-h-[30vh] min-w-0 overflow-auto rounded-[8px] border border-line-200 bg-surface-base p-2 font-mono text-[10px] leading-5 text-ink-700"
                   aria-live="polite"
                   aria-label={t('dock.jobs.logs')}
                 >
                   {selectedJob.logs.map((line) => (
                     <div key={`${line.sequence}-${line.kind}`} className="flex min-w-0 gap-2">
-                      <span className="w-9 shrink-0 select-none text-[9px] text-slate-400">
+                      <span className="w-9 shrink-0 select-none text-[9px] text-ink-muted-400">
                         {localizedOutputKind(line.kind, t)}
                       </span>
                       <span className="min-w-0 break-words whitespace-pre-wrap">{line.text}</span>
@@ -238,7 +238,7 @@ function JobStatus({ status, t }: { status: BackgroundJobStatus; t: Translate })
     running: 'bg-sky-50 text-sky-700',
     succeeded: 'bg-emerald-50 text-emerald-700',
     failed: 'bg-rose-50 text-rose-700',
-    stopped: 'bg-slate-100 text-slate-600',
+    stopped: 'bg-surface-raised text-ink-muted-600',
   }[status];
   return (
     <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-semibold ${tone}`}>

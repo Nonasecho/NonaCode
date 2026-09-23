@@ -1,14 +1,4 @@
 import type {
-  PipelineCapabilities,
-  PipelineDetail,
-  PipelineLifecycleAction,
-  PipelineLifecycleSnapshot,
-  PipelineSummary,
-} from '../domain/pipeline';
-import type {
-  ToolDockAction,
-  ToolDockSnapshot,
-  ToolDockSurfaceCatalog,
   ToolDockSurfaceId,
 } from '../domain/toolDock';
 import type { Workspace } from '../domain/workspace';
@@ -16,108 +6,54 @@ import { Loader2, Plus, RefreshCw } from 'lucide-react';
 import { PipelinePanel } from '../features/pipeline/PipelinePanel';
 import { BackgroundJobsDockSurface } from '../features/terminal-jobs/BackgroundJobsDockSurface';
 import { TerminalDockSurface } from '../features/terminal-jobs/TerminalDockSurface';
-import type { TerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import { TunnelDockSurface } from '../features/tunnel/TunnelDockSurface';
-import type { TunnelState } from '../features/tunnel/useTunnelState';
 import { ToolDockView } from '../features/tool-dock/ToolDockView';
 import { createToolDockBadges } from '../shared/toolDockBadges';
 import { useI18n } from '../i18n';
+import type { PipelineSidebarState, RightSidebarState } from './rightSidebarState';
 
-export function RightSidebar({
-  dockCatalog,
-  dockSnapshot,
-  onDockAction,
-  pipelines,
-  capabilities,
-  loading,
-  error,
-  selectedPipelineId,
-  detailOpen,
-  pipelineDetail,
-  detailLoading,
-  detailError,
-  pipelineLifecycle,
-  lifecycleLoading,
-  lifecycleError,
-  lifecycleMutationPending,
-  lifecycleMutationError,
-  creatingPipeline,
-  creationDisabled,
-  activeWorkspace,
-  terminalJobsState,
-  tunnelState,
-  onRefresh,
-  onCreatePipeline,
-  onSelectPipeline,
-  onCloseDetail,
-  onRetryDetail,
-  onRetryLifecycle,
-  onLifecycleAction,
-  onRetryLifecycleMutation,
-}: {
-  dockCatalog: ToolDockSurfaceCatalog | null;
-  dockSnapshot: ToolDockSnapshot;
-  onDockAction: (action: ToolDockAction) => void;
-  pipelines: PipelineSummary[];
-  capabilities: PipelineCapabilities;
-  loading: boolean;
-  error: string | null;
-  selectedPipelineId: string | null;
-  detailOpen: boolean;
-  pipelineDetail: PipelineDetail | null;
-  detailLoading: boolean;
-  detailError: string | null;
-  pipelineLifecycle: PipelineLifecycleSnapshot | null;
-  lifecycleLoading: boolean;
-  lifecycleError: string | null;
-  lifecycleMutationPending: PipelineLifecycleAction | null;
-  lifecycleMutationError: string | null;
-  creatingPipeline: boolean;
-  creationDisabled: boolean;
-  activeWorkspace: Workspace | null;
-  terminalJobsState: TerminalJobsState;
-  tunnelState: TunnelState;
-  onRefresh: () => void;
-  onCreatePipeline: () => void;
-  onSelectPipeline: (pipelineId: string) => void;
-  onCloseDetail: () => void;
-  onRetryDetail: () => void;
-  onRetryLifecycle: () => void;
-  onLifecycleAction: (action: PipelineLifecycleAction, rejectionReason?: string | null) => void;
-  onRetryLifecycleMutation: () => void;
-}) {
+export function RightSidebar({ state }: { state: RightSidebarState }) {
+  const {
+    pipelines,
+    capabilities,
+    selectedPipelineId,
+    detailOpen,
+    detail: pipelineDetail,
+    lifecycle: pipelineLifecycle,
+    creating: creatingPipeline,
+    creationDisabled,
+  } = state.pipeline;
+  const {
+    list: loading,
+    detail: detailLoading,
+    lifecycle: lifecycleLoading,
+    lifecycleMutation: lifecycleMutationPending,
+  } = state.pipeline.loading;
+  const {
+    list: error,
+    detail: detailError,
+    lifecycle: lifecycleError,
+    lifecycleMutation: lifecycleMutationError,
+  } = state.pipeline.errors;
+  const {
+    onRefresh,
+    onCreatePipeline,
+    onSelectPipeline,
+    onCloseDetail,
+    onRetryDetail,
+    onRetryLifecycle,
+    onLifecycleAction,
+    onRetryLifecycleMutation,
+  } = state.pipeline.actions;
+  const { catalog: dockCatalog, snapshot: dockSnapshot, onAction: onDockAction } = state.dock;
+  const { activeWorkspace, terminalJobsState, tunnelState } = state;
+
   const { t } = useI18n();
   function renderSurface(surfaceId: ToolDockSurfaceId) {
     switch (surfaceId) {
       case 'pipelines':
         return (
-          <PipelineDockSurface
-            pipelines={pipelines}
-            capabilities={capabilities}
-            loading={loading}
-            error={error}
-            selectedPipelineId={selectedPipelineId}
-            detailOpen={detailOpen}
-            pipelineDetail={pipelineDetail}
-            detailLoading={detailLoading}
-            detailError={detailError}
-            pipelineLifecycle={pipelineLifecycle}
-            lifecycleLoading={lifecycleLoading}
-            lifecycleError={lifecycleError}
-            lifecycleMutationPending={lifecycleMutationPending}
-            lifecycleMutationError={lifecycleMutationError}
-            creatingPipeline={creatingPipeline}
-            creationDisabled={creationDisabled}
-            activeWorkspace={activeWorkspace}
-            onRefresh={onRefresh}
-            onCreatePipeline={onCreatePipeline}
-            onSelectPipeline={onSelectPipeline}
-            onCloseDetail={onCloseDetail}
-            onRetryDetail={onRetryDetail}
-            onRetryLifecycle={onRetryLifecycle}
-            onLifecycleAction={onLifecycleAction}
-            onRetryLifecycleMutation={onRetryLifecycleMutation}
-          />
+          <PipelineDockSurface state={state.pipeline} activeWorkspace={activeWorkspace} />
         );
       case 'terminal':
         return <TerminalDockSurface workspace={activeWorkspace} state={terminalJobsState} />;
@@ -139,7 +75,7 @@ export function RightSidebar({
       <aside
         aria-label={t('dock.aria')}
         data-tool-dock-version="t03"
-        className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-200 bg-white"
+        className="flex h-full w-[420px] shrink-0 flex-col border-l border-line-200 bg-surface"
       >
         {renderSurface('pipelines')}
       </aside>
@@ -162,43 +98,49 @@ export function RightSidebar({
 }
 
 function PipelineDockSurface({
-  pipelines,
-  capabilities,
-  loading,
-  error,
-  selectedPipelineId,
-  detailOpen,
-  pipelineDetail,
-  detailLoading,
-  detailError,
-  pipelineLifecycle,
-  lifecycleLoading,
-  lifecycleError,
-  lifecycleMutationPending,
-  lifecycleMutationError,
-  creatingPipeline,
-  creationDisabled,
+  state,
   activeWorkspace,
-  onRefresh,
-  onCreatePipeline,
-  onSelectPipeline,
-  onCloseDetail,
-  onRetryDetail,
-  onRetryLifecycle,
-  onLifecycleAction,
-  onRetryLifecycleMutation,
-}: Omit<Parameters<typeof RightSidebar>[0],
-  | 'dockCatalog'
-  | 'dockSnapshot'
-  | 'onDockAction'
-  | 'terminalJobsState'
-  | 'tunnelState'
->) {
+}: {
+  state: PipelineSidebarState;
+  activeWorkspace: Workspace | null;
+}) {
+  const {
+    pipelines,
+    capabilities,
+    selectedPipelineId,
+    detailOpen,
+    detail: pipelineDetail,
+    lifecycle: pipelineLifecycle,
+    creating: creatingPipeline,
+    creationDisabled,
+  } = state;
+  const {
+    list: loading,
+    detail: detailLoading,
+    lifecycle: lifecycleLoading,
+    lifecycleMutation: lifecycleMutationPending,
+  } = state.loading;
+  const {
+    list: error,
+    detail: detailError,
+    lifecycle: lifecycleError,
+    lifecycleMutation: lifecycleMutationError,
+  } = state.errors;
+  const {
+    onRefresh,
+    onCreatePipeline,
+    onSelectPipeline,
+    onCloseDetail,
+    onRetryDetail,
+    onRetryLifecycle,
+    onLifecycleAction,
+    onRetryLifecycleMutation,
+  } = state.actions;
   const { t } = useI18n();
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5">
-        <p className="min-w-0 truncate text-[12px] text-slate-500" title={activeWorkspace?.path}>
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line-100 px-5">
+        <p className="min-w-0 truncate text-[12px] text-ink-muted-500" title={activeWorkspace?.path}>
           {activeWorkspace
             ? t('pipeline.workspaceTasks', { name: activeWorkspace.name })
             : t('pipeline.workspaceLoading')}
@@ -233,28 +175,32 @@ function PipelineDockSurface({
           </div>
         ) : null}
         <PipelinePanel
-          capabilities={capabilities}
-          pipelines={pipelines}
-          loading={loading}
-          selectedPipelineId={selectedPipelineId}
-          detailOpen={detailOpen}
-          detail={pipelineDetail}
-          detailLoading={detailLoading}
-          detailError={detailError}
-          lifecycle={pipelineLifecycle}
-          lifecycleLoading={lifecycleLoading}
-          lifecycleError={lifecycleError}
-          lifecycleMutationPending={lifecycleMutationPending}
-          lifecycleMutationError={lifecycleMutationError}
-          onSelectPipeline={onSelectPipeline}
-          onCloseDetail={onCloseDetail}
-          onRetryDetail={onRetryDetail}
-          onRetryLifecycle={onRetryLifecycle}
-          onLifecycleAction={onLifecycleAction}
-          onRetryLifecycleMutation={onRetryLifecycleMutation}
-          onCreatePipeline={onCreatePipeline}
-          creatingPipeline={creatingPipeline}
-          creationDisabled={creationDisabled}
+          state={{
+            capabilities,
+            pipelines,
+            loading,
+            selectedPipelineId,
+            detailOpen,
+            detail: pipelineDetail,
+            detailLoading,
+            detailError,
+            lifecycle: pipelineLifecycle,
+            lifecycleLoading,
+            lifecycleError,
+            lifecycleMutationPending,
+            lifecycleMutationError,
+            creatingPipeline,
+            creationDisabled,
+          }}
+          actions={{
+            onSelectPipeline,
+            onCloseDetail,
+            onRetryDetail,
+            onRetryLifecycle,
+            onLifecycleAction,
+            onRetryLifecycleMutation,
+            onCreatePipeline,
+          }}
         />
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 import type { MemoryBrowserService } from '../../contracts/MemoryBrowserService';
 import type { MemoryMutationService } from '../../contracts/MemoryMutationService';
 import type { ConfirmPort } from '../../contracts/PlatformPort';
@@ -121,7 +122,7 @@ export function useMemoryBrowserState(
 
   const activeRef = useRef(active);
   const workspacePathRef = useRef(workspacePath);
-  const serviceEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const browseTokenRef = useRef<symbol | null>(null);
   const readTokenRef = useRef<symbol | null>(null);
   const draftQueryRef = useRef('');
@@ -217,7 +218,7 @@ export function useMemoryBrowserState(
     const currentWorkspace = workspacePathRef.current;
     if (!activeRef.current || !currentWorkspace) return false;
     const input = createMemoryReadInput(currentWorkspace, memoryId);
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     const token = Symbol('memory-read');
     readTokenRef.current = token;
     applySelection(memoryId);
@@ -230,7 +231,7 @@ export function useMemoryBrowserState(
       const next = await controller.read(input);
       if (!next
         || readTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch
+        || !requestEpoch.isCurrent(serviceEpoch)
         || workspacePathRef.current !== currentWorkspace
         || !activeRef.current
         || selectedMemoryIdRef.current !== memoryId) return false;
@@ -238,7 +239,7 @@ export function useMemoryBrowserState(
       return true;
     } catch {
       if (readTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && workspacePathRef.current === currentWorkspace
         && activeRef.current
         && selectedMemoryIdRef.current === memoryId) {
@@ -261,7 +262,7 @@ export function useMemoryBrowserState(
   ): Promise<boolean> => {
     const currentWorkspace = workspacePathRef.current;
     if (!activeRef.current || !currentWorkspace || input.workspacePath !== currentWorkspace) return false;
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     const token = Symbol('memory-browse');
     browseTokenRef.current = token;
     readTokenRef.current = null;
@@ -276,7 +277,7 @@ export function useMemoryBrowserState(
       const result = await controller.browse(input);
       if (!result
         || browseTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch
+        || !requestEpoch.isCurrent(serviceEpoch)
         || workspacePathRef.current !== currentWorkspace
         || !activeRef.current) return false;
       const next = append && pageRef.current
@@ -300,7 +301,7 @@ export function useMemoryBrowserState(
       return true;
     } catch {
       if (browseTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && workspacePathRef.current === currentWorkspace
         && activeRef.current) {
         browseRetryRef.current = { input: { ...input }, append };
@@ -429,7 +430,7 @@ export function useMemoryBrowserState(
       }
       if (!result
         || mutationTokenRef.current !== token
-        || serviceEpochRef.current !== serviceEpoch
+        || !requestEpoch.isCurrent(serviceEpoch)
         || workspacePathRef.current !== input.workspacePath
         || !activeRef.current) return false;
 
@@ -455,7 +456,7 @@ export function useMemoryBrowserState(
       return true;
     } catch (cause) {
       if (mutationTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && workspacePathRef.current === input.workspacePath
         && activeRef.current) {
         const retryInput = cloneRetriableMemoryMutationInput(input);
@@ -499,7 +500,7 @@ export function useMemoryBrowserState(
     }
     const token = acquireMutation('create', null);
     if (!token) return Promise.resolve(false);
-    return executeMutation(input, token, serviceEpochRef.current);
+    return executeMutation(input, token, requestEpoch.current());
   }, [acquireMutation, executeMutation, reportMutationError, t]);
 
   const updateMemory = useCallback((
@@ -522,7 +523,7 @@ export function useMemoryBrowserState(
     }
     const token = acquireMutation('update', memory.id);
     if (!token) return Promise.resolve(false);
-    return executeMutation(input, token, serviceEpochRef.current);
+    return executeMutation(input, token, requestEpoch.current());
   }, [acquireMutation, executeMutation, projectedMemory, reportMutationError, t]);
 
   const acceptMemory = useCallback((memoryId: string): Promise<boolean> => {
@@ -546,7 +547,7 @@ export function useMemoryBrowserState(
     }
     const token = acquireMutation('accept', memory.id);
     if (!token) return Promise.resolve(false);
-    return executeMutation(input, token, serviceEpochRef.current);
+    return executeMutation(input, token, requestEpoch.current());
   }, [acquireMutation, executeMutation, projectedMemory, reportMutationError, t]);
 
   const deleteMemory = useCallback(async (memoryId: string): Promise<boolean> => {
@@ -572,20 +573,20 @@ export function useMemoryBrowserState(
     }
     const token = acquireMutation('delete', memory.id);
     if (!token) return false;
-    const serviceEpoch = serviceEpochRef.current;
+    const serviceEpoch = requestEpoch.current();
     let confirmed: boolean;
     try {
       confirmed = await confirmPort.confirm(t('memory.confirm.delete', { slug: memory.slug }));
     } catch (cause) {
       if (mutationTokenRef.current === token
-        && serviceEpochRef.current === serviceEpoch
+        && requestEpoch.isCurrent(serviceEpoch)
         && workspacePathRef.current === currentWorkspace
         && activeRef.current) reportMutationError('delete', cause);
       releaseMutation(token);
       return false;
     }
     if (mutationTokenRef.current !== token
-      || serviceEpochRef.current !== serviceEpoch
+      || !requestEpoch.isCurrent(serviceEpoch)
       || workspacePathRef.current !== currentWorkspace
       || !activeRef.current) {
       releaseMutation(token);
@@ -640,11 +641,11 @@ export function useMemoryBrowserState(
     }
     const token = acquireMutation(input.action, input.memoryId);
     if (!token) return Promise.resolve(false);
-    return executeMutation(input, token, serviceEpochRef.current);
+    return executeMutation(input, token, requestEpoch.current());
   }, [acquireMutation, clearMutationRetry, executeMutation, projectedMemory, t]);
 
   useEffect(() => {
-    serviceEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     controller.setActiveWorkspacePath(workspacePath);
     mutationController.cancelAll();

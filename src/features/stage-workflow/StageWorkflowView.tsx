@@ -224,19 +224,19 @@ export function StageWorkflowView({
 
   return (
     <section
-      className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50/60"
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-block-50"
       aria-label={t('settings.workflow.aria')}
       onKeyDown={cancelWithEscape}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-line-200 bg-surface px-5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[15px] font-bold text-slate-900">{t('settings.workflow.title')}</h1>
+            <h1 className="text-[15px] font-bold text-ink-900">{t('settings.workflow.title')}</h1>
             <StatusChip tone="warning">{t('settings.workflow.capability.mock')}</StatusChip>
             <StatusChip>{t('settings.workflow.capability.sessionOnly')}</StatusChip>
             <StatusChip tone="muted">{t('settings.workflow.capability.executionUnavailable')}</StatusChip>
           </div>
-          <p className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{t('settings.workflow.workspace', { path: workspacePath })}</p>
+          <p className="mt-0.5 break-all font-mono text-[11px] text-ink-muted-400">{t('settings.workflow.workspace', { path: workspacePath })}</p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {confirmRestore ? (
@@ -308,13 +308,13 @@ export function StageWorkflowView({
       {snapshot ? (
         <div className="flex min-h-0 flex-1 overflow-hidden px-5 pb-5 pt-4">
           <aside
-            className="flex w-[230px] shrink-0 flex-col overflow-hidden rounded-l-[8px] border border-r-0 border-slate-200 bg-white xl:w-[270px]"
+            className="flex w-[230px] shrink-0 flex-col overflow-hidden rounded-l-[8px] border border-r-0 border-line-200 bg-surface xl:w-[270px]"
             aria-label={t('settings.workflow.orderAria')}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-line-100 px-4 py-3">
               <div className="min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500">{t('settings.workflow.rail.title')}</div>
-                <div className="mt-0.5 text-[10px] text-slate-400">{t('settings.workflow.revisionCount', { revision: snapshot.revision, count: snapshot.stages.length })}</div>
+                <div className="text-[11px] font-semibold text-ink-muted-500">{t('settings.workflow.rail.title')}</div>
+                <div className="mt-0.5 text-[10px] text-ink-muted-400">{t('settings.workflow.revisionCount', { revision: snapshot.revision, count: snapshot.stages.length })}</div>
               </div>
               <button
                 type="button"
@@ -329,8 +329,8 @@ export function StageWorkflowView({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {snapshot.stages.length === 0 ? (
-                <div className="px-3 py-10 text-center text-[11px] text-slate-500">
-                  <CircleOff size={22} className="mx-auto text-slate-300" />
+                <div className="px-3 py-10 text-center text-[11px] text-ink-muted-500">
+                  <CircleOff size={22} className="mx-auto text-ink-faint" />
                   <p className="mt-3">{t('settings.workflow.emptyList')}</p>
                 </div>
               ) : snapshot.stages.map((stage, index) => (
@@ -352,7 +352,7 @@ export function StageWorkflowView({
             </div>
           </aside>
 
-          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-slate-200 bg-white">
+          <div className="min-w-0 flex-1 overflow-y-auto rounded-r-[8px] border border-line-200 bg-surface">
             {addingStage ? (
               <CreateStageForm
                 snapshot={snapshot}
@@ -411,7 +411,7 @@ function StageRailRow({
   return (
     <div className={[
       'mb-1 grid min-w-0 grid-cols-[minmax(0,1fr)_28px] gap-1 rounded-[8px] p-1 transition',
-      selected ? 'bg-sky-50' : 'hover:bg-slate-50',
+      selected ? 'bg-sky-50' : 'hover:bg-surface-base',
     ].join(' ')}>
       <button
         type="button"
@@ -424,13 +424,13 @@ function StageRailRow({
         <span className="flex min-w-0 items-center gap-2">
           <span className={[
             'flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px]',
-            stage.enabled ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-400',
+            stage.enabled ? 'bg-accent text-white' : 'bg-surface-raised text-ink-muted-400',
           ].join(' ')}>
             <Box size={14} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block min-w-0 whitespace-normal break-all text-[12px] font-semibold text-slate-800">{stage.label}</span>
-            <span className="mt-0.5 block min-w-0 whitespace-normal break-all font-mono text-[9px] text-slate-400">{stage.id}</span>
+            <span className="block min-w-0 whitespace-normal break-all text-[12px] font-semibold text-ink-800">{stage.label}</span>
+            <span className="mt-0.5 block min-w-0 whitespace-normal break-all font-mono text-[9px] text-ink-muted-400">{stage.id}</span>
           </span>
         </span>
         <span className="mt-2 flex flex-wrap gap-1 pl-9">
@@ -486,9 +486,9 @@ function CreateStageForm({
   const { t } = useI18n();
   return (
     <form className="mx-auto max-w-[760px] space-y-5 p-6" aria-label={t('settings.workflow.create.formAria')} onSubmit={onSubmit}>
-      <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
+      <div className="flex items-start gap-3 border-b border-line-100 pb-5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-sky-50 text-sky-700"><Plus size={17} /></span>
-        <div><h2 className="text-[14px] font-semibold text-slate-900">{t('settings.workflow.create.title')}</h2><p className="mt-1 text-[11px] text-slate-500">{t('settings.workflow.create.description')}</p></div>
+        <div><h2 className="text-[14px] font-semibold text-ink-900">{t('settings.workflow.create.title')}</h2><p className="mt-1 text-[11px] text-ink-muted-500">{t('settings.workflow.create.description')}</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('settings.workflow.field.stageId')}><input className="settings-input" value={draft.id} onChange={(event) => onChange({ ...draft, id: event.target.value })} disabled={busy} autoFocus /></Field>
@@ -502,7 +502,7 @@ function CreateStageForm({
           disabled={busy}
         />
       </div>
-      <div className="flex flex-wrap gap-4 border-y border-slate-100 py-4">
+      <div className="flex flex-wrap gap-4 border-y border-line-100 py-4">
         <Checkbox label={t('settings.workflow.create.enabled')} checked={draft.enabled} onChange={(enabled) => onChange({ ...draft, enabled })} disabled={busy} />
         <Checkbox label={t('settings.workflow.create.required')} checked={draft.required} onChange={(required) => onChange({ ...draft, required })} disabled={busy} />
       </div>
@@ -544,10 +544,10 @@ function StageDetail({
   const effective = snapshot.availableModels.find((model) => model.id === stage.effectiveModelId);
   return (
     <div className="mx-auto max-w-[820px] p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line-100 pb-5">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 max-w-full break-all text-[15px] font-semibold text-slate-900">{stage.label}</h2><StatusChip tone={stage.modelBindingStatus === 'fallback' ? 'warning' : 'success'}>{t(stage.modelBindingStatus === 'fallback' ? 'settings.workflow.model.fallback' : 'settings.workflow.model.available')}</StatusChip></div>
-          <p className="mt-1 break-all font-mono text-[10px] text-slate-400">{stage.id}</p>
+          <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 max-w-full break-all text-[15px] font-semibold text-ink-900">{stage.label}</h2><StatusChip tone={stage.modelBindingStatus === 'fallback' ? 'warning' : 'success'}>{t(stage.modelBindingStatus === 'fallback' ? 'settings.workflow.model.fallback' : 'settings.workflow.model.available')}</StatusChip></div>
+          <p className="mt-1 break-all font-mono text-[10px] text-ink-muted-400">{stage.id}</p>
         </div>
         <div className="flex flex-wrap gap-4">
           <Checkbox label={t('settings.workflow.detail.enabled')} checked={stage.enabled} onChange={onToggle} disabled={busy} />
@@ -574,7 +574,7 @@ function StageDetail({
           disabled={busy}
         />
         {error ? <p className="text-[11px] text-rose-600" role="alert">{error}</p> : null}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-100 pt-5">
           <div className="flex items-center gap-2">
             <button type="button" className={['settings-secondary-button text-rose-600', confirmingDelete ? 'border-rose-300 bg-rose-50' : ''].join(' ')} onClick={onRemove} disabled={busy}><Trash2 size={14} />{t(confirmingDelete ? 'settings.workflow.delete.confirm' : 'settings.workflow.delete')}</button>
             {confirmingDelete ? <button type="button" className="settings-secondary-button" onClick={onCancelRemove} disabled={busy}>{t('settings.workflow.cancel')}</button> : null}
@@ -622,14 +622,14 @@ function SkillBindingPicker({
   const selected = new Set(value);
   return (
     <fieldset className="min-w-0 sm:col-span-2">
-      <legend className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600"><Sparkles size={13} className="text-sky-600" />{t('settings.workflow.skills.legend')}</legend>
-      <div className="rounded-[7px] border border-slate-200 bg-slate-50/70 p-2.5">
+      <legend className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted-600"><Sparkles size={13} className="text-sky-600" />{t('settings.workflow.skills.legend')}</legend>
+      <div className="rounded-[7px] border border-line-200 bg-surface-block-50 p-2.5">
         {availableSkills.length === 0 ? (
-          <p className="px-2 py-3 text-[10px] text-slate-500">{t('settings.workflow.skills.empty')}</p>
+          <p className="px-2 py-3 text-[10px] text-ink-muted-500">{t('settings.workflow.skills.empty')}</p>
         ) : (
           <div className="grid min-w-0 gap-2 sm:grid-cols-2">
             {availableSkills.map((skill) => (
-              <label key={skill.id} className="flex min-w-0 items-start gap-2 rounded-[6px] border border-slate-200 bg-white px-2.5 py-2 text-[10px] text-slate-600">
+              <label key={skill.id} className="flex min-w-0 items-start gap-2 rounded-[6px] border border-line-200 bg-surface px-2.5 py-2 text-[10px] text-ink-muted-600">
                 <input
                   type="checkbox"
                   checked={selected.has(skill.id)}
@@ -642,8 +642,8 @@ function SkillBindingPicker({
                   disabled={disabled}
                 />
                 <span className="min-w-0">
-                  <span className="block break-words text-[11px] font-medium text-slate-800">{skill.name}</span>
-                  <span className="mt-0.5 block break-all font-mono text-[9px] text-slate-400">{skill.id}</span>
+                  <span className="block break-words text-[11px] font-medium text-ink-800">{skill.name}</span>
+                  <span className="mt-0.5 block break-all font-mono text-[9px] text-ink-muted-400">{skill.id}</span>
                   <span className="mt-1 flex flex-wrap gap-1"><StatusChip tone={skill.enabled ? 'success' : 'muted'}>{t(skill.enabled ? 'settings.workflow.skills.enabled' : 'settings.workflow.skills.disabled')}</StatusChip><StatusChip tone={skill.health === 'invalid' ? 'warning' : 'default'}>{t(`settings.workflow.skills.health.${skill.health}`)}</StatusChip></span>
                 </span>
               </label>
@@ -651,7 +651,7 @@ function SkillBindingPicker({
           </div>
         )}
       </div>
-      <p className="mt-1.5 text-[10px] leading-4 text-slate-400">{t('settings.workflow.skills.note')}</p>
+      <p className="mt-1.5 text-[10px] leading-4 text-ink-muted-400">{t('settings.workflow.skills.note')}</p>
     </fieldset>
   );
 }
@@ -661,9 +661,9 @@ function EmptyWorkflowDetail({ onCreate, disabled }: { onCreate: () => void; dis
   return (
     <div className="flex min-h-full items-center justify-center px-8 py-12">
       <div className="max-w-[420px] text-center">
-        <Workflow size={32} className="mx-auto text-slate-300" />
-        <h2 className="mt-4 text-[14px] font-semibold text-slate-800">{t('settings.workflow.empty.title')}</h2>
-        <p className="mt-2 text-[11px] leading-5 text-slate-500">{t('settings.workflow.empty.description')}</p>
+        <Workflow size={32} className="mx-auto text-ink-faint" />
+        <h2 className="mt-4 text-[14px] font-semibold text-ink-800">{t('settings.workflow.empty.title')}</h2>
+        <p className="mt-2 text-[11px] leading-5 text-ink-muted-500">{t('settings.workflow.empty.description')}</p>
         <button type="button" className="settings-primary-button mx-auto mt-5" onClick={onCreate} disabled={disabled}><Plus size={14} />{t('settings.workflow.add')}</button>
       </div>
     </div>
@@ -671,11 +671,11 @@ function EmptyWorkflowDetail({ onCreate, disabled }: { onCreate: () => void; dis
 }
 
 function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
-  return <label className={['block text-[11px] font-semibold text-slate-600', className].join(' ')}><span className="mb-1.5 block">{label}</span>{children}</label>;
+  return <label className={['block text-[11px] font-semibold text-ink-muted-600', className].join(' ')}><span className="mb-1.5 block">{label}</span>{children}</label>;
 }
 
 function Checkbox({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled: boolean }) {
-  return <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600"><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} disabled={disabled} />{label}</label>;
+  return <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-ink-muted-600"><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} disabled={disabled} />{label}</label>;
 }
 
 function StatusChip({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'muted' | 'success' | 'warning' }) {
@@ -684,7 +684,7 @@ function StatusChip({ children, tone = 'default' }: { children: ReactNode; tone?
     : tone === 'warning'
       ? 'bg-amber-50 text-amber-700'
       : tone === 'muted'
-        ? 'bg-slate-100 text-slate-500'
+        ? 'bg-surface-raised text-ink-muted-500'
         : 'bg-sky-50 text-sky-700';
   return <span className={['rounded-[5px] px-2 py-0.5 text-[10px] font-medium', color].join(' ')}>{children}</span>;
 }
@@ -705,10 +705,10 @@ function ErrorBanner({
 
 function LoadingState() {
   const { t } = useI18n();
-  return <div className="flex min-h-0 flex-1 items-center justify-center text-slate-500" role="status" aria-live="polite"><LoaderCircle size={18} className="mr-2 animate-spin" />{t('settings.workflow.loading')}</div>;
+  return <div className="flex min-h-0 flex-1 items-center justify-center text-ink-muted-500" role="status" aria-live="polite"><LoaderCircle size={18} className="mr-2 animate-spin" />{t('settings.workflow.loading')}</div>;
 }
 
 function UnavailableState({ onRefresh }: { onRefresh: () => void }) {
   const { t } = useI18n();
-  return <div className="flex min-h-0 items-center justify-center px-8" role="status"><div className="text-center"><Workflow size={30} className="mx-auto text-slate-300" /><p className="mt-3 text-[13px] font-semibold text-slate-700">{t('settings.workflow.unavailable')}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('settings.workflow.reload')}</button></div></div>;
+  return <div className="flex min-h-0 items-center justify-center px-8" role="status"><div className="text-center"><Workflow size={30} className="mx-auto text-ink-faint" /><p className="mt-3 text-[13px] font-semibold text-ink-700">{t('settings.workflow.unavailable')}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('settings.workflow.reload')}</button></div></div>;
 }

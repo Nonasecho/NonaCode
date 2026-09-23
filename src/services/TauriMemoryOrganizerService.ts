@@ -46,6 +46,7 @@ import {
   mapMemoryQuotaSummaryIpc,
 } from '../adapters/tauri/mappers/memoryOrganizerMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Memory Organizer network operation failed',
@@ -232,11 +233,5 @@ function projectSettingsDraft(draft: MemoryOrganizerSettingsUpdateInput['draft']
 }
 
 function normalizeOrganizerError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, ERROR_MESSAGES);
 }

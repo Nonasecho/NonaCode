@@ -188,12 +188,12 @@ export function ChatTranscriptPanel({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('chat.transcript.aria')}>
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-100 px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line-100 px-6">
         <div className="min-w-0">
-          <h2 className="truncate text-[13px] font-semibold text-slate-900" title={conversationTitle}>
+          <h2 className="truncate text-[13px] font-semibold text-ink-900" title={conversationTitle}>
             {conversationTitle}
           </h2>
-          <p className="mt-0.5 text-[10px] text-slate-400">
+          <p className="mt-0.5 text-[10px] text-ink-muted-400">
             {loading ? t('chat.transcript.loadingCount') : t('chat.transcript.count', { visible: displayMessages.length, total: displayTotal })}
           </p>
         </div>
@@ -223,8 +223,8 @@ export function ChatTranscriptPanel({
         {!loading && error ? (
           <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center" role="alert">
             <p className="text-[13px] font-medium text-rose-700">{t('chat.transcript.loadFailed')}</p>
-            <p className="mt-1 max-w-lg break-words text-[11px] text-slate-500">{error}</p>
-            <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-slate-200 px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50" onClick={() => void loadLatest()}>
+            <p className="mt-1 max-w-lg break-words text-[11px] text-ink-muted-500">{error}</p>
+            <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base" onClick={() => void loadLatest()}>
               <RefreshCw size={13} />
               {t('chat.transcript.retry')}
             </button>
@@ -233,11 +233,11 @@ export function ChatTranscriptPanel({
 
         {!loading && !error && displayMessages.length === 0 ? (
           <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-slate-100 text-slate-500">
+            <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-surface-raised text-ink-muted-500">
               <MessageSquareText size={18} />
             </span>
-            <p className="mt-3 text-[13px] font-medium text-slate-700">{t('chat.transcript.empty')}</p>
-            <p className="mt-1 text-[11px] text-slate-400">{t('chat.transcript.emptyDescription')}</p>
+            <p className="mt-3 text-[13px] font-medium text-ink-700">{t('chat.transcript.empty')}</p>
+            <p className="mt-1 text-[11px] text-ink-muted-400">{t('chat.transcript.emptyDescription')}</p>
           </div>
         ) : null}
 
@@ -246,7 +246,7 @@ export function ChatTranscriptPanel({
             <div className="mb-4 flex min-h-9 flex-col items-center justify-center">
               {olderCursor ? (
                 <button
-                  className="inline-flex h-8 items-center gap-2 rounded-[6px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+                  className="inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
                   onClick={() => void loadOlder()}
                   disabled={loadingOlder}
                 >
@@ -254,12 +254,12 @@ export function ChatTranscriptPanel({
                   {loadingOlder ? t('chat.transcript.loadingEarlier') : olderError ? t('chat.transcript.retryEarlier') : t('chat.transcript.loadEarlier')}
                 </button>
               ) : (
-                <span className="text-[10px] text-slate-400">{t('chat.transcript.startReached')}</span>
+                <span className="text-[10px] text-ink-muted-400">{t('chat.transcript.startReached')}</span>
               )}
               {olderError ? <p className="mt-2 max-w-lg break-words text-center text-[10px] text-rose-600" role="alert">{olderError}</p> : null}
             </div>
 
-            <div className="divide-y divide-slate-100 border-y border-slate-100">
+            <div className="divide-y divide-divide-line-subtle border-y border-line-100">
               {projectChatContextTranscriptEntries(displayMessages, checkpoints).map((entry) => {
                 if (entry.kind === 'checkpoint') {
                   return <ChatContextCheckpointMarker key={`checkpoint:${entry.checkpoint.id}`} checkpoint={entry.checkpoint} />;
@@ -270,16 +270,16 @@ export function ChatTranscriptPanel({
                 return (
                   <article
                     key={message.id}
-                    className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-white'}`}
+                    className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-surface'}`}
                     data-message-id={message.id}
                   >
-                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${user ? 'bg-blue-100 text-blue-700' : 'bg-slate-900 text-white'}`}>
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${user ? 'bg-blue-100 text-blue-700' : 'bg-accent text-white'}`}>
                       <Icon size={14} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-semibold text-slate-700">{user ? t('chat.role.user') : t('chat.transcript.product')}</span>
-                        <time className="shrink-0 text-[10px] text-slate-400 font-mono">{formatChatMessageTime(message.createdAt, locale)}</time>
+                        <span className="text-[11px] font-semibold text-ink-700">{user ? t('chat.role.user') : t('chat.transcript.product')}</span>
+                        <time className="shrink-0 text-[10px] text-ink-muted-400 font-mono">{formatChatMessageTime(message.createdAt, locale)}</time>
                       </div>
                       <ChatAssistantResponsePanel
                         message={message}
@@ -333,9 +333,9 @@ function TranscriptLoading() {
   return (
     <div className="mx-auto w-full max-w-[820px] space-y-4" aria-label={t('chat.transcript.loadingAria')} aria-busy="true">
       {[0, 1, 2].map((item) => (
-        <div key={item} className="flex h-24 animate-pulse gap-3 border-b border-slate-100 px-3 py-4">
-          <span className="h-8 w-8 shrink-0 rounded-[7px] bg-slate-100" />
-          <span className="mt-1 h-4 flex-1 rounded-[4px] bg-slate-100" />
+        <div key={item} className="flex h-24 animate-pulse gap-3 border-b border-line-100 px-3 py-4">
+          <span className="h-8 w-8 shrink-0 rounded-[7px] bg-surface-raised" />
+          <span className="mt-1 h-4 flex-1 rounded-[4px] bg-surface-raised" />
         </div>
       ))}
     </div>

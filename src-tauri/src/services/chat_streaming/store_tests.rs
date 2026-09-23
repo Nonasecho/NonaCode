@@ -1,0 +1,1560 @@
+//! Unit tests for `store.rs`, split out of that file (#11). //! //! Declared from the production file via `#[path]`, so `super` is still the same module //! and the `use super::*` in here resolves exactly as it did inline. //! //! The body is intentionally left at its original indentation: re-indenting a module body //! also re-indents the contents of any raw string literal in it, which silently changes //! fixture data (one transcript fixture lost its 12-space JSON indent that way).
+
+    use super::*;
+    use crate::model_protocol_catalog::ModelProtocol;
+    use crate::services::provider_api::ProviderTool;
+    use crate::services::conversation::store::ConversationCatalogStore;
+    use crate::services::lifecycle::{LifecycleSupervisor, SupervisorConfig};
+    use crate::services::transcript::store::ChatTranscriptStore;
+    use tempfile::TempDir;
+
+    struct Fixture {
+        _root: TempDir,
+        db: AppDatabase,
+        inner: ChatStreamingInner,
+        conversation_store: ConversationCatalogStore,
+        transcript_store: ChatTranscriptStore,
+    }
+
+    impl Fixture {
+        fn new() -> Result<Self> {
+            let root = tempfile::tempdir()?;
+            let db = AppDatabase::open_at(root.path().join("data"))?;
+            crate::services::provider_model_settings::store::seed_provider_fixture(&db)?;
+            // Route resolution loads the decrypted credential up front (it
+            // fails closed before any network I/O), so the fixture providers
+            // carry test credentials.
+            crate::services::keystore::Keystore::store_credential(
+                &db,
+                "anthropic",
+                "streaming-fixture-key",
+            )?;
+            crate::services::keystore::Keystore::store_credential(
+                &db,
+                "openai",
+                "streaming-fixture-key",
+            )?;
+            let conversation_store = ConversationCatalogStore::new(db.chat_history_path());
+            let transcript_store = ChatTranscriptStore::new(db.chat_history_path());
+            let supervisor = LifecycleSupervisor::new(SupervisorConfig::default());
+            let inner = ChatStreamingInner::new(
+                supervisor,
+                crate::services::tool_catalog::ToolCatalogStore::empty(),
+            );
+            Ok(Self {
+                _root: root,
+                db,
+                inner,
+                conversation_store,
+                transcript_store,
+            })
+        }
+
+        fn workspace(&self) -> String {
+            self._root
+                .path()
+                .join("workspace")
+                .to_string_lossy()
+                .into_owned()
+        }
+
+        fn create_conversation(&self) -> Result<String> {
+            let workspace = self.workspace();
+            let conversation = self.db.with_chat_history_mut(|conn| {
+                self.conversation_store.create(conn, &workspace, None)
+            })?;
+            Ok(conversation.id)
+        }
+    }
+
+    /// Builds a run-map entry for tests; the completion channel is inert.
+    fn test_run_entry(assistant_message_id: &str) -> ActiveRunEntry {
+        let (_, completion) = tokio::sync::watch::channel(None);
+        ActiveRunEntry {
+            workspace_path: "/workspace".to_owned(),
+            conversation_id: "conversation".to_owned(),
+            assistant_message_id: assistant_message_id.to_owned(),
+            operation_id: None,
+            completion,
+        }
+    }
+
+    #[test]
+    fn upsert_and_update_assistant_message_round_trips_through_transcript_store() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+
+        // Seed a user trigger message via the chat composer path.
+        let composer = crate::services::chat_composer::ChatComposerStore::new();
+        let send_request = crate::services::chat_composer::SendMessageRequest {
+            workspace_path: workspace.clone(),
+            conversation_id: conversation_id.clone(),
+            content: "hello".to_string(),
+            context: crate::services::chat_composer::ChatComposerContextDto {
+                working_directory: workspace.clone(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: "agent".to_string(),
+                task_constraint: None,
+                attachments: Vec::new(),
+            },
+        };
+        let sent = composer.send_message(&fixture.db, &workspace, &send_request)?;
+        let trigger_id = sent.message.id.clone();
+
+        // Insert an assistant message directly. The snapshot's started_at is
+        // backdated 3s so the derived elapsed time is assertable at finalize.
+        let assistant_message_id = Uuid::new_v4().to_string();
+        let now = (Utc::now() - chrono::Duration::seconds(3)).to_rfc3339();
+        let message = PersistedChatMessage {
+            id: assistant_message_id.clone(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: trigger_id.clone(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::Pending,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(&conn, &conversation_id, &message)?;
+
+        // Update content + status to streaming.
+        update_assistant(
+            &conn,
+            &conversation_id,
+            &assistant_message_id,
+            PersistedAssistantStatus::Streaming,
+            Some("Hello world"),
+            None,
+            None,
+        );
+
+        // Finalize to completed with usage.
+        update_assistant(
+            &conn,
+            &conversation_id,
+            &assistant_message_id,
+            PersistedAssistantStatus::Completed,
+            Some("Hello world"),
+            Some((10, 20, 30)),
+            None,
+        );
+
+        // Read back through the transcript store (independent reader).
+        let page = fixture.db.with_chat_history(|c| {
+            fixture
+                .transcript_store
+                .list_messages(c, &workspace, &conversation_id, None, None)
+        })?;
+        let assistant = page
+            .items
+            .iter()
+            .find(|m| m.id == assistant_message_id)
+            .expect("assistant message present");
+        assert_eq!(assistant.role, PersistedChatRole::Assistant);
+        assert_eq!(assistant.content, "Hello world");
+        let snapshot = assistant.assistant.as_ref().expect("snapshot");
+        assert_eq!(snapshot.status, PersistedAssistantStatus::Completed);
+        assert_eq!(snapshot.trigger_message_id, trigger_id);
+        let usage = snapshot.usage.as_ref().expect("usage");
+        assert_eq!(usage.total_tokens, 30);
+        assert!(snapshot.ended_at.is_some());
+        // The elapsed time is derived from the attempt timestamps (the
+        // placeholder was written 2.5s before the terminal write).
+        assert!(
+            usage.elapsed_ms >= 2_400,
+            "elapsed was {}",
+            usage.elapsed_ms
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn execute_tool_returns_deterministic_fixtures_per_id() {
+        // Known system tools produce stable JSON with the workspace embedded.
+        let inspect = execute_tool(
+            "/ws",
+            &ProviderToolCall {
+                id: "c1".to_string(),
+                name: "workspace.inspect".to_string(),
+                arguments: "{}".to_string(),
+            },
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&inspect).unwrap();
+        assert_eq!(parsed["workspacePath"], "/ws");
+        assert_eq!(parsed["kind"], "git");
+
+        // Arguments are surfaced defensively; malformed JSON is tolerated.
+        let read = execute_tool(
+            "/ws",
+            &ProviderToolCall {
+                id: "c2".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: r#"{"path":"src/main.ts"}"#.to_string(),
+            },
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&read).unwrap();
+        assert_eq!(parsed["path"], "src/main.ts");
+
+        let bad = execute_tool(
+            "/ws",
+            &ProviderToolCall {
+                id: "c3".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: "not json".to_string(),
+            },
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&bad).unwrap();
+        assert_eq!(parsed["path"], "<none>");
+
+        // Unknown ids produce an error body, not a panic.
+        let unknown = execute_tool(
+            "/ws",
+            &ProviderToolCall {
+                id: "c4".to_string(),
+                name: "does.not.exist".to_string(),
+                arguments: "{}".to_string(),
+            },
+        );
+        assert!(unknown.contains("not implemented"));
+    }
+
+    #[test]
+    fn parse_tool_result_classifies_success_and_error_and_round_trips() {
+        let ok = parse_tool_result(r#"{"path":"a.txt","bytesWritten":12}"#.to_string());
+        assert_eq!(ok.kind, PersistedToolResultKind::Success);
+        assert!(ok.error.is_none());
+        assert!(ok.output.as_deref().unwrap().contains("a.txt"));
+
+        let err = parse_tool_result(
+            r#"{"error":"tool not implemented by the simulated executor: nope"}"#.to_string(),
+        );
+        assert_eq!(err.kind, PersistedToolResultKind::Error);
+        assert!(err.error.as_deref().unwrap().contains("not implemented"));
+    }
+
+    #[test]
+    fn persisted_tool_call_builds_input_fields_from_arguments() {
+        let call = ProviderToolCall {
+            id: "toolu_1".to_string(),
+            name: "filesystem.write".to_string(),
+            arguments: r#"{"path":"src/a.ts","overwrite":true}"#.to_string(),
+        };
+        let persisted = persisted_tool_call("run-1", &call, PersistedToolCallStatus::Running, "2026-08-30T00:00:00.000Z");
+        assert_eq!(persisted.id, "toolu_1");
+        assert_eq!(persisted.run_id, "run-1");
+        assert_eq!(persisted.tool.label, "filesystem.write");
+        assert_eq!(persisted.status, PersistedToolCallStatus::Running);
+        assert_eq!(persisted.input_fields.len(), 2);
+        assert!(persisted.input_fields.iter().any(|f| f.name == "path" && f.value.contains("a.ts")));
+    }
+
+    /// The request-payload mapping (item 7a) must capture exactly the request
+    /// surface that will be sent: system verbatim, mode, tool availability,
+    /// and per-message role + excerpt + tool-call count.
+    #[test]
+    fn request_payload_maps_the_request_surface_with_trigger_excerpt() {
+        let request = ProviderRequest {
+            messages: vec![
+                ProviderMessage::text(
+                    "user",
+                    "[Compacted conversation context]\nolder history",
+                ),
+                ProviderMessage::assistant_with_tool_calls(
+                    "I will read the file.",
+                    vec![ProviderToolCall {
+                        id: "toolu_1".to_string(),
+                        name: "filesystem.read".to_string(),
+                        arguments: r#"{"path":"src/lib/queue.ts"}"#.to_string(),
+                    }],
+                ),
+                ProviderMessage::tool_result(
+                    "toolu_1",
+                    r#"{"path":"src/lib/queue.ts","content":"..."}"#,
+                ),
+                ProviderMessage::text("user", "帮我修这个 bug"),
+            ],
+            system: Some("You are NonaCode, a coding assistant.".to_string()),
+            mode: "plan".to_string(),
+            tools: vec![
+                ProviderTool {
+                    name: "filesystem.read".to_string(),
+                    description: "Read a file".to_string(),
+                    input_schema: serde_json::json!({
+                        "type": "object",
+                        "properties": { "path": { "type": "string" } },
+                        "required": ["path"],
+                    }),
+                },
+                ProviderTool {
+                    name: "filesystem.write".to_string(),
+                    description: "Write a file".to_string(),
+                    input_schema: serde_json::Value::Null,
+                },
+            ],
+        };
+        let payload = request_payload(&request, "帮我修这个 bug");
+        assert_eq!(payload.system.as_deref(), Some("You are NonaCode, a coding assistant."));
+        assert_eq!(payload.mode, "plan");
+        assert_eq!(payload.tools.len(), 2);
+        assert_eq!(payload.tools[0].name, "filesystem.read");
+        assert_eq!(payload.tools[0].description, "Read a file");
+        assert!(payload.tools[0].has_schema);
+        // Null schema is treated as absent.
+        assert!(!payload.tools[1].has_schema);
+        assert_eq!(payload.messages.len(), 4);
+        assert_eq!(payload.messages[0].role, "user");
+        assert!(payload.messages[0].content_excerpt.contains("Compacted"));
+        assert_eq!(payload.messages[1].role, "assistant");
+        assert_eq!(payload.messages[1].tool_call_count, 1);
+        assert_eq!(payload.messages[2].role, "tool");
+        assert_eq!(payload.trigger_excerpt, "帮我修这个 bug");
+    }
+
+    /// Long content is truncated to a bounded excerpt so the payload never
+    /// duplicates the full transcript (and stays small on the write path,
+    /// item 3).
+    #[test]
+    fn request_payload_excerpt_truncates_long_content() {
+        let long = "x".repeat(500);
+        let request = ProviderRequest {
+            messages: vec![ProviderMessage::text("user", long.clone())],
+            system: None,
+            mode: "agent".to_string(),
+            tools: Vec::<ProviderTool>::new(),
+        };
+        let payload = request_payload(&request, &long);
+        assert_eq!(payload.messages[0].content_excerpt.chars().count(), 121);
+        assert!(payload.messages[0].content_excerpt.ends_with('…'));
+        assert!(payload.trigger_excerpt.ends_with('…'));
+    }
+
+    /// The per-turn write must land on the persisted snapshot and be readable
+    /// back (the same path the frontend consumes).
+    #[test]
+    fn update_request_payload_persists_and_status_is_optional() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let message = PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "user-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::Streaming,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(&conn, &conversation_id, &message)?;
+
+        let payload = PersistedRequestPayload {
+            attempt: None,
+            turn_index: None,
+            phase: None,
+            provider_id: None,
+            model_id: None,
+            system: Some("You are NonaCode".to_string()),
+            mode: "agent".to_string(),
+            tools: vec![PersistedRequestTool {
+                name: "filesystem.read".to_string(),
+                description: "Read a file".to_string(),
+                has_schema: true,
+            }],
+            messages: vec![PersistedRequestMessage {
+                role: "user".to_string(),
+                content_excerpt: "帮我修这个 bug".to_string(),
+                tool_call_count: 0,
+            }],
+            trigger_excerpt: "帮我修这个 bug".to_string(),
+        };
+        // No status: pure payload update leaves the streaming status alone.
+        update_request_payload(&conn, &conversation_id, "assistant-1", &payload, None)?;
+        let stored = read_assistant_message(&conn, &conversation_id, "assistant-1")?
+            .expect("assistant message present")
+            .assistant
+            .expect("snapshot present");
+        assert!(stored.request_payload.is_some());
+        let stored_payload = stored.request_payload.unwrap();
+        assert_eq!(stored_payload.mode, "agent");
+        assert_eq!(stored.status, PersistedAssistantStatus::Streaming);
+        assert!(stored.ended_at.is_none());
+
+        // With a terminal status the update also finalizes the snapshot.
+        update_request_payload(
+            &conn,
+            &conversation_id,
+            "assistant-1",
+            &payload,
+            Some(PersistedAssistantStatus::Completed),
+        )?;
+        let stored = read_assistant_message(&conn, &conversation_id, "assistant-1")?
+            .expect("assistant message present")
+            .assistant
+            .expect("snapshot present");
+        assert_eq!(stored.status, PersistedAssistantStatus::Completed);
+        assert!(stored.ended_at.is_some());
+        Ok(())
+    }
+
+    /// The stop-reason patch (item 2) must land on the persisted snapshot and
+    /// leave everything else untouched — a narrow write that never races the
+    /// terminal write or clobbers status / content / usage.
+    #[test]
+    fn update_stop_reason_persists_without_clobbering_terminal_state() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let message = PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: "half a refactor".to_string(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "user-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::Completed,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: Some(now.clone()),
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(&conn, &conversation_id, &message)?;
+
+        update_stop_reason(&conn, &conversation_id, "assistant-1", "max_tokens")?;
+        let stored = read_assistant_message(&conn, &conversation_id, "assistant-1")?
+            .expect("assistant message present");
+        let snapshot = stored.assistant.as_ref().expect("snapshot present");
+        assert_eq!(snapshot.stop_reason.as_deref(), Some("max_tokens"));
+        // Terminal state is untouched by the narrow patch.
+        assert_eq!(snapshot.status, PersistedAssistantStatus::Completed);
+        assert_eq!(stored.content, "half a refactor");
+        assert!(snapshot.ended_at.is_some());
+        Ok(())
+    }
+
+    /// The truncation classifier (item 2) recognizes every provider's
+    /// length-limited stop reason and nothing else.
+    #[test]
+    fn is_truncation_reason_classifies_length_limited_stops() {
+        assert!(is_truncation_reason("max_tokens"));
+        assert!(is_truncation_reason("length"));
+        assert!(is_truncation_reason("max_output_tokens"));
+        assert!(is_truncation_reason("content_filter"));
+        assert!(!is_truncation_reason("stop"));
+        assert!(!is_truncation_reason("tool_calls"));
+        assert!(!is_truncation_reason("end_turn"));
+        assert!(!is_truncation_reason(""));
+    }
+
+    /// The truncation void (item 2) persists every collected tool call of the
+    /// truncated turn as failed with an error result, and never executes it.
+    #[test]
+    fn truncated_turn_voids_tool_calls_without_executing_them() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let message = PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: "half a refactor".to_string(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "user-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::Streaming,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(&conn, &conversation_id, &message)?;
+
+        let calls = vec![
+            ProviderToolCall {
+                id: "toolu_1".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"src/lib/a.ts","content":"..."}"#.to_string(),
+            },
+            ProviderToolCall {
+                id: "toolu_2".to_string(),
+                name: "bash.run".to_string(),
+                arguments: r#"{"command":"npm test"}"#.to_string(),
+            },
+        ];
+        void_tool_calls_on_truncation(&conn, &conversation_id, "assistant-1", &calls, Some("max_tokens"));
+
+        let snapshot = read_assistant_message(&conn, &conversation_id, "assistant-1")?
+            .expect("assistant message present")
+            .assistant
+            .expect("snapshot present");
+        let persisted = snapshot
+            .tool_calls
+            .as_deref()
+            .expect("voided calls persisted");
+        assert_eq!(persisted.len(), 2, "every collected call is recorded");
+        for call in persisted {
+            assert_eq!(call.status, PersistedToolCallStatus::Failed);
+            assert!(call.ended_at.is_some());
+            let result = call.result.as_ref().expect("voided call has a result");
+            assert_eq!(result.kind, PersistedToolResultKind::Error);
+            assert_eq!(
+                result.error.as_deref(),
+                Some("turn truncated: tool call voided")
+            );
+            assert!(
+                result.output.as_deref().unwrap_or_default().contains("max_tokens"),
+                "code-owned label only: {}",
+                result.output.as_deref().unwrap_or_default()
+            );
+            assert_eq!(result.duration_ms, 0, "voided calls never ran");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn upsert_tool_call_appends_then_replaces_by_call_id() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let message = PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: "draft".to_string(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "u1".to_string(),
+                run_id: "run".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::AwaitingApproval,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(&conn, &conversation_id, &message)?;
+
+        let call = ProviderToolCall {
+            id: "toolu_1".to_string(),
+            name: "filesystem.read".to_string(),
+            arguments: "{}".to_string(),
+        };
+        // First upsert appends.
+        upsert_tool_call(
+            &conn,
+            &conversation_id,
+            "assistant-1",
+            persisted_tool_call("run", &call, PersistedToolCallStatus::AwaitingApproval, &now),
+        );
+        let messages = read_segment_zero(&conn, &conversation_id)?;
+        let snapshot = messages[0].assistant.as_ref().unwrap();
+        let calls = snapshot.tool_calls.as_ref().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].status, PersistedToolCallStatus::AwaitingApproval);
+
+        // Second upsert with the same call id replaces (not duplicates).
+        upsert_tool_call(
+            &conn,
+            &conversation_id,
+            "assistant-1",
+            persisted_tool_call("run", &call, PersistedToolCallStatus::Succeeded, &now),
+        );
+        let messages = read_segment_zero(&conn, &conversation_id)?;
+        let calls = messages[0].assistant.as_ref().unwrap().tool_calls.as_ref().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].status, PersistedToolCallStatus::Succeeded);
+        Ok(())
+    }
+
+    #[test]
+    fn recover_orphaned_approvals_downgrades_stuck_messages_but_keeps_completed() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+
+        let make_assistant = |id: &str, status: PersistedAssistantStatus| PersistedChatMessage {
+            id: id.to_string(),
+            role: PersistedChatRole::Assistant,
+            content: "draft".to_string(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "u1".to_string(),
+                run_id: "run".to_string(),
+                attempt: 1,
+                status,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        let messages = vec![
+            make_assistant("a-stuck-approval", PersistedAssistantStatus::AwaitingApproval),
+            make_assistant("a-stuck-tool", PersistedAssistantStatus::ToolRunning),
+            make_assistant("a-completed", PersistedAssistantStatus::Completed),
+        ];
+        {
+            let guard = lock_conn(&conn)?;
+            guard.execute(
+                "INSERT INTO chatHistorySegment
+                 (conversation_id, segment_index, segment_id, summary_json, messages_json,
+                  message_count, created_at, updated_at)
+                 VALUES (?1, 0, ?2, '[]', ?3, ?4, ?5, ?5)
+                 ON CONFLICT(conversation_id, segment_index) DO UPDATE SET
+                   messages_json = excluded.messages_json,
+                   message_count = excluded.message_count,
+                   updated_at = excluded.updated_at",
+                params![
+                    conversation_id,
+                    format!("segment-0-{conversation_id}"),
+                    serde_json::to_string(&messages)?,
+                    messages.len() as i64,
+                    now,
+                ],
+            )?;
+        }
+
+        let recovered = ChatStreamingInner::recover_orphaned_approvals(&fixture.db)?;
+        assert_eq!(recovered, 2, "only the stuck messages are downgraded");
+
+        let messages = read_segment_zero(&conn, &conversation_id)?;
+        let status_of = |id: &str| {
+            messages
+                .iter()
+                .find(|m| m.id == id)
+                .and_then(|m| m.assistant.as_ref())
+                .map(|s| s.status)
+                .unwrap()
+        };
+        assert_eq!(
+            status_of("a-stuck-approval"),
+            PersistedAssistantStatus::Stopped
+        );
+        assert_eq!(status_of("a-stuck-tool"), PersistedAssistantStatus::Stopped);
+        assert_eq!(
+            status_of("a-completed"),
+            PersistedAssistantStatus::Completed,
+            "terminal messages are untouched"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn elapsed_milliseconds_derives_from_attempt_timestamps() {
+        let started = "2026-08-27T07:30:00.000+00:00";
+        // Terminal write 3.25s later.
+        assert_eq!(
+            elapsed_milliseconds(started, Some("2026-08-27T07:30:03.250+00:00")),
+            3_250
+        );
+        // Still streaming (no end yet), garbage, and inverted clocks all
+        // degrade to 0.
+        assert_eq!(elapsed_milliseconds(started, None), 0);
+        assert_eq!(elapsed_milliseconds(started, Some("not a timestamp")), 0);
+        assert_eq!(
+            elapsed_milliseconds("2026-08-27T07:30:00.000+00:00", Some(started)),
+            0
+        );
+    }
+
+    #[test]
+    fn request_surface_includes_history_and_places_trigger_once() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let messages = vec![
+            PersistedChatMessage {
+                id: "u1".to_string(),
+                role: PersistedChatRole::User,
+                content: "first".to_string(),
+                created_at: now.clone(),
+                sequence: 1,
+                assistant: None,
+                attachments: None,
+            },
+            PersistedChatMessage {
+                id: "a1".to_string(),
+                role: PersistedChatRole::Assistant,
+                content: "answer".to_string(),
+                created_at: now.clone(),
+                sequence: 2,
+                assistant: Some(PersistedAssistantSnapshot {
+                    trigger_message_id: "u1".to_string(),
+                    run_id: "run".to_string(),
+                    attempt: 1,
+                    status: PersistedAssistantStatus::Completed,
+                    thinking: String::new(),
+                    model_id: "gpt-5-codex".to_string(),
+                    mode_id: Some(PersistedComposerModeId::Agent),
+                    task_policy: None,
+                    task_constraint: None,
+                    start_model_id: None,
+                    work_path: None,
+                    phase_log: None,
+                    usage: None,
+                    started_at: now.clone(),
+                    updated_at: now.clone(),
+                    ended_at: Some(now.clone()),
+                    error: None,
+                    tool_calls: None,
+                    request_payload: None,
+                    stop_reason: None,
+                }),
+                attachments: None,
+            },
+            PersistedChatMessage {
+                id: "u2".to_string(),
+                role: PersistedChatRole::User,
+                content: "second".to_string(),
+                created_at: now.clone(),
+                sequence: 3,
+                assistant: None,
+                attachments: None,
+            },
+        ];
+        {
+            let guard = lock_conn(&conn)?;
+            guard.execute(
+                "INSERT INTO chatHistorySegment
+                 (conversation_id, segment_index, segment_id, summary_json, messages_json,
+                  message_count, created_at, updated_at)
+                 VALUES (?1, 0, ?2, '[]', ?3, ?4, ?5, ?5)
+                 ON CONFLICT(conversation_id, segment_index) DO UPDATE SET
+                   messages_json = excluded.messages_json,
+                   message_count = excluded.message_count,
+                   updated_at = excluded.updated_at",
+                params![
+                    conversation_id,
+                    format!("segment-0-{conversation_id}"),
+                    serde_json::to_string(&messages)?,
+                    messages.len() as i64,
+                    now,
+                ],
+            )?;
+        }
+        let empty_catalog = crate::services::tool_catalog::ToolCatalog {
+            workspace_path: String::new(),
+            tools: Vec::new(),
+            catalog_tools: Vec::new(),
+        };
+        let attachment_store = AttachmentStore::new(
+            &std::path::Path::new(&std::env::temp_dir()).join("nonacode-test-attachments"),
+        );
+        let request = build_request_messages(
+            &conn,
+            &attachment_store,
+            &conversation_id,
+            "u2",
+            None,
+            &empty_catalog,
+        )?;
+        assert_eq!(
+            request
+                .messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["first", "answer", "second"]
+        );
+        assert_eq!(
+            request
+                .messages
+                .iter()
+                .filter(|message| message.content == "second")
+                .count(),
+            1
+        );
+
+        // A completed checkpoint replaces the compacted prefix with its
+        // summary; only post-boundary messages remain live. Retained facts
+        // ride below the summary as `- fact` lines (item 5c).
+        {
+            let guard = lock_conn(&conn)?;
+            guard.execute(
+                "INSERT INTO chat_context_checkpoint
+                 (id, cwd_key, conversation_id, generation, trigger, status,
+                  compacted_through_sequence, before_tokens, after_tokens, summary,
+                  retained_facts_json, sources_json, started_at, ended_at, error)
+                 VALUES (?1, 'fixture', ?2, 1, 'manual', 'completed', 2,
+                         100, 20, 'prior facts', ?4, '[]', ?3, ?3, NULL)",
+                params![
+                    "checkpoint-1",
+                    conversation_id,
+                    now,
+                    serde_json::json!(["src/main.rs defines the entry", "the migration is applied"]).to_string(),
+                ],
+            )?;
+        }
+        let compacted = build_request_messages(
+            &conn,
+            &attachment_store,
+            &conversation_id,
+            "u2",
+            None,
+            &empty_catalog,
+        )?;
+        assert_eq!(compacted.messages.len(), 2);
+        assert!(compacted.messages[0].content.contains("prior facts"));
+        assert!(compacted.messages[0].content.contains("- src/main.rs defines the entry"));
+        assert!(compacted.messages[0].content.contains("- the migration is applied"));
+        assert_eq!(compacted.messages[1].content, "second");
+        // The tool catalog rides through the seam: empty here, but the shape
+        // is the full request surface.
+        assert!(compacted.tools.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_route_uses_the_models_own_protocol() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let resolved = fixture.inner.resolve_route(&fixture.db, "claude-sonnet")?;
+        assert_eq!(resolved.provider_id, "anthropic");
+        assert_eq!(resolved.protocol, ModelProtocol::AnthropicMessages);
+        // gpt-5-codex is an openai model whose saved protocol is Responses —
+        // the same provider can host multiple protocols.
+        let resolved_openai = fixture.inner.resolve_route(&fixture.db, "gpt-5-codex")?;
+        assert_eq!(resolved_openai.provider_id, "openai");
+        assert_eq!(resolved_openai.protocol, ModelProtocol::OpenAiResponses);
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_route_rejects_unknown_model() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let err = fixture
+            .inner
+            .resolve_route(&fixture.db, "missing-model")
+            .expect_err("unknown model must fail");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "modelId"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn retry_uses_the_current_default_model_not_the_failed_attempts_model() -> Result<()> {
+        let fixture = Fixture::new()?;
+        // The fixture default is claude-sonnet; point the default at
+        // gpt-5-codex to simulate the user switching models after a failure.
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::SetDefaultModel {
+                expected_revision: 1,
+                model_id: "gpt-5-codex".to_owned(),
+            },
+        )?;
+        let snapshot = fixture.db.with_config(load_snapshot)?;
+        let resolved = ResolvedModelRoute::resolve_default(&fixture.db, &snapshot)?;
+        // The retry resolves the NEW default, never the recorded attempt model.
+        assert_eq!(resolved.model_id, "gpt-5-codex");
+        assert_eq!(resolved.provider_id, "openai");
+        Ok(())
+    }
+
+    #[test]
+    fn retry_falls_back_when_the_default_model_is_disabled() -> Result<()> {
+        let fixture = Fixture::new()?;
+        // Disabling the default model makes the provider store normalize the
+        // default onto the first enabled model; the retry must follow that
+        // fallback instead of failing on (or silently reusing) the disabled
+        // model.
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpsertModel {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                model: crate::services::provider_model_settings::store::ModelDraft {
+                    id: "claude-sonnet".to_owned(),
+                    label: "Claude Sonnet".to_owned(),
+                    description: "Balanced reasoning and implementation".to_owned(),
+                    context_window: Some(200_000),
+                    max_tokens: Some(8_192),
+                    enabled: false,
+                    protocol: ModelProtocol::AnthropicMessages,
+                },
+            },
+        )?;
+        let snapshot = fixture.db.with_config(load_snapshot)?;
+        assert_eq!(snapshot.default_model_id, "gpt-5-codex");
+        let resolved = ResolvedModelRoute::resolve_default(&fixture.db, &snapshot)?;
+        assert_eq!(resolved.model_id, "gpt-5-codex");
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_scope_rejects_a_conversation_owned_by_another_workspace() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let other_workspace = fixture
+            ._root
+            .path()
+            .join("other-workspace")
+            .to_string_lossy()
+            .into_owned();
+        let error = fixture
+            .inner
+            .get_scope_state(
+                &fixture.db,
+                &other_workspace,
+                &other_workspace,
+                &conversation_id,
+            )
+            .expect_err("cross-workspace streaming scope must fail closed");
+        assert!(matches!(
+            error.downcast_ref::<ServiceError>(),
+            Some(ServiceError::NotFound { resource, .. }) if *resource == "conversation"
+        ));
+        assert!(fixture
+            .inner
+            .active_run_for_scope(&other_workspace, &conversation_id)
+            .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_provider_rejects_disabled_model() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let settings =
+            crate::services::provider_model_settings::store::ProviderModelSettingsStore::new();
+        settings.mutate_settings(
+            &fixture.db,
+            crate::services::provider_model_settings::store::ProviderModelMutationInput::UpsertModel {
+                expected_revision: 1,
+                provider_id: "anthropic".to_owned(),
+                model: crate::services::provider_model_settings::store::ModelDraft {
+                    id: "claude-sonnet".to_owned(),
+                    label: "Claude Sonnet".to_owned(),
+                    description: "Balanced reasoning and implementation".to_owned(),
+                    context_window: Some(200_000),
+                    max_tokens: Some(8_192),
+                    enabled: false,
+                    protocol: ModelProtocol::AnthropicMessages,
+                },
+            },
+        )?;
+        let err = fixture
+            .inner
+            .resolve_route(&fixture.db, "claude-sonnet")
+            .expect_err("disabled model must not be streamable");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "modelId"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn run_reservation_closes_the_scope_race_before_spawn() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let first = fixture.inner.reserve_run(test_run_entry("assistant-1"))?;
+        let second = fixture.inner.reserve_run(test_run_entry("assistant-2"));
+        assert!(matches!(
+            second
+                .expect_err("a second response must be rejected while the first is starting")
+                .downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "scope"
+        ));
+        drop(first);
+        assert!(fixture
+            .inner
+            .reserve_run(test_run_entry("assistant-3"))
+            .is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn run_cleanup_releases_scope_after_supervised_exit() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let assistant_message_id = "assistant-cleanup".to_owned();
+        fixture.inner.runs.lock().unwrap().insert(
+            assistant_message_id.clone(),
+            test_run_entry(&assistant_message_id),
+        );
+        {
+            let _cleanup = RunCleanup {
+                runs: Arc::clone(&fixture.inner.runs),
+                assistant_message_id,
+            };
+        }
+        assert!(fixture
+            .inner
+            .active_run_for_scope("/workspace", "conversation")
+            .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cancelled_provider_stream_is_persisted_as_stopped() {
+        let mut state = (PersistedAssistantStatus::Completed, None);
+        settle_terminal_state(
+            &mut state,
+            true,
+            Some("provider stream read failed".to_string()),
+        );
+        assert_eq!(state.0, PersistedAssistantStatus::Stopped);
+        assert_eq!(state.1, None);
+    }
+
+    #[test]
+    fn transport_failure_is_persisted_as_failed_even_without_error_chunk() {
+        let mut state = (PersistedAssistantStatus::Completed, None);
+        settle_terminal_state(
+            &mut state,
+            false,
+            Some("provider stream returned http status 401".to_string()),
+        );
+        assert_eq!(state.0, PersistedAssistantStatus::Failed);
+        // The concrete adapter label surfaces so the UI can tell a transport
+        // failure from an HTTP 401 / 404.
+        assert_eq!(
+            state.1.as_deref(),
+            Some("provider stream returned http status 401")
+        );
+    }
+
+    /// Seed an assistant message into a fresh conversation and return the
+    /// assistant message id.
+    fn seed_conversation_with_assistant(
+        fixture: &Fixture,
+        conn: &Arc<Mutex<Connection>>,
+    ) -> Result<(String, String)> {
+        let conversation_id = fixture.create_conversation()?;
+        let now = Utc::now().to_rfc3339();
+        let id = Uuid::new_v4().to_string();
+        let message = PersistedChatMessage {
+            id: id.clone(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "user-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::Pending,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now,
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(conn, &conversation_id, &message)?;
+        Ok((conversation_id, id))
+    }
+
+    /// Drive the same window-gating math the TextDelta arm applies: append the
+    /// delta to the live mirror, accumulate bytes, and report whether a
+    /// windowed write fires.
+    fn push_and_maybe_fire(
+        delta: &str,
+        window_cell: &Arc<Mutex<PendingWindow>>,
+        live_cell: &Arc<Mutex<PersistedChatMessage>>,
+    ) -> Option<WindowWrite> {
+        {
+            let mut live = live_cell.lock().unwrap();
+            live.content.push_str(delta);
+        }
+        let now = Instant::now();
+        let mut window = window_cell.lock().unwrap();
+        window.bytes += delta.as_bytes().len();
+        let due = window.started.is_some_and(|started| {
+            now.saturating_duration_since(started) >= WRITE_BATCH_MAX_DELAY
+        }) || window.bytes >= WRITE_BATCH_MAX_BYTES;
+        window.started = Some(now);
+        if due {
+            let fired = WindowWrite {
+                content: Some(live_cell.lock().unwrap().content.clone()),
+                thinking: None,
+                usage: window.usage.take(),
+            };
+            window.bytes = 0;
+            Some(fired)
+        } else {
+            None
+        }
+    }
+
+    /// The on_chunk window gate opens the first window on the first delta (no
+    /// fire — there is nothing to flush yet) and stays quiet while the stream
+    /// is younger than the batch delay. A never-fired window is caught by the
+    /// explicit flush at turn end.
+    #[test]
+    fn streaming_window_gate_opens_on_first_delta_and_batches_followups() {
+        let live = Arc::new(Mutex::new(PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: String::new(),
+            sequence: 2,
+            assistant: None,
+            attachments: None,
+        }));
+        let window = Arc::new(Mutex::new(PendingWindow::default()));
+
+        // First delta opens the window without firing (started was None →
+        // elapsed 0 → the budget has not elapsed).
+        assert!(
+            push_and_maybe_fire("Hello", &window, &live).is_none(),
+            "opening a window does not fire"
+        );
+        let opened = window.lock().unwrap();
+        assert!(opened.started.is_some(), "first delta opens the window");
+        assert_eq!(opened.bytes, "Hello".len());
+        drop(opened);
+
+        // Subsequent deltas within the budget accumulate without firing.
+        for delta in [" ", "world", "!"] {
+            assert!(
+                push_and_maybe_fire(delta, &window, &live).is_none(),
+                "delta must not fire within the 200ms budget"
+            );
+        }
+        let window_after = window.lock().unwrap();
+        assert_eq!(window_after.bytes, "Hello world!".len());
+    }
+
+    /// The byte cap forces a window even when the time budget has not elapsed
+    /// (item 3.1 time-or-bytes, first-to-fire).
+    #[test]
+    fn streaming_window_gate_fires_on_byte_budget_alone() {
+        let live = Arc::new(Mutex::new(PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: String::new(),
+            sequence: 2,
+            assistant: None,
+            attachments: None,
+        }));
+        let window = Arc::new(Mutex::new(PendingWindow::default()));
+        push_and_maybe_fire("seed", &window, &live); // opens the window
+
+        let big = "x".repeat(WRITE_BATCH_MAX_BYTES);
+        let fired = push_and_maybe_fire(&big, &window, &live)
+            .expect("byte cap fires the window");
+        assert_eq!(fired.content.unwrap().len(), 4 + WRITE_BATCH_MAX_BYTES);
+        // A fresh window starts: the next delta does not fire again.
+        assert!(push_and_maybe_fire("y", &window, &live).is_none());
+    }
+
+    /// The windowed write persists content AND usage; writer failure paths
+    /// must leave the DB unchanged (nothing is half-written).
+    #[test]
+    fn update_window_persists_content_usage_and_does_not_clobber_other_fields() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conn = fixture.db.chat_history_conn();
+        let (conversation_id, assistant_message_id) =
+            seed_conversation_with_assistant(&fixture, &conn)?;
+
+        update_window(
+            &conn,
+            &conversation_id,
+            &assistant_message_id,
+            WindowWrite {
+                content: Some("partial text".to_string()),
+                thinking: Some("reasoning step".to_string()),
+                usage: Some((10, 20, 30)),
+            },
+        );
+        let stored = read_assistant_message(&conn, &conversation_id, &assistant_message_id)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, "partial text");
+        let snapshot = stored.assistant.as_ref().expect("snapshot present");
+        assert_eq!(snapshot.status, PersistedAssistantStatus::Streaming);
+        assert!(snapshot.ended_at.is_none());
+        assert_eq!(snapshot.usage.as_ref().map(|u| u.total_tokens), Some(30));
+        assert_eq!(snapshot.thinking, "reasoning step");
+
+        // A content-only window leaves the persisted usage AND thinking in
+        // place.
+        update_window(
+            &conn,
+            &conversation_id,
+            &assistant_message_id,
+            WindowWrite {
+                content: Some("partial text extended".to_string()),
+                thinking: None,
+                usage: None,
+            },
+        );
+        let stored = read_assistant_message(&conn, &conversation_id, &assistant_message_id)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, "partial text extended");
+        assert_eq!(
+            stored
+                .assistant
+                .as_ref()
+                .and_then(|s| s.usage.as_ref())
+                .map(|u| u.total_tokens),
+            Some(30),
+            "usage must survive a content-only window"
+        );
+        assert_eq!(
+            stored.assistant.as_ref().map(|s| s.thinking.as_str()),
+            Some("reasoning step"),
+            "thinking must survive a content-only window"
+        );
+
+        // A usage-only window leaves the persisted content in place (the
+        // writer processes windows in order, so a usage update after content
+        // must not reset it).
+        update_window(
+            &conn,
+            &conversation_id,
+            &assistant_message_id,
+            WindowWrite {
+                content: None,
+                thinking: None,
+                usage: Some((11, 22, 33)),
+            },
+        );
+        let stored = read_assistant_message(&conn, &conversation_id, &assistant_message_id)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, "partial text extended");
+        assert_eq!(
+            stored.assistant.as_ref().and_then(|s| s.usage.as_ref()).map(|u| u.total_tokens),
+            Some(33)
+        );
+        Ok(())
+    }
+
+    /// A WriteMsg::Flush barrier acks only after the writer has processed the
+    /// window messages ahead of it (dsh `flush()` semantics): after the ack,
+    /// the database reflects the content for reads that follow the barrier.
+    #[tokio::test]
+    async fn flush_barrier_acks_after_pending_window_lands_on_disk() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conn = fixture.db.chat_history_conn();
+        let conversation_id_holder;
+        let assistant_message_id_holder;
+        {
+            let (conversation_id, assistant_message_id) =
+                seed_conversation_with_assistant(&fixture, &conn)?;
+            conversation_id_holder = conversation_id;
+            assistant_message_id_holder = assistant_message_id;
+        }
+        let (write_tx, write_rx) = mpsc::unbounded_channel::<WriteMsg>();
+        let writer = tokio::spawn({
+            let conn = Arc::clone(&conn);
+            let conversation_id = conversation_id_holder.clone();
+            let assistant_message_id = assistant_message_id_holder.clone();
+            async move {
+                let mut write_rx = write_rx;
+                while let Some(message) = write_rx.recv().await {
+                    match message {
+                        WriteMsg::Window(w) => update_window(
+                            &conn,
+                            &conversation_id,
+                            &assistant_message_id,
+                            w,
+                        ),
+                        WriteMsg::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            }
+        });
+
+        // Send a window, then a flush barrier, and wait for the ack.
+        write_tx
+            .send(WriteMsg::Window(WindowWrite {
+                content: Some("flushed content".to_string()),
+                thinking: None,
+                usage: None,
+            }))
+            .map_err(|_| anyhow!("window send failed"))?;
+        flush_barrier(&write_tx).await;
+
+        // The ack means the writer drained the window before it: the DB
+        // reflects the write for anything read after the barrier.
+        let stored = read_assistant_message(&conn, &conversation_id_holder, &assistant_message_id_holder)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, "flushed content");
+        assert_eq!(
+            stored.assistant.as_ref().map(|s| s.status),
+            Some(PersistedAssistantStatus::Streaming)
+        );
+
+        drop(write_tx);
+        let _ = writer.await;
+        Ok(())
+    }
+
+    /// Flush barrier with nothing queued still acks (the durable
+    /// checkpoint is a no-op barrier when there is no pending work).
+    #[tokio::test]
+    async fn empty_flush_barrier_acks_without_pending_work() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conn = fixture.db.chat_history_conn();
+        let (conversation_id, assistant_message_id) =
+            seed_conversation_with_assistant(&fixture, &conn)?;
+        let (write_tx, write_rx) = mpsc::unbounded_channel::<WriteMsg>();
+        let writer = tokio::spawn({
+            let conn = Arc::clone(&conn);
+            let conversation_id = conversation_id.clone();
+            let assistant_message_id = assistant_message_id.clone();
+            async move {
+                let mut write_rx = write_rx;
+                while let Some(message) = write_rx.recv().await {
+                    match message {
+                        WriteMsg::Window(w) => {
+                            update_window(&conn, &conversation_id, &assistant_message_id, w)
+                        }
+                        WriteMsg::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            }
+        });
+
+        // No window queued: the barrier still acks immediately.
+        flush_barrier(&write_tx).await;
+        let stored = read_assistant_message(&conn, &conversation_id, &assistant_message_id)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, String::new());
+        assert_eq!(
+            stored.assistant.as_ref().map(|s| s.status),
+            Some(PersistedAssistantStatus::Pending)
+        );
+
+        drop(write_tx);
+        let _ = writer.await;
+        Ok(())
+    }
+
+    /// Dropping the sender drains the pending window before the writer exits
+    /// (the terminal path relies on this: after `drop(write_tx)` + `await`,
+    /// nothing is left unwritten).
+    #[tokio::test]
+    async fn channel_close_drains_pending_window_before_writer_exits() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conn = fixture.db.chat_history_conn();
+        let (conversation_id, assistant_message_id) =
+            seed_conversation_with_assistant(&fixture, &conn)?;
+        let (write_tx, write_rx) = mpsc::unbounded_channel::<WriteMsg>();
+        let writer = tokio::spawn({
+            let conn = Arc::clone(&conn);
+            let conversation_id = conversation_id.clone();
+            let assistant_message_id = assistant_message_id.clone();
+            async move {
+                let mut write_rx = write_rx;
+                while let Some(message) = write_rx.recv().await {
+                    match message {
+                        WriteMsg::Window(w) => {
+                            update_window(&conn, &conversation_id, &assistant_message_id, w)
+                        }
+                        WriteMsg::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            }
+        });
+
+        write_tx
+            .send(WriteMsg::Window(WindowWrite {
+                content: Some("drained on close".to_string()),
+                thinking: None,
+                usage: None,
+            }))
+            .map_err(|_| anyhow!("window send failed"))?;
+        drop(write_tx);
+        let _ = writer.await;
+
+        let stored = read_assistant_message(&conn, &conversation_id, &assistant_message_id)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, "drained on close");
+        Ok(())
+    }
+
+    /// A usage-only window must not emit an empty content write: absent
+    /// content keeps the previously persisted content (the writer is
+    /// merge-free by always replacing the whole snapshot, but only the
+    /// fields present in the write).
+    #[tokio::test]
+    async fn usage_only_window_preserves_persisted_content() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conn = fixture.db.chat_history_conn();
+        let (conversation_id, assistant_message_id) =
+            seed_conversation_with_assistant(&fixture, &conn)?;
+        let (write_tx, write_rx) = mpsc::unbounded_channel::<WriteMsg>();
+        let writer = tokio::spawn({
+            let conn = Arc::clone(&conn);
+            let conversation_id = conversation_id.clone();
+            let assistant_message_id = assistant_message_id.clone();
+            async move {
+                let mut write_rx = write_rx;
+                while let Some(message) = write_rx.recv().await {
+                    match message {
+                        WriteMsg::Window(w) => {
+                            update_window(&conn, &conversation_id, &assistant_message_id, w)
+                        }
+                        WriteMsg::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            }
+        });
+
+        write_tx
+            .send(WriteMsg::Window(WindowWrite {
+                content: None,
+                thinking: None,
+                usage: Some((1, 2, 3)),
+            }))
+            .map_err(|_| anyhow!("window send failed"))?;
+        flush_barrier(&write_tx).await;
+
+        let stored = read_assistant_message(&conn, &conversation_id, &assistant_message_id)?
+            .expect("assistant message present");
+        assert_eq!(stored.content, String::new(), "content stays untouched");
+        assert_eq!(
+            stored.assistant.as_ref().and_then(|s| s.usage.as_ref()).map(|u| u.total_tokens),
+            Some(3)
+        );
+        drop(write_tx);
+        let _ = writer.await;
+        Ok(())
+    }
+
+    #[test]
+    fn parse_mode_id_accepts_seeded_modes() -> Result<()> {
+        assert_eq!(parse_mode_id("agent")?, PersistedComposerModeId::Agent);
+        assert_eq!(parse_mode_id("plan")?, PersistedComposerModeId::Plan);
+        assert_eq!(parse_mode_id("ask")?, PersistedComposerModeId::Ask);
+        let err = parse_mode_id("bogus").expect_err("bad mode must fail");
+        assert!(matches!(
+            err.downcast_ref::<ServiceError>(),
+            Some(ServiceError::Validation { field, .. }) if *field == "modeId"
+        ));
+        Ok(())
+    }

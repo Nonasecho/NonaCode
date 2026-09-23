@@ -13,6 +13,7 @@ import type {
 } from '../adapters/tauri/ipc/executionPolicy';
 import { mapExecutionPolicySnapshotIpc } from '../adapters/tauri/mappers/executionPolicyMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 /**
  * Stage 名称与输出路径来自用户自有配置，后端文本一律不透传：
@@ -83,11 +84,5 @@ export class TauriExecutionPolicyService implements ExecutionPolicyService {
 }
 
 function normalizeExecutionPolicyError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, EXECUTION_POLICY_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, EXECUTION_POLICY_ERROR_MESSAGES);
 }

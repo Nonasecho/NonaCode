@@ -38,6 +38,7 @@ import {
   mapSkillPackageArtifactIpc,
 } from '../adapters/tauri/mappers/skillLibraryMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 /**
  * Skill 名称、描述与目录 ID 均来自用户自有目录，因此后端文本一律不透传：
@@ -186,11 +187,5 @@ export class TauriSkillLibraryService implements SkillLibraryService {
 }
 
 function normalizeSkillLibraryError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, SKILL_LIBRARY_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, SKILL_LIBRARY_ERROR_MESSAGES);
 }

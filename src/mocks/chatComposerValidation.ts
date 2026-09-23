@@ -9,7 +9,12 @@ import {
 } from '../domain/chatComposer';
 import { AppError } from '../shared/types';
 
-const LEGACY_MODE_IDS = ['agent', 'plan', 'ask'] as const;
+/**
+ * The strict legacy composer-mode catalog. New Auto Work submissions omit
+ * `modeId`, but a supplied legacy mode must still resolve to one of these
+ * values — the same rule the Rust backend applies in `parse_mode_id`.
+ */
+export const LEGACY_COMPOSER_MODE_IDS = ['agent', 'plan', 'ask'] as const;
 
 export interface CanonicalChatSubmission {
   workspacePath: string;
@@ -53,7 +58,7 @@ export function validateChatComposerContext(
   if (!model) throw new AppError('VALIDATION_ERROR', 'Composer model is not available');
   // Legacy modeId remains read-compatible, but when supplied it must still
   // match the strict legacy catalog. New Auto Work submissions omit it.
-  if (context.modeId !== undefined && !LEGACY_MODE_IDS.includes(context.modeId)) {
+  if (context.modeId !== undefined && !LEGACY_COMPOSER_MODE_IDS.includes(context.modeId)) {
     throw new AppError('VALIDATION_ERROR', 'Composer mode is not available');
   }
   if (context.attachments.length > MAX_COMPOSER_ATTACHMENTS) {

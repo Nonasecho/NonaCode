@@ -37,7 +37,22 @@ describe('pipeline IPC mappers', () => {
     expect(mapPipelineDetailIpc(createPipelineDetailPayload())).toEqual({
       pipeline: expect.objectContaining({ pipelineId: 'pipeline-1', pipelineStatus: 'running' }),
       entries: [expect.objectContaining({ stageId: 'intake', outcome: 'running', retryCount: 0 })],
+      hasMore: false,
     });
+  });
+
+  it('accepts a truncated detail that reports dropped history', () => {
+    const mapped = mapPipelineDetailIpc({ ...createPipelineDetailPayload(), has_more: true });
+
+    expect(mapped.hasMore).toBe(true);
+    expect(mapped.entries).toHaveLength(1);
+  });
+
+  it('rejects a non-boolean detail truncation flag', () => {
+    expectIpcMapperError(
+      () => mapPipelineDetailIpc({ ...createPipelineDetailPayload(), has_more: 'yes' }),
+      { context: { context: 'pipeline detail', field: 'has_more' } },
+    );
   });
 
   it.each([

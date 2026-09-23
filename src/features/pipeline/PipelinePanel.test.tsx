@@ -12,7 +12,11 @@ import {
   initialPipelineLifecycleFixtures,
   initialPipelineWorkspaceFixtures,
 } from '../../mocks/fixtures/pipelineFixture';
-import { PipelinePanel } from './PipelinePanel';
+import {
+  PipelinePanel,
+  type PipelinePanelActions,
+  type PipelinePanelState,
+} from './PipelinePanel';
 
 const mockDetails = initialPipelineWorkspaceFixtures[0].details;
 const mockPipelines = mockDetails.map(createPipelineSummaryFixture);
@@ -29,8 +33,8 @@ const mockCapabilities: PipelineCapabilities = {
   lifecycleMutations: 'simulated',
 };
 
-function renderPanel(overrides: Partial<React.ComponentProps<typeof PipelinePanel>> = {}) {
-  const props: React.ComponentProps<typeof PipelinePanel> = {
+function renderPanel(overrides: Partial<PipelinePanelState & PipelinePanelActions> = {}) {
+  const flat: PipelinePanelState & PipelinePanelActions = {
     capabilities: mockCapabilities,
     pipelines: mockPipelines,
     loading: false,
@@ -55,7 +59,33 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof PipelinePane
     creationDisabled: false,
     ...overrides,
   };
-  return { props, ...render(<PipelinePanel {...props} />) };
+  const state: PipelinePanelState = {
+    capabilities: flat.capabilities,
+    pipelines: flat.pipelines,
+    loading: flat.loading,
+    selectedPipelineId: flat.selectedPipelineId,
+    detailOpen: flat.detailOpen,
+    detail: flat.detail,
+    detailLoading: flat.detailLoading,
+    detailError: flat.detailError,
+    lifecycle: flat.lifecycle,
+    lifecycleLoading: flat.lifecycleLoading,
+    lifecycleError: flat.lifecycleError,
+    lifecycleMutationPending: flat.lifecycleMutationPending,
+    lifecycleMutationError: flat.lifecycleMutationError,
+    creatingPipeline: flat.creatingPipeline,
+    creationDisabled: flat.creationDisabled,
+  };
+  const actions: PipelinePanelActions = {
+    onSelectPipeline: flat.onSelectPipeline,
+    onCloseDetail: flat.onCloseDetail,
+    onRetryDetail: flat.onRetryDetail,
+    onRetryLifecycle: flat.onRetryLifecycle,
+    onLifecycleAction: flat.onLifecycleAction,
+    onRetryLifecycleMutation: flat.onRetryLifecycleMutation,
+    onCreatePipeline: flat.onCreatePipeline,
+  };
+  return { props: flat, ...render(<PipelinePanel state={state} actions={actions} />) };
 }
 
 function lifecycleFor(
@@ -116,6 +146,40 @@ describe('PipelinePanel', () => {
     expect(within(region).getByText('Ledger 未记录 Provider / Model')).toBeInTheDocument();
     expect(within(region).getByText('重试 1 次')).toBeInTheDocument();
     expect(within(region).getByText(/长摘要用于验证 420 px 侧栏/)).toHaveClass('break-words');
+  });
+
+  it('discloses a truncated Ledger page in the stage count and a visible notice', () => {
+    const truncated: PipelineDetail = {
+      ...reviewDetail,
+      entries: reviewDetail.entries.slice(0, 2),
+      hasMore: true,
+    };
+    renderPanel({
+      selectedPipelineId: truncated.pipeline.pipelineId,
+      detailOpen: true,
+      detail: truncated,
+    });
+
+    const region = screen.getByRole('region', { name: '任务流水线详情' });
+    // The count is a bounded page size, so it must not read as the pipeline total.
+    expect(within(region).getByText('2+')).toBeInTheDocument();
+    const notice = screen.getByTestId('pipeline-detail-truncated');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent('时间线已截断');
+    expect(notice).toHaveTextContent('阶段记录数与时间线都只包含这部分记录');
+  });
+
+  it('keeps a complete Ledger page free of truncation copy', () => {
+    renderPanel({
+      selectedPipelineId: reviewDetail.pipeline.pipelineId,
+      detailOpen: true,
+      detail: reviewDetail,
+    });
+
+    const region = screen.getByRole('region', { name: '任务流水线详情' });
+    expect(screen.queryByTestId('pipeline-detail-truncated')).toBeNull();
+    expect(within(region).getByText(String(reviewDetail.entries.length))).toBeInTheDocument();
+    expect(within(region).queryByText(/\d+\+/)).toBeNull();
   });
 
   it('renders ledger-only capability copy and unavailable detail fields without fabrication', () => {

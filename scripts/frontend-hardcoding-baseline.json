@@ -5,7 +5,8 @@
       "rule": "network-config-literal",
       "file": "src-tauri/tauri.conf.json",
       "ownerTask": "F05",
-      "removalCondition": "Centralize runtime network/path configuration or source it from workspace context.",
+      "removalCondition": "Tauri CLI tooling config: devUrl is required by `tauri dev` to point at the Vite dev server. Only removable if Tauri gains env-var support for it; re-affirmed 2026-09-20 after the #14 exemption review.",
+      "reviewBy": "2027-03-31",
       "matches": [
         {
           "fingerprint": "bb16fd4d9819047e",
@@ -15,41 +16,10 @@
     },
     {
       "rule": "business-collection-in-ui",
-      "file": "src/app/AppShell.tsx",
-      "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
-      "matches": [
-        {
-          "fingerprint": "fb1be9c1c760afdd",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "03f48b4c0699c1fd",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "17990cfb9362066b",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "3bab29f8671dfe51",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "17990cfb9362066b",
-          "occurrence": 2
-        },
-        {
-          "fingerprint": "8dd6b0c6f42257cf",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "business-collection-in-ui",
       "file": "src/features/agent-settings/AgentSettingsView.tsx",
       "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "removalCondition": "i18n translation-parameter object misclassified as a business collection: the literal is a t(...) params bag (label/action/description), not UI business data. Moving data into a typed catalog would not remove it; the real fix is teaching the guard to distinguish i18n params from business objects. Re-affirmed 2026-09-20 (#14 review).",
+      "reviewBy": "2027-03-31",
       "matches": [
         {
           "fingerprint": "b40dc5e461ba00f5",
@@ -61,7 +31,8 @@
       "rule": "business-collection-in-ui",
       "file": "src/features/cron/CronTaskView.tsx",
       "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "removalCondition": "i18n translation-parameter object misclassified as a business collection: the literal is a t(...) params bag (label/action/description), not UI business data. Moving data into a typed catalog would not remove it; the real fix is teaching the guard to distinguish i18n params from business objects. Re-affirmed 2026-09-20 (#14 review).",
+      "reviewBy": "2027-03-31",
       "matches": [
         {
           "fingerprint": "4cd6a20926090caa",
@@ -73,7 +44,8 @@
       "rule": "business-collection-in-ui",
       "file": "src/features/mcp-management/McpServerManagementView.tsx",
       "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "removalCondition": "i18n translation-parameter object misclassified as a business collection: the literal is a t(...) params bag (label/action/description), not UI business data. Moving data into a typed catalog would not remove it; the real fix is teaching the guard to distinguish i18n params from business objects. Re-affirmed 2026-09-20 (#14 review).",
+      "reviewBy": "2027-03-31",
       "matches": [
         {
           "fingerprint": "ed11d4cc1d0ae458",
@@ -89,7 +61,8 @@
       "rule": "business-collection-in-ui",
       "file": "src/features/skills/SkillsLibraryView.tsx",
       "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "removalCondition": "i18n translation-parameter object misclassified as a business collection: the literal is a t(...) params bag (label/action/description), not UI business data. Moving data into a typed catalog would not remove it; the real fix is teaching the guard to distinguish i18n params from business objects. Re-affirmed 2026-09-20 (#14 review).",
+      "reviewBy": "2027-03-31",
       "matches": [
         {
           "fingerprint": "edf46f3c56a96af0",
@@ -103,40 +76,13 @@
     },
     {
       "rule": "business-collection-in-ui",
-      "file": "src/features/skills/useSkillLibraryState.ts",
-      "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
-      "matches": [
-        {
-          "fingerprint": "8471e0c6c1a482fb",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "business-collection-in-ui",
       "file": "src/i18n/index.tsx",
       "ownerTask": "F03",
-      "removalCondition": "Load business data from typed capability/catalog APIs.",
+      "removalCondition": "The i18n MESSAGES merge table is the UI-side message source itself rather than business data, a known false-positive shape for this rule. Re-affirmed 2026-09-20 (#14 review).",
+      "reviewBy": "2027-03-31",
       "matches": [
         {
           "fingerprint": "2c741c1bd78f42d6",
-          "occurrence": 1
-        }
-      ]
-    },
-    {
-      "rule": "business-object-in-mock",
-      "file": "src/services/MockScmService.ts",
-      "ownerTask": "F02",
-      "removalCondition": "Move Mock business objects into deterministic typed fixtures.",
-      "matches": [
-        {
-          "fingerprint": "440aae24aeacfaec",
-          "occurrence": 1
-        },
-        {
-          "fingerprint": "40a32c38c473660e",
           "occurrence": 1
         }
       ]

@@ -55,8 +55,8 @@ export function SettingsSectionTabs({
   }
 
   return (
-    <div className="flex h-11 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-5">
-      <div className="flex h-8 min-w-max items-center gap-1 rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label={t('settings.tabs.aria')}>
+    <div className="flex h-11 shrink-0 items-center overflow-x-auto border-b border-line-200 bg-surface px-5">
+      <div className="flex h-8 min-w-max items-center gap-1 rounded-lg bg-surface-raised p-0.5" role="tablist" aria-label={t('settings.tabs.aria')}>
         <button
           type="button"
           role="tab"
@@ -170,6 +170,6 @@ export function SettingsSectionTabs({
 function tabClass(active: boolean): string {
   return [
     'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-blue-400',
-    active ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-500 hover:text-slate-800',
+    active ? 'bg-surface text-ink-900 shadow-xs font-semibold' : 'text-ink-muted-500 hover:text-ink-800',
   ].join(' ');
 }

@@ -2,6 +2,7 @@ import type { ChatComposerService } from '../../contracts/ChatComposerService';
 import type { ChatStreamingService } from '../../contracts/ChatStreamingService';
 import type { ChatTurnQueueService } from '../../contracts/ChatTurnQueueService';
 import {
+  DEFAULT_AUTO_WORK_TASK_CONSTRAINT,
   type ChatComposerContext,
   type ChatComposerScopeInput,
   type SendChatMessageInput,
@@ -283,8 +284,8 @@ function contextIsValid(context: ChatComposerContext): boolean {
 }
 
 function sameContext(left: ChatComposerContext, right: ChatComposerContext): boolean {
-  const leftConstraint = left.taskConstraint ?? { requestedAction: 'auto' as const, reviewPolicy: 'auto' as const };
-  const rightConstraint = right.taskConstraint ?? { requestedAction: 'auto' as const, reviewPolicy: 'auto' as const };
+  const leftConstraint = left.taskConstraint ?? DEFAULT_AUTO_WORK_TASK_CONSTRAINT;
+  const rightConstraint = right.taskConstraint ?? DEFAULT_AUTO_WORK_TASK_CONSTRAINT;
   return left.workingDirectory === right.workingDirectory &&
     left.modelId === right.modelId &&
     left.modeId === right.modeId &&

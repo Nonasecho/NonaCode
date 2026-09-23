@@ -3,6 +3,8 @@ import type { AppSettingsService } from '../contracts/AppSettingsService';
 import type { AppSettingsMutationInput, AppSettingsSnapshot } from '../domain/appSettings';
 import { mapAppSettingsSnapshotIpc } from '../adapters/tauri/mappers/appSettingsMapper';
 import { AppError } from '../shared/types';
+import { invokeAndMap } from '../adapters/tauri/invokeAndMap';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 /**
  * 应用设置的真实路由（Task 10.1.1）：config DB application-scoped 单例聚合
@@ -14,12 +16,7 @@ import { AppError } from '../shared/types';
  */
 export class TauriAppSettingsService implements AppSettingsService {
   async loadSettings(): Promise<AppSettingsSnapshot> {
-    try {
-      const response: unknown = await invoke('app_settings_load');
-      return mapAppSettingsSnapshotIpc(response);
-    } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
-    }
+    return invokeAndMap('app_settings_load', mapAppSettingsSnapshotIpc);
   }
 
   async mutateSettings(input: AppSettingsMutationInput): Promise<AppSettingsSnapshot> {
@@ -29,7 +26,7 @@ export class TauriAppSettingsService implements AppSettingsService {
       });
       return mapAppSettingsSnapshotIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

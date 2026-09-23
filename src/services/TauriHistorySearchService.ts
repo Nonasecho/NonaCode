@@ -8,6 +8,7 @@ import {
 } from '../domain/historySearch';
 import { AppError } from '../shared/types';
 import { mapHistoryMessageSegment, mapHistorySearchPage } from '../adapters/tauri/mappers/historySearchMapper';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 export class TauriHistorySearchService implements HistorySearchService {
   async search(input: HistorySearchInput): Promise<HistorySearchPage> {
@@ -21,7 +22,7 @@ export class TauriHistorySearchService implements HistorySearchService {
       });
       return mapHistorySearchPage(dto);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -36,7 +37,7 @@ export class TauriHistorySearchService implements HistorySearchService {
       });
       return mapHistoryMessageSegment(dto);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

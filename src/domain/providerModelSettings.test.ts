@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderModelImportPreview } from './providerModelSettings';
 import {
+  CONFIGURABLE_MODEL_ROLE_KEYS,
+  MODEL_ROLE_GROUPS,
+  MODEL_ROLE_KEYS,
   cloneProviderModelImportPreview,
   cloneProviderModelSettingsSnapshot,
   cloneRetriableProviderModelMutation,
@@ -19,6 +22,16 @@ import {
 } from '../mocks/fixtures/providerModelSettingsFixtures';
 
 describe('providerModelSettings domain', () => {
+  it('keeps the routing role catalog aligned with the canonical role keys', () => {
+    const configurableRoleKeys: readonly string[] = CONFIGURABLE_MODEL_ROLE_KEYS;
+    expect(CONFIGURABLE_MODEL_ROLE_KEYS.every((role) => MODEL_ROLE_KEYS.includes(role))).toBe(true);
+    // `search` stays on the default model and must never become user-routable.
+    expect(MODEL_ROLE_KEYS.filter((role) => !configurableRoleKeys.includes(role))).toEqual(['search']);
+    for (const roles of Object.values(MODEL_ROLE_GROUPS)) {
+      expect(roles.every((role) => configurableRoleKeys.includes(role))).toBe(true);
+    }
+  });
+
   it('validates and deeply clones the canonical fixture', () => {
     const fixture = createProviderModelSettingsFixture();
 

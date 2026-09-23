@@ -52,7 +52,7 @@ export function MermaidDiagram({ source }: { source: string }) {
   if (state.status === 'loading') {
     return (
       <div
-        className="my-3 flex min-h-32 items-center justify-center rounded-[7px] border border-slate-200 bg-slate-50 text-[11px] text-slate-500"
+        className="my-3 flex min-h-32 items-center justify-center rounded-[7px] border border-line-200 bg-surface-base text-[11px] text-ink-muted-500"
         aria-label={t('components.markdown.mermaidLoading')}
         aria-busy="true"
       >
@@ -63,7 +63,7 @@ export function MermaidDiagram({ source }: { source: string }) {
 
   return (
     <div
-      className="mermaid-diagram my-3 overflow-x-auto rounded-[7px] border border-slate-200 bg-white p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:min-w-[520px] [&_svg]:max-w-none"
+      className="mermaid-diagram my-3 overflow-x-auto rounded-[7px] border border-line-200 bg-surface p-3 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:min-w-[520px] [&_svg]:max-w-none"
       aria-label={t('components.markdown.mermaidAria')}
       dangerouslySetInnerHTML={{ __html: state.svg }}
     />

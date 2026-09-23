@@ -99,6 +99,49 @@ function isApprovedTauriBoundary(file) {
   return /^src\/services\/Tauri[^/]*\.ts$/.test(file) || /^src\/(?:platform|adapters)\/tauri\/.*\.ts$/.test(file);
 }
 
+/**
+ * True when the module ships a React surface (JSX, a `react` import or a hook
+ * call). Used to keep the `*Presentation.ts` exemption below honest: only a
+ * React-free catalog module qualifies, never a view that was renamed.
+ */
+function containsReactSurface(sourceFile) {
+  let found = false;
+  function visit(node) {
+    if (found) return;
+    if (
+      ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) ||
+      ts.isJsxOpeningElement(node) || ts.isJsxClosingElement(node) || ts.isJsxAttribute(node)
+    ) {
+      found = true;
+      return;
+    }
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === 'react') {
+      found = true;
+      return;
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && /^use[A-Z0-9]/.test(node.expression.text)) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return found;
+}
+
+/**
+ * A feature-local, React-free `*Presentation.ts` module is the sanctioned
+ * destination for a status/label/tone table: both `business-collection-in-ui`
+ * and `workflow-mapping-in-ui` ask for a typed catalog, and this module is that
+ * catalog rather than another view. The exemption is deliberately narrow — it
+ * suppresses only those two rules, and only for a module that renders nothing
+ * and calls no hook.
+ */
+function isPresentationCatalogSource(file, sourceFile) {
+  if (!/(?:^|\/)[^/]*Presentation\.ts$/.test(file)) return false;
+  return !containsReactSurface(sourceFile);
+}
+
 function scriptKind(file) {
   if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
   if (file.endsWith('.jsx')) return ts.ScriptKind.JSX;
@@ -356,6 +399,7 @@ function scanAstFile(file, content, rawFindings) {
   const mockAdapterSource = isMockAdapterSource(file);
   const mockRuntimeSource = isMockRuntimeSource(file);
   const approvedTauriBoundary = isApprovedTauriBoundary(file);
+  const presentationCatalogSource = isPresentationCatalogSource(file, sourceFile);
 
   function addNode(rule, node, detail) {
     const start = node.getStart(sourceFile);
@@ -463,7 +507,7 @@ function scanAstFile(file, content, rawFindings) {
       addNode('nondeterministic-mock-runtime', node, 'Mock wall-clock time must be injected by the scenario runtime.');
     }
 
-    if (uiSource && (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) && collectionHasBusinessShape(node, sourceFile)) {
+    if (uiSource && !presentationCatalogSource && (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) && collectionHasBusinessShape(node, sourceFile)) {
       addNode('business-collection-in-ui', node, 'Business collections must come from typed catalogs or scenario fixtures.');
     }
 
@@ -506,13 +550,13 @@ function scanAstFile(file, content, rawFindings) {
 
     if (uiSource && ts.isCaseClause(node) && node.expression) {
       const value = stringValue(node.expression);
-      if (value && WORKFLOW_VALUES.has(value)) addNode('workflow-mapping-in-ui', node.expression, 'Workflow state presentation belongs in typed status/stage catalogs.');
+      if (value && WORKFLOW_VALUES.has(value) && !presentationCatalogSource) addNode('workflow-mapping-in-ui', node.expression, 'Workflow state presentation belongs in typed status/stage catalogs.');
     }
 
     if (uiSource && ts.isBinaryExpression(node)) {
       const leftName = normalizeName(node.left.getText(sourceFile));
       const value = stringValue(node.right);
-      if (value && WORKFLOW_VALUES.has(value) && (leftName.includes('stage') || leftName.includes('pipeline') || leftName.includes('status'))) {
+      if (value && WORKFLOW_VALUES.has(value) && (leftName.includes('stage') || leftName.includes('pipeline') || leftName.includes('status')) && !presentationCatalogSource) {
         addNode('workflow-mapping-in-ui', node, 'Workflow state presentation belongs in typed status/stage catalogs.');
       }
     }
@@ -552,6 +596,24 @@ export function scanRepository(root, targets = DEFAULT_TARGETS) {
   });
 }
 
+/** How long a newly suggested exemption may live before it must be re-reviewed. */
+const REVIEW_WINDOW_DAYS = 180;
+
+function defaultReviewBy(today = new Date()) {
+  const due = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + REVIEW_WINDOW_DAYS));
+  return due.toISOString().slice(0, 10);
+}
+
+function startOfToday(today = new Date()) {
+  return Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+function isIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function readBaseline(baselinePath) {
   if (!existsSync(baselinePath)) return { version: 1, entries: [] };
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
@@ -559,8 +621,11 @@ function readBaseline(baselinePath) {
   const expandedEntries = [];
   const ids = new Set();
   for (const entry of baseline.entries) {
-    for (const field of ['rule', 'file', 'ownerTask', 'removalCondition']) {
+    for (const field of ['rule', 'file', 'ownerTask', 'removalCondition', 'reviewBy']) {
       if (entry[field] === undefined || entry[field] === null || entry[field] === '') throw new Error(`Baseline entry missing ${field}.`);
+    }
+    if (!isIsoDate(entry.reviewBy)) {
+      throw new Error(`Baseline reviewBy must be an ISO date (YYYY-MM-DD): ${entry.rule}:${entry.file}`);
     }
     const matches = Array.isArray(entry.matches) ? entry.matches : [{ fingerprint: entry.fingerprint, occurrence: entry.occurrence }];
     if (matches.length === 0) throw new Error(`Baseline entry has no matches: ${entry.rule}:${entry.file}`);
@@ -600,19 +665,33 @@ export function createSuggestedBaseline(findings) {
   for (const finding of findings) {
     const [ownerTask, removalCondition] = suggestedOwner(finding);
     const key = `${finding.rule}:${finding.file}:${ownerTask}:${removalCondition}`;
-    const group = groups.get(key) ?? { rule: finding.rule, file: finding.file, ownerTask, removalCondition, matches: [] };
+    const group = groups.get(key) ?? { rule: finding.rule, file: finding.file, ownerTask, removalCondition, reviewBy: defaultReviewBy(), matches: [] };
     group.matches.push({ fingerprint: finding.fingerprint, occurrence: finding.occurrence });
     groups.set(key, group);
   }
   return { version: 1, entries: [...groups.values()] };
 }
 
-export function evaluateFindings(findings, baseline) {
+/**
+ * Splits the scan result against the baseline.
+ *
+ * `expiredEntries` is the mechanism the baseline was missing: an exemption is only
+ * a decision to defer, so every entry carries the date by which it must be removed
+ * or explicitly re-affirmed. The scan itself cannot tell a deliberate exemption
+ * from an abandoned one, and nothing else in the repository would notice either.
+ */
+export function evaluateFindings(findings, baseline, today = startOfToday()) {
   const actualById = new Map(findings.map((finding) => [finding.id, finding]));
   const baselineById = new Map(baseline.entries.map((entry) => [`${entry.rule}:${entry.file}:${entry.fingerprint}:${entry.occurrence}`, entry]));
+  const expiredByFile = new Map();
+  for (const entry of baselineById.values()) {
+    if (Date.parse(`${entry.reviewBy}T00:00:00Z`) >= today) continue;
+    expiredByFile.set(`${entry.rule}:${entry.file}`, entry);
+  }
   return {
     newFindings: findings.filter((finding) => !baselineById.has(finding.id)),
     staleEntries: [...baselineById.entries()].filter(([id]) => !actualById.has(id)).map(([, entry]) => entry),
+    expiredEntries: [...expiredByFile.values()],
   };
 }
 
@@ -631,14 +710,17 @@ function parseArgs(argv) {
   return options;
 }
 
-function printText(findings, newFindings, staleEntries) {
-  if (newFindings.length === 0 && staleEntries.length === 0) {
-    console.log(`Hardcoding guard passed: ${findings.length} baselined finding(s), 0 new, 0 stale.`);
+function printText(findings, newFindings, staleEntries, expiredEntries) {
+  if (newFindings.length === 0 && staleEntries.length === 0 && expiredEntries.length === 0) {
+    console.log(`Hardcoding guard passed: ${findings.length} baselined finding(s), 0 new, 0 stale, 0 expired.`);
     return;
   }
   for (const finding of newFindings) console.error(`NEW ${finding.rule} ${finding.file}:${finding.line} ${finding.excerpt}`);
   for (const entry of staleEntries) console.error(`STALE ${entry.rule} ${entry.file} ${entry.fingerprint}:${entry.occurrence}`);
-  console.error(`Hardcoding guard failed: ${newFindings.length} new, ${staleEntries.length} stale.`);
+  for (const entry of expiredEntries) {
+    console.error(`EXPIRED ${entry.rule} ${entry.file} ownerTask=${entry.ownerTask} reviewBy=${entry.reviewBy} — remove the exemption, or re-affirm it with a new reviewBy and a reason.`);
+  }
+  console.error(`Hardcoding guard failed: ${newFindings.length} new, ${staleEntries.length} stale, ${expiredEntries.length} expired.`);
 }
 
 export function run(argv = process.argv.slice(2)) {
@@ -649,10 +731,10 @@ export function run(argv = process.argv.slice(2)) {
     return 0;
   }
   const baseline = readBaseline(options.baseline);
-  const { newFindings, staleEntries } = evaluateFindings(findings, baseline);
-  if (options.report === 'json') console.log(JSON.stringify({ findings, newFindings, staleEntries }, null, 2));
-  else printText(findings, newFindings, staleEntries);
-  return newFindings.length === 0 && staleEntries.length === 0 ? 0 : 1;
+  const { newFindings, staleEntries, expiredEntries } = evaluateFindings(findings, baseline);
+  if (options.report === 'json') console.log(JSON.stringify({ findings, newFindings, staleEntries, expiredEntries }, null, 2));
+  else printText(findings, newFindings, staleEntries, expiredEntries);
+  return newFindings.length === 0 && staleEntries.length === 0 && expiredEntries.length === 0 ? 0 : 1;
 }
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

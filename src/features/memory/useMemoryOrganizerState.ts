@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 import type { MemoryOrganizerService } from '../../contracts/MemoryOrganizerService';
 import type { ConfirmPort } from '../../contracts/PlatformPort';
 import type {
@@ -118,7 +119,7 @@ export function useMemoryOrganizerState(
 
   const activeRef = useRef(active);
   const workspacePathRef = useRef(workspacePath);
-  const serviceEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const settingsRef = useRef<MemoryOrganizerSettings | null>(null);
   const settingsDraftRef = useRef<MemoryOrganizerSettingsDraft | null>(null);
   const settingsDirtyRef = useRef(false);
@@ -205,13 +206,13 @@ export function useMemoryOrganizerState(
   }, []);
 
   const currentRequest = useCallback((epoch: number, expectedWorkspace: string | null) => (
-    serviceEpochRef.current === epoch
+    requestEpoch.isCurrent(epoch)
     && workspacePathRef.current === expectedWorkspace
     && activeRef.current
   ), []);
 
   const refreshModels = useCallback(async (): Promise<boolean> => {
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     const expectedWorkspace = workspacePathRef.current;
     try {
       const result = await controller.listModels();
@@ -228,7 +229,7 @@ export function useMemoryOrganizerState(
   }, [controller, currentRequest, t]);
 
   const refreshSettings = useCallback(async (): Promise<boolean> => {
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     const expectedWorkspace = workspacePathRef.current;
     if (!activeRef.current) return false;
     setSettingsLoading(true);
@@ -250,12 +251,12 @@ export function useMemoryOrganizerState(
       }
       return false;
     } finally {
-      if (serviceEpochRef.current === epoch) setSettingsLoading(false);
+      if (requestEpoch.isCurrent(epoch)) setSettingsLoading(false);
     }
   }, [applySettings, controller, currentRequest, t]);
 
   const refreshQuota = useCallback(async (): Promise<boolean> => {
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     const expectedWorkspace = workspacePathRef.current;
     if (!activeRef.current || !expectedWorkspace) return false;
     setQuotaLoading(true);
@@ -273,12 +274,12 @@ export function useMemoryOrganizerState(
       }
       return false;
     } finally {
-      if (serviceEpochRef.current === epoch) setQuotaLoading(false);
+      if (requestEpoch.isCurrent(epoch)) setQuotaLoading(false);
     }
   }, [applyQuota, controller, currentRequest, t]);
 
   const selectRun = useCallback(async (runId: string): Promise<boolean> => {
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     const expectedWorkspace = workspacePathRef.current;
     if (!activeRef.current) return false;
     const changed = selectedRunIdRef.current !== runId;
@@ -301,14 +302,14 @@ export function useMemoryOrganizerState(
       }
       return false;
     } finally {
-      if (serviceEpochRef.current === epoch && selectedRunIdRef.current === runId) setRunLoading(false);
+      if (requestEpoch.isCurrent(epoch) && selectedRunIdRef.current === runId) setRunLoading(false);
     }
   }, [applyRun, applySelectedRunId, controller, currentRequest, t]);
 
   const loadHistory = useCallback(async (
     filter: MemoryOrganizerHistoryFilter,
   ): Promise<boolean> => {
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     const expectedWorkspace = workspacePathRef.current;
     if (!activeRef.current) return false;
     setHistoryLoading(true);
@@ -336,7 +337,7 @@ export function useMemoryOrganizerState(
       }
       return false;
     } finally {
-      if (serviceEpochRef.current === epoch) setHistoryLoading(false);
+      if (requestEpoch.isCurrent(epoch)) setHistoryLoading(false);
     }
   }, [applyHistory, applyRun, applySelectedRunId, controller, currentRequest, selectRun, t]);
 
@@ -418,7 +419,7 @@ export function useMemoryOrganizerState(
   ): Promise<boolean> => {
     try {
       const result = await controller.updateSettings(input);
-      if (!result || mutationTokenRef.current !== token || serviceEpochRef.current !== epoch || !activeRef.current) {
+      if (!result || mutationTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       applySettings(result, true);
@@ -426,7 +427,7 @@ export function useMemoryOrganizerState(
       setSuccessMessage(t('memory.organizer.feedback.settingsSaved'));
       return true;
     } catch (cause) {
-      if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
+      if (mutationTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         reportMutationError('settings-update', cause, createRetriableMemoryOrganizerMutation('settings-update', input));
       }
       return false;
@@ -448,7 +449,7 @@ export function useMemoryOrganizerState(
     }
     const token = acquireMutation('settings-update');
     if (!token) return Promise.resolve(false);
-    return executeSettingsUpdate(input, token, serviceEpochRef.current);
+    return executeSettingsUpdate(input, token, requestEpoch.current());
   }, [acquireMutation, executeSettingsUpdate, reportMutationError]);
 
   const executeRun = useCallback(async (
@@ -458,7 +459,7 @@ export function useMemoryOrganizerState(
   ): Promise<boolean> => {
     try {
       const result = await controller.runNow(input);
-      if (!result || mutationTokenRef.current !== token || serviceEpochRef.current !== epoch || !activeRef.current) {
+      if (!result || mutationTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       applySelectedRunId(result.id);
@@ -471,7 +472,7 @@ export function useMemoryOrganizerState(
       await quotaRequest;
       return true;
     } catch (cause) {
-      if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
+      if (mutationTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         reportMutationError('run-now', cause, createRetriableMemoryOrganizerMutation('run-now', input));
         await refreshHistory();
       }
@@ -503,7 +504,7 @@ export function useMemoryOrganizerState(
     }
     const token = acquireMutation('run-now');
     if (!token) return Promise.resolve(false);
-    return executeRun(input, token, serviceEpochRef.current);
+    return executeRun(input, token, requestEpoch.current());
   }, [acquireMutation, executeRun, reportMutationError]);
 
   const executeApply = useCallback(async (
@@ -513,7 +514,7 @@ export function useMemoryOrganizerState(
   ): Promise<boolean> => {
     try {
       const result = await controller.apply(input);
-      if (!result || mutationTokenRef.current !== token || serviceEpochRef.current !== epoch || !activeRef.current) {
+      if (!result || mutationTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       applyRun(result.run, false);
@@ -527,7 +528,7 @@ export function useMemoryOrganizerState(
       await canonicalRequest;
       return true;
     } catch (cause) {
-      if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
+      if (mutationTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         reportMutationError('apply', cause, createRetriableMemoryOrganizerMutation('apply', input));
       }
       return false;
@@ -574,7 +575,7 @@ export function useMemoryOrganizerState(
     }
     const token = acquireMutation('apply');
     if (!token) return false;
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     if (destructive.length > 0) {
       let confirmed: boolean;
       try {
@@ -585,13 +586,13 @@ export function useMemoryOrganizerState(
           }),
         );
       } catch (cause) {
-        if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
+        if (mutationTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
           reportMutationError('apply', cause, null);
         }
         releaseMutation(token);
         return false;
       }
-      if (mutationTokenRef.current !== token || serviceEpochRef.current !== epoch || !activeRef.current) {
+      if (mutationTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         releaseMutation(token);
         return false;
       }
@@ -623,7 +624,7 @@ export function useMemoryOrganizerState(
     if (!activeRef.current || !currentHistory) return false;
     const token = acquireMutation('history-clear');
     if (!token) return false;
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     let confirmed: boolean;
     try {
       confirmed = await confirmPort.confirm(t('memory.organizer.confirm.clearHistory'));
@@ -637,7 +638,7 @@ export function useMemoryOrganizerState(
       return false;
     }
     if (mutationTokenRef.current !== token
-      || serviceEpochRef.current !== epoch
+      || !requestEpoch.isCurrent(epoch)
       || historyRef.current?.revision !== currentHistory.revision
       || !activeRef.current) {
       releaseMutation(token);
@@ -645,7 +646,7 @@ export function useMemoryOrganizerState(
     }
     try {
       const result = await controller.clearHistory({ expectedHistoryRevision: currentHistory.revision });
-      if (!result || mutationTokenRef.current !== token || serviceEpochRef.current !== epoch || !activeRef.current) {
+      if (!result || mutationTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       clearRetry();
@@ -653,7 +654,7 @@ export function useMemoryOrganizerState(
       await refreshHistory();
       return true;
     } catch (cause) {
-      if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
+      if (mutationTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         reportMutationError('history-clear', cause, null);
       }
       return false;
@@ -676,7 +677,7 @@ export function useMemoryOrganizerState(
     if (!activeRef.current || !currentQuota) return false;
     const token = acquireMutation('memory-clear');
     if (!token) return false;
-    const epoch = serviceEpochRef.current;
+    const epoch = requestEpoch.current();
     let confirmed: boolean;
     try {
       confirmed = await confirmPort.confirm(t('memory.organizer.confirm.clearMemory'));
@@ -690,7 +691,7 @@ export function useMemoryOrganizerState(
       return false;
     }
     if (mutationTokenRef.current !== token
-      || serviceEpochRef.current !== epoch
+      || !requestEpoch.isCurrent(epoch)
       || quotaRef.current?.catalogRevision !== currentQuota.catalogRevision
       || !activeRef.current) {
       releaseMutation(token);
@@ -700,7 +701,7 @@ export function useMemoryOrganizerState(
       const result = await controller.clearMemory({
         expectedCatalogRevision: currentQuota.catalogRevision,
       });
-      if (!result || mutationTokenRef.current !== token || serviceEpochRef.current !== epoch || !activeRef.current) {
+      if (!result || mutationTokenRef.current !== token || !requestEpoch.isCurrent(epoch) || !activeRef.current) {
         return false;
       }
       clearRetry();
@@ -713,7 +714,7 @@ export function useMemoryOrganizerState(
       await canonicalRequest;
       return true;
     } catch (cause) {
-      if (mutationTokenRef.current === token && serviceEpochRef.current === epoch && activeRef.current) {
+      if (mutationTokenRef.current === token && requestEpoch.isCurrent(epoch) && activeRef.current) {
         reportMutationError('memory-clear', cause, null);
       }
       return false;
@@ -745,7 +746,7 @@ export function useMemoryOrganizerState(
       }
       const token = acquireMutation('settings-update');
       return token
-        ? executeSettingsUpdate(retry.input, token, serviceEpochRef.current)
+        ? executeSettingsUpdate(retry.input, token, requestEpoch.current())
         : Promise.resolve(false);
     }
     if (retry.action === 'run-now') {
@@ -757,7 +758,7 @@ export function useMemoryOrganizerState(
         return Promise.resolve(false);
       }
       const token = acquireMutation('run-now');
-      return token ? executeRun(retry.input, token, serviceEpochRef.current) : Promise.resolve(false);
+      return token ? executeRun(retry.input, token, requestEpoch.current()) : Promise.resolve(false);
     }
     const currentRun = runRef.current;
     const corresponds = currentRun?.id === retry.input.runId
@@ -773,7 +774,7 @@ export function useMemoryOrganizerState(
       return Promise.resolve(false);
     }
     const token = acquireMutation('apply');
-    return token ? executeApply(retry.input, token, serviceEpochRef.current) : Promise.resolve(false);
+    return token ? executeApply(retry.input, token, requestEpoch.current()) : Promise.resolve(false);
   }, [
     acquireMutation,
     clearRetry,
@@ -784,7 +785,7 @@ export function useMemoryOrganizerState(
   ]);
 
   useEffect(() => {
-    serviceEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     controller.setActiveWorkspacePath(workspacePath);
     mutationTokenRef.current = null;

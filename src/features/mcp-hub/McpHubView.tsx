@@ -36,7 +36,7 @@ export function McpHubView({
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/60 px-5 pb-5"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50 px-5 pb-5"
       aria-label={t('mcp.hub.aria')}
       data-testid="m01-mcp-hub"
     >
@@ -44,7 +44,7 @@ export function McpHubView({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Zap size={19} className="shrink-0 text-violet-500" aria-hidden="true" />
-            <h1 className="text-[18px] font-semibold text-slate-900">{t('mcp.hub.title')}</h1>
+            <h1 className="text-[18px] font-semibold text-ink-900">{t('mcp.hub.title')}</h1>
             {result ? (
               <>
                 <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700">
@@ -53,13 +53,13 @@ export function McpHubView({
                 <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700">
                   {hubCapabilityLabel('catalog', result.capabilities.catalog, t)}
                 </span>
-                <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                <span className="rounded-full border border-line-200 bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted-500">
                   {hubCapabilityLabel('persistence', result.capabilities.persistence, t)}
                 </span>
               </>
             ) : null}
           </div>
-          <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
+          <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-ink-muted-500">
             {result
               ? t(result.capabilities.adapter === 'mock-scenario'
                 ? 'mcp.hub.description.mock'
@@ -69,7 +69,7 @@ export function McpHubView({
         </div>
         <button
           type="button"
-          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
           onClick={() => void state.refresh()}
           disabled={state.loading}
           aria-label={t('mcp.hub.refreshAria')}
@@ -79,13 +79,13 @@ export function McpHubView({
         </button>
       </header>
 
-      <div className="shrink-0 rounded-[10px] border border-slate-200 bg-white p-3 shadow-sm">
+      <div className="shrink-0 rounded-[10px] border border-line-200 bg-surface p-3 shadow-sm">
         <form className="flex min-w-0 flex-col gap-2 sm:flex-row" role="search" onSubmit={submitSearch}>
           <label className="relative min-w-0 flex-1">
             <span className="sr-only">{t('mcp.hub.searchAria')}</span>
             <Search
               size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted-400"
               aria-hidden="true"
             />
             <input
@@ -94,19 +94,19 @@ export function McpHubView({
               maxLength={MCP_HUB_QUERY_MAX_LENGTH}
               onChange={(event) => state.setDraftQuery(event.target.value)}
               placeholder={t('mcp.hub.searchPlaceholder')}
-              className="h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 pl-9 pr-3 text-[12px] text-slate-800 outline-none transition focus:border-violet-300 focus:bg-white focus:ring-2 focus:ring-violet-100"
+              className="h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface-base pl-9 pr-3 text-[12px] text-ink-800 outline-none transition focus:border-violet-300 focus:bg-surface focus:ring-2 focus:ring-violet-100"
             />
           </label>
           <button
             type="submit"
-            className="inline-flex h-9 shrink-0 items-center justify-center rounded-[7px] bg-slate-900 px-4 text-[12px] font-medium text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-[7px] bg-accent px-4 text-[12px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50"
             disabled={state.loading}
           >
             {t('mcp.common.search')}
           </button>
           <button
             type="button"
-            className="inline-flex h-9 shrink-0 items-center justify-center rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() => void state.clearSearch()}
             disabled={state.loading || (!state.draftQuery && !state.committedQuery)}
           >
@@ -132,7 +132,7 @@ export function McpHubView({
         </div>
       </div>
 
-      <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+      <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted-500">
         <p role="status" aria-live="polite">
           {state.loading && result
             ? t('mcp.hub.status.updating')
@@ -151,7 +151,7 @@ export function McpHubView({
           </span>
           <button
             type="button"
-            className="shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 py-1 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 py-1 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             onClick={() => void state.refresh()}
           >
             {t('mcp.hub.feedback.retryBrowse')}
@@ -166,7 +166,7 @@ export function McpHubView({
           {state.installRetryEntryId ? (
             <button
               type="button"
-              className="shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 py-1 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+              className="shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 py-1 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
               onClick={() => void state.retryInstall()}
               disabled={state.installingEntryId !== null}
             >
@@ -203,7 +203,7 @@ export function McpHubView({
           />
         ) : result?.total === 0 ? (
           <CenteredState
-            icon={<Search size={28} className="text-slate-300" />}
+            icon={<Search size={28} className="text-ink-faint" />}
             title={result.normalizedQuery === '' && result.categoryId === null ? t('mcp.hub.empty') : t('mcp.hub.noMatches')}
             description={result.normalizedQuery === '' && result.categoryId === null
               ? t('mcp.hub.fixtureEmpty')
@@ -254,7 +254,7 @@ function CategoryButton({
       onClick={onSelect}
       className={`max-w-full rounded-full border px-3 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${selected
         ? 'border-violet-300 bg-violet-50 text-violet-700'
-        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+        : 'border-line-200 bg-surface text-ink-muted-600 hover:bg-surface-base'}`}
     >
       <span className="block truncate">{label}</span>
     </button>
@@ -282,30 +282,30 @@ function McpHubEntryCard({
     .join(' · ');
   return (
     <article
-      className="flex min-w-0 flex-col rounded-[10px] border border-slate-200 bg-white p-4 shadow-sm"
+      className="flex min-w-0 flex-col rounded-[10px] border border-line-200 bg-surface p-4 shadow-sm"
       data-mcp-entry-id={entry.id}
     >
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="break-words text-[14px] font-semibold leading-5 text-slate-900">{entry.name}</h2>
-          <p className="mt-0.5 break-words text-[10px] text-slate-500">{t('mcp.hub.publisher', { publisher: entry.publisher })}</p>
+          <h2 className="break-words text-[14px] font-semibold leading-5 text-ink-900">{entry.name}</h2>
+          <p className="mt-0.5 break-words text-[10px] text-ink-muted-500">{t('mcp.hub.publisher', { publisher: entry.publisher })}</p>
         </div>
         <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${entry.installationStatus === 'installed'
           ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
           : entry.installationStatus === 'installing'
             ? 'border-violet-200 bg-violet-50 text-violet-700'
-            : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+            : 'border-line-200 bg-surface-base text-ink-muted-600'}`}>
           {t(`mcp.hub.status.${entry.installationStatus}`)}
         </span>
       </div>
-      <p className="mt-3 min-w-0 flex-1 break-words text-[11px] leading-5 text-slate-600">{entry.summary}</p>
-      <div className="mt-3 flex min-w-0 items-start gap-1.5 text-[10px] text-slate-500">
+      <p className="mt-3 min-w-0 flex-1 break-words text-[11px] leading-5 text-ink-muted-600">{entry.summary}</p>
+      <div className="mt-3 flex min-w-0 items-start gap-1.5 text-[10px] text-ink-muted-500">
         <Tags size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 break-words">{entry.tags.join(' · ')}</span>
       </div>
-      <p className="mt-2 min-w-0 break-words text-[10px] text-slate-400">{categoryCopy}</p>
-      <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t border-slate-100 pt-3">
-        <span className="min-w-0 break-words text-[10px] text-slate-400">
+      <p className="mt-2 min-w-0 break-words text-[10px] text-ink-muted-400">{categoryCopy}</p>
+      <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t border-line-100 pt-3">
+        <span className="min-w-0 break-words text-[10px] text-ink-muted-400">
           {entry.installationStatus === 'installed' && entry.installedAt
             ? t('mcp.hub.installedAt', { time: formatI18nDateTime(entry.installedAt, locale) })
             : entry.id}
@@ -364,12 +364,12 @@ function CenteredState({
     <div className="flex h-full min-h-64 items-center justify-center px-6 py-10 text-center" role="status">
       <div className="max-w-md min-w-0">
         <div className="flex justify-center" aria-hidden="true">{icon}</div>
-        <h2 className="mt-3 break-words text-[14px] font-semibold text-slate-800">{title}</h2>
-        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-slate-500">{description}</p> : null}
+        <h2 className="mt-3 break-words text-[14px] font-semibold text-ink-800">{title}</h2>
+        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-500">{description}</p> : null}
         {actionLabel && onAction ? (
           <button
             type="button"
-            className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+            className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
             onClick={onAction}
           >
             {actionLabel}

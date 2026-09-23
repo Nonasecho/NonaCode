@@ -1,7 +1,7 @@
 import type { HealthStatus } from '../domain/health';
 import type { Workspace } from '../domain/workspace';
 import type { ConversationSummary } from '../domain/conversation';
-import type { AppView } from '../app/AppShell';
+import type { AppView } from '../domain/appView';
 import { ConversationCatalogPanel } from '../features/conversations/ConversationCatalogPanel';
 import {
   Brain,
@@ -92,7 +92,7 @@ export function Sidebar({
 
   if (collapsed) {
     return (
-      <aside className="flex h-full w-[64px] shrink-0 flex-col items-center border-r border-slate-200 bg-white py-3.5">
+      <aside className="flex h-full w-[64px] shrink-0 flex-col items-center border-r border-line-200 bg-surface py-3.5">
         <div className="brand-mark">
           <Code2 size={16} strokeWidth={2.5} />
         </div>
@@ -113,13 +113,13 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex h-full w-[256px] shrink-0 flex-col border-r border-slate-200 bg-white">
-      <div className="flex h-[60px] shrink-0 items-center justify-between px-4 border-b border-slate-100">
+    <aside className="flex h-full w-[256px] shrink-0 flex-col border-r border-line-200 bg-surface">
+      <div className="flex h-[60px] shrink-0 items-center justify-between px-4 border-b border-line-100">
         <div className="flex items-center gap-2.5">
           <div className="brand-mark">
             <Code2 size={16} strokeWidth={2.5} />
           </div>
-          <span className="text-[14px] font-bold text-slate-900 tracking-tight">NonaCode</span>
+          <span className="text-[14px] font-bold text-ink-900 tracking-tight">NonaCode</span>
         </div>
         <button className="panel-toggle" onClick={onToggle} aria-label={t('components.sidebar.collapse')}>
           <PanelLeftClose size={16} />
@@ -135,7 +135,7 @@ export function Sidebar({
         <SidebarButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
       </nav>
 
-      <div className="mt-1 flex min-h-0 flex-1 flex-col border-t border-slate-100 pt-2.5">
+      <div className="mt-1 flex min-h-0 flex-1 flex-col border-t border-line-100 pt-2.5">
         <SectionTitle
           label={t('components.sidebar.workspace')}
           count={workspaces.length}
@@ -152,11 +152,11 @@ export function Sidebar({
         ) : null}
         <div className="mt-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-1">
           {loading ? (
-            <div className="flex h-16 items-center justify-center text-slate-400">
+            <div className="flex h-16 items-center justify-center text-ink-muted-400">
               <Loader2 className="animate-spin" size={17} />
             </div>
           ) : workspaces.length === 0 ? (
-            <div className="px-3 py-3 text-[12px] text-slate-500">{t('components.sidebar.emptyWorkspace')}</div>
+            <div className="px-3 py-3 text-[12px] text-ink-muted-500">{t('components.sidebar.emptyWorkspace')}</div>
           ) : (
             workspaces.map((workspace) => {
               const isActive = workspace.path === activeWorkspace?.path;
@@ -168,8 +168,8 @@ export function Sidebar({
                 <div key={workspace.id} className="rounded-[8px]">
                   <div
                     className={[
-                      'group flex items-center pr-1 transition focus-within:bg-white/80',
-                      isActive ? 'rounded-[8px] bg-slate-200/80' : 'rounded-[8px] hover:bg-white/80',
+                      'group flex items-center pr-1 transition focus-within:bg-surface-panel',
+                      isActive ? 'rounded-[8px] bg-surface-muted' : 'rounded-[8px] hover:bg-surface-panel',
                     ].join(' ')}
                   >
                     <button
@@ -182,7 +182,7 @@ export function Sidebar({
                       title={isMissing ? t('components.sidebar.missingDirectory', { path: workspace.path }) : workspace.path}
                     >
                       {isMutating ? (
-                        <Loader2 className="shrink-0 animate-spin text-slate-500" size={16} />
+                        <Loader2 className="shrink-0 animate-spin text-ink-muted-500" size={16} />
                       ) : isMissing ? (
                         <TriangleAlert className="shrink-0 text-amber-500" size={16} />
                       ) : (
@@ -190,14 +190,14 @@ export function Sidebar({
                           size={16}
                           className={[
                             'shrink-0',
-                            isActive ? 'text-orange-500' : 'text-slate-500 group-hover:text-slate-700',
+                            isActive ? 'text-orange-500' : 'text-ink-muted-500 group-hover:text-ink-700',
                           ].join(' ')}
                         />
                       )}
                       <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="truncate text-[13px] font-medium text-slate-800">{workspace.name}</span>
+                        <span className="truncate text-[13px] font-medium text-ink-800">{workspace.name}</span>
                         {workspace.kind === 'history' ? (
-                          <span className="shrink-0 text-[10px] text-slate-400">{t('components.sidebar.history')}</span>
+                          <span className="shrink-0 text-[10px] text-ink-muted-400">{t('components.sidebar.history')}</span>
                         ) : null}
                         {isMissing ? (
                           <span className="shrink-0 text-[10px] font-medium text-amber-600">{t('components.sidebar.missing')}</span>
@@ -205,7 +205,7 @@ export function Sidebar({
                       </span>
                     </button>
                     <button
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 transition hover:bg-white hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 transition hover:bg-surface hover:text-ink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
                       onClick={() => onConversationCreate(workspace)}
                       disabled={!canCreateConversation}
                       title={t('components.sidebar.addConversation')}
@@ -215,7 +215,7 @@ export function Sidebar({
                     </button>
                     {workspace.kind !== 'default' ? (
                       <button
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
                         onClick={() => onWorkspaceRemove(workspace)}
                         disabled={interactionDisabled}
                         title={t('components.sidebar.removeWorkspace')}
@@ -227,22 +227,26 @@ export function Sidebar({
                   </div>
                   {isActive && !isMissing ? (
                     <ConversationCatalogPanel
-                      conversations={conversations}
-                      total={conversationTotal}
-                      activeConversationId={activeConversationId}
-                      loading={conversationLoading}
-                      loadingMore={conversationLoadingMore}
-                      mutation={conversationMutation}
-                      error={conversationError}
-                      hasMore={conversationHasMore}
-                      statusMessage={conversationStatusMessage}
-                      onRefresh={onConversationRefresh}
-                      onLoadMore={onConversationLoadMore}
-                      onSelect={onConversationSelect}
-                      onRename={onConversationRename}
-                      onDelete={onConversationDelete}
-                      onTogglePinned={onConversationTogglePinned}
-                      onToggleShared={onConversationToggleShared}
+                      state={{
+                        conversations,
+                        total: conversationTotal,
+                        activeConversationId,
+                        loading: conversationLoading,
+                        loadingMore: conversationLoadingMore,
+                        mutation: conversationMutation,
+                        error: conversationError,
+                        hasMore: conversationHasMore,
+                        statusMessage: conversationStatusMessage,
+                      }}
+                      actions={{
+                        onRefresh: onConversationRefresh,
+                        onLoadMore: onConversationLoadMore,
+                        onSelect: onConversationSelect,
+                        onRename: onConversationRename,
+                        onDelete: onConversationDelete,
+                        onTogglePinned: onConversationTogglePinned,
+                        onToggleShared: onConversationToggleShared,
+                      }}
                     />
                   ) : null}
                 </div>
@@ -252,13 +256,13 @@ export function Sidebar({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-slate-200 px-4 py-4">
-        <div className="rounded-[8px] border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-slate-700">
+      <div className="shrink-0 border-t border-line-200 px-4 py-4">
+        <div className="rounded-[8px] border border-line-200 bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex items-center gap-2 text-[12px] font-medium text-ink-700">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             {t('components.sidebar.localIndex')}
           </div>
-          <div className="mt-1 truncate text-[11px] text-slate-500">
+          <div className="mt-1 truncate text-[11px] text-ink-muted-500">
             {health ? t('components.sidebar.localIndexStats', { tables: health.chatHistoryTableCount, memories: health.memoryEntryCount }) : t('components.sidebar.pending')}
           </div>
         </div>

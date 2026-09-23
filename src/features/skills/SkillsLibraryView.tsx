@@ -117,19 +117,19 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50/70"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-block-50"
       data-testid="skills-library-view"
     >
-      <header className="shrink-0 border-b border-slate-200 bg-white px-5 py-4">
+      <header className="shrink-0 border-b border-line-200 bg-surface px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <BookOpenText size={19} className="shrink-0 text-sky-600" aria-hidden="true" />
-              <h1 className="text-[18px] font-semibold text-slate-900">{t('skills.title')}</h1>
+              <h1 className="text-[18px] font-semibold text-ink-900">{t('skills.title')}</h1>
               <StatusChip tone="sky">{skillLibraryAdapterLabel(state.capabilities.adapter, t)}</StatusChip>
               <StatusChip tone="slate">{skillLibraryPersistenceLabel(state.capabilities.persistence, t)}</StatusChip>
             </div>
-            <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-slate-500">
+            <p className="mt-1.5 max-w-3xl break-words text-[11px] leading-5 text-ink-muted-500">
               {skillLibraryScopeDescription(state.capabilities.adapter, t)}
             </p>
           </div>
@@ -137,7 +137,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => void state.refresh()}
               disabled={state.loading}
             >
@@ -147,7 +147,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
             {surfaces.import ? (
               <button
                 type="button"
-                className="inline-flex h-9 items-center gap-2 rounded-[7px] bg-slate-900 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-2 rounded-[7px] bg-accent px-3 text-[12px] font-medium text-white shadow-sm hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => void state.importFromDirectory()}
                 disabled={state.snapshot === null || state.loading || membershipBusy}
               >
@@ -191,13 +191,13 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
         />
       ) : null}
 
-      <div className="shrink-0 border-b border-slate-200 bg-white px-5 py-3">
+      <div className="shrink-0 border-b border-line-200 bg-surface px-5 py-3">
         <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(180px,1.4fr)_repeat(3,minmax(128px,0.7fr))_auto]">
           <label className="relative min-w-0">
             <span className="sr-only">{t('skills.search.label')}</span>
             <Search
               size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted-400"
               aria-hidden="true"
             />
             <input
@@ -206,7 +206,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
               maxLength={SKILL_LIBRARY_QUERY_MAX_LENGTH}
               onChange={(event) => state.setQuery(event.target.value)}
               placeholder={t('skills.search.placeholder')}
-              className="h-9 w-full min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 pl-9 pr-3 text-[12px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-300 focus:bg-white focus:ring-2 focus:ring-sky-100"
+              className="h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface-base pl-9 pr-3 text-[12px] text-ink-800 outline-none transition placeholder:text-ink-muted-400 focus:border-sky-300 focus:bg-surface focus:ring-2 focus:ring-sky-100"
             />
           </label>
           <FilterSelect
@@ -232,7 +232,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
           />
           <button
             type="button"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={state.clearFilters}
             disabled={!hasFilters}
           >
@@ -259,16 +259,16 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
         />
       ) : state.snapshot.skills.length === 0 ? (
         <CenteredState
-          icon={<PackageOpen size={30} className="text-slate-300" />}
+          icon={<PackageOpen size={30} className="text-ink-faint" />}
           title={t('skills.empty.title')}
           description={skillLibraryEmptyDescription(state.capabilities.adapter, t)}
           actionLabel={t(surfaces.authoring ? 'skills.create.action' : 'skills.refresh')}
           onAction={surfaces.authoring ? openAuthoring : () => void state.refresh()}
         />
       ) : (
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,0.78fr)_minmax(0,1.42fr)] lg:divide-x lg:divide-slate-200">
-          <section className="flex min-h-0 min-w-0 flex-col bg-white" aria-label={t('skills.list.aria')}>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 text-[11px] text-slate-500">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(260px,0.78fr)_minmax(0,1.42fr)] lg:divide-x lg:divide-divide-line">
+          <section className="flex min-h-0 min-w-0 flex-col bg-surface" aria-label={t('skills.list.aria')}>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-100 px-4 py-2.5 text-[11px] text-ink-muted-500">
               <span>{t('skills.list.count', { visible: state.visibleSkills.length, total: state.snapshot.skills.length })}</span>
               <span className="break-words text-right">{t('skills.list.revision', { revision: state.snapshot.catalogRevision })}</span>
             </div>
@@ -276,13 +276,13 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
               {state.visibleSkills.length === 0 ? (
                 <div className="flex min-h-52 items-center justify-center px-6 py-8 text-center" role="status">
                   <div className="min-w-0 max-w-xs">
-                    <Search size={26} className="mx-auto text-slate-300" aria-hidden="true" />
-                    <h2 className="mt-3 text-[13px] font-semibold text-slate-800">{t('skills.search.empty')}</h2>
-                    <p className="mt-1.5 break-words text-[11px] leading-5 text-slate-500">{t('skills.search.emptyDescription')}</p>
+                    <Search size={26} className="mx-auto text-ink-faint" aria-hidden="true" />
+                    <h2 className="mt-3 text-[13px] font-semibold text-ink-800">{t('skills.search.empty')}</h2>
+                    <p className="mt-1.5 break-words text-[11px] leading-5 text-ink-muted-500">{t('skills.search.emptyDescription')}</p>
                     <div className="mt-3 flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                         onClick={state.clearFilters}
                       >
                         <RotateCcw size={13} aria-hidden="true" />
@@ -313,7 +313,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
             </div>
           </section>
 
-          <section className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50/50" aria-label={t('skills.detail.aria')}>
+          <section className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-block-50" aria-label={t('skills.detail.aria')}>
             {state.selectedSkill ? (
               <SkillDetail
                 skill={state.selectedSkill}
@@ -323,7 +323,7 @@ export function SkillsLibraryView({ state, stageBinding }: SkillsLibraryViewProp
               />
             ) : (
               <CenteredState
-                icon={<BookOpenText size={28} className="text-slate-300" />}
+                icon={<BookOpenText size={28} className="text-ink-faint" />}
                 title={t('skills.detail.select')}
               />
             )}
@@ -351,7 +351,7 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
         </span>
         <button
           type="button"
-          className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           onClick={() => void state.refresh()}
         >
           {t('skills.retry')}
@@ -368,7 +368,7 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
         {state.importRetryAvailable ? (
           <button
             type="button"
-            className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+            className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
             onClick={() => void state.retryImport()}
             disabled={state.importPending}
           >
@@ -395,7 +395,7 @@ function FeedbackStrip({ state }: SkillsLibraryViewProps) {
         {state.createRetryAvailable ? (
           <button
             type="button"
-            className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+            className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
             onClick={() => void state.retryCreate()}
             disabled={state.createPending}
           >
@@ -441,25 +441,25 @@ function SkillListRow({
   return (
     <button
       type="button"
-      className={`flex w-full min-w-0 items-start gap-3 border-b border-slate-100 px-4 py-3 text-left transition focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400 ${
-        selected ? 'bg-sky-50/80' : 'bg-white hover:bg-slate-50'
+      className={`flex w-full min-w-0 items-start gap-3 border-b border-line-100 px-4 py-3 text-left transition focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400 ${
+        selected ? 'bg-sky-50/80' : 'bg-surface hover:bg-surface-base'
       }`}
       onClick={onSelect}
       aria-current={selected ? 'true' : undefined}
       aria-label={t('skills.list.viewAria', { name: skill.name })}
     >
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] ${
-        selected ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'
+        selected ? 'bg-sky-100 text-sky-700' : 'bg-surface-raised text-ink-muted-500'
       }`} aria-hidden="true">
         {pending ? <LoaderCircle size={15} className="animate-spin" /> : <BookOpenText size={15} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="min-w-0 break-words text-[12px] font-semibold leading-5 text-slate-900">{skill.name}</span>
+          <span className="min-w-0 break-words text-[12px] font-semibold leading-5 text-ink-900">{skill.name}</span>
           <HealthChip health={skill.health} />
         </span>
-        <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-500">{skill.description}</span>
-        <span className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-400">
+        <span className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-ink-muted-500">{skill.description}</span>
+        <span className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-ink-muted-400">
           <span>{skillLibrarySourceLabel(skill.source, t)}</span>
           <span aria-hidden="true">·</span>
           <span>{skillLibraryEnablementLabel(skill, t)}</span>
@@ -505,12 +505,12 @@ function SkillDetail({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="min-w-0 break-words text-[17px] font-semibold text-slate-900">{skill.name}</h2>
+            <h2 className="min-w-0 break-words text-[17px] font-semibold text-ink-900">{skill.name}</h2>
             <HealthChip health={skill.health} />
             <StatusChip tone="slate">{skillLibrarySourceLabel(skill.source, t)}</StatusChip>
           </div>
-          <p className="mt-2 max-w-3xl break-words text-[12px] leading-5 text-slate-600">{skill.description}</p>
-          <p className="mt-2 break-all font-mono text-[10px] text-slate-400">{skill.id}</p>
+          <p className="mt-2 max-w-3xl break-words text-[12px] leading-5 text-ink-muted-600">{skill.description}</p>
+          <p className="mt-2 break-all font-mono text-[10px] text-ink-muted-400">{skill.id}</p>
         </div>
 
         {skill.enablementPolicy === 'always-on' ? (
@@ -523,7 +523,7 @@ function SkillDetail({
             type="button"
             className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] px-3 text-[12px] font-medium shadow-sm focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 ${
               skill.enabled
-                ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 focus-visible:ring-slate-400'
+                ? 'border border-line-200 bg-surface text-ink-700 hover:bg-surface-raised focus-visible:ring-ink-muted-400'
                 : 'bg-emerald-600 text-white hover:bg-emerald-500 focus-visible:ring-emerald-400'
             }`}
             onClick={() => void state.setEnablement(skill.id, action)}
@@ -551,7 +551,7 @@ function SkillDetail({
           {operation.retryAvailable ? (
             <button
               type="button"
-              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-white px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="h-7 shrink-0 rounded-[6px] border border-rose-200 bg-surface px-2.5 font-medium hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               onClick={() => {
                 if (operation.failedAction === 'enable' || operation.failedAction === 'disable') void state.retryEnablement(skill.id);
                 else if (operation.failedAction === 'validate') void state.retryValidation(skill.id);
@@ -565,7 +565,7 @@ function SkillDetail({
         </div>
       ) : null}
 
-      <dl className="mt-5 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-slate-200 py-4 text-[11px] sm:grid-cols-4">
+      <dl className="mt-5 grid min-w-0 grid-cols-2 gap-x-5 gap-y-3 border-y border-line-200 py-4 text-[11px] sm:grid-cols-4">
         <Metadata label={t('skills.metadata.version')} value={skill.version} mono />
         <Metadata label={t('skills.metadata.enablement')} value={skillLibraryEnablementLabel(skill, t)} />
         <Metadata label={t('skills.metadata.revision')} value={String(skill.revision)} />
@@ -577,11 +577,11 @@ function SkillDetail({
       </dl>
 
       {authoringSectionVisible ? (
-        <section className="mt-5 min-w-0 rounded-[8px] border border-slate-200 bg-white p-4" aria-labelledby={`skill-actions-${skill.id}`}>
+        <section className="mt-5 min-w-0 rounded-[8px] border border-line-200 bg-surface p-4" aria-labelledby={`skill-actions-${skill.id}`}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.authoring.actions')}</h3>
-              <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{packagingPresentation.description}</p>
+              <h3 id={`skill-actions-${skill.id}`} className="text-[12px] font-semibold text-ink-800">{t('skills.authoring.actions')}</h3>
+              <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-500">{packagingPresentation.description}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {surfaces.validation ? (
@@ -610,7 +610,7 @@ function SkillDetail({
               {surfaces.authoring && skill.enablementPolicy !== 'always-on' ? (
                 <button
                   type="button"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-white px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-surface px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => void state.deleteSkill(skill.id)}
                   disabled={operationPending || deletePending}
                 >
@@ -621,7 +621,7 @@ function SkillDetail({
             </div>
           </div>
           {state.selectedValidationReport ? <ValidationReport report={state.selectedValidationReport} /> : (
-            <p className="mt-3 text-[10px] text-slate-400">{t('skills.validation.notRun')}</p>
+            <p className="mt-3 text-[10px] text-ink-muted-400">{t('skills.validation.notRun')}</p>
           )}
           {state.selectedPackageArtifact ? <PackageArtifactCard artifact={state.selectedPackageArtifact} /> : null}
         </section>
@@ -630,23 +630,23 @@ function SkillDetail({
       <section className="mt-5 min-w-0" aria-labelledby={`skill-health-${skill.id}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <ShieldCheck size={15} className={healthTextClass(skill.health)} aria-hidden="true" />
-          <h3 id={`skill-health-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.health.stored')}</h3>
+          <h3 id={`skill-health-${skill.id}`} className="text-[12px] font-semibold text-ink-800">{t('skills.health.stored')}</h3>
           <HealthChip health={skill.health} />
         </div>
-        <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">
+        <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">
           {skill.healthDetail ?? t('skills.health.noIssues')}
         </p>
-        <p className="mt-1 break-words text-[10px] leading-4 text-slate-400">{t('skills.health.note')}</p>
+        <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-400">{t('skills.health.note')}</p>
       </section>
 
       <section className="mt-5 min-w-0" aria-labelledby={`skill-tags-${skill.id}`}>
         <div className="flex items-center gap-2">
-          <Tags size={14} className="text-slate-400" aria-hidden="true" />
-          <h3 id={`skill-tags-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.tags')}</h3>
+          <Tags size={14} className="text-ink-muted-400" aria-hidden="true" />
+          <h3 id={`skill-tags-${skill.id}`} className="text-[12px] font-semibold text-ink-800">{t('skills.tags')}</h3>
         </div>
         <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">
           {skill.tags.map((tag) => (
-            <span key={tag} className="max-w-full break-words rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-600">
+            <span key={tag} className="max-w-full break-words rounded-full border border-line-200 bg-surface px-2 py-1 text-[10px] text-ink-muted-600">
               {tag}
             </span>
           ))}
@@ -661,15 +661,15 @@ function SkillDetail({
       ) : null}
 
       {surfaces.preview ? (
-        <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`skill-preview-${skill.id}`}>
+        <section className="mt-5 min-w-0 border-t border-line-200 pt-5" aria-labelledby={`skill-preview-${skill.id}`}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <BookOpenText size={15} className="text-sky-600" aria-hidden="true" />
-              <h3 id={`skill-preview-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.preview.title')}</h3>
+              <h3 id={`skill-preview-${skill.id}`} className="text-[12px] font-semibold text-ink-800">{t('skills.preview.title')}</h3>
               <StatusChip tone="slate">{t('skills.preview.source')}</StatusChip>
             </div>
             {state.preview.loading ? (
-              <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500" role="status">
+              <span className="inline-flex items-center gap-1.5 text-[10px] text-ink-muted-500" role="status">
                 <LoaderCircle size={13} className="animate-spin" />
                 {t('skills.preview.reading')}
               </span>
@@ -684,7 +684,7 @@ function SkillDetail({
               </span>
               <button
                 type="button"
-                className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-white px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="h-7 shrink-0 rounded-[6px] border border-amber-200 bg-surface px-2.5 font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 onClick={() => void state.retryPreview()}
               >
                 {t('skills.retry')}
@@ -693,23 +693,23 @@ function SkillDetail({
           ) : null}
 
           {!state.preview.data && state.preview.loading ? (
-            <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-[11px] text-slate-500">
+            <div className="mt-3 flex min-h-36 items-center justify-center rounded-[8px] border border-line-200 bg-surface text-[11px] text-ink-muted-500">
               <LoaderCircle size={18} className="mr-2 animate-spin text-sky-600" aria-hidden="true" />
               {t('skills.preview.loading')}
             </div>
           ) : state.preview.data?.markdown === null ? (
-            <div className="mt-3 flex min-h-32 items-center justify-center rounded-[8px] border border-dashed border-slate-300 bg-white px-5 text-center">
+            <div className="mt-3 flex min-h-32 items-center justify-center rounded-[8px] border border-dashed border-line-300 bg-surface px-5 text-center">
               <div className="min-w-0">
-                <PackageOpen size={24} className="mx-auto text-slate-300" aria-hidden="true" />
-                <p className="mt-2 text-[11px] font-medium text-slate-600">{t('skills.preview.empty')}</p>
+                <PackageOpen size={24} className="mx-auto text-ink-faint" aria-hidden="true" />
+                <p className="mt-2 text-[11px] font-medium text-ink-muted-600">{t('skills.preview.empty')}</p>
               </div>
             </div>
           ) : state.preview.data?.markdown ? (
-            <pre className="mt-3 max-h-[420px] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-slate-200 bg-slate-950 p-4 font-mono text-[11px] leading-5 text-slate-100" data-testid="skill-preview-source">
+            <pre className="mt-3 max-h-[420px] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-line-200 bg-accent-strong p-4 font-mono text-[11px] leading-5 text-ink-on-dark-100" data-testid="skill-preview-source">
               {state.preview.data.markdown}
             </pre>
           ) : state.preview.error ? null : (
-            <div className="mt-3 min-h-24 rounded-[8px] border border-slate-200 bg-white" />
+            <div className="mt-3 min-h-24 rounded-[8px] border border-line-200 bg-surface" />
           )}
         </section>
       ) : null}
@@ -741,7 +741,7 @@ function SkillAuthoringForm({
   const { t } = useI18n();
   return (
     <form
-      className="shrink-0 border-b border-slate-200 bg-sky-50/60 px-5 py-4"
+      className="shrink-0 border-b border-line-200 bg-sky-50/60 px-5 py-4"
       aria-label={t('skills.create.formAria')}
       onSubmit={onSubmit}
       onKeyDown={onKeyDown}
@@ -749,8 +749,8 @@ function SkillAuthoringForm({
       <div className="mx-auto max-w-[1120px]">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[13px] font-semibold text-slate-900">{t('skills.create.localTitle')}</h2>
-            <p className="mt-1 break-words text-[10px] text-slate-500">{t('skills.create.description')}</p>
+            <h2 className="text-[13px] font-semibold text-ink-900">{t('skills.create.localTitle')}</h2>
+            <p className="mt-1 break-words text-[10px] text-ink-muted-500">{t('skills.create.description')}</p>
           </div>
           <button type="button" className="icon-button h-8 w-8" onClick={onCancel} disabled={busy} aria-label={t('skills.create.cancelAria')} title={t('skills.create.cancelAria')}><X size={14} /></button>
         </div>
@@ -797,7 +797,7 @@ function AuthoringField({
   className?: string;
   children: React.ReactNode;
 }) {
-  return <label className={`min-w-0 text-[10px] font-semibold text-slate-600 ${className}`}><span className="mb-1.5 block">{label}</span>{children}</label>;
+  return <label className={`min-w-0 text-[10px] font-semibold text-ink-muted-600 ${className}`}><span className="mb-1.5 block">{label}</span>{children}</label>;
 }
 
 function ValidationReport({ report }: { report: SkillValidationReport }) {
@@ -868,11 +868,11 @@ function StageBindingSection({
   }
 
   return (
-    <section className="mt-5 min-w-0 border-t border-slate-200 pt-5" aria-labelledby={`skill-stage-bindings-${skill.id}`}>
+    <section className="mt-5 min-w-0 border-t border-line-200 pt-5" aria-labelledby={`skill-stage-bindings-${skill.id}`}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 id={`skill-stage-bindings-${skill.id}`} className="text-[12px] font-semibold text-slate-800">{t('skills.stageBinding.title')}</h3>
-          <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">
+          <h3 id={`skill-stage-bindings-${skill.id}`} className="text-[12px] font-semibold text-ink-800">{t('skills.stageBinding.title')}</h3>
+          <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-500">
             {t(boundStages.length === 0 ? 'skills.stageBinding.global' : 'skills.stageBinding.bound', { count: boundStages.length })}
           </p>
         </div>
@@ -880,17 +880,17 @@ function StageBindingSection({
       </div>
       {binding.error ? <p className="mt-2 break-words text-[10px] text-rose-700" role="alert">{binding.error}</p> : null}
       {!snapshot ? (
-        <div className="mt-3 rounded-[7px] border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-[10px] text-slate-500">{t(binding.loading ? 'skills.stageBinding.loading' : 'skills.stageBinding.unavailable')}</div>
+        <div className="mt-3 rounded-[7px] border border-dashed border-line-300 bg-surface px-3 py-4 text-center text-[10px] text-ink-muted-500">{t(binding.loading ? 'skills.stageBinding.loading' : 'skills.stageBinding.unavailable')}</div>
       ) : snapshot.stages.length === 0 ? (
-        <div className="mt-3 rounded-[7px] border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-[10px] text-slate-500">{t('skills.stageBinding.empty')}</div>
+        <div className="mt-3 rounded-[7px] border border-dashed border-line-300 bg-surface px-3 py-4 text-center text-[10px] text-ink-muted-500">{t('skills.stageBinding.empty')}</div>
       ) : (
         <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2">
           {snapshot.stages.map((stage) => {
             const bound = stage.skillIds.includes(skill.id);
             return (
-              <label key={stage.id} className="flex min-w-0 items-start gap-2 rounded-[7px] border border-slate-200 bg-white px-3 py-2.5 text-[10px] text-slate-600">
+              <label key={stage.id} className="flex min-w-0 items-start gap-2 rounded-[7px] border border-line-200 bg-surface px-3 py-2.5 text-[10px] text-ink-muted-600">
                 <input type="checkbox" checked={bound} onChange={(event) => void toggleBinding(stage.id, event.target.checked)} disabled={!skillAvailable || binding.loading || binding.mutationPending} />
-                <span className="min-w-0"><strong className="block break-words text-[11px] text-slate-800">{stage.label}</strong><span className="mt-0.5 block break-all font-mono text-slate-400">{stage.id}</span></span>
+                <span className="min-w-0"><strong className="block break-words text-[11px] text-ink-800">{stage.label}</strong><span className="mt-0.5 block break-all font-mono text-ink-muted-400">{stage.id}</span></span>
               </label>
             );
           })}
@@ -938,7 +938,7 @@ function FilterSelect<T extends string>({
       aria-label={ariaLabel}
       value={value}
       onChange={(event) => onChange(resolveFilterValue(options, event.target.value, value))}
-      className="h-9 min-w-0 rounded-[7px] border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-100"
+      className="h-9 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-100"
     >
       {options.map((option) => <option key={option.value} value={option.value}>{labelFor(option.value)}</option>)}
     </select>
@@ -956,8 +956,8 @@ function resolveFilterValue<T extends string>(
 function Metadata({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] text-slate-400">{label}</dt>
-      <dd className={`mt-1 break-all text-slate-700 ${mono ? 'font-mono' : ''}`}>{value}</dd>
+      <dt className="text-[10px] text-ink-muted-400">{label}</dt>
+      <dd className={`mt-1 break-all text-ink-700 ${mono ? 'font-mono' : ''}`}>{value}</dd>
     </div>
   );
 }
@@ -976,7 +976,7 @@ function StatusChip({ children, tone }: { children: React.ReactNode; tone: 'sky'
     <span className={`inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[9px] font-medium ${
       tone === 'sky'
         ? 'border-sky-200 bg-sky-50 text-sky-700'
-        : 'border-slate-200 bg-white text-slate-500'
+        : 'border-line-200 bg-surface text-ink-muted-500'
     }`}>
       {children}
     </span>
@@ -1000,12 +1000,12 @@ function CenteredState({
     <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center px-6 py-10 text-center" role="status">
       <div className="min-w-0 max-w-md">
         <div className="flex justify-center" aria-hidden="true">{icon}</div>
-        <h2 className="mt-3 break-words text-[14px] font-semibold text-slate-800">{title}</h2>
-        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-slate-500">{description}</p> : null}
+        <h2 className="mt-3 break-words text-[14px] font-semibold text-ink-800">{title}</h2>
+        {description ? <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-500">{description}</p> : null}
         {actionLabel && onAction ? (
           <button
             type="button"
-            className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            className="mt-4 inline-flex h-8 items-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             onClick={onAction}
           >
             {actionLabel}

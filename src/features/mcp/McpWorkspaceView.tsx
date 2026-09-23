@@ -39,7 +39,7 @@ export function McpWorkspaceView({
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label={t('mcp.workspace.aria')} data-testid="m02-mcp-workspace">
       <div className="shrink-0 px-5 pb-2.5 pt-3" role="tablist" aria-label={t('mcp.workspace.sections')}>
-        <div className="inline-flex max-w-full rounded-lg border border-slate-200 bg-white p-0.5 shadow-xs">
+        <div className="inline-flex max-w-full rounded-lg border border-line-200 bg-surface p-0.5 shadow-xs">
           <WorkspaceTab
             section="hub"
             active={activeSection === 'hub'}
@@ -108,8 +108,8 @@ function WorkspaceTab({
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       className={`inline-flex h-8 min-w-24 items-center justify-center gap-1.5 rounded-[5px] px-3 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${active
-        ? 'bg-slate-900 text-white shadow-sm'
-        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'}`}
+        ? 'bg-accent text-white shadow-sm'
+        : 'text-ink-muted-500 hover:bg-surface-base hover:text-ink-800'}`}
       onClick={() => onSelect(section)}
       onKeyDown={(event) => onKeyDown(event, section)}
     >

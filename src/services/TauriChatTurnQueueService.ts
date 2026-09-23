@@ -20,6 +20,7 @@ import {
   mapChatTurnQueueSnapshotIpc,
 } from '../adapters/tauri/mappers/chatTurnQueueMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const CHAT_TURN_QUEUE_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Chat turn queue operation failed',
@@ -146,11 +147,5 @@ function requireBlockError(error: string): void {
 }
 
 function normalizeChatTurnQueueError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, CHAT_TURN_QUEUE_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, CHAT_TURN_QUEUE_ERROR_MESSAGES);
 }

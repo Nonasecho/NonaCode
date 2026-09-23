@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRequestEpoch } from '../../shared/useRequestEpoch';
 import type { ConfirmPort } from '../../contracts/PlatformPort';
 import type { McpServerService } from '../../contracts/McpServerService';
 import {
@@ -89,7 +90,7 @@ export function useMcpServerState(
 
   const activeRef = useRef(active);
   const serviceIdentityRef = useRef(service);
-  const projectionEpochRef = useRef(0);
+  const requestEpoch = useRequestEpoch();
   const snapshotRef = useRef<McpServerSnapshot | null>(null);
   const selectedServerIdRef = useRef<string | null>(null);
   const loadTokenRef = useRef<symbol | null>(null);
@@ -216,7 +217,7 @@ export function useMcpServerState(
   const refresh = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current) return false;
     const token = Symbol('mcp-server-load');
-    const projectionEpoch = projectionEpochRef.current;
+    const projectionEpoch = requestEpoch.current();
     loadTokenRef.current = token;
     setLoading(true);
     setLoadError(null);
@@ -225,13 +226,13 @@ export function useMcpServerState(
       const next = await controller.load();
       if (next === null
         || loadTokenRef.current !== token
-        || projectionEpochRef.current !== projectionEpoch
+        || !requestEpoch.isCurrent(projectionEpoch)
         || !activeRef.current) return false;
       applySnapshot(next);
       return true;
     } catch {
       if (loadTokenRef.current === token
-        && projectionEpochRef.current === projectionEpoch
+        && requestEpoch.isCurrent(projectionEpoch)
         && activeRef.current) {
         setLoadError(t('mcp.error.serverLoad'));
         setShowingRetainedData(snapshotRef.current !== null);
@@ -271,7 +272,7 @@ export function useMcpServerState(
       || (targetId !== null && targetTokensRef.current.has(targetId))) return false;
 
     const token = Symbol(`mcp-server-${input.action}`);
-    const projectionEpoch = projectionEpochRef.current;
+    const projectionEpoch = requestEpoch.current();
     if (usesMembership) membershipTokenRef.current = token;
     if (targetId === null) {
       setCreatePending(true);
@@ -292,7 +293,7 @@ export function useMcpServerState(
     try {
       const result = await invokeCanonicalOperation(controller, input);
       if (result === null
-        || projectionEpochRef.current !== projectionEpoch
+        || !requestEpoch.isCurrent(projectionEpoch)
         || !activeRef.current
         || (usesMembership && membershipTokenRef.current !== token)
         || (targetId !== null && targetTokensRef.current.get(targetId) !== token)) return false;
@@ -312,7 +313,7 @@ export function useMcpServerState(
       setSuccessMessage(successMessageForAction(result.action, t));
       return true;
     } catch (cause) {
-      if (projectionEpochRef.current === projectionEpoch
+      if (requestEpoch.isCurrent(projectionEpoch)
         && activeRef.current
         && (!usesMembership || membershipTokenRef.current === token)
         && (targetId === null || targetTokensRef.current.get(targetId) === token)) {
@@ -388,18 +389,18 @@ export function useMcpServerState(
     }
     if (deleteConfirmationRef.current !== null || targetTokensRef.current.has(serverId)) return false;
     const token = Symbol('mcp-server-delete-confirmation');
-    const projectionEpoch = projectionEpochRef.current;
+    const projectionEpoch = requestEpoch.current();
     deleteConfirmationRef.current = { serverId, token };
     setConfirmingDeleteServerId(serverId);
     let confirmed: boolean;
     try {
       confirmed = await confirmPort.confirm(t('mcp.confirm.delete', { name: server.name }));
       if (deleteConfirmationRef.current?.token !== token
-        || projectionEpochRef.current !== projectionEpoch
+        || !requestEpoch.isCurrent(projectionEpoch)
         || !activeRef.current) return false;
     } catch (cause) {
       if (deleteConfirmationRef.current?.token === token
-        && projectionEpochRef.current === projectionEpoch
+        && requestEpoch.isCurrent(projectionEpoch)
         && activeRef.current) {
         recordTargetFailure(serverId, 'delete', cause, false);
       }
@@ -479,7 +480,7 @@ export function useMcpServerState(
       return false;
     }
     const token = Symbol('mcp-server-list-tools');
-    const projectionEpoch = projectionEpochRef.current;
+    const projectionEpoch = requestEpoch.current();
     targetTokensRef.current.set(serverId, token);
     toolsTokenRef.current = token;
     updateTargetOperation(serverId, () => createMcpServerTargetOperationState(
@@ -497,7 +498,7 @@ export function useMcpServerState(
     try {
       const result = await controller.listTools(input);
       if (result === null
-        || projectionEpochRef.current !== projectionEpoch
+        || !requestEpoch.isCurrent(projectionEpoch)
         || !activeRef.current
         || selectedServerIdRef.current !== serverId
         || toolsTokenRef.current !== token
@@ -505,7 +506,7 @@ export function useMcpServerState(
       replaceTools(createMcpServerToolsState(result, false, null, false));
       return true;
     } catch (cause) {
-      if (projectionEpochRef.current === projectionEpoch
+      if (requestEpoch.isCurrent(projectionEpoch)
         && activeRef.current
         && selectedServerIdRef.current === serverId
         && toolsTokenRef.current === token
@@ -569,7 +570,7 @@ export function useMcpServerState(
   }, [updateTargetOperation]);
 
   const cancelVisibleWork = useCallback(() => {
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     loadTokenRef.current = null;
     membershipTokenRef.current = null;
@@ -591,7 +592,7 @@ export function useMcpServerState(
   useEffect(() => {
     const replacement = serviceIdentityRef.current !== service;
     serviceIdentityRef.current = service;
-    projectionEpochRef.current += 1;
+    requestEpoch.invalidate();
     controller.cancelAll();
     loadTokenRef.current = null;
     membershipTokenRef.current = null;

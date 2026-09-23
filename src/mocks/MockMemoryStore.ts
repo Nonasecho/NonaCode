@@ -78,7 +78,6 @@ import {
   cloneMemoryOrganizerHistoryClearResult,
   cloneMemoryOrganizerHistorySnapshot,
   cloneMemoryOrganizerRunDetail,
-  cloneMemoryOrganizerRunSummary,
   cloneMemoryOrganizerSettings,
   cloneMemoryOrganizerSettingsUpdateInput,
   cloneMemoryQuotaSummary,
@@ -98,6 +97,7 @@ import {
   memoryOrganizerSettingsValidationError,
   memoryQuotaLevel,
   memoryQuotaSummaryValidationError,
+  projectMemoryOrganizerRunSummary,
 } from '../domain/memoryOrganizer';
 import {
   createMemoryOrganizerFixtures,
@@ -319,7 +319,7 @@ export class MockMemoryStore {
     const runs = this.organizerRuns
       .filter((run) => input.statusFilter === 'all' || run.status === input.statusFilter)
       .sort(compareOrganizerRuns)
-      .map(cloneMemoryOrganizerRunSummary);
+      .map(projectMemoryOrganizerRunSummary);
     const snapshot: MemoryOrganizerHistorySnapshot = {
       revision: this.organizerHistoryRevision,
       statusFilter: input.statusFilter,

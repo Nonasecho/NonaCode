@@ -2,7 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Same budget reasoning as hardcoding-guard.test.ts: every test here spawns real
+// `node` processes (temp repo + gate script), so an assertion costs process starts
+// rather than milliseconds. A full-suite run on a busy machine timed one case out
+// at the default 5 s budget while the file passes in isolation.
+vi.setConfig({ testTimeout: 20_000 });
 
 const scriptPath = path.resolve(process.cwd(), 'scripts/security-capability-gate.mjs');
 const policyText = readFileSync(path.resolve(process.cwd(), 'scripts/security-capability-policy.json'), 'utf8');

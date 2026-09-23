@@ -17,6 +17,7 @@ import {
   mapConversationSummaryIpc,
 } from '../adapters/tauri/mappers/conversationMapper';
 import { AppError } from '../shared/types';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 export class TauriConversationCatalogService implements ConversationCatalogService {
   async list(input: ConversationListInput): Promise<ConversationPage> {
@@ -28,7 +29,7 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
       });
       return mapConversationPageIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -62,7 +63,7 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
       });
       return mapConversationDeleteResultIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -90,7 +91,7 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
       const response: unknown = await invoke(command, args);
       return mapConversationSummaryIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

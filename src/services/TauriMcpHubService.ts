@@ -13,6 +13,7 @@ import {
   mapMcpHubInstallResultIpc,
 } from '../adapters/tauri/mappers/mcpHubMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 // MCP Hub catalog fields come from the app-owned fixture cache; entry names
 // and summaries never cross the error boundary, so every error message is a
@@ -71,11 +72,5 @@ export class TauriMcpHubService implements McpHubService {
 }
 
 function normalizeMcpHubError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, MCP_HUB_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, MCP_HUB_ERROR_MESSAGES);
 }

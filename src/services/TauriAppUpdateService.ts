@@ -3,6 +3,8 @@ import type { AppUpdateService } from '../contracts/AppUpdateService';
 import type { AppUpdateCommandInput, AppUpdateSnapshot } from '../domain/appSettings';
 import { mapAppUpdateSnapshotIpc } from '../adapters/tauri/mappers/appUpdateMapper';
 import { AppError } from '../shared/types';
+import { invokeAndMap } from '../adapters/tauri/invokeAndMap';
+import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 /**
  * 应用更新的真实路由（Task 10.2.1）：与 appSettings 共享同一 Rust store
@@ -15,12 +17,7 @@ import { AppError } from '../shared/types';
  */
 export class TauriAppUpdateService implements AppUpdateService {
   async loadUpdate(): Promise<AppUpdateSnapshot> {
-    try {
-      const response: unknown = await invoke('app_update_load');
-      return mapAppUpdateSnapshotIpc(response);
-    } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
-    }
+    return invokeAndMap('app_update_load', mapAppUpdateSnapshotIpc);
   }
 
   async checkForUpdates(input: AppUpdateCommandInput): Promise<AppUpdateSnapshot> {
@@ -30,7 +27,7 @@ export class TauriAppUpdateService implements AppUpdateService {
       });
       return mapAppUpdateSnapshotIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 
@@ -41,7 +38,7 @@ export class TauriAppUpdateService implements AppUpdateService {
       });
       return mapAppUpdateSnapshotIpc(response);
     } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
+      throw toIpcError(error);
     }
   }
 }

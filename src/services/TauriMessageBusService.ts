@@ -11,6 +11,7 @@ import type {
 } from '../adapters/tauri/ipc/messageBus';
 import { mapMessageBusSnapshotIpc } from '../adapters/tauri/mappers/messageBusMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 /**
  * Message bodies and Agent identities are user-authored content, and the
@@ -80,11 +81,5 @@ function requireScope(workspacePath: string): void {
 }
 
 function normalizeMessageBusError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, MESSAGE_BUS_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, MESSAGE_BUS_ERROR_MESSAGES);
 }

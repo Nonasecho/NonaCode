@@ -64,7 +64,7 @@ export function WorkspaceDocumentPane({
 
   if (loading && !document) {
     return (
-      <div className="mt-5 flex min-h-52 items-center justify-center gap-2 rounded-[8px] border border-slate-200 bg-slate-50 text-[12px] text-slate-500" role="status">
+      <div className="mt-5 flex min-h-52 items-center justify-center gap-2 rounded-[8px] border border-line-200 bg-surface-base text-[12px] text-ink-muted-500" role="status">
         <Loader2 size={16} className="animate-spin" />
         {t('files.document.loading')}
       </div>
@@ -80,7 +80,7 @@ export function WorkspaceDocumentPane({
         </div>
         <button
           type="button"
-          className="mt-3 rounded-[6px] border border-rose-200 bg-white px-3 py-1.5 font-medium hover:bg-rose-100"
+          className="mt-3 rounded-[6px] border border-rose-200 bg-surface px-3 py-1.5 font-medium hover:bg-rose-100"
           onClick={onRetry}
         >
           {t('files.document.retry')}
@@ -91,7 +91,7 @@ export function WorkspaceDocumentPane({
 
   if (!document) {
     return (
-      <div className="mt-5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-[12px] text-slate-500">
+      <div className="mt-5 rounded-[8px] border border-dashed border-line-300 bg-surface-base px-4 py-5 text-[12px] text-ink-muted-500">
         {t('files.document.notLoaded')}
       </div>
     );
@@ -107,8 +107,8 @@ export function WorkspaceDocumentPane({
 
   if (document.kind === 'image') {
     return (
-      <div className="mt-5 min-w-0 overflow-hidden rounded-[8px] border border-slate-200 bg-slate-50">
-        <div className="border-b border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500">
+      <div className="mt-5 min-w-0 overflow-hidden rounded-[8px] border border-line-200 bg-surface-base">
+        <div className="border-b border-line-200 bg-surface px-3 py-2 text-[11px] text-ink-muted-500">
           {t('files.document.readonlyImage', {
             mimeType: document.mimeType,
             width: document.image?.width ?? 0,
@@ -120,12 +120,12 @@ export function WorkspaceDocumentPane({
             <img
               src={document.image.src}
               alt={document.image.alt}
-              className="block max-h-[520px] max-w-full rounded-[7px] border border-slate-200 object-contain shadow-sm"
+              className="block max-h-[520px] max-w-full rounded-[7px] border border-line-200 object-contain shadow-sm"
               onError={() => setImageFailed(true)}
             />
           </div>
         ) : (
-          <div className="flex min-h-52 items-center justify-center gap-2 p-4 text-[12px] text-slate-500" role="img" aria-label={document.image?.alt ?? node.name}>
+          <div className="flex min-h-52 items-center justify-center gap-2 p-4 text-[12px] text-ink-muted-500" role="img" aria-label={document.image?.alt ?? node.name}>
             <ImageOff size={18} />
             {t('files.document.imageFailed')}
           </div>
@@ -136,21 +136,21 @@ export function WorkspaceDocumentPane({
 
   if (document.kind === 'unsupported') {
     return (
-      <div className="mt-5 flex min-h-40 items-center gap-3 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 p-4 text-[12px] text-slate-600">
-        <FileQuestion size={20} className="shrink-0 text-slate-400" />
+      <div className="mt-5 flex min-h-40 items-center gap-3 rounded-[8px] border border-dashed border-line-300 bg-surface-base p-4 text-[12px] text-ink-muted-600">
+        <FileQuestion size={20} className="shrink-0 text-ink-muted-400" />
         <div>
-          <p className="font-medium text-slate-700">{t('files.document.unsupported')}</p>
-          <p className="mt-1 break-all text-[11px] text-slate-500">{t('files.document.readonlyMeta', { mimeType: document.mimeType, size: document.sizeBytes })}</p>
+          <p className="font-medium text-ink-700">{t('files.document.unsupported')}</p>
+          <p className="mt-1 break-all text-[11px] text-ink-muted-500">{t('files.document.readonlyMeta', { mimeType: document.mimeType, size: document.sizeBytes })}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="mt-4 min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+    <div className="mt-4 min-w-0 overflow-hidden rounded-lg border border-line-200 bg-surface shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-200 bg-surface-base px-3 py-2">
         <div className="flex min-w-0 items-center gap-2 text-[11px]">
-          <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+          <span className="rounded border border-line-200 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-700">
             {document.language ?? document.kind}
           </span>
           <span className={dirty ? 'font-semibold text-amber-600' : 'text-emerald-600 font-medium'}>
@@ -161,7 +161,7 @@ export function WorkspaceDocumentPane({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-line-200 bg-surface px-2.5 text-[11px] font-medium text-ink-700 hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onRevert}
             disabled={!dirty || saving}
             aria-label={t('files.document.revertAria')}
@@ -188,7 +188,7 @@ export function WorkspaceDocumentPane({
 
       {document.kind === 'markdown' ? (
         <>
-          <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2" role="group" aria-label={t('files.document.markdownMode')}>
+          <div className="flex items-center gap-1 border-b border-line-200 px-3 py-2" role="group" aria-label={t('files.document.markdownMode')}>
             <button
               type="button"
               className={markdownMode === 'edit' ? 'document-mode-button document-mode-active' : 'document-mode-button'}
@@ -257,9 +257,9 @@ function DocumentTextarea({
   };
 
   return (
-    <div className="relative min-h-52 max-h-[520px] min-w-0 overflow-hidden bg-white">
+    <div className="relative min-h-52 max-h-[520px] min-w-0 overflow-hidden bg-surface">
       {value.length === 0 ? (
-        <span className={`pointer-events-none absolute top-3 z-10 text-[11px] text-slate-400 ${code ? 'left-16' : 'left-4'}`}>
+        <span className={`pointer-events-none absolute top-3 z-10 text-[11px] text-ink-muted-400 ${code ? 'left-16' : 'left-4'}`}>
           {t('files.document.empty')}
         </span>
       ) : null}
@@ -268,7 +268,7 @@ function DocumentTextarea({
           <div
             ref={gutterRef}
             data-testid="code-line-gutter"
-            className="max-h-[520px] w-12 shrink-0 overflow-hidden border-r border-slate-200 bg-slate-50 py-3 pr-2 text-right font-mono text-[11px] leading-5 text-slate-400"
+            className="max-h-[520px] w-12 shrink-0 overflow-hidden border-r border-line-200 bg-surface-base py-3 pr-2 text-right font-mono text-[11px] leading-5 text-ink-muted-400"
             aria-hidden="true"
           >
             {lineNumbers.map((line) => <div key={line}>{line}</div>)}
@@ -277,8 +277,8 @@ function DocumentTextarea({
         ) : null}
         <textarea
           className={code
-            ? 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto whitespace-pre p-3 font-mono text-[12px] leading-5 text-slate-800 outline-none'
-            : 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto p-3 text-[13px] leading-6 text-slate-800 outline-none'}
+            ? 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto whitespace-pre p-3 font-mono text-[12px] leading-5 text-ink-800 outline-none'
+            : 'min-h-52 max-h-[520px] min-w-0 flex-1 resize-y overflow-auto p-3 text-[13px] leading-6 text-ink-800 outline-none'}
           aria-label={t('files.document.editAria', { name })}
           value={value}
           disabled={disabled}

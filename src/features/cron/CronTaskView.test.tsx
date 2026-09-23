@@ -189,6 +189,25 @@ describe('CronTaskView', () => {
     expect(failed.clearOperation).toHaveBeenCalledWith('cron-workspace-check');
   });
 
+  it('shows a visible notice when the bounded run history is truncated', () => {
+    const state = cronState();
+    const { rerender } = render(<CronTaskView state={state} runState={cronRunState()} />);
+    expect(screen.queryByTestId('cron-run-history-truncated')).toBeNull();
+
+    rerender(
+      <CronTaskView
+        state={state}
+        runState={cronRunState({
+          snapshot: { ...createCronRunFixture(), hasMore: true },
+        })}
+      />,
+    );
+    const notice = screen.getByTestId('cron-run-history-truncated');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent('运行历史已截断');
+    expect(notice).toHaveTextContent('仅加载了最新的 50 条记录');
+  });
+
   it('covers loading, no-data error, empty, retained error, exhausted, and long-content states', () => {
     const { rerender } = render(<CronTaskView state={cronState({ snapshot: null, loading: false })} />);
     expect(screen.getByRole('status')).toHaveTextContent('正在加载 Cron 任务');

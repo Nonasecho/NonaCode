@@ -3,6 +3,7 @@ import type { DelegationService } from '../contracts/DelegationService';
 import type { DelegationReceipt, DelegationRequestInput } from '../domain/agentSettings';
 import { mapDelegationReceiptIpc } from '../adapters/tauri/mappers/agentSettingsMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
+import { normalizeServiceError } from '../adapters/tauri/errorNormalization';
 
 const DELEGATION_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   NETWORK_ERROR: 'Delegation network operation failed',
@@ -35,11 +36,5 @@ export class TauriDelegationService implements DelegationService {
 }
 
 function normalizeDelegationError(error: unknown): AppError {
-  let code: AppErrorCode = 'IPC_ERROR';
-  try {
-    code = AppError.fromUnknown(error, 'IPC_ERROR').code;
-  } catch {
-    // Treat hostile/opaque transport values as a generic IPC failure.
-  }
-  return new AppError(code, DELEGATION_ERROR_MESSAGES[code]);
+  return normalizeServiceError(error, DELEGATION_ERROR_MESSAGES);
 }

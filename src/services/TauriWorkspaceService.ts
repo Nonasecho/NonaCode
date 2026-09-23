@@ -1,4 +1,3 @@
-import { invoke } from '@tauri-apps/api/core';
 import type { WorkspaceService } from '../contracts/WorkspaceService';
 import type { WorkspaceCatalog } from '../domain/workspace';
 import type {
@@ -6,7 +5,7 @@ import type {
   WorkspacePathIpcArgs,
 } from '../adapters/tauri/ipc/workspace';
 import { mapWorkspaceCatalogIpc } from '../adapters/tauri/mappers/workspaceMapper';
-import { AppError } from '../shared/types';
+import { invokeAndMap } from '../adapters/tauri/invokeAndMap';
 
 export class TauriWorkspaceService implements WorkspaceService {
   async list(): Promise<WorkspaceCatalog> {
@@ -30,13 +29,6 @@ export class TauriWorkspaceService implements WorkspaceService {
   }
 
   private async readCatalog(command: string, args?: WorkspacePathIpcArgs): Promise<WorkspaceCatalog> {
-    try {
-      const response = args
-        ? await invoke<WorkspaceCatalogIpcDto>(command, args)
-        : await invoke<WorkspaceCatalogIpcDto>(command);
-      return mapWorkspaceCatalogIpc(response);
-    } catch (error) {
-      throw AppError.fromUnknown(error, 'IPC_ERROR');
-    }
+    return invokeAndMap<WorkspaceCatalogIpcDto, WorkspaceCatalog>(command, mapWorkspaceCatalogIpc, args);
   }
 }

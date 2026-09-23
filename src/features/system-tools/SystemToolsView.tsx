@@ -53,19 +53,19 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-50"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-base"
       role="region"
       aria-label={t('systemTools.aria')}
       data-testid="system-tools-view"
       data-system-tools-version="s02"
     >
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2.5">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-200 bg-surface px-5 py-2.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <div className="flex items-center gap-2 text-sm font-semibold text-ink-900">
             <Wrench size={16} className="text-sky-600" />
             {t('systemTools.title')}
           </div>
-          <p className="mt-0.5 break-words text-[11px] text-slate-500">
+          <p className="mt-0.5 break-words text-[11px] text-ink-muted-500">
             {persisted
               ? t('systemTools.description.persisted')
               : t('systemTools.description.mock')}
@@ -73,19 +73,19 @@ export function SystemToolsView({ state }: { state: SystemToolsState }) {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {state.systemToolsSnapshot ? (
-            <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
+            <span className="rounded-md bg-surface-raised px-2 py-1 text-[10px] font-medium text-ink-muted-500">
               {t('systemTools.revision.tools', { revision: state.systemToolsSnapshot.revision })}
             </span>
           ) : null}
           {state.hooksSnapshot ? (
-            <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
+            <span className="rounded-md bg-surface-raised px-2 py-1 text-[10px] font-medium text-ink-muted-500">
               {t('systemTools.revision.hooks', { revision: state.hooksSnapshot.revision })}
             </span>
           ) : null}
         </div>
       </header>
 
-      <div className="flex min-h-0 shrink-0 items-center overflow-x-auto border-b border-slate-200 bg-white px-4">
+      <div className="flex min-h-0 shrink-0 items-center overflow-x-auto border-b border-line-200 bg-surface px-4">
         <div className="flex h-11 min-w-max items-center gap-1" role="tablist" aria-label={t('systemTools.tabs.aria')}>
           <PanelTab
             active={panel === 'permissions'}
@@ -163,7 +163,7 @@ function SystemToolsPanelView({ state, busy }: { state: SystemToolsState; busy: 
   const { t } = useI18n();
   const snapshot = state.systemToolsSnapshot;
   return (
-    <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="system-tools-heading">
+    <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="system-tools-heading">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <PanelHeading
           id="system-tools-heading"
@@ -236,7 +236,7 @@ function HooksPanelView({ state, busy }: { state: SystemToolsState; busy: boolea
   const snapshot = state.hooksSnapshot;
   const persisted = snapshot?.capabilities.adapter === 'tauri';
   return (
-    <section className="min-w-0 border border-slate-200 bg-white p-4" aria-labelledby="hooks-heading">
+    <section className="min-w-0 border border-line-200 bg-surface p-4" aria-labelledby="hooks-heading">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <PanelHeading
           id="hooks-heading"
@@ -315,22 +315,22 @@ function SystemToolCard({
 }) {
   const { t } = useI18n();
   return (
-    <article className="min-w-0 border border-slate-200 p-3">
+    <article className="min-w-0 border border-line-200 p-3">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="break-words text-[12px] font-semibold text-slate-800">{tool.label}</h3>
-          <p className="mt-0.5 break-all font-mono text-[10px] text-slate-400">{tool.id}</p>
+          <h3 className="break-words text-[12px] font-semibold text-ink-800">{tool.label}</h3>
+          <p className="mt-0.5 break-all font-mono text-[10px] text-ink-muted-400">{tool.id}</p>
         </div>
-        <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">
+        <span className="shrink-0 rounded-md bg-surface-raised px-2 py-1 text-[10px] text-ink-muted-500">
           {t(`systemTools.category.${tool.category}`)}
         </span>
       </div>
-      <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{tool.description}</p>
-      <p className="mt-2 flex min-w-0 items-start gap-1.5 break-words text-[10px] leading-4 text-slate-500">
+      <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">{tool.description}</p>
+      <p className="mt-2 flex min-w-0 items-start gap-1.5 break-words text-[10px] leading-4 text-ink-muted-500">
         <CircleHelp size={12} className="mt-0.5 shrink-0 text-sky-500" />
         <span className="min-w-0">{tool.capabilityExplanation}</span>
       </p>
-      <label className="mt-3 block text-[10px] font-semibold text-slate-600">
+      <label className="mt-3 block text-[10px] font-semibold text-ink-muted-600">
         {t('systemTools.permission.label')}
         <span className="relative mt-1.5 block">
           <select
@@ -348,10 +348,10 @@ function SystemToolCard({
               <option key={option.value} value={option.value}>{t(`systemTools.permission.${option.value}`)}</option>
             ))}
           </select>
-          <ChevronDown size={13} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <ChevronDown size={13} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted-400" />
         </span>
       </label>
-      <p className="mt-1 break-words text-[10px] leading-4 text-slate-400">
+      <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-400">
         {t(`systemTools.permissionDescription.${tool.permission}`)}
       </p>
     </article>
@@ -371,12 +371,12 @@ function HookCard({
 }) {
   const { t } = useI18n();
   return (
-    <article className="min-w-0 border border-slate-200 p-3">
+    <article className="min-w-0 border border-line-200 p-3">
       <div className="flex min-w-0 items-start gap-3">
         <label className="flex shrink-0 cursor-pointer items-center gap-2 pt-0.5">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-300"
+            className="h-4 w-4 rounded border-line-300 text-sky-600 focus:ring-sky-300"
             aria-label={t('systemTools.hook.enableAria', { name: hook.label })}
             checked={hook.enabled}
             disabled={busy}
@@ -387,19 +387,19 @@ function HookCard({
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="break-words text-[12px] font-semibold text-slate-800">{hook.label}</h3>
-              <p className="mt-0.5 break-all font-mono text-[10px] text-slate-400">{hook.id}</p>
+              <h3 className="break-words text-[12px] font-semibold text-ink-800">{hook.label}</h3>
+              <p className="mt-0.5 break-all font-mono text-[10px] text-ink-muted-400">{hook.id}</p>
             </div>
-            <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">
+            <span className="shrink-0 rounded-md bg-surface-raised px-2 py-1 text-[10px] text-ink-muted-500">
               {t(`systemTools.hookEvent.${hook.event}`)}
             </span>
           </div>
-          <p className="mt-2 break-words text-[11px] leading-5 text-slate-600">{hook.description}</p>
-          <p className="mt-2 flex min-w-0 items-start gap-1.5 break-words text-[10px] leading-4 text-slate-500">
+          <p className="mt-2 break-words text-[11px] leading-5 text-ink-muted-600">{hook.description}</p>
+          <p className="mt-2 flex min-w-0 items-start gap-1.5 break-words text-[10px] leading-4 text-ink-muted-500">
             <CircleHelp size={12} className="mt-0.5 shrink-0 text-sky-500" />
             <span className="min-w-0">{hook.capabilityExplanation}</span>
           </p>
-          <p className="mt-2 text-[10px] font-medium text-slate-400">
+          <p className="mt-2 text-[10px] font-medium text-ink-muted-400">
             {t(`systemTools.hookStatus.${hook.enabled ? 'enabled' : 'disabled'}.${persisted ? 'persisted' : 'mock'}`)}
           </p>
         </div>
@@ -435,7 +435,7 @@ function PanelTab({
       tabIndex={active ? 0 : -1}
       className={[
         'inline-flex h-8 items-center gap-1.5 rounded-[6px] px-3 text-[11px] font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300',
-        active ? 'bg-sky-50 text-sky-800' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800',
+        active ? 'bg-sky-50 text-sky-800' : 'text-ink-muted-500 hover:bg-surface-base hover:text-ink-800',
       ].join(' ')}
       onClick={onClick}
       onKeyDown={onKeyDown}
@@ -473,11 +473,11 @@ function PanelHeading({
 }) {
   return (
     <div className="min-w-0">
-      <h2 id={id} className="flex items-center gap-2 text-[12px] font-semibold text-slate-800">
+      <h2 id={id} className="flex items-center gap-2 text-[12px] font-semibold text-ink-800">
         <Icon size={14} className="shrink-0 text-sky-600" />
         {title}
       </h2>
-      <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{description}</p>
+      <p className="mt-1 break-words text-[10px] leading-4 text-ink-muted-500">{description}</p>
     </div>
   );
 }
@@ -492,8 +492,8 @@ function StatusRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mt-3 flex min-w-0 items-center gap-2 border border-slate-200 bg-white px-3 py-3 text-[11px] text-slate-600" role="status">
-      <Icon size={15} className={['shrink-0', iconClass ?? 'text-slate-500'].join(' ')} />
+    <div className="mt-3 flex min-w-0 items-center gap-2 border border-line-200 bg-surface px-3 py-3 text-[11px] text-ink-muted-600" role="status">
+      <Icon size={15} className={['shrink-0', iconClass ?? 'text-ink-muted-500'].join(' ')} />
       <span className="min-w-0 break-words">{children}</span>
     </div>
   );

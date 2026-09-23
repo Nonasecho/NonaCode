@@ -8,7 +8,12 @@ import type {
 } from '../../domain/providerModelSettings';
 import { createEmptyProviderModelSettingsFixture, createProviderModelSettingsFixture } from '../../mocks/fixtures/providerModelSettingsFixtures';
 import { I18nProvider } from '../../i18n';
-import { ProviderModelSettingsView, type ProviderModelSettingsViewProps } from './ProviderModelSettingsView';
+import { settingsMessages } from '../../i18n/messages/settings';
+import { ProviderModelSettingsView, type ProviderModelSettingsViewProps, type ProviderModelSettingsViewState, type ProviderModelSettingsViewActions } from './ProviderModelSettingsView';
+
+// Resolve the asserted copy from the real dictionary rather than restating it, so
+// a wording change moves the assertion with it instead of turning it into a no-op.
+const zhSettings = settingsMessages['zh-CN'];
 
 describe('ProviderModelSettingsView', () => {
   it('renders loading, load error/retry, and defensive empty states', () => {
@@ -24,6 +29,35 @@ describe('ProviderModelSettingsView', () => {
     rerender(<ProviderModelSettingsView {...props({ snapshot: null, loading: false, onRefresh })} />);
     expect(screen.getByText('没有可用的 Provider 设置')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Mock fixture');
+  });
+
+  it('discloses the weaker master-key protection on targets without a credential-store adapter', () => {
+    render(<ProviderModelSettingsView {...props()} />);
+
+    const notice = screen.getByTestId('provider-credential-protection-disclosure');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent(zhSettings['settings.providers.credentialProtection.title']);
+    expect(notice).toHaveTextContent(zhSettings['settings.providers.credentialProtection.message']);
+    // The disclosure is only useful when the reader can tell whether it concerns
+    // them, so the weaker platforms and the stronger one must all be named.
+    expect(notice).toHaveTextContent('Windows');
+    expect(notice).toHaveTextContent('macOS');
+    expect(notice).toHaveTextContent('Linux');
+    // Owner's call: the notice is static and therefore also renders on Windows,
+    // where the limitation does not apply, so it must not carry the amber warning
+    // treatment that genuine problems use.
+    expect(notice).not.toHaveClass('bg-amber-50');
+  });
+
+  it('shows the credential-protection disclosure even with no provider configured', () => {
+    render(<ProviderModelSettingsView {...props({
+      snapshot: createEmptyProviderModelSettingsFixture(),
+      loading: false,
+    })} />);
+
+    expect(screen.getByTestId('provider-credential-protection-disclosure')).toHaveTextContent(
+      zhSettings['settings.providers.credentialProtection.message'],
+    );
   });
 
   it('guides configuration instead of reporting failure for an empty snapshot', () => {
@@ -476,7 +510,7 @@ describe('ProviderModelSettingsView', () => {
   });
 });
 
-function ImportHarness({ onApplyImport }: { onApplyImport: ProviderModelSettingsViewProps['onApplyImport'] }) {
+function ImportHarness({ onApplyImport }: { onApplyImport: ProviderModelSettingsViewActions['onApplyImport'] }) {
   const [preview, setPreview] = useState<ProviderModelImportPreview | null>(null);
   return (
     <ProviderModelSettingsView
@@ -493,8 +527,8 @@ function ImportHarness({ onApplyImport }: { onApplyImport: ProviderModelSettings
   );
 }
 
-function props(overrides: Partial<ProviderModelSettingsViewProps> = {}): ProviderModelSettingsViewProps {
-  return {
+function props(overrides: Partial<ProviderModelSettingsViewState & ProviderModelSettingsViewActions> = {}): ProviderModelSettingsViewProps {
+  const flat: ProviderModelSettingsViewState & ProviderModelSettingsViewActions = {
     snapshot: createProviderModelSettingsFixture(),
     loading: false,
     error: null,
@@ -512,6 +546,30 @@ function props(overrides: Partial<ProviderModelSettingsViewProps> = {}): Provide
     onApplyImport: vi.fn(async () => true),
     onClearImport: vi.fn(),
     ...overrides,
+  };
+  return {
+    state: {
+      snapshot: flat.snapshot,
+      loading: flat.loading,
+      error: flat.error,
+      mutationPending: flat.mutationPending,
+      mutationError: flat.mutationError,
+      mutationRetryAvailable: flat.mutationRetryAvailable,
+      importPreview: flat.importPreview,
+      importPending: flat.importPending,
+      importError: flat.importError,
+      importNotice: flat.importNotice,
+    },
+    actions: {
+      onRefresh: flat.onRefresh,
+      onMutate: flat.onMutate,
+      onRetryMutation: flat.onRetryMutation,
+      onPreviewImport: flat.onPreviewImport,
+      onApplyImport: flat.onApplyImport,
+      onClearImport: flat.onClearImport,
+      onDiscoverModels: flat.onDiscoverModels,
+      onSuggestModelProtocol: flat.onSuggestModelProtocol,
+    },
   };
 }
 

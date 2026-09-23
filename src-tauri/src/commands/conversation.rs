@@ -10,21 +10,24 @@ use crate::{
 };
 
 #[tauri::command]
-pub fn conversation_list(
+pub async fn conversation_list(
     workspace_path: String,
     cursor: Option<String>,
     limit: Option<i64>,
     state: State<'_, AppState>,
 ) -> CommandResult<ConversationPageDto> {
     let workspace_path = authorize_active_workspace("conversation_list", &workspace_path, &state)?;
-    state
-        .db
-        .with_chat_history(|conn| {
-            state
-                .conversation_store
-                .list(conn, &workspace_path, cursor.as_deref(), limit)
-        })
-        .map_err(|error| CommandError::from_anyhow("conversation_list", error))
+    // Paged reads over the chat-history database can be long; run them on the blocking
+    // pool so they cannot stall the async runtime (#23). Both handles are Arc-backed
+    // clones that point at the same connection.
+    let db = state.db.clone();
+    let store = state.conversation_store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.with_chat_history_read(|conn| store.list(conn, &workspace_path, cursor.as_deref(), limit))
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("conversation_list", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("conversation_list", error))
 }
 
 #[tauri::command]
@@ -137,3 +140,4 @@ pub fn conversation_set_shared(
         })
         .map_err(|error| CommandError::from_anyhow("conversation_set_shared", error))
 }
+

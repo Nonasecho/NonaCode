@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CalendarClock,
   ChevronRight,
   CirclePause,
@@ -13,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
 import {
   cronTaskDraftValidationError,
@@ -35,12 +36,12 @@ import {
   CRON_TASK_KIND_OPTIONS,
   cronTaskKindPresentation,
   cronTaskStatusPresentation,
-} from '../../domain/cronTaskPresentation';
+} from './cronTaskPresentation';
 import {
   CRON_RUN_STATUS_OPTIONS,
   cronRunCanRetry,
   cronRunStatusPresentation,
-} from '../../domain/cronRunPresentation';
+} from './cronRunPresentation';
 import type { CronRun } from '../../domain/cronRun';
 import {
   EMPTY_CRON_TASK_TARGET_OPERATION,
@@ -60,13 +61,21 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
   const [editor, setEditor] = useState<CronTaskFormModel | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const headerRowCounterRef = useRef(0);
-  const selectedTask = state.snapshot?.tasks.find((task) => task.id === state.selectedTaskId) ?? null;
+  // Both of these scan collections that grow with the workspace (tasks, runs), so they
+  // are memoised rather than recomputed on every render of this 1000-line view.
+  const selectedTask = useMemo(
+    () => state.snapshot?.tasks.find((task) => task.id === state.selectedTaskId) ?? null,
+    [state.snapshot, state.selectedTaskId],
+  );
   const selectedOperation = selectedTask
     ? state.targetOperations[selectedTask.id] ?? EMPTY_CRON_TASK_TARGET_OPERATION
     : EMPTY_CRON_TASK_TARGET_OPERATION;
-  const selectedRuns = selectedTask && runState?.snapshot
-    ? runState.snapshot.runs.filter((run) => run.taskId === selectedTask.id)
-    : [];
+  const selectedRuns = useMemo(
+    () => (selectedTask && runState?.snapshot
+      ? runState.snapshot.runs.filter((run) => run.taskId === selectedTask.id)
+      : []),
+    [selectedTask, runState?.snapshot],
+  );
   const editorPending = editor?.mode === 'create'
     ? state.createPending
     : editor?.taskId
@@ -148,8 +157,8 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
       <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-auto p-6">
         <div className="max-w-md text-center" role="alert">
           <CalendarClock className="mx-auto mb-3 h-8 w-8 text-amber-600" aria-hidden="true" />
-          <p className="text-sm font-medium text-stone-800">{t('cron.unavailable')}</p>
-          <p className="mt-1 break-words text-xs text-stone-600">{state.loadError}</p>
+          <p className="text-sm font-medium text-ink-warm-800">{t('cron.unavailable')}</p>
+          <p className="mt-1 break-words text-xs text-ink-warm-600">{state.loadError}</p>
           <button type="button" className="settings-secondary-button mt-4" onClick={() => void state.refresh()}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             {t('cron.retry')}
@@ -163,17 +172,17 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-stone-50"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-base-warm"
       data-testid="cron-task-view"
       aria-labelledby="cron-task-heading"
     >
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-stone-200 bg-white px-5 py-4">
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-line-warm-200 bg-surface px-5 py-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <CalendarClock className="h-5 w-5 text-emerald-700" aria-hidden="true" />
-            <h2 id="cron-task-heading" className="text-base font-semibold text-stone-900">{t('cron.title')}</h2>
+            <h2 id="cron-task-heading" className="text-base font-semibold text-ink-warm-900">{t('cron.title')}</h2>
           </div>
-          <p className="mt-1 max-w-3xl text-xs leading-5 text-stone-600">
+          <p className="mt-1 max-w-3xl text-xs leading-5 text-ink-warm-600">
             {state.snapshot?.capabilities.persistence === 'config'
               ? t('cron.persistence.config')
               : t('cron.persistence.mock')}
@@ -195,7 +204,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
             {t('cron.create')}
           </button>
           {runState ? (
-            <label className="flex items-center gap-2 text-xs text-stone-600">
+            <label className="flex items-center gap-2 text-xs text-ink-warm-600">
               <span className="sr-only">{t('cron.statusFilter')}</span>
               <select
                 className="settings-input h-8 w-28"
@@ -253,9 +262,9 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
       {tasks.length === 0 && !editor ? (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
           <div className="max-w-md text-center">
-            <CalendarClock className="mx-auto h-9 w-9 text-stone-400" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium text-stone-800">{t('cron.empty')}</p>
-            <p className="mt-1 text-xs leading-5 text-stone-600">{t('cron.emptyDescription')}</p>
+            <CalendarClock className="mx-auto h-9 w-9 text-ink-muted" aria-hidden="true" />
+            <p className="mt-3 text-sm font-medium text-ink-warm-800">{t('cron.empty')}</p>
+            <p className="mt-1 text-xs leading-5 text-ink-warm-600">{t('cron.emptyDescription')}</p>
             <button type="button" className="settings-primary-button mt-4" onClick={openCreate}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               {t('cron.create')}
@@ -264,7 +273,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
         </div>
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto overflow-x-hidden lg:grid-cols-[minmax(230px,0.76fr)_minmax(0,2.24fr)] lg:overflow-hidden">
-          <nav className="min-h-[220px] min-w-0 border-b border-stone-200 bg-white p-3 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r" aria-label={t('cron.listAria')}>
+          <nav className="min-h-[220px] min-w-0 border-b border-line-warm-200 bg-surface p-3 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r" aria-label={t('cron.listAria')}>
             <div className="space-y-2">
               {tasks.map((task) => (
                 <CronTaskRailItem
@@ -278,7 +287,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
             </div>
           </nav>
 
-          <main className="min-h-0 min-w-0 overflow-x-hidden bg-stone-50 lg:overflow-y-auto">
+          <main className="min-h-0 min-w-0 overflow-x-hidden bg-surface-base-warm lg:overflow-y-auto">
             {editor ? (
               <CronTaskEditorForm
                 editor={editor}
@@ -309,7 +318,7 @@ export function CronTaskView({ state, runState = undefined }: CronTaskViewProps)
                 onDismissError={() => state.clearTaskError(selectedTask.id)}
               />
             ) : (
-              <div className="flex min-h-[260px] items-center justify-center p-6 text-sm text-stone-500">
+              <div className="flex min-h-[260px] items-center justify-center p-6 text-sm text-ink-warm-500">
                 {t('cron.selectTask')}
               </div>
             )}
@@ -334,20 +343,20 @@ function CronTaskRailItem({ task, selected, disabled, onSelect }: {
       type="button"
       className={`w-full rounded-lg border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${selected
         ? 'border-blue-300 bg-blue-50/70 shadow-2xs font-medium'
-        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'}`}
+        : 'border-line-200 bg-surface hover:border-line-300 hover:bg-surface-base'}`}
       aria-pressed={selected}
       disabled={disabled}
       onClick={onSelect}
     >
       <span className="flex min-w-0 items-start justify-between gap-2">
         <span className="min-w-0">
-          <span className="block break-words text-[13px] font-semibold text-slate-900">{task.name}</span>
-          <span className="mt-0.5 block text-[11px] text-slate-500">{t(kind.labelKey)} · {t(status.labelKey)}</span>
+          <span className="block break-words text-[13px] font-semibold text-ink-900">{task.name}</span>
+          <span className="mt-0.5 block text-[11px] text-ink-muted-500">{t(kind.labelKey)} · {t(status.labelKey)}</span>
         </span>
-        <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+        <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted-400" aria-hidden="true" />
       </span>
-      <span className="mt-1.5 block break-all font-mono text-[10.5px] text-slate-600 bg-slate-100/70 rounded px-1.5 py-0.5 w-max">{task.cronExpression}</span>
-      <span className="mt-1 block text-[11px] text-stone-500">{localizedRemainingRuns(task.remainingRuns, t)}</span>
+      <span className="mt-1.5 block break-all font-mono text-[10.5px] text-ink-muted-600 bg-surface-block-100 rounded px-1.5 py-0.5 w-max">{task.cronExpression}</span>
+      <span className="mt-1 block text-[11px] text-ink-warm-500">{localizedRemainingRuns(task.remainingRuns, t)}</span>
     </button>
   );
 }
@@ -384,17 +393,17 @@ function CronTaskDetail({
   const runBlocked = !runState || !task.enabled || task.remainingRuns === 0;
   return (
     <div className="min-w-0 p-4 sm:p-5">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-line-warm-200 pb-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="break-words text-base font-semibold text-stone-900">{task.name}</h3>
+            <h3 className="break-words text-base font-semibold text-ink-warm-900">{task.name}</h3>
             <StatusBadge label={t(status.labelKey)} tone={status.tone} />
-            <span className="border border-stone-200 bg-white px-2 py-0.5 text-[11px] text-stone-600">
+            <span className="border border-line-warm-200 bg-surface px-2 py-0.5 text-[11px] text-ink-warm-600">
               {t(cronTaskKindPresentation(task.action.kind).labelKey)}
             </span>
           </div>
-          {task.description ? <p className="mt-2 max-w-3xl break-words text-xs leading-5 text-stone-600">{task.description}</p> : null}
-          <p className="mt-2 break-all font-mono text-[11px] text-stone-500">{t('cron.detail.identityRevision', { id: task.id, revision: task.revision })}</p>
+          {task.description ? <p className="mt-2 max-w-3xl break-words text-xs leading-5 text-ink-warm-600">{task.description}</p> : null}
+          <p className="mt-2 break-all font-mono text-[11px] text-ink-warm-500">{t('cron.detail.identityRevision', { id: task.id, revision: task.revision })}</p>
         </div>
         <div className="flex min-w-0 w-full flex-wrap items-center gap-2 xl:w-auto xl:shrink-0">
           <ActionButton
@@ -443,8 +452,8 @@ function CronTaskDetail({
       ) : null}
 
       <div className="mt-5 grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
-        <section className="min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-schedule-heading">
-          <h4 id="cron-schedule-heading" className="text-xs font-semibold uppercase text-stone-500">{t('cron.detail.scheduleSection')}</h4>
+        <section className="min-w-0 border-t border-line-warm-200 pt-4" aria-labelledby="cron-schedule-heading">
+          <h4 id="cron-schedule-heading" className="text-xs font-semibold uppercase text-ink-warm-500">{t('cron.detail.scheduleSection')}</h4>
           <dl className="mt-3 space-y-3 text-xs">
             <DetailRow label={t('cron.detail.expression')} value={task.cronExpression} mono />
             <DetailRow label={t('cron.detail.remaining')} value={localizedRemainingRuns(task.remainingRuns, t)} />
@@ -453,8 +462,8 @@ function CronTaskDetail({
             <DetailRow label={t('cron.detail.updatedAt')} value={task.updatedAt} mono />
           </dl>
         </section>
-        <section className="min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-action-heading">
-          <h4 id="cron-action-heading" className="text-xs font-semibold uppercase text-stone-500">{t('cron.detail.action')}</h4>
+        <section className="min-w-0 border-t border-line-warm-200 pt-4" aria-labelledby="cron-action-heading">
+          <h4 id="cron-action-heading" className="text-xs font-semibold uppercase text-ink-warm-500">{t('cron.detail.action')}</h4>
           <CronTaskActionDetail action={task.action} />
         </section>
       </div>
@@ -517,11 +526,11 @@ function CronRunTimeline({
   const { t } = useI18n();
   const persistedRunHistory = runState.snapshot?.capabilities.persistence === 'config';
   return (
-    <section className="mt-6 min-w-0 border-t border-stone-200 pt-4" aria-labelledby="cron-run-history-heading">
+    <section className="mt-6 min-w-0 border-t border-line-warm-200 pt-4" aria-labelledby="cron-run-history-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h4 id="cron-run-history-heading" className="text-xs font-semibold uppercase text-stone-500">{t('cron.history.title')}</h4>
-          <p className="mt-1 text-[11px] text-stone-500">
+          <h4 id="cron-run-history-heading" className="text-xs font-semibold uppercase text-ink-warm-500">{t('cron.history.title')}</h4>
+          <p className="mt-1 text-[11px] text-ink-warm-500">
             {persistedRunHistory
               ? t('cron.history.persistedDescription')
               : t('cron.history.mockDescription')}
@@ -539,13 +548,27 @@ function CronRunTimeline({
         </button>
       </div>
 
+      {runState.snapshot?.hasMore ? (
+        <div
+          className="mt-3 flex items-start gap-3 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+          role="status"
+          data-testid="cron-run-history-truncated"
+        >
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">
+            <span className="font-semibold">{t('cron.history.truncatedTitle')}</span>{' '}
+            {t('cron.history.truncatedMessage')}
+          </span>
+        </div>
+      ) : null}
+
       {runState.loading && runs.length === 0 ? (
-        <div className="mt-3 flex items-center gap-2 border border-stone-200 bg-white px-3 py-3 text-xs text-stone-500" role="status">
+        <div className="mt-3 flex items-center gap-2 border border-line-warm-200 bg-surface px-3 py-3 text-xs text-ink-warm-500" role="status">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           {t('cron.loadingHistory')}
         </div>
       ) : runs.length === 0 ? (
-        <div className="mt-3 border border-dashed border-stone-300 bg-white px-3 py-4 text-xs text-stone-500">
+        <div className="mt-3 border border-dashed border-border bg-surface px-3 py-4 text-xs text-ink-warm-500">
           {t('cron.history.taskEmpty')}
         </div>
       ) : (
@@ -583,16 +606,16 @@ function CronRunRecord({
     && run.result.handoffAvailable
     && run.handoff === null;
   return (
-    <li className="min-w-0 border border-stone-200 bg-white p-3">
+    <li className="min-w-0 border border-line-warm-200 bg-surface p-3">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <RunStatusBadge status={run.status} label={t(status.labelKey)} />
-            <span className="text-[11px] text-stone-500">
+            <span className="text-[11px] text-ink-warm-500">
               {t('cron.history.attempt', { trigger: localizedRunTrigger(run.trigger, t), attempt: run.attempt })}
             </span>
           </div>
-          <p className="mt-1 break-all font-mono text-[11px] text-stone-500">{run.id} · {run.completedAt}</p>
+          <p className="mt-1 break-all font-mono text-[11px] text-ink-warm-500">{run.id} · {run.completedAt}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {cronRunCanRetry(run) ? (
@@ -634,8 +657,8 @@ function CronRunRecord({
 
       <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-stone-500">{t('cron.history.result')}</p>
-          <p className="mt-1 break-words text-xs text-stone-800">{localizedRunResult(run, t)}</p>
+          <p className="text-[11px] font-medium text-ink-warm-500">{t('cron.history.result')}</p>
+          <p className="mt-1 break-words text-xs text-ink-warm-800">{localizedRunResult(run, t)}</p>
           {run.failure ? (
             <p className="mt-1 flex items-start gap-1 break-words text-[11px] text-rose-700">
               <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -652,9 +675,9 @@ function CronRunRecord({
           ) : null}
         </div>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-stone-500">{t('cron.history.logs')}</p>
-          <div className="mt-1 max-h-24 min-w-0 overflow-auto border border-stone-200 bg-stone-50 p-2">
-            <ul className="space-y-1 text-[11px] leading-4 text-stone-700">
+          <p className="text-[11px] font-medium text-ink-warm-500">{t('cron.history.logs')}</p>
+          <div className="mt-1 max-h-24 min-w-0 overflow-auto border border-line-warm-200 bg-surface-base-warm p-2">
+            <ul className="space-y-1 text-[11px] leading-4 text-ink">
               {run.logs.map((log) => <li key={`${run.id}-${log.timestamp}-${log.message}`}>{log.timestamp} · {log.message}</li>)}
             </ul>
           </div>
@@ -703,12 +726,12 @@ function CronTaskEditorForm({
       aria-labelledby="cron-editor-heading"
       aria-describedby={validationError || serviceError ? 'cron-editor-error' : undefined}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-warm-200 pb-4">
         <div>
-          <h3 id="cron-editor-heading" className="text-base font-semibold text-stone-900">
+          <h3 id="cron-editor-heading" className="text-base font-semibold text-ink-warm-900">
             {t(editor.mode === 'create' ? 'cron.editor.createTitle' : 'cron.editor.editTitle')}
           </h3>
-          <p className="mt-1 text-xs text-stone-600">{t('cron.editor.description')}</p>
+          <p className="mt-1 text-xs text-ink-warm-600">{t('cron.editor.description')}</p>
         </div>
         <button type="button" className="icon-button h-8 w-8" aria-label={t('cron.editor.cancelAria')} onClick={onCancel} disabled={pending}>
           <X className="h-4 w-4" aria-hidden="true" />
@@ -737,7 +760,7 @@ function CronTaskEditorForm({
 
         <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2">
           <fieldset className="min-w-0">
-            <legend className="text-xs font-medium text-stone-700">{t('cron.editor.remaining')}</legend>
+            <legend className="text-xs font-medium text-ink">{t('cron.editor.remaining')}</legend>
             <div className="mt-2 flex flex-wrap gap-3">
               <RadioChoice
                 name="cron-remaining-mode"
@@ -766,24 +789,24 @@ function CronTaskEditorForm({
             ) : null}
           </fieldset>
           {editor.mode === 'create' ? (
-            <label className="flex min-w-0 items-start gap-2 text-xs text-stone-700">
+            <label className="flex min-w-0 items-start gap-2 text-xs text-ink">
               <input
                 type="checkbox"
                 className="mt-0.5 h-4 w-4 accent-emerald-700"
                 checked={editor.initialEnabled}
                 onChange={(event) => update('initialEnabled', event.target.checked)}
               />
-              <span><strong className="font-medium">{t('cron.editor.enableAfterCreate')}</strong><br /><span className="text-stone-500">{t('cron.editor.enableHint')}</span></span>
+              <span><strong className="font-medium">{t('cron.editor.enableAfterCreate')}</strong><br /><span className="text-ink-warm-500">{t('cron.editor.enableHint')}</span></span>
             </label>
           ) : null}
         </div>
 
         <fieldset className="min-w-0">
-          <legend className="text-xs font-medium text-stone-700">{t('cron.editor.kind')}</legend>
+          <legend className="text-xs font-medium text-ink">{t('cron.editor.kind')}</legend>
           <div className="mt-2 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
             {CRON_TASK_KIND_OPTIONS.map((option) => (
-              <label key={option.id} className={`min-w-0 cursor-pointer border px-3 py-2 ${editor.kind === option.id ? 'border-emerald-400 bg-emerald-50' : 'border-stone-200 bg-white'}`}>
-                <span className="flex items-center gap-2 text-xs font-medium text-stone-800">
+              <label key={option.id} className={`min-w-0 cursor-pointer border px-3 py-2 ${editor.kind === option.id ? 'border-emerald-400 bg-emerald-50' : 'border-line-warm-200 bg-surface'}`}>
+                <span className="flex items-center gap-2 text-xs font-medium text-ink-warm-800">
                   <input
                     type="radio"
                     name="cron-task-kind"
@@ -793,7 +816,7 @@ function CronTaskEditorForm({
                   />
                   {t(option.labelKey)}
                 </span>
-                <span className="mt-1 block break-words text-[11px] leading-4 text-stone-500">{t(option.descriptionKey)}</span>
+                <span className="mt-1 block break-words text-[11px] leading-4 text-ink-warm-500">{t(option.descriptionKey)}</span>
               </label>
             ))}
           </div>
@@ -809,7 +832,7 @@ function CronTaskEditorForm({
         {editor.kind === 'http' ? (
           <div className="min-w-0 space-y-4">
             <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
-              <label className="min-w-0 text-xs font-medium text-stone-700">
+              <label className="min-w-0 text-xs font-medium text-ink">
                 {t('cron.editor.httpMethod')}
                 <select className="settings-input mt-1 w-full" value={editor.httpMethod} onChange={(event) => update('httpMethod', event.target.value as CronHttpMethod)}>
                   {CRON_HTTP_METHOD_OPTIONS.map((option) => <option key={option.id} value={option.id}>{t(option.labelKey)}</option>)}
@@ -819,7 +842,7 @@ function CronTaskEditorForm({
             </div>
             <div className="min-w-0">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-stone-700">{t('cron.editor.headers')}</span>
+                <span className="text-xs font-medium text-ink">{t('cron.editor.headers')}</span>
                 <button
                   type="button"
                   className="settings-mini-button"
@@ -832,7 +855,7 @@ function CronTaskEditorForm({
                   {t('cron.editor.addHeader')}
                 </button>
               </div>
-              {editor.httpHeaders.length === 0 ? <p className="mt-2 text-xs text-stone-500">{t('cron.editor.noHeaders')}</p> : null}
+              {editor.httpHeaders.length === 0 ? <p className="mt-2 text-xs text-ink-warm-500">{t('cron.editor.noHeaders')}</p> : null}
               <div className="mt-2 space-y-2">
                 {editor.httpHeaders.map((header, index) => (
                   <div key={header.rowKey} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px] gap-2">
@@ -874,7 +897,7 @@ function CronTaskEditorForm({
         ) : null}
       </fieldset>
 
-      <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-stone-200 pt-4">
+      <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-line-warm-200 pt-4">
         <button type="button" className="settings-secondary-button" onClick={onCancel} disabled={pending}>{t('cron.editor.cancel')}</button>
         <button type="submit" className="settings-primary-button" disabled={pending}>
           {pending ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
@@ -894,7 +917,7 @@ function LabeledInput({ label, value, onChange, required = false, mono = false, 
   placeholder?: string;
 }) {
   return (
-    <label className="min-w-0 text-xs font-medium text-stone-700">
+    <label className="min-w-0 text-xs font-medium text-ink">
       {label}
       <input
         className={`settings-input mt-1 w-full min-w-0 ${mono ? 'font-mono' : ''}`}
@@ -916,7 +939,7 @@ function LabeledTextarea({ label, value, onChange, rows, required = false, mono 
   mono?: boolean;
 }) {
   return (
-    <label className="block min-w-0 text-xs font-medium text-stone-700">
+    <label className="block min-w-0 text-xs font-medium text-ink">
       {label}
       <textarea
         className={`settings-input mt-1 w-full min-w-0 resize-y ${mono ? 'font-mono' : ''}`}
@@ -931,7 +954,7 @@ function LabeledTextarea({ label, value, onChange, rows, required = false, mono 
 
 function RadioChoice({ name, label, checked, onChange }: { name: string; label: string; checked: boolean; onChange(): void }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-700">
+    <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
       <input type="radio" name={name} checked={checked} onChange={onChange} />
       {label}
     </label>
@@ -950,8 +973,8 @@ function ActionButton({ label, icon: Icon, onClick, disabled, destructive = fals
     <button
       type="button"
       className={`flex h-8 items-center gap-1.5 border px-2.5 text-xs font-medium transition-colors ${destructive
-        ? 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
-        : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'} disabled:cursor-not-allowed disabled:opacity-50`}
+        ? 'border-rose-200 bg-surface text-rose-700 hover:bg-rose-50'
+        : 'border-line-warm-200 bg-surface text-ink hover:bg-surface-base-warm'} disabled:cursor-not-allowed disabled:opacity-50`}
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -965,8 +988,8 @@ function ActionButton({ label, icon: Icon, onClick, disabled, destructive = fals
 function DetailRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="grid min-w-0 grid-cols-[104px_minmax(0,1fr)] gap-3">
-      <dt className="text-stone-500">{label}</dt>
-      <dd className={`min-w-0 break-all text-stone-800 ${mono ? 'font-mono text-[11px]' : ''}`}>{value}</dd>
+      <dt className="text-ink-warm-500">{label}</dt>
+      <dd className={`min-w-0 break-all text-ink-warm-800 ${mono ? 'font-mono text-[11px]' : ''}`}>{value}</dd>
     </div>
   );
 }
@@ -974,8 +997,8 @@ function DetailRow({ label, value, mono = false }: { label: string; value: strin
 function ContentBlock({ label, content }: { label: string; content: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-stone-500">{label}</p>
-      <pre className="mt-1 max-h-64 min-w-0 overflow-auto whitespace-pre-wrap break-words border border-stone-200 bg-white p-3 font-mono text-[11px] leading-5 text-stone-800">{content}</pre>
+      <p className="text-ink-warm-500">{label}</p>
+      <pre className="mt-1 max-h-64 min-w-0 overflow-auto whitespace-pre-wrap break-words border border-line-warm-200 bg-surface p-3 font-mono text-[11px] leading-5 text-ink-warm-800">{content}</pre>
     </div>
   );
 }
@@ -985,7 +1008,7 @@ function StatusBadge({ label, tone }: { label: string; tone: 'neutral' | 'succes
     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
     : tone === 'warning'
       ? 'border-amber-200 bg-amber-50 text-amber-800'
-      : 'border-stone-200 bg-white text-stone-600';
+      : 'border-line-warm-200 bg-surface text-ink-warm-600';
   return <span className={`border px-2 py-0.5 text-[11px] ${toneClass}`}>{label}</span>;
 }
 
