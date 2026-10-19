@@ -46,8 +46,8 @@ impl super::GitReviewStore {
             self.resolve_target_changes(workspace_generation, authorized_workspace_path, input)?;
         let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
         let key = review_target_key(input);
-        let viewed = self.viewed_snapshot(&key, &change_ids);
-        let revision = self.revision_snapshot(&key);
+        let viewed = self.viewed_snapshot(&key, &change_ids)?;
+        let revision = self.revision_snapshot(&key)?;
 
         Ok(GitReviewStateDto {
             workspace_path: input.workspace_path.clone(),
@@ -84,9 +84,12 @@ impl super::GitReviewStore {
         }
 
         let key = review_target_key(&scope);
-        // Update viewed set.
+        // Update viewed set. Lock poisoning degrades to an `Err` (the
+        // `lock_conn` convention) instead of panicking the caller thread.
         {
-            let mut viewed = self.viewed.lock().expect("viewed state lock poisoned");
+            let mut viewed = self.viewed.lock().map_err(|_| {
+                anyhow::anyhow!("git review viewed state lock poisoned")
+            })?;
             let entry = viewed.entry(key.clone()).or_default();
             if input.viewed {
                 entry.insert(input.change_id.clone());
@@ -96,13 +99,15 @@ impl super::GitReviewStore {
         }
         // Bump revision.
         let revision = {
-            let mut revisions = self.revision.lock().expect("revision lock poisoned");
+            let mut revisions = self.revision.lock().map_err(|_| {
+                anyhow::anyhow!("git review revision lock poisoned")
+            })?;
             let entry = revisions.entry(key.clone()).or_insert(1);
             *entry += 1;
             *entry
         };
 
-        let viewed = self.viewed_snapshot(&key, &change_ids);
+        let viewed = self.viewed_snapshot(&key, &change_ids)?;
         let viewed_changes = viewed.len() as i64;
         Ok(GitReviewStateDto {
             workspace_path: input.workspace_path.clone(),
@@ -151,9 +156,12 @@ impl super::GitReviewStore {
         }
     }
 
-    fn viewed_snapshot(&self, key: &str, allowed: &[String]) -> Vec<String> {
+    fn viewed_snapshot(&self, key: &str, allowed: &[String]) -> Result<Vec<String>> {
         let allowed_set: HashSet<&str> = allowed.iter().map(|s| s.as_str()).collect();
-        let viewed = self.viewed.lock().expect("viewed state lock poisoned");
+        let viewed = self
+            .viewed
+            .lock()
+            .map_err(|_| anyhow::anyhow!("git review viewed state lock poisoned"))?;
         let mut ids: Vec<String> = viewed
             .get(key)
             .into_iter()
@@ -162,16 +170,17 @@ impl super::GitReviewStore {
             .cloned()
             .collect();
         ids.sort();
-        ids
+        Ok(ids)
     }
 
-    fn revision_snapshot(&self, key: &str) -> i64 {
-        *self
+    fn revision_snapshot(&self, key: &str) -> Result<i64> {
+        let revision = *self
             .revision
             .lock()
-            .expect("revision lock poisoned")
+            .map_err(|_| anyhow::anyhow!("git review revision lock poisoned"))?
             .get(key)
-            .unwrap_or(&1)
+            .unwrap_or(&1);
+        Ok(revision)
     }
 }
 
