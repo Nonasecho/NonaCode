@@ -1,6 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CronTaskActionIpcDto, CronTaskSnapshotIpcDto } from '../adapters/tauri/ipc/cronTask';
+import type {
+  ExecutionPolicySnapshotIpcDto,
+  ExecutionPolicyStageIpcDto,
+} from '../adapters/tauri/ipc/executionPolicy';
 import type { McpHubBrowseResultIpcDto, McpHubCatalogEntryIpcDto } from '../adapters/tauri/ipc/mcpHub';
 import type {
   MemoryEditableDraftIpcDto,
@@ -18,6 +22,7 @@ import type {
   SkillLibrarySnapshotIpcDto,
 } from '../adapters/tauri/ipc/skillLibrary';
 import { mapCronTaskSnapshotIpc } from '../adapters/tauri/mappers/cronTaskMapper';
+import { mapExecutionPolicySnapshotIpc } from '../adapters/tauri/mappers/executionPolicyMapper';
 import { mapMcpHubBrowseResultIpc, mapMcpHubInstallResultIpc } from '../adapters/tauri/mappers/mcpHubMapper';
 import {
   mapMemoryOrganizerHistorySnapshotIpc,
@@ -37,17 +42,25 @@ import type {
   MemoryOrganizerSettings,
 } from '../domain/memoryOrganizer';
 import type { McpHubBrowseResult, McpHubCatalogEntry } from '../domain/mcpHub';
+import type { ExecutionPolicySnapshot } from '../domain/executionPolicy';
 import type { SkillLibraryItem, SkillLibraryPreview, SkillLibrarySnapshot } from '../domain/skillLibrary';
 import { createCronTaskFixture } from '../mocks/fixtures/cronTaskFixtures';
 import { createMcpHubFixture } from '../mocks/fixtures/mcpHubFixtures';
 import { createMemoryOrganizerFixtures } from '../mocks/fixtures/memoryOrganizerFixtures';
 import { createSkillLibraryFixture } from '../mocks/fixtures/skillLibraryFixtures';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
+import { ScenarioRuntime } from '../mocks/scenarioRuntime';
+import { MockAgentSettingsStore } from '../mocks/MockAgentSettingsStore';
+import { MockExecutionCoordinationStore } from '../mocks/MockExecutionCoordinationStore';
+import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
+import { MockStageWorkflowStore } from '../mocks/MockStageWorkflowStore';
 import { MockCronTaskService } from './MockCronTaskService';
+import { MockExecutionCoordinationService } from './MockExecutionCoordinationService';
 import { MockMcpHubService } from './MockMcpHubService';
 import { MockMemoryOrganizerService } from './MockMemoryOrganizerService';
 import { MockSkillLibraryService } from './MockSkillLibraryService';
 import { TauriCronTaskService } from './TauriCronTaskService';
+import { TauriExecutionPolicyService } from './TauriExecutionPolicyService';
 import { TauriMcpHubService } from './TauriMcpHubService';
 import { TauriMemoryOrganizerService } from './TauriMemoryOrganizerService';
 import { TauriSkillLibraryService } from './TauriSkillLibraryService';
@@ -339,6 +352,32 @@ function toMcpHubBrowseResultIpc(result: McpHubBrowseResult): McpHubBrowseResult
     total: result.total,
     hasMore: result.hasMore,
     nextCursor: result.nextCursor,
+  };
+}
+
+function toExecutionPolicyStageIpc(
+  stage: ExecutionPolicySnapshot['stages'][number],
+): ExecutionPolicyStageIpcDto {
+  return {
+    stageId: stage.stageId,
+    mode: stage.mode,
+    applyPolicy: stage.applyPolicy,
+    allowedOutputPaths: [...stage.allowedOutputPaths],
+    stageLabel: stage.stageLabel,
+    stageEnabled: stage.stageEnabled,
+    stageRequired: stage.stageRequired,
+  };
+}
+
+function toExecutionPolicySnapshotIpc(
+  snapshot: ExecutionPolicySnapshot,
+): ExecutionPolicySnapshotIpcDto {
+  return {
+    workspacePath: snapshot.workspacePath,
+    revision: snapshot.revision,
+    stageWorkflowRevision: snapshot.stageWorkflowRevision,
+    capabilities: { ...snapshot.capabilities },
+    stages: snapshot.stages.map(toExecutionPolicyStageIpc),
   };
 }
 
@@ -637,5 +676,81 @@ describe('McpHubService: the mock and the Tauri adapter agree on the contract', 
     expect(invokeMock).toHaveBeenCalledWith('mcp_hub_browse', {
       input: { query: '', categoryId: null },
     });
+  });
+});
+
+describe('ExecutionPolicyService: the mock and the Tauri adapter agree on the contract', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  function createPolicyService(): MockExecutionCoordinationService {
+    const runtime = new ScenarioRuntime();
+    vi.spyOn(runtime, 'delay').mockResolvedValue();
+    const providerStore = new MockProviderModelStore(runtime);
+    const agentStore = new MockAgentSettingsStore(providerStore);
+    const stageStore = new MockStageWorkflowStore(providerStore);
+    return new MockExecutionCoordinationService(
+      runtime,
+      new MockExecutionCoordinationStore(),
+      agentStore,
+      stageStore,
+    );
+  }
+
+  it('the mock snapshot is a valid input for the real mapping contract (round trip)', async () => {
+    const service = createPolicyService();
+    const snapshot = await service.loadPolicy({ workspacePath: '/workspace' });
+    expect(mapExecutionPolicySnapshotIpc(toExecutionPolicySnapshotIpc(snapshot)))
+      .toEqual(snapshot);
+
+    // A written stage state (the state that actually carries output paths)
+    // round trips too — this is where the marker-table rounds kept changing
+    // backend state without moving the wire shape.
+    const updated = await service.updateStagePolicy({
+      workspacePath: '/workspace',
+      expectedRevision: snapshot.revision,
+      expectedStageWorkflowRevision: snapshot.stageWorkflowRevision,
+      stageId: 'coding',
+      mode: 'worktree',
+      applyPolicy: 'auto',
+      allowedOutputPaths: ['private-output/**'],
+    });
+    expect(mapExecutionPolicySnapshotIpc(toExecutionPolicySnapshotIpc(updated)))
+      .toEqual(updated);
+  });
+
+  it('both implementations expose exactly the same snapshot and stage shape', async () => {
+    const fromMock = await createPolicyService().loadPolicy({ workspacePath: '/workspace' });
+    invokeMock.mockResolvedValue(toExecutionPolicySnapshotIpc(fromMock));
+    const fromTauri = await new TauriExecutionPolicyService().loadPolicy({
+      workspacePath: '/workspace',
+    });
+
+    expect(fromTauri).toEqual(fromMock);
+    expect(sortedKeys(fromTauri)).toEqual(sortedKeys(fromMock));
+    expect(sortedKeys(fromTauri.capabilities)).toEqual(sortedKeys(fromMock.capabilities));
+    expect(sortedKeys(fromTauri.stages[0])).toEqual(sortedKeys(fromMock.stages[0]));
+    expect(sortedKeys(fromTauri.stages.at(-1)!)).toEqual(sortedKeys(fromMock.stages.at(-1)!));
+  });
+
+  it('the Tauri adapter maps the raw payload onto the domain shape', async () => {
+    const snapshot = await createPolicyService().loadPolicy({ workspacePath: '/workspace' });
+    invokeMock.mockResolvedValue(toExecutionPolicySnapshotIpc(snapshot));
+
+    await expect(
+      new TauriExecutionPolicyService().loadPolicy({ workspacePath: '/workspace' }),
+    ).resolves.toEqual(snapshot);
+    expect(invokeMock).toHaveBeenCalledWith('execution_policy_load', {
+      input: { workspacePath: '/workspace' },
+    });
+  });
+
+  it('a failed IPC call surfaces as an error from the adapter', async () => {
+    invokeMock.mockRejectedValue(new Error('ipc down'));
+
+    await expect(
+      new TauriExecutionPolicyService().loadPolicy({ workspacePath: '/workspace' }),
+    ).rejects.toThrow();
   });
 });
