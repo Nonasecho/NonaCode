@@ -11,6 +11,7 @@ import { ChatComposerController } from '../../features/chat-composer/ChatCompose
 import { ChatTurnQueueController } from '../../features/chat-queue/ChatTurnQueueController';
 import { ChatStreamingController } from '../../features/chat-streaming/ChatStreamingController';
 import { createLiveMessageCoalescer } from '../../features/chat-streaming/liveMessageCoalescer';
+import { formatRuntimeStartError } from '../../features/chat-streaming/providerErrorPresentation';
 import { ChatToolApprovalController } from '../../features/chat-tools/ChatToolApprovalController';
 import { ChatTranscriptController } from '../../features/chat/ChatTranscriptController';
 import type { Translate } from '../../i18n';
@@ -74,6 +75,7 @@ export function useChatRuntimeState({
   const [queueResumePending, setQueueResumePending] = useState(false);
 
   const queueDrainScopesRef = useRef(new Set<string>());
+  const localStreamScopesRef = useRef(new Set<string>());
 
   const chatTranscriptController = useMemo(
     () => new ChatTranscriptController(services.chatTranscript),
@@ -121,21 +123,30 @@ export function useChatRuntimeState({
     });
     if (!chatRuntimeAvailable) {
       queueDrainScopesRef.current.clear();
+      localStreamScopesRef.current.clear();
     }
-    liveMessageCoalescer.flushNow(null);
-    setResponseActive(Boolean(
-      runtimeWorkspacePath &&
-      runtimeConversationId &&
-      queueDrainScopesRef.current.has(chatComposerScopeKey(runtimeWorkspacePath, runtimeConversationId))
-    ));
+    const activeScopeKey =
+      runtimeWorkspacePath && runtimeConversationId
+        ? chatComposerScopeKey(runtimeWorkspacePath, runtimeConversationId)
+        : null;
+    const ownedByLocalStream = Boolean(
+      activeScopeKey &&
+      (queueDrainScopesRef.current.has(activeScopeKey) || localStreamScopesRef.current.has(activeScopeKey)),
+    );
+    if (!ownedByLocalStream) {
+      liveMessageCoalescer.flushNow(null);
+      setAssistantActionMessageId(null);
+    }
+    setResponseActive(ownedByLocalStream);
     setResponseStopping(false);
-    setAssistantActionMessageId(null);
     setToolActionCallId(null);
     setQueueSnapshot(null);
     setQueueActionItemId(null);
     setQueueResumePending(false);
     context.reset();
-    setError(null);
+    if (!ownedByLocalStream) {
+      setError(null);
+    }
 
     if (!chatRuntimeAvailable || !workspacePath || !conversationId) {
       return () => {
@@ -148,52 +159,54 @@ export function useChatRuntimeState({
       if (snapshot && isCurrentChatScope(workspacePath, conversationId)) {
         setQueueSnapshot(snapshot);
       }
-    }).catch((cause) => {
+    }).catch(() => {
       if (isCurrentChatScope(workspacePath, conversationId)) {
         setError(t('shell.error.chatQueue'));
       }
     });
-    void chatToolApprovalController.getScopeState(chatToolScopeInput(workspacePath, conversationId)).then((state) => {
-      if (!state || !isCurrentChatScope(workspacePath, conversationId)) return;
-      if (state.message?.assistant && isActiveChatAssistantStatus(state.message.assistant.status)) {
-        liveMessageCoalescer.flushNow(cloneChatMessage(state.message));
-        setResponseActive(true);
-        void chatToolApprovalController.followScope(chatToolFollowInput(
-          workspacePath,
-          conversationId,
-          state.message.id,
-        ), (update) => {
-          if (isCurrentChatScope(workspacePath, conversationId)) {
-            liveMessageCoalescer.schedule(cloneChatMessage(update.message), update.kind);
-            setResponseActive(true);
-          }
-        }).then(async (terminal) => {
-          if (terminal && isCurrentChatScope(workspacePath, conversationId)) {
-            liveMessageCoalescer.flushNow(cloneChatMessage(terminal.message));
-            setTranscriptRefreshVersion((current) => current + 1);
-            if (terminal.message.assistant?.status === 'stopped') {
-              await context.loadScope(workspacePath, conversationId);
-            } else {
-              await context.ensureReady(workspacePath, conversationId);
-            }
+    if (!ownedByLocalStream) {
+      void chatToolApprovalController.getScopeState(chatToolScopeInput(workspacePath, conversationId)).then((state) => {
+        if (!state || !isCurrentChatScope(workspacePath, conversationId)) return;
+        if (state.message?.assistant && isActiveChatAssistantStatus(state.message.assistant.status)) {
+          liveMessageCoalescer.flushNow(cloneChatMessage(state.message));
+          setResponseActive(true);
+          void chatToolApprovalController.followScope(chatToolFollowInput(
+            workspacePath,
+            conversationId,
+            state.message.id,
+          ), (update) => {
             if (isCurrentChatScope(workspacePath, conversationId)) {
+              liveMessageCoalescer.schedule(cloneChatMessage(update.message), update.kind);
+              setResponseActive(true);
+            }
+          }).then(async (terminal) => {
+            if (terminal && isCurrentChatScope(workspacePath, conversationId)) {
+              liveMessageCoalescer.flushNow(cloneChatMessage(terminal.message));
+              setTranscriptRefreshVersion((current) => current + 1);
+              if (terminal.message.assistant?.status === 'stopped') {
+                await context.loadScope(workspacePath, conversationId);
+              } else {
+                await context.ensureReady(workspacePath, conversationId);
+              }
+              if (isCurrentChatScope(workspacePath, conversationId)) {
+                setResponseActive(false);
+              }
+            }
+          }).catch((cause) => {
+            if (isCurrentChatScope(workspacePath, conversationId)) {
+              setError(formatRuntimeStartError(cause, t, 'shell.error.chatResponseStart'));
               setResponseActive(false);
             }
-          }
-        }).catch((cause) => {
-          if (isCurrentChatScope(workspacePath, conversationId)) {
-            setError(t('shell.error.chatResponseStart'));
-            setResponseActive(false);
-          }
-        });
-      } else {
-        void context.ensureReady(workspacePath, conversationId);
-      }
-    }).catch((cause) => {
-      if (isCurrentChatScope(workspacePath, conversationId)) {
-        setError(t('shell.error.chatToolState'));
-      }
-    });
+          });
+        } else {
+          void context.ensureReady(workspacePath, conversationId);
+        }
+      }).catch(() => {
+        if (isCurrentChatScope(workspacePath, conversationId)) {
+          setError(t('shell.error.chatToolState'));
+        }
+      });
+    }
     return () => {
       liveMessageCoalescer.cancel();
     };
@@ -290,6 +303,8 @@ export function useChatRuntimeState({
     if (!isCurrentChatScope(result.workspacePath, result.conversationId)) {
       return;
     }
+    const scopeKey = chatComposerScopeKey(result.workspacePath, result.conversationId);
+    localStreamScopesRef.current.add(scopeKey);
     setTranscriptRefreshVersion((current) => current + 1);
     setResponseActive(true);
     setResponseStopping(false);
@@ -304,7 +319,7 @@ export function useChatRuntimeState({
             result.conversationId,
             result.message.id,
             result.acceptedContext.modelId,
-            result.acceptedContext.taskConstraint,
+            result.acceptedContext.taskConstraint ?? result.acceptedContext.modeId,
           ),
           (update) => applyStreamingUpdate(result.workspacePath, result.conversationId, update),
         );
@@ -320,9 +335,10 @@ export function useChatRuntimeState({
         }
       } catch (cause) {
         if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
-          setError(t('shell.error.chatResponseStart'));
+          setError(formatRuntimeStartError(cause, t, 'shell.error.chatResponseStart'));
         }
       } finally {
+        localStreamScopesRef.current.delete(scopeKey);
         if (isCurrentChatScope(result.workspacePath, result.conversationId)) {
           setResponseActive(false);
           setResponseStopping(false);
@@ -366,7 +382,7 @@ export function useChatRuntimeState({
         setTranscriptRefreshVersion((current) => current + 1);
         await context.loadScope(input.workspacePath, input.conversationId);
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) setResponseActive(false);
-      } catch (cause) {
+      } catch {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
           setError(t('shell.error.chatResponseStop'));
         }
@@ -391,6 +407,8 @@ export function useChatRuntimeState({
       return;
     }
     const input = chatResponseActionInput(message.workspacePath, message.conversationId, message.id);
+    const scopeKey = chatComposerScopeKey(input.workspacePath, input.conversationId);
+    localStreamScopesRef.current.add(scopeKey);
     setLiveAssistantMessage(cloneChatMessage(message));
     setResponseActive(true);
     setResponseStopping(false);
@@ -415,9 +433,10 @@ export function useChatRuntimeState({
         }
       } catch (cause) {
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
-          setError(t('shell.error.chatResponseRetry'));
+          setError(formatRuntimeStartError(cause, t, 'shell.error.chatResponseRetry'));
         }
       } finally {
+        localStreamScopesRef.current.delete(scopeKey);
         if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
           setResponseActive(false);
           setResponseStopping(false);
@@ -455,7 +474,7 @@ export function useChatRuntimeState({
       if (result && isCurrentChatScope(input.workspacePath, input.conversationId)) {
         setLiveAssistantMessage(cloneChatMessage(result.message));
       }
-    }).catch((cause) => {
+    }).catch(() => {
       if (isCurrentChatScope(input.workspacePath, input.conversationId)) {
         setError(t('shell.error.chatToolDecision'));
       }
@@ -486,7 +505,7 @@ export function useChatRuntimeState({
         setQueueSnapshot(snapshot);
         void context.loadScope(workspacePath, conversationId);
       }
-    }).catch((cause) => {
+    }).catch(() => {
       if (isCurrentChatScope(workspacePath, conversationId)) setError(t('shell.error.chatQueueRemove'));
     }).finally(() => {
       if (isCurrentChatScope(workspacePath, conversationId)) setQueueActionItemId(null);
@@ -505,7 +524,7 @@ export function useChatRuntimeState({
         if (!snapshot) return;
         await context.ensureReady(workspacePath, conversationId, true);
         if (isCurrentChatScope(workspacePath, conversationId)) setQueueSnapshot(snapshot);
-      } catch (cause) {
+      } catch {
         if (isCurrentChatScope(workspacePath, conversationId)) setError(t('shell.error.chatQueueResume'));
       } finally {
         if (isCurrentChatScope(workspacePath, conversationId)) setQueueResumePending(false);
@@ -530,6 +549,7 @@ export function useChatRuntimeState({
    */
   const resetForWorkspace = useCallback((workspacePath: string | null, runtimeAvailable: boolean) => {
     const runtimeWorkspacePath = runtimeAvailable ? workspacePath : null;
+    localStreamScopesRef.current.clear();
     chatTranscriptController.setActiveScope(workspacePath, null);
     chatStreamingController.setActiveScope(runtimeWorkspacePath, null);
     chatToolApprovalController.setActiveScope(runtimeWorkspacePath, null);

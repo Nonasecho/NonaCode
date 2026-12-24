@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BrainCircuit, ChevronDown, Loader2, RotateCcw } from 'lucide-react';
+import { AlertCircle, BrainCircuit, ChevronDown, Loader2, RotateCcw, Settings } from 'lucide-react';
 import {
   isActiveChatAssistantStatus,
   isRetryableChatAssistantStatus,
@@ -8,6 +8,7 @@ import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
 import { ChatToolCallPanel } from '../chat-tools/ChatToolCallPanel';
 import { useI18n, type Translate } from '../../i18n';
+import { describeProviderError } from './providerErrorPresentation';
 
 export function ChatAssistantResponsePanel({
   message,
@@ -15,6 +16,7 @@ export function ChatAssistantResponsePanel({
   toolActionCallId,
   onRetry,
   onToolDecision,
+  onOpenModelSettings,
   children,
 }: {
   message: ChatMessage;
@@ -22,6 +24,7 @@ export function ChatAssistantResponsePanel({
   toolActionCallId?: string | null;
   onRetry?: (message: ChatMessage) => void;
   onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
+  onOpenModelSettings?: () => void;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -39,13 +42,14 @@ export function ChatAssistantResponsePanel({
 
   const retryable = isRetryableChatAssistantStatus(assistant.status);
   const showThinking = Boolean(assistant.thinking) || active;
+  const errorDiagnosis = describeProviderError(assistant.error, t);
 
   return (
     <div className="min-w-0">
       {showThinking ? (
-        <section className="mb-3 overflow-hidden rounded-[7px] border border-violet-100 bg-violet-50/55" aria-label={t('chat.assistant.thinking')}>
+        <section className="mb-3 overflow-hidden rounded-[8px] border border-violet-100 bg-violet-50/55" aria-label={t('chat.assistant.thinking')}>
           <button
-            className="flex min-h-8 w-full items-center gap-2 px-3 py-1.5 text-left text-[10px] font-medium text-violet-700 disabled:cursor-default"
+            className="flex min-h-8 w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] font-medium text-violet-700 disabled:cursor-default"
             onClick={() => setThinkingExpanded((current) => !current)}
             disabled={active}
             aria-expanded={thinkingExpanded}
@@ -77,10 +81,30 @@ export function ChatAssistantResponsePanel({
         {active ? <span className="ml-1 inline-block h-3.5 w-1 animate-pulse rounded-full bg-emerald-500 align-middle" aria-label={t('chat.assistant.generating')} /> : null}
       </div>
 
-      {assistant.error ? (
-        <p className="mt-3 rounded-[6px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 break-words" role="alert">
-          {assistant.error}
-        </p>
+      {errorDiagnosis ? (
+        <div className="mt-3 rounded-[8px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12px] text-rose-700 break-words" role="alert">
+          <div className="flex items-start gap-2">
+            <AlertCircle size={14} className="mt-0.5 shrink-0 text-rose-600" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-medium leading-5">{errorDiagnosis.summary}</p>
+              {errorDiagnosis.detail ? (
+                <p className="font-mono text-[10px] text-rose-600/80">{errorDiagnosis.detail}</p>
+              ) : null}
+              {errorDiagnosis.needsSettingsAction && onOpenModelSettings ? (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={onOpenModelSettings}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-rose-200 bg-surface px-2.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100/50"
+                  >
+                    <Settings size={11} />
+                    {t('chat.error.diag.openSettings')}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
       ) : null}
 
       <footer className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-100 pt-2 text-[10px] text-ink-muted-400">

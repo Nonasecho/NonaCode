@@ -25,27 +25,110 @@ pub(super) async fn stream(
     on_chunk: &(dyn Fn(ProviderChunk) + Send + Sync),
 ) -> Result<(), StreamFailure> {
     let client = provider_client(&route.proxy)?;
-    let url = chat_completions_url(&route.base_url);
+    let mut effective_url = chat_completions_url(&route.base_url);
     let body = stream_body(route, &request);
 
-    let response = tokio::select! {
+    let send_post = |target_url: String, payload: serde_json::Value| {
+        let client = client.clone();
+        let api_key = route.api_key.clone();
+        async move {
+            client
+                .post(&target_url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Content-Type", "application/json")
+                .json(&payload)
+                .send()
+                .await
+        }
+    };
+
+    let mut response = tokio::select! {
         biased;
         _ = cancel.changed() => return Ok(()),
-        result = client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", route.api_key))
-            .header("Content-Type", "application/json")
-            .json(&body)
-            .send() => match result {
-                Ok(r) => r,
-                Err(error) => {
+        result = send_post(effective_url.clone(), body.clone()) => match result {
+            Ok(r) => r,
+            Err(error) => {
+                return Err(StreamFailure {
+                    label: crate::services::provider_http::transport_error_label("provider stream", &error),
+                    retryable: transport_is_retryable(&error),
+                });
+            }
+        },
+    };
+
+    // Bare-domain fallback: if the user configured `https://api.example.com`
+    // without `/v1` and `{base}/chat/completions` returned 404, retry against
+    // `{base}/v1/chat/completions`.
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        if let Some(v1_url) = chat_completions_v1_fallback_url(&route.base_url) {
+            let primary_404_label = crate::services::provider_http::http_error_label(
+                "provider stream",
+                reqwest::StatusCode::NOT_FOUND,
+                response,
+            )
+            .await;
+            let retry_result = tokio::select! {
+                biased;
+                _ = cancel.changed() => return Ok(()),
+                res = send_post(v1_url.clone(), body.clone()) => res,
+            };
+            match retry_result {
+                Ok(retry_resp) if retry_resp.status() != reqwest::StatusCode::NOT_FOUND => {
+                    effective_url = v1_url;
+                    response = retry_resp;
+                }
+                _ => {
                     return Err(StreamFailure {
-                        label: crate::services::provider_http::transport_error_label("provider stream", &error),
-                        retryable: transport_is_retryable(&error),
+                        label: primary_404_label,
+                        retryable: false,
                     });
                 }
-            },
-    };
+            }
+        }
+    }
+
+    // Strict-gateway fallback: some OpenAI-compatible gateways reject
+    // `stream_options: {"include_usage": true}` with HTTP 400. Retry once
+    // without `stream_options` unless the 400 already classified as a model or
+    // context-window error.
+    if response.status() == reqwest::StatusCode::BAD_REQUEST && body.get("stream_options").is_some()
+    {
+        let primary_400_label = crate::services::provider_http::http_error_label(
+            "provider stream",
+            reqwest::StatusCode::BAD_REQUEST,
+            response,
+        )
+        .await;
+        if !primary_400_label.contains("(model_not_found)")
+            && !primary_400_label.contains("(context_length_exceeded)")
+        {
+            let mut stripped_body = body;
+            if let Some(obj) = stripped_body.as_object_mut() {
+                obj.remove("stream_options");
+            }
+            let retry_result = tokio::select! {
+                biased;
+                _ = cancel.changed() => return Ok(()),
+                res = send_post(effective_url, stripped_body) => res,
+            };
+            match retry_result {
+                Ok(retry_resp) => {
+                    response = retry_resp;
+                }
+                Err(_) => {
+                    return Err(StreamFailure {
+                        label: primary_400_label,
+                        retryable: false,
+                    });
+                }
+            }
+        } else {
+            return Err(StreamFailure {
+                label: primary_400_label,
+                retryable: false,
+            });
+        }
+    }
 
     let status = response.status();
     if !status.is_success() {
@@ -69,11 +152,6 @@ pub(super) async fn stream(
             _ = cancel.changed() => return Ok(()),
             chunk = next_chunk(&mut stream, idle_timeout) => match chunk {
                 Err(()) => {
-                    // The gap between bytes exceeded the idle bound. This is a
-                    // read-phase failure — bytes may already have been
-                    // emitted, so an automatic retry would duplicate events;
-                    // the caller surfaces the label and keeps the partial
-                    // output.
                     return Err(StreamFailure {
                         label: "provider stream idle timed out".to_string(),
                         retryable: false,
@@ -87,7 +165,7 @@ pub(super) async fn stream(
                         if let Some(reason) = extract_finish_reason(&frame) {
                             pending_finish_reason = Some(reason);
                         }
-                        if let Some(tool_calls) = decode_tool_calls(&frame, &mut tool_accumulator) {
+                        let emitted_tools = if let Some(tool_calls) = decode_tool_calls(&frame, &mut tool_accumulator) {
                             for call in tool_calls {
                                 on_chunk(ProviderChunk::ToolCall {
                                     call_id: call.id,
@@ -95,19 +173,29 @@ pub(super) async fn stream(
                                     arguments: call.arguments,
                                 });
                             }
-                            continue;
-                        }
-                        if let Some(chunk) = decode_frame(&frame) {
-                            match chunk {
+                            true
+                        } else {
+                            false
+                        };
+                        for decoded in decode_frames(&frame) {
+                            if emitted_tools && !matches!(decoded, ProviderChunk::Usage { .. } | ProviderChunk::Error(_)) {
+                                continue;
+                            }
+                            match decoded {
                                 ProviderChunk::Done => {
                                     if let Some(reason) = pending_finish_reason.take() {
                                         on_chunk(ProviderChunk::StopReason(reason));
                                     }
                                     return Ok(());
                                 }
-                                ProviderChunk::Error(_) => {
+                                ProviderChunk::Error(detail) => {
+                                    let label = if detail.is_empty() || detail == "provider_error" {
+                                        "provider stream error".to_string()
+                                    } else {
+                                        format!("provider stream error ({detail})")
+                                    };
                                     return Err(StreamFailure {
-                                        label: "provider stream error".to_string(),
+                                        label,
                                         retryable: false,
                                     });
                                 }
@@ -116,9 +204,6 @@ pub(super) async fn stream(
                         }
                     }
                 }
-                // A transport failure mid-stream is not retryable: bytes
-                // may already have been emitted, so a retry would duplicate
-                // events.
                 Ok(Some(Err(_))) => {
                     return Err(StreamFailure {
                         label: "provider stream read failed".to_string(),
@@ -127,6 +212,18 @@ pub(super) async fn stream(
                 }
                 Ok(None) => {
                     utf8.finish(&mut buffer);
+                    let trailing = buffer.trim();
+                    if !trailing.is_empty() {
+                        if let Some(err_label) = detect_json_error_payload(trailing.as_bytes()) {
+                            return Err(StreamFailure {
+                                label: err_label,
+                                retryable: false,
+                            });
+                        }
+                    }
+                    if let Some(reason) = pending_finish_reason.take() {
+                        on_chunk(ProviderChunk::StopReason(reason));
+                    }
                     // Stream closed without [DONE]: treat as completion.
                     return Ok(());
                 }
@@ -198,7 +295,7 @@ pub(super) async fn complete(
     if let Some(top_p) = route.top_p {
         body["top_p"] = serde_json::json!(top_p);
     }
-    let response = client
+    let mut response = client
         .post(&url)
         .header("Authorization", format!("Bearer {}", route.api_key))
         .header("Content-Type", "application/json")
@@ -211,6 +308,29 @@ pub(super) async fn complete(
                 crate::services::provider_http::transport_error_label("provider complete", &error)
             )
         })?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        if let Some(v1_url) = chat_completions_v1_fallback_url(&route.base_url) {
+            let primary_404 = crate::services::provider_http::http_error_label(
+                "provider complete",
+                reqwest::StatusCode::NOT_FOUND,
+                response,
+            )
+            .await;
+            match client
+                .post(&v1_url)
+                .header("Authorization", format!("Bearer {}", route.api_key))
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(retry_resp) if retry_resp.status() != reqwest::StatusCode::NOT_FOUND => {
+                    response = retry_resp;
+                }
+                _ => return Err(anyhow!("{primary_404}")),
+            }
+        }
+    }
     let status = response.status();
     if !status.is_success() {
         return Err(anyhow!(
@@ -229,15 +349,12 @@ pub(super) async fn complete(
         .unwrap_or_default();
     let stop_reason = choice.and_then(|choice| choice.finish_reason.clone());
     let usage = payload.usage.map(|u| {
-        let total_tokens = if u.total_tokens > 0 {
-            u.total_tokens
-        } else {
-            u.prompt_tokens + u.completion_tokens
-        };
+        let input_tokens = u.prompt_tokens.max(0);
+        let output_tokens = u.completion_tokens.max(0);
         super::CompletionUsage {
-            input_tokens: u.prompt_tokens,
-            output_tokens: u.completion_tokens,
-            total_tokens,
+            input_tokens,
+            output_tokens,
+            total_tokens: input_tokens + output_tokens,
         }
     });
     Ok(CompletionOutcome {
@@ -367,43 +484,73 @@ fn chat_completions_url(base_url: &str) -> String {
     format!("{}/chat/completions", normalize_base(base_url))
 }
 
-/// Decode a single Chat Completions SSE frame. Returns `None` for frames that
-/// carry no normalized signal (role-only deltas, empty data).
-fn decode_frame(frame: &SseFrame) -> Option<ProviderChunk> {
-    let data = frame.data.trim();
-    if data.is_empty() {
+fn chat_completions_v1_fallback_url(base_url: &str) -> Option<String> {
+    crate::services::provider_http::has_empty_url_path(base_url)
+        .then(|| format!("{}/v1/chat/completions", normalize_base(base_url)))
+}
+
+fn detect_json_error_payload(bytes: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let has_error = value.get("error").is_some_and(|err| !err.is_null());
+    if !has_error {
         return None;
     }
-    if data == "[DONE]" {
-        return Some(ProviderChunk::Done);
+    match crate::services::provider_http::provider_error_detail(bytes) {
+        Some(detail) => Some(format!("provider stream error ({detail})")),
+        None => Some("provider stream error".to_string()),
     }
-    let parsed: Chunk = serde_json::from_str(data).ok()?;
-    // Text deltas win over usage: some providers emit both on the same frame,
-    // and dropping the delta would truncate the assistant text.
+}
+
+/// Decode all normalized chunks carried by a single Chat Completions SSE frame
+/// in display order (`ThinkingDelta` -> `TextDelta` -> `Usage`).
+fn decode_frames(frame: &SseFrame) -> Vec<ProviderChunk> {
+    let data = frame.data.trim();
+    if data.is_empty() {
+        return Vec::new();
+    }
+    if data == "[DONE]" {
+        return vec![ProviderChunk::Done];
+    }
+    let Ok(parsed) = serde_json::from_str::<Chunk>(data) else {
+        return Vec::new();
+    };
+    let mut chunks = Vec::new();
     if let Some(choice) = parsed.choices.first() {
-        // Reasoning delta (6.2): stream before/with content, surfaced as
-        // ThinkingDelta. Emitted first when both present so the frontend sees
-        // thinking precede the visible answer.
         if let Some(thinking) = choice.delta.reasoning_content.as_deref() {
             if !thinking.is_empty() {
-                return Some(ProviderChunk::ThinkingDelta(thinking.to_string()));
+                chunks.push(ProviderChunk::ThinkingDelta(thinking.to_string()));
             }
         }
         if let Some(content) = choice.delta.content.as_deref() {
             if !content.is_empty() {
-                return Some(ProviderChunk::TextDelta(content.to_string()));
+                chunks.push(ProviderChunk::TextDelta(content.to_string()));
             }
         }
     }
     if let Some(usage) = parsed.usage {
-        return Some(ProviderChunk::Usage {
-            input_tokens: usage.prompt_tokens,
-            output_tokens: usage.completion_tokens,
-            total_tokens: usage.total_tokens,
+        let input_tokens = usage.prompt_tokens.max(0);
+        let output_tokens = usage.completion_tokens.max(0);
+        chunks.push(ProviderChunk::Usage {
+            input_tokens,
+            output_tokens,
+            total_tokens: input_tokens + output_tokens,
         });
     }
-    // finish_reason without content is a no-op here; termination is [DONE].
-    None
+    if chunks.is_empty() && parsed.choices.is_empty() {
+        if let Ok(raw) = serde_json::from_str::<serde_json::Value>(data) {
+            if raw.get("error").is_some_and(|err| !err.is_null()) {
+                let detail = crate::services::provider_http::provider_error_detail(data.as_bytes())
+                    .unwrap_or_else(|| "provider_error".to_string());
+                chunks.push(ProviderChunk::Error(detail));
+            }
+        }
+    }
+    chunks
+}
+
+#[cfg(test)]
+fn decode_frame(frame: &SseFrame) -> Option<ProviderChunk> {
+    decode_frames(frame).into_iter().next()
 }
 
 // ---------------------------------------------------------------------------
@@ -513,8 +660,6 @@ struct Usage {
     prompt_tokens: i64,
     #[serde(default)]
     completion_tokens: i64,
-    #[serde(default)]
-    total_tokens: i64,
 }
 
 #[derive(Debug, Deserialize)]

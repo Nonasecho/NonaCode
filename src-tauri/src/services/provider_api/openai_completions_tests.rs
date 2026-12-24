@@ -317,3 +317,68 @@
     fn user_message() -> ProviderMessage {
         ProviderMessage::text("user", "hello")
     }
+
+    #[test]
+    fn usage_normalizes_total_tokens_to_input_plus_output() {
+        // Relays that omit total_tokens (0) or include extra reasoning/cached
+        // breakdown in total_tokens must still emit total == input + output.
+        let omitted = SseFrame {
+            event: None,
+            data: r#"{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":8}}"#.to_string(),
+        };
+        assert_eq!(
+            decode_frames(&omitted),
+            vec![ProviderChunk::Usage {
+                input_tokens: 12,
+                output_tokens: 8,
+                total_tokens: 20,
+            }]
+        );
+        let mismatched = SseFrame {
+            event: None,
+            data: r#"{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":99}}"#.to_string(),
+        };
+        assert_eq!(
+            decode_frames(&mismatched),
+            vec![ProviderChunk::Usage {
+                input_tokens: 12,
+                output_tokens: 8,
+                total_tokens: 20,
+            }]
+        );
+    }
+
+    #[test]
+    fn decode_frames_preserves_thinking_content_and_usage_on_same_frame() {
+        let combined = SseFrame {
+            event: None,
+            data: r#"{"choices":[{"delta":{"reasoning_content":"R","content":"C"}}],"usage":{"prompt_tokens":3,"completion_tokens":4}}"#
+                .to_string(),
+        };
+        assert_eq!(
+            decode_frames(&combined),
+            vec![
+                ProviderChunk::ThinkingDelta("R".to_string()),
+                ProviderChunk::TextDelta("C".to_string()),
+                ProviderChunk::Usage {
+                    input_tokens: 3,
+                    output_tokens: 4,
+                    total_tokens: 7,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn decode_frames_surfaces_mid_stream_error_frame() {
+        let err_frame = SseFrame {
+            event: None,
+            data: r#"{"error":{"message":"Quota exceeded","code":"insufficient_quota"}}"#
+                .to_string(),
+        };
+        assert_eq!(
+            decode_frames(&err_frame),
+            vec![ProviderChunk::Error("insufficient_quota".to_string())]
+        );
+    }
+

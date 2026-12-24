@@ -382,20 +382,35 @@ impl ProviderModelSettingsStore {
             .credential
             .as_deref()
             .map(str::trim)
-            .or(stored_credential.as_deref());
-        let mut request = client.get(endpoint);
-        if let Some(credential) = effective_credential.filter(|value| !value.is_empty()) {
-            // The listing is always the OpenAI-compatible `/models` shape with
-            // bearer auth: discovery must not guess protocols (or auth styles)
-            // from the provider id. Native-Anthropic roots that do not serve
-            // this shape simply yield a listing failure, and the user adds
-            // models manually with a catalog suggestion.
-            request = request.bearer_auth(credential);
-        }
-        let response = request
-            .send()
+            .or(stored_credential.as_deref())
+            .filter(|value| !value.is_empty());
+        let send_discovery = |url: Url| {
+            let mut request = client.get(url);
+            if let Some(credential) = effective_credential {
+                // The listing is always the OpenAI-compatible `/models` shape with
+                // bearer auth: discovery must not guess protocols (or auth styles)
+                // from the provider id. Native-Anthropic roots that do not serve
+                // this shape simply yield a listing failure, and the user adds
+                // models manually with a catalog suggestion.
+                request = request.bearer_auth(credential);
+            }
+            request.send()
+        };
+        let mut response = send_discovery(endpoint)
             .await
             .context("request provider model discovery")?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND
+            && crate::services::provider_http::has_empty_url_path(&input.base_url)
+        {
+            if let Ok(mut v1_endpoint) = Url::parse(&input.base_url) {
+                v1_endpoint.set_path("/v1/models");
+                if let Ok(retry_response) = send_discovery(v1_endpoint).await {
+                    if retry_response.status() != reqwest::StatusCode::NOT_FOUND {
+                        response = retry_response;
+                    }
+                }
+            }
+        }
         if !response.status().is_success() {
             return Err(anyhow!(
                 "provider model discovery returned HTTP {}",

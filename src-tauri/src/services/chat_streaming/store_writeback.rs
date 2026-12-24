@@ -131,6 +131,8 @@ pub(super) async fn run_stream(
     let live_cell = Arc::new(Mutex::new(baseline_message));
     let window_cell: Arc<Mutex<PendingWindow>> = Arc::new(Mutex::new(PendingWindow::default()));
     let mut tool_turns = 0usize;
+    let mut prior_max_input_tokens: i64 = 0;
+    let mut prior_completed_output_tokens: i64 = 0;
 
     loop {
         // The chunk callback captures accumulation state by reference. Because
@@ -139,7 +141,8 @@ pub(super) async fn run_stream(
         let tool_calls: std::sync::Arc<std::sync::Mutex<Vec<ProviderToolCall>>> =
             std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut pending_tool_calls)));
         let accumulated_cell = Arc::new(Mutex::new(String::new()));
-        let last_usage_cell = Arc::new(Mutex::new(last_usage_state.take()));
+        let turn_usage_cell: Arc<Mutex<Option<(i64, i64)>>> = Arc::new(Mutex::new(None));
+        let last_usage_cell = Arc::new(Mutex::new(last_usage_state));
         let stop_reason_cell = Arc::new(Mutex::new(None));
         let terminal_cell = Arc::new(Mutex::new((
             PersistedAssistantStatus::Completed,
@@ -151,6 +154,7 @@ pub(super) async fn run_stream(
             let workspace_path = workspace_path.clone();
             let conversation_id = conversation_id.clone();
             let accumulated_cell = Arc::clone(&accumulated_cell);
+            let turn_usage_cell = Arc::clone(&turn_usage_cell);
             let last_usage_cell = Arc::clone(&last_usage_cell);
             let stop_reason_cell = Arc::clone(&stop_reason_cell);
             let terminal = Arc::clone(&terminal_cell);
@@ -159,6 +163,8 @@ pub(super) async fn run_stream(
             let write_tx = write_tx.clone();
             let live_cell = Arc::clone(&live_cell);
             let window_cell = Arc::clone(&window_cell);
+            let base_input_tokens = prior_max_input_tokens;
+            let base_output_tokens = prior_completed_output_tokens;
             move |chunk: ProviderChunk| match chunk {
                 ProviderChunk::ThinkingDelta(delta) => {
                     let now = Instant::now();
@@ -223,25 +229,35 @@ pub(super) async fn run_stream(
                 ProviderChunk::Usage {
                     input_tokens,
                     output_tokens,
-                    total_tokens,
+                    ..
                 } => {
-                    {
+                    let (effective_input, effective_output, effective_total) = {
+                        let mut turn_usage =
+                            turn_usage_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        let (prev_turn_in, prev_turn_out) = turn_usage.unwrap_or((0, 0));
+                        let turn_in = prev_turn_in.max(input_tokens.max(0));
+                        let turn_out = prev_turn_out.max(output_tokens.max(0));
+                        *turn_usage = Some((turn_in, turn_out));
+                        let eff_in = base_input_tokens.max(turn_in);
+                        let eff_out = base_output_tokens + turn_out;
+                        let eff_total = eff_in + eff_out;
                         let mut state = last_usage_cell.lock().unwrap_or_else(|p| p.into_inner());
-                        *state = Some((input_tokens, output_tokens, total_tokens));
-                    }
+                        *state = Some((eff_in, eff_out, eff_total));
+                        (eff_in, eff_out, eff_total)
+                    };
                     let dto = {
                         let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
                         if let Some(assistant) = live.assistant.as_mut() {
                             assistant.status = PersistedAssistantStatus::Streaming;
                             assistant.usage = Some(PersistedAssistantUsage {
-                                input_tokens,
-                                output_tokens,
-                                total_tokens,
+                                input_tokens: effective_input,
+                                output_tokens: effective_output,
+                                total_tokens: effective_total,
                                 elapsed_ms: 0,
                             });
                         }
                         let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
-                        window.usage = Some((input_tokens, output_tokens, total_tokens));
+                        window.usage = Some((effective_input, effective_output, effective_total));
                         to_message_dto(&workspace_path, &conversation_id, &live)
                     };
                     let _ = channel.send(StreamEventDto {
@@ -274,10 +290,14 @@ pub(super) async fn run_stream(
                     let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
                     state.0 = PersistedAssistantStatus::Completed;
                 }
-                ProviderChunk::Error(_) => {
+                ProviderChunk::Error(detail) => {
                     let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
                     state.0 = PersistedAssistantStatus::Failed;
-                    state.1 = Some("provider stream error".to_string());
+                    state.1 = Some(if detail.is_empty() || detail == "provider_error" {
+                        "provider stream error".to_string()
+                    } else {
+                        format!("provider stream error ({detail})")
+                    });
                 }
             }
         };
@@ -328,6 +348,11 @@ pub(super) async fn run_stream(
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clone();
+        if let Some((turn_in, turn_out)) = *turn_usage_cell.lock().unwrap_or_else(|p| p.into_inner())
+        {
+            prior_max_input_tokens = prior_max_input_tokens.max(turn_in);
+            prior_completed_output_tokens += turn_out;
+        }
         if let Some(usage) = *last_usage_cell.lock().unwrap_or_else(|p| p.into_inner()) {
             last_usage_state = Some(usage);
         }

@@ -246,3 +246,35 @@
             Some(ProviderChunk::ThinkingDelta("step by step".to_string()))
         );
     }
+
+    #[test]
+    fn project_messages_flattens_assistant_tool_calls_to_top_level_function_call_items() {
+        use crate::services::provider_api::ProviderToolCall;
+
+        let messages = vec![
+            ProviderMessage::text("user", "inspect workspace"),
+            ProviderMessage::assistant_with_tool_calls(
+                "Checking...",
+                vec![ProviderToolCall {
+                    id: "call_abc".to_string(),
+                    name: "workspace.inspect".to_string(),
+                    arguments: r#"{}"#.to_string(),
+                }],
+            ),
+            ProviderMessage::tool_result("call_abc", r#"{"ok":true}"#),
+        ];
+        let projected = project_messages(&messages);
+        assert_eq!(projected.len(), 4);
+        assert_eq!(projected[0]["role"], "user");
+        assert_eq!(projected[1]["role"], "assistant");
+        assert_eq!(projected[1]["content"], "Checking...");
+        assert!(projected[1].get("tool_calls").is_none());
+        assert_eq!(projected[2]["type"], "function_call");
+        assert_eq!(projected[2]["call_id"], "call_abc");
+        assert_eq!(projected[2]["name"], "workspace.inspect");
+        assert_eq!(projected[2]["arguments"], r#"{}"#);
+        assert_eq!(projected[3]["type"], "function_call_output");
+        assert_eq!(projected[3]["call_id"], "call_abc");
+        assert_eq!(projected[3]["output"], r#"{"ok":true}"#);
+    }
+

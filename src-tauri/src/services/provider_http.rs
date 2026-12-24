@@ -261,25 +261,17 @@ pub(crate) async fn http_error_label(
     }
 }
 
-/// Extracts a sanitized `error.code` / `error.type` / `error.status` token
-/// from a provider error body. Returns `None` when the body is not JSON, has
-/// no such field, or sanitizes to nothing (including the uninformative bare
-/// token `error`, which would render as `http status 500 (error)`).
-pub(crate) fn provider_error_detail(body: &[u8]) -> Option<String> {
-    let value: Value = serde_json::from_slice(body).ok()?;
-    let detail = value
-        .get("error")
-        .and_then(|error| {
-            error
-                .get("code")
-                .or_else(|| error.get("type"))
-                .or_else(|| error.get("status"))
-        })
-        .or_else(|| value.get("code"))?;
-    let raw = detail
+/// Whether `base_url` parses as a URL whose path is empty (`""` or `"/"`),
+/// e.g. `https://api.openai.com` without a `/v1` suffix.
+pub(crate) fn has_empty_url_path(base_url: &str) -> bool {
+    url::Url::parse(base_url.trim()).is_ok_and(|url| matches!(url.path(), "" | "/"))
+}
+
+fn sanitize_error_token(value: &Value) -> Option<String> {
+    let raw = value
         .as_str()
         .map(str::to_string)
-        .or_else(|| detail.as_i64().map(|number| number.to_string()))?;
+        .or_else(|| value.as_i64().map(|number| number.to_string()))?;
     let sanitized: String = raw
         .chars()
         .take(64)
@@ -292,6 +284,62 @@ pub(crate) fn provider_error_detail(body: &[u8]) -> Option<String> {
     } else {
         Some(sanitized)
     }
+}
+
+/// Maps well-known provider error phrases in `error.message` to strict
+/// code-owned tokens when the structured `code` / `type` fields are absent or
+/// generic. Free text is never echoed.
+fn classify_known_error_message(message: &str) -> Option<&'static str> {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("invalid api key")
+        || lower.contains("incorrect api key")
+        || lower.contains("invalid x-api-key")
+        || lower.contains("authentication fails")
+    {
+        Some("invalid_api_key")
+    } else if lower.contains("insufficient_quota")
+        || lower.contains("insufficient quota")
+        || lower.contains("insufficient balance")
+    {
+        Some("insufficient_quota")
+    } else if lower.contains("model not found")
+        || lower.contains("does not exist")
+        || lower.contains("unknown model")
+    {
+        Some("model_not_found")
+    } else if lower.contains("rate limit") || lower.contains("too many requests") {
+        Some("rate_limit_exceeded")
+    } else if lower.contains("maximum context length") || lower.contains("context_length_exceeded")
+    {
+        Some("context_length_exceeded")
+    } else if lower.contains("stream_options") {
+        Some("unsupported_stream_options")
+    } else {
+        None
+    }
+}
+
+/// Extracts a sanitized `error.code` / `error.type` / `error.status` token
+/// from a provider error body. Returns `None` when the body is not JSON, has
+/// no such field, or sanitizes to nothing (including the uninformative bare
+/// token `error`, which would render as `http status 500 (error)`).
+pub(crate) fn provider_error_detail(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let from_error = value.get("error").and_then(|error| {
+        error
+            .get("code")
+            .and_then(sanitize_error_token)
+            .or_else(|| error.get("type").and_then(sanitize_error_token))
+            .or_else(|| error.get("status").and_then(sanitize_error_token))
+            .or_else(|| {
+                error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .and_then(classify_known_error_message)
+                    .map(str::to_string)
+            })
+    });
+    from_error.or_else(|| value.get("code").and_then(sanitize_error_token))
 }
 
 #[cfg(test)]
@@ -308,12 +356,24 @@ mod tests {
     }
 
     #[test]
-    fn extracts_error_type_when_code_is_absent() {
+    fn extracts_error_type_when_code_is_absent_or_null() {
         let body =
             br#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}"#;
         assert_eq!(
             provider_error_detail(body).as_deref(),
             Some("invalid_request_error")
+        );
+        let null_code =
+            br#"{"error":{"message":"Bad request","type":"invalid_request_error","code":null}}"#;
+        assert_eq!(
+            provider_error_detail(null_code).as_deref(),
+            Some("invalid_request_error")
+        );
+        let empty_code_known_phrase =
+            br#"{"error":{"message":"Authentication Fails (invalid api key)","type":"error","code":""}}"#;
+        assert_eq!(
+            provider_error_detail(empty_code_known_phrase).as_deref(),
+            Some("invalid_api_key")
         );
     }
 

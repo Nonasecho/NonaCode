@@ -30,7 +30,7 @@ pub(super) async fn stream(
     let url = responses_url(&route.base_url);
     let body = stream_body(route, &request);
 
-    let response = tokio::select! {
+    let mut response = tokio::select! {
         biased;
         _ = cancel.changed() => return Ok(()),
         result = client
@@ -48,6 +48,38 @@ pub(super) async fn stream(
                 }
             },
     };
+
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        if let Some(v1_url) = responses_v1_fallback_url(&route.base_url) {
+            let primary_404_label = crate::services::provider_http::http_error_label(
+                "provider stream",
+                reqwest::StatusCode::NOT_FOUND,
+                response,
+            )
+            .await;
+            let retry_result = tokio::select! {
+                biased;
+                _ = cancel.changed() => return Ok(()),
+                res = client
+                    .post(&v1_url)
+                    .header("Authorization", format!("Bearer {}", route.api_key))
+                    .header("Content-Type", "application/json")
+                    .json(&body)
+                    .send() => res,
+            };
+            match retry_result {
+                Ok(retry_resp) if retry_resp.status() != reqwest::StatusCode::NOT_FOUND => {
+                    response = retry_resp;
+                }
+                _ => {
+                    return Err(StreamFailure {
+                        label: primary_404_label,
+                        retryable: false,
+                    });
+                }
+            }
+        }
+    }
 
     let status = response.status();
     if !status.is_success() {
@@ -71,11 +103,6 @@ pub(super) async fn stream(
             _ = cancel.changed() => return Ok(()),
             chunk = next_chunk(&mut stream, idle_timeout) => match chunk {
                 Err(()) => {
-                    // The gap between bytes exceeded the idle bound. This is a
-                    // read-phase failure — bytes may already have been
-                    // emitted, so an automatic retry would duplicate events;
-                    // the caller surfaces the label and keeps the partial
-                    // output.
                     return Err(StreamFailure {
                         label: "provider stream idle timed out".to_string(),
                         retryable: false,
@@ -100,9 +127,6 @@ pub(super) async fn stream(
                         }
                     }
                 }
-                // A transport failure mid-stream is not retryable: bytes
-                // may already have been emitted, so a retry would duplicate
-                // events.
                 Ok(Some(Err(_))) => {
                     return Err(StreamFailure {
                         label: "provider stream read failed".to_string(),
@@ -132,15 +156,13 @@ pub(super) async fn complete(
     if let Some(max_tokens) = route.max_tokens.filter(|&value| value > 0) {
         body["max_output_tokens"] = serde_json::json!(max_tokens);
     }
-    // Model-level sampling defaults: None never emits the key, so the
-    // provider's own default applies.
     if let Some(temperature) = route.temperature {
         body["temperature"] = serde_json::json!(temperature);
     }
     if let Some(top_p) = route.top_p {
         body["top_p"] = serde_json::json!(top_p);
     }
-    let response = client
+    let mut response = client
         .post(&url)
         .header("Authorization", format!("Bearer {}", route.api_key))
         .header("Content-Type", "application/json")
@@ -153,6 +175,29 @@ pub(super) async fn complete(
                 crate::services::provider_http::transport_error_label("provider complete", &error)
             )
         })?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        if let Some(v1_url) = responses_v1_fallback_url(&route.base_url) {
+            let primary_404 = crate::services::provider_http::http_error_label(
+                "provider complete",
+                reqwest::StatusCode::NOT_FOUND,
+                response,
+            )
+            .await;
+            match client
+                .post(&v1_url)
+                .header("Authorization", format!("Bearer {}", route.api_key))
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(retry_resp) if retry_resp.status() != reqwest::StatusCode::NOT_FOUND => {
+                    response = retry_resp;
+                }
+                _ => return Err(anyhow!("{primary_404}")),
+            }
+        }
+    }
     let status = response.status();
     if !status.is_success() {
         return Err(anyhow!(
@@ -172,9 +217,6 @@ pub(super) async fn complete(
         .filter_map(|part| part.text.clone())
         .collect::<Vec<_>>()
         .join("");
-    // A non-`completed` status (`incomplete`) marks a truncated completion;
-    // the reason rides `incomplete_details.reason` — surfaced the same way as
-    // the streamed `response.incomplete` chunk.
     let stop_reason = match payload.status.as_deref() {
         Some("completed") | None => None,
         Some(_) => payload
@@ -182,10 +224,14 @@ pub(super) async fn complete(
             .and_then(|details| details.reason)
             .or_else(|| Some("max_output_tokens".to_string())),
     };
-    let usage = payload.usage.map(|u| super::CompletionUsage {
-        input_tokens: u.input_tokens,
-        output_tokens: u.output_tokens,
-        total_tokens: u.input_tokens + u.output_tokens,
+    let usage = payload.usage.map(|u| {
+        let input_tokens = u.input_tokens.max(0);
+        let output_tokens = u.output_tokens.max(0);
+        super::CompletionUsage {
+            input_tokens,
+            output_tokens,
+            total_tokens: input_tokens + output_tokens,
+        }
     });
     Ok(CompletionOutcome {
         text,
@@ -234,75 +280,80 @@ fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_j
 /// Project protocol-independent messages into Responses `input` items.
 ///
 /// - `tool` role → `function_call_output`.
-/// - `assistant` with `tool_calls` → `function_call` items.
+/// - `assistant` with `tool_calls` → optional assistant text item followed by
+///   top-level `function_call` items (Responses rejects `tool_calls` nested on
+///   assistant message objects).
 /// - plain text passes through (user/assistant strings; Responses accepts the
 ///   OpenAI chat `{role, content}` shape for text).
 fn project_messages(messages: &[ProviderMessage]) -> Vec<serde_json::Value> {
-    messages
-        .iter()
-        .map(|message| {
-            if message.role == "tool" {
-                let call_id = message
-                    .tool_call_id
-                    .clone()
-                    .unwrap_or_else(|| message.tool_use_id.clone().unwrap_or_default());
-                serde_json::json!({
-                    "type": "function_call_output",
-                    "call_id": call_id,
-                    "output": message.content,
-                })
-            } else if !message.tool_calls.is_empty() {
-                serde_json::json!({
+    let mut items = Vec::with_capacity(messages.len());
+    for message in messages {
+        if message.role == "tool" {
+            let call_id = message
+                .tool_call_id
+                .clone()
+                .unwrap_or_else(|| message.tool_use_id.clone().unwrap_or_default());
+            items.push(serde_json::json!({
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": message.content,
+            }));
+        } else if !message.tool_calls.is_empty() {
+            if !message.content.is_empty() {
+                items.push(serde_json::json!({
                     "role": "assistant",
                     "content": message.content,
-                    "tool_calls": message.tool_calls.iter().map(|call| {
-                        serde_json::json!({
-                            "id": call.id,
-                            "type": "function_call",
-                            "call_id": call.id,
-                            "name": call.name,
-                            "arguments": call.arguments,
-                        })
-                    }).collect::<Vec<_>>(),
-                })
-            } else if !message.image_blocks.is_empty() {
-                // Responses: input content becomes an array with input_image
-                // parts (base64 data URL).
-                let mut content = Vec::new();
-                if !message.content.is_empty() {
-                    content.push(serde_json::json!({
-                        "type": "input_text",
-                        "text": message.content,
-                    }));
-                }
-                for block in &message.image_blocks {
-                    let data_url = format!(
-                        "data:{media_type};base64,{data}",
-                        media_type = block.media_type,
-                        data = BASE64.encode(&block.bytes),
-                    );
-                    content.push(serde_json::json!({
-                        "type": "input_image",
-                        "image_url": data_url,
-                    }));
-                }
-                serde_json::json!({
-                    "role": message.role,
-                    "content": content,
-                })
-            } else {
-                serde_json::json!({
-                    "role": message.role,
-                    "content": message.content,
-                })
+                }));
             }
-        })
-        .collect()
+            for call in &message.tool_calls {
+                items.push(serde_json::json!({
+                    "type": "function_call",
+                    "call_id": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                }));
+            }
+        } else if !message.image_blocks.is_empty() {
+            let mut content = Vec::new();
+            if !message.content.is_empty() {
+                content.push(serde_json::json!({
+                    "type": "input_text",
+                    "text": message.content,
+                }));
+            }
+            for block in &message.image_blocks {
+                let data_url = format!(
+                    "data:{media_type};base64,{data}",
+                    media_type = block.media_type,
+                    data = BASE64.encode(&block.bytes),
+                );
+                content.push(serde_json::json!({
+                    "type": "input_image",
+                    "image_url": data_url,
+                }));
+            }
+            items.push(serde_json::json!({
+                "role": message.role,
+                "content": content,
+            }));
+        } else {
+            items.push(serde_json::json!({
+                "role": message.role,
+                "content": message.content,
+            }));
+        }
+    }
+    items
 }
 
 /// Responses endpoint appended to the API root address.
 fn responses_url(base_url: &str) -> String {
     format!("{}/responses", normalize_base(base_url))
+}
+
+fn responses_v1_fallback_url(base_url: &str) -> Option<String> {
+    crate::services::provider_http::has_empty_url_path(base_url)
+        .then(|| format!("{}/v1/responses", normalize_base(base_url)))
 }
 
 /// Decode a single Responses SSE frame.
