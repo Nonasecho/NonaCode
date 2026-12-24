@@ -68,7 +68,7 @@ pub(crate) mod openai_completions;
 pub(crate) mod openai_responses;
 mod sse;
 
-pub(crate) use sse::SseFrame;
+pub(crate) use sse::{SseFrame, Utf8StreamDecoder};
 
 /// Builds the shared provider client from the resolved proxy policy: a real
 /// `User-Agent` is mandatory — CDN-fronted providers (Cloudflare) answer a

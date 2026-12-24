@@ -64,6 +64,7 @@ export function ChatTranscriptPanel({
 
   const loadLatest = useCallback(async () => {
     setLoading(true);
+    setLoadingOlder(false);
     setMessages([]);
     setOlderCursor(null);
     setTotal(0);

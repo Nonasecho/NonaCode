@@ -90,9 +90,65 @@ fn strip_leading_space(value: &str) -> &str {
     value.strip_prefix(' ').unwrap_or(value)
 }
 
+/// Incremental UTF-8 decoder for chunked HTTP byte streams.
+///
+/// Holds up to 3 trailing bytes when a multi-byte UTF-8 code point (such as CJK
+/// text or emoji) is split across two network chunks, instead of corrupting it
+/// into U+FFFD like per-chunk `String::from_utf8_lossy` does. Truly invalid
+/// byte sequences still degrade to U+FFFD so decoding never fails a stream.
+#[derive(Debug, Default)]
+pub struct Utf8StreamDecoder {
+    pending: Vec<u8>,
+}
+
+impl Utf8StreamDecoder {
+    pub fn push(&mut self, chunk: &[u8], out: &mut String) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.pending.extend_from_slice(chunk);
+        loop {
+            match std::str::from_utf8(&self.pending) {
+                Ok(valid) => {
+                    out.push_str(valid);
+                    self.pending.clear();
+                    break;
+                }
+                Err(error) => {
+                    let valid_up_to = error.valid_up_to();
+                    if valid_up_to > 0 {
+                        // SAFETY: `valid_up_to` is guaranteed valid UTF-8.
+                        let prefix =
+                            std::str::from_utf8(&self.pending[..valid_up_to]).unwrap_or_default();
+                        out.push_str(prefix);
+                    }
+                    match error.error_len() {
+                        Some(invalid_len) => {
+                            out.push('\u{FFFD}');
+                            self.pending.drain(..valid_up_to + invalid_len);
+                        }
+                        None => {
+                            // Incomplete trailing multi-byte sequence; keep for next chunk.
+                            self.pending.drain(..valid_up_to);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn finish(&mut self, out: &mut String) {
+        if !self.pending.is_empty() {
+            out.push_str(&String::from_utf8_lossy(&self.pending));
+            self.pending.clear();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_sse_buffer;
+    use super::{parse_sse_buffer, Utf8StreamDecoder};
 
     #[test]
     fn parses_openai_style_data_frames() {
@@ -194,5 +250,29 @@ mod tests {
         let (frames, remaining) = parse_sse_buffer("");
         assert!(frames.is_empty());
         assert!(remaining.is_empty());
+    }
+
+    #[test]
+    fn utf8_stream_decoder_preserves_multibyte_chars_split_across_chunks() {
+        let payload = "data: 你好世界🚀\n\n";
+        let bytes = payload.as_bytes();
+        let mut decoder = Utf8StreamDecoder::default();
+        let mut out = String::new();
+        // Feed one byte at a time so every multi-byte UTF-8 sequence is split.
+        for byte in bytes {
+            decoder.push(&[*byte], &mut out);
+        }
+        decoder.finish(&mut out);
+        assert_eq!(out, payload);
+    }
+
+    #[test]
+    fn utf8_stream_decoder_replaces_invalid_bytes_without_corrupting_neighbors() {
+        let mut decoder = Utf8StreamDecoder::default();
+        let mut out = String::new();
+        decoder.push(&[b'A', 0xFF, 0xE4], &mut out);
+        decoder.push(&[0xB8, 0xAD, b'B'], &mut out);
+        decoder.finish(&mut out);
+        assert_eq!(out, "A\u{FFFD}中B");
     }
 }

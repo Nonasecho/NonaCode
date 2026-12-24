@@ -89,6 +89,7 @@ pub(super) async fn stream(
     // Tool-usage blocks stream as start → input_json_delta(s) → stop; the
     // partial JSON is concatenated across deltas and only emittable as a
     // `ToolCall` chunk once the block closes.
+    let mut utf8 = super::Utf8StreamDecoder::default();
     let mut tool_use = ToolUseAccumulator::default();
     let mut pending_stop_reason: Option<String> = None;
     loop {
@@ -108,7 +109,7 @@ pub(super) async fn stream(
                     });
                 }
                 Ok(Some(Ok(bytes))) => {
-                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                    utf8.push(&bytes, &mut buffer);
                     let (frames, remaining) = parse_sse_buffer(&buffer);
                     buffer = remaining;
                     for frame in frames {
@@ -157,6 +158,7 @@ pub(super) async fn stream(
                     });
                 }
                 Ok(None) => {
+                    utf8.finish(&mut buffer);
                     return Ok(());
                 }
             },
@@ -276,6 +278,12 @@ fn project_messages(messages: &[ProviderMessage]) -> Vec<serde_json::Value> {
                 })
             } else if !message.tool_calls.is_empty() {
                 let mut content = Vec::new();
+                if !message.content.is_empty() {
+                    content.push(serde_json::json!({
+                        "type": "text",
+                        "text": message.content,
+                    }));
+                }
                 for call in &message.tool_calls {
                     content.push(serde_json::json!({
                         "type": "tool_use",

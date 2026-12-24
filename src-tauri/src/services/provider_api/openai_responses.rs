@@ -59,6 +59,7 @@ pub(super) async fn stream(
     }
 
     let mut stream = response.bytes_stream();
+    let mut utf8 = super::Utf8StreamDecoder::default();
     let mut buffer = String::new();
     // `response.output_item.added` carries the function name, and
     // `response.function_call_arguments.done` carries the arguments keyed by
@@ -81,7 +82,7 @@ pub(super) async fn stream(
                     });
                 }
                 Ok(Some(Ok(bytes))) => {
-                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                    utf8.push(&bytes, &mut buffer);
                     let (frames, remaining) = parse_sse_buffer(&buffer);
                     buffer = remaining;
                     for frame in frames {
@@ -99,7 +100,7 @@ pub(super) async fn stream(
                         }
                     }
                 }
-                                // A transport failure mid-stream is not retryable: bytes
+                // A transport failure mid-stream is not retryable: bytes
                 // may already have been emitted, so a retry would duplicate
                 // events.
                 Ok(Some(Err(_))) => {
@@ -109,6 +110,7 @@ pub(super) async fn stream(
                     });
                 }
                 Ok(None) => {
+                    utf8.finish(&mut buffer);
                     return Ok(());
                 }
             },
@@ -292,9 +294,9 @@ fn decode_frame(
             .as_deref()
             .filter(|text| !text.is_empty())
             .map(|text| ProviderChunk::TextDelta(text.to_string())),
-        // Reasoning summary (6.2): OpenAI Responses models stream their
-        // (concise) chain-of-thought here, surfaced as ThinkingDelta.
-        "response.reasoning_summary_text.delta" => parsed
+        // Reasoning summary / text (6.2): OpenAI Responses models stream their
+        // chain-of-thought deltas here, surfaced as ThinkingDelta.
+        "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => parsed
             .delta
             .as_deref()
             .filter(|text| !text.is_empty())

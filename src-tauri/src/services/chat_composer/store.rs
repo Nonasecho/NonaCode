@@ -451,16 +451,16 @@ fn append_user_message_in_transaction(
     persisted_attachments: Vec<PersistedChatAttachment>,
 ) -> Result<ChatMessageDto> {
     // 1. Conversation must exist and belong to the workspace.
-    let row: Option<(String,)> = tx
+    let row: Option<(String, String)> = tx
         .query_row(
-            "SELECT cwd_key FROM chatHistory WHERE id = ?1",
+            "SELECT cwd_key, title FROM chatHistory WHERE id = ?1",
             params![conversation_id],
-            |row| Ok((row.get::<_, String>(0)?,)),
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()
         .context("failed to query conversation scope")?;
-    let stored_cwd_key = match row {
-        Some((cwd_key,)) => cwd_key,
+    let (stored_cwd_key, conversation_title) = match row {
+        Some(values) => values,
         None => {
             return Err(conversation_not_found(conversation_id).into());
         }
@@ -483,7 +483,9 @@ fn append_user_message_in_transaction(
     } else {
         Some(persisted_attachments)
     };
+    let mut message_index: i64 = 0;
     let messages_json = serialize_segment_messages(tx, conversation_id, |messages| {
+        message_index = messages.len() as i64;
         messages.push(PersistedChatMessage {
             id: message_id.clone(),
             role: PersistedChatRole::User,
@@ -516,6 +518,28 @@ fn append_user_message_in_transaction(
         ],
     )
     .context("failed to upsert chat history segment")?;
+
+    // 5b. Keep chatHistoryMessageFts in sync for user messages so history search
+    //     finds newly sent messages immediately.
+    tx.execute(
+        "INSERT INTO chatHistoryMessageFts (
+                conversation_id, segment_index, segment_id, message_index,
+                message_id, role, title, cwd, cwd_key, body, created_at, updated_at
+             ) VALUES (?1, 0, ?2, ?3, ?4, 'user', ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            conversation_id,
+            segment_id,
+            message_index,
+            message_id,
+            conversation_title,
+            workspace_path,
+            workspace_key,
+            content,
+            created_at,
+            now
+        ],
+    )
+    .context("failed to index user message into chatHistoryMessageFts")?;
 
     // 6. Back-fill provider_id/model only when they are empty placeholders.
     let (provider_id, model_id) = provider_model_for_context(context, snapshot)?;

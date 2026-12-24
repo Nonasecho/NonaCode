@@ -59,6 +59,7 @@ pub(super) async fn stream(
     }
 
     let mut stream = response.bytes_stream();
+    let mut utf8 = super::Utf8StreamDecoder::default();
     let mut buffer = String::new();
     let mut tool_accumulator = ToolCallAccumulator::default();
     let mut pending_finish_reason: Option<String> = None;
@@ -79,7 +80,7 @@ pub(super) async fn stream(
                     });
                 }
                 Ok(Some(Ok(bytes))) => {
-                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                    utf8.push(&bytes, &mut buffer);
                     let (frames, remaining) = parse_sse_buffer(&buffer);
                     buffer = remaining;
                     for frame in frames {
@@ -115,7 +116,7 @@ pub(super) async fn stream(
                         }
                     }
                 }
-                                // A transport failure mid-stream is not retryable: bytes
+                // A transport failure mid-stream is not retryable: bytes
                 // may already have been emitted, so a retry would duplicate
                 // events.
                 Ok(Some(Err(_))) => {
@@ -125,6 +126,7 @@ pub(super) async fn stream(
                     });
                 }
                 Ok(None) => {
+                    utf8.finish(&mut buffer);
                     // Stream closed without [DONE]: treat as completion.
                     return Ok(());
                 }

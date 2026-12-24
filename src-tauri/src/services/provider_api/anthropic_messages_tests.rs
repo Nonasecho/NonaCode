@@ -253,6 +253,26 @@
         assert!(data.starts_with("iVBORw0KG"), "base64 of PNG magic");
     }
 
+    #[test]
+    fn project_messages_preserves_assistant_text_alongside_tool_use_blocks() {
+        let message = ProviderMessage::assistant_with_tool_calls(
+            "Let me inspect the workspace first.".to_string(),
+            vec![ProviderToolCall {
+                id: "toolu_42".to_string(),
+                name: "workspace.inspect".to_string(),
+                arguments: r#"{"depth":2}"#.to_string(),
+            }],
+        );
+        let projected = project_messages(&[message]);
+        assert_eq!(projected[0]["role"], "assistant");
+        let content = projected[0]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[0]["text"], "Let me inspect the workspace first.");
+        assert_eq!(content[1]["type"], "tool_use");
+        assert_eq!(content[1]["id"], "toolu_42");
+    }
+
     fn test_route() -> ResolvedModelRoute {
         ResolvedModelRoute {
             provider_id: "test-provider".to_string(),

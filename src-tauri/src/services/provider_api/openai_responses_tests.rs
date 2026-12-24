@@ -190,3 +190,16 @@
             "data:image/jpeg;base64,/9j/4A=="
         );
     }
+
+    #[test]
+    fn decode_frame_maps_reasoning_text_delta_to_thinking_delta() {
+        let frame = SseFrame {
+            event: Some("response.reasoning_text.delta".to_string()),
+            data: r#"{"type":"response.reasoning_text.delta","delta":"step by step"}"#.to_string(),
+        };
+        let mut call_names = std::collections::HashMap::new();
+        assert_eq!(
+            decode_frame(&frame, &mut call_names),
+            Some(ProviderChunk::ThinkingDelta("step by step".to_string()))
+        );
+    }

@@ -793,3 +793,38 @@
         assert_eq!(page.items[0].sequence, 1);
         Ok(())
     }
+
+    #[test]
+    fn sent_user_messages_are_indexed_for_history_search() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let created = fixture.store.create_and_send_message(
+            &fixture.db,
+            &workspace,
+            &fixture.atomic_request(
+                &workspace,
+                "Investigate quantum flux capacitor failure",
+                fixture.default_context(&workspace),
+            ),
+        )?;
+        let followup = fixture.store.send_message(
+            &fixture.db,
+            &workspace,
+            &fixture.send_request(
+                &workspace,
+                &created.conversation.id,
+                "Check quantum telemetry logs next",
+                fixture.default_context(&workspace),
+            ),
+        )?;
+
+        let search_store = crate::services::history_search::store::HistorySearchStore::new(
+            fixture.db.chat_history_read_handle(),
+        );
+        let results = search_store.search(&workspace, "quantum", None, None, Some(10))?;
+        assert_eq!(results.total, 2);
+        let ids: Vec<&str> = results.items.iter().map(|i| i.message_id.as_str()).collect();
+        assert!(ids.contains(&created.send_result.message.id.as_str()));
+        assert!(ids.contains(&followup.message.id.as_str()));
+        Ok(())
+    }
