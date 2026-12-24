@@ -8,6 +8,10 @@ pub(crate) use super::*;
 mod tail_ops;
 pub(crate) use self::tail_ops::*;
 
+#[path = "tool_executor.rs"]
+mod tool_executor;
+pub(crate) use self::tool_executor::execute_tool;
+
 use anyhow::anyhow;
 
 /// Owner identity binding a tool call to its assistant message, run, and attempt.
@@ -82,75 +86,6 @@ pub(crate) fn persisted_tool_call(
         ended_at: None,
         result: None,
     }
-}
-
-/// Execute one tool call (1.3, simulated).
-///
-/// The real backends (filesystem store, terminal process, MCP client, network)
-/// are outside item 1's scope — this executor returns deterministic fixture
-/// results for the tool ids defined by `system_tools` plus the seeded MCP
-/// fixtures, so the agent loop can round-trip a full tool turn end to end.
-/// Arguments are parsed defensively: malformed JSON yields an error result
-/// (the call is still answerable) rather than panicking the stream.
-pub(crate) fn execute_tool(workspace_path: &str, call: &ProviderToolCall) -> String {
-    let args: serde_json::Value = serde_json::from_str(&call.arguments)
-        .unwrap_or(serde_json::Value::Object(Default::default()));
-    // Every result is code-owned fixture text; the real tool backends will
-    // replace these arms when they land.
-    let body = match call.name.as_str() {
-        "workspace.inspect" => serde_json::json!({
-            "workspacePath": workspace_path,
-            "kind": "git",
-            "fileCount": 128,
-            "language": "typescript",
-        }),
-        "filesystem.read" => {
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("<none>");
-            serde_json::json!({
-                "path": path,
-                "content": "// simulated file content\n// (item 1.3 executor: deterministic fixture, not the real store)\n",
-                "truncated": false,
-            })
-        }
-        "filesystem.write" => {
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("<none>");
-            serde_json::json!({
-                "path": path,
-                "bytesWritten": 0,
-                "status": "simulated (not persisted)",
-            })
-        }
-        "terminal.exec" => serde_json::json!({
-            "command": args.get("command").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "exitCode": 0,
-            "stdout": "simulated terminal output (no host process was started)\n",
-            "stderr": "",
-        }),
-        "network.request" => serde_json::json!({
-            "url": args.get("url").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "status": 200,
-            "body": "{\"simulated\": true}",
-        }),
-        "mcp.call" => serde_json::json!({
-            "serverId": args.get("serverId").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "tool": args.get("tool").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "result": { "simulated": true },
-        }),
-        "repository.inspect" => serde_json::json!({
-            "path": args.get("path").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "detail": "simulated repository inspection (MCP fixture)",
-            "files": [],
-        }),
-        "schema.compare" => serde_json::json!({
-            "baseline": args.get("baseline").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "candidate": args.get("candidate").and_then(|v| v.as_str()).unwrap_or("<none>"),
-            "unchanged": true,
-        }),
-        other => serde_json::json!({
-            "error": format!("tool not implemented by the simulated executor: {other}"),
-        }),
-    };
-    serde_json::to_string(&body).unwrap_or_else(|_| r#"{"error":"result serialization failed"}"#.to_string())
 }
 
 /// Convert a tool-output JSON string into the persisted result shape the UI

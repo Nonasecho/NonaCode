@@ -190,54 +190,282 @@
         Ok(())
     }
 
-    #[test]
-    fn execute_tool_returns_deterministic_fixtures_per_id() {
-        // Known system tools produce stable JSON with the workspace embedded.
+    #[tokio::test]
+    async fn execute_tool_performs_real_workspace_inspect_read_and_write() -> Result<()> {
+        let root = TempDir::new()?;
+        let ws = root.path().to_string_lossy().into_owned();
+        std::fs::create_dir_all(root.path().join("src"))?;
+        std::fs::create_dir_all(root.path().join("node_modules/pkg"))?;
+        std::fs::write(root.path().join("src/main.rs"), "fn main() { println!(\"你好\"); }\n")?;
+        std::fs::write(root.path().join("node_modules/pkg/index.js"), "ignored")?;
+        std::fs::write(root.path().join("bin.dat"), [0u8, 1, 2, 3])?;
+
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+
+        // 1. workspace.inspect walks real files and skips node_modules.
         let inspect = execute_tool(
-            "/ws",
+            &ws,
             &ProviderToolCall {
                 id: "c1".to_string(),
                 name: "workspace.inspect".to_string(),
                 arguments: "{}".to_string(),
             },
-        );
-        let parsed: serde_json::Value = serde_json::from_str(&inspect).unwrap();
-        assert_eq!(parsed["workspacePath"], "/ws");
-        assert_eq!(parsed["kind"], "git");
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&inspect)?;
+        assert_eq!(parsed["isGitRepository"], false);
+        assert_eq!(parsed["fileCount"], 2);
+        assert_eq!(parsed["extensions"]["rs"], 1);
+        let entries = parsed["entries"].as_array().unwrap();
+        assert!(entries.iter().any(|e| e["path"] == "src/main.rs"));
+        assert!(!entries.iter().any(|e| e["path"].as_str().unwrap_or("").contains("node_modules")));
 
-        // Arguments are surfaced defensively; malformed JSON is tolerated.
+        // 2. filesystem.read reads real UTF-8 content and supports bounded truncation.
         let read = execute_tool(
-            "/ws",
+            &ws,
             &ProviderToolCall {
                 id: "c2".to_string(),
                 name: "filesystem.read".to_string(),
-                arguments: r#"{"path":"src/main.ts"}"#.to_string(),
+                arguments: r#"{"path":"src/main.rs"}"#.to_string(),
             },
-        );
-        let parsed: serde_json::Value = serde_json::from_str(&read).unwrap();
-        assert_eq!(parsed["path"], "src/main.ts");
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&read)?;
+        assert_eq!(parsed["path"], "src/main.rs");
+        assert_eq!(parsed["truncated"], false);
+        assert!(parsed["content"].as_str().unwrap().contains("你好"));
 
-        let bad = execute_tool(
-            "/ws",
+        let read_trunc = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c2b".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: r#"{"path":"src/main.rs","maxBytes":23}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&read_trunc)?;
+        assert_eq!(parsed["truncated"], true);
+        assert!(parsed["content"].as_str().is_some());
+
+        // 3. Binary file is rejected cleanly.
+        let bin = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c2c".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: r#"{"path":"bin.dat"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&bin)?;
+        assert!(parsed["error"].as_str().unwrap().contains("binary"));
+
+        // 4. filesystem.write creates nested directories and overwrites atomically.
+        let write_new = execute_tool(
+            &ws,
             &ProviderToolCall {
                 id: "c3".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"nested/dir/hello.txt","content":"first version"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&write_new)?;
+        assert_eq!(parsed["created"], true);
+        assert_eq!(parsed["status"], "written");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("nested/dir/hello.txt"))?,
+            "first version"
+        );
+
+        let write_update = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c3b".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"nested/dir/hello.txt","content":"second version"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&write_update)?;
+        assert_eq!(parsed["created"], false);
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("nested/dir/hello.txt"))?,
+            "second version"
+        );
+
+        // 5. Security: traversal, malformed JSON, unimplemented tools return errors.
+        let traversal = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c4".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: r#"{"path":"../outside.txt"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(traversal.contains("parent traversal"));
+
+        let bad_json = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c5".to_string(),
                 name: "filesystem.read".to_string(),
                 arguments: "not json".to_string(),
             },
-        );
-        let parsed: serde_json::Value = serde_json::from_str(&bad).unwrap();
-        assert_eq!(parsed["path"], "<none>");
+            rx.clone(),
+        )
+        .await;
+        assert!(bad_json.contains("invalid tool arguments"));
 
-        // Unknown ids produce an error body, not a panic.
-        let unknown = execute_tool(
-            "/ws",
+        let net = execute_tool(
+            &ws,
             &ProviderToolCall {
-                id: "c4".to_string(),
+                id: "c6".to_string(),
+                name: "network.request".to_string(),
+                arguments: r#"{"url":"https://example.com"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(net.contains("not enabled"));
+
+        let unknown = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c7".to_string(),
                 name: "does.not.exist".to_string(),
                 arguments: "{}".to_string(),
             },
-        );
+            rx,
+        )
+        .await;
         assert!(unknown.contains("not implemented"));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn execute_tool_rejects_symlink_escape() -> Result<()> {
+        let outside = TempDir::new()?;
+        let secret = outside.path().join("secret.txt");
+        std::fs::write(&secret, "top-secret")?;
+
+        let root = TempDir::new()?;
+        let link = root.path().join("escape.txt");
+        std::os::unix::fs::symlink(&secret, &link)?;
+
+        let ws = root.path().to_string_lossy().into_owned();
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+
+        let read_out = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "s1".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: r#"{"path":"escape.txt"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(read_out.contains("symlink"), "got: {read_out}");
+
+        let write_out = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "s2".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"escape.txt","content":"pwned"}"#.to_string(),
+            },
+            rx,
+        )
+        .await;
+        assert!(write_out.contains("error"), "got: {write_out}");
+        assert_eq!(std::fs::read_to_string(&secret)?, "top-secret");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn execute_tool_runs_terminal_exec_and_honors_cancellation() -> Result<()> {
+        let root = TempDir::new()?;
+        let ws = root.path().to_string_lossy().into_owned();
+        let (tx, rx) = tokio::sync::watch::channel(false);
+
+        let ok_out = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "t1".to_string(),
+                name: "terminal.exec".to_string(),
+                arguments: r#"{"command":"echo hello-nonacode"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&ok_out)?;
+        assert_eq!(parsed["exitCode"], 0);
+        assert!(parsed["stdout"].as_str().unwrap().contains("hello-nonacode"));
+        assert_eq!(parsed["cancelled"], false);
+        assert_eq!(parsed["timedOut"], false);
+
+        // Cancel a long-running command via watch channel.
+        let slow_cmd = if cfg!(windows) {
+            "ping -n 10 127.0.0.1"
+        } else {
+            "sleep 10"
+        };
+        let cancel_task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            let _ = tx.send(true);
+        });
+        let cancelled_out = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "t2".to_string(),
+                name: "terminal.exec".to_string(),
+                arguments: serde_json::json!({ "command": slow_cmd }).to_string(),
+            },
+            rx,
+        )
+        .await;
+        cancel_task.await?;
+        let parsed: serde_json::Value = serde_json::from_str(&cancelled_out)?;
+        assert_eq!(parsed["cancelled"], true);
+        assert!(parsed["error"].as_str().unwrap().contains("cancelled"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn execute_tool_repository_inspect_reads_real_git_repo() -> Result<()> {
+        let root = TempDir::new()?;
+        let _repo = gix::init(root.path())?;
+        std::fs::write(root.path().join("README.md"), "# demo\n")?;
+        let ws = root.path().to_string_lossy().into_owned();
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+
+        let out = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "g1".to_string(),
+                name: "repository.inspect".to_string(),
+                arguments: "{}".to_string(),
+            },
+            rx,
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&out)?;
+        assert_eq!(parsed["isGitRepository"], true);
+        assert!(parsed["branch"].as_str().is_some());
+        let changed = parsed["changedFiles"].as_array().unwrap();
+        assert!(changed.iter().any(|c| c["path"] == "README.md" && c["status"] == "untracked"));
+        Ok(())
     }
 
     #[test]

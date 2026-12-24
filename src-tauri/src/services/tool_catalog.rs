@@ -290,8 +290,8 @@ impl ToolCatalogStore {
     }
 
     /// System-tools source: the 6 static ids, pruned by permission. `deny`
-    /// excludes the id entirely; `ask` / `allow-always` keep it visible. The
-    /// schema is empty — system tools are fixed signatures.
+    /// excludes the id entirely; `ask` / `allow-always` keep it visible. Each
+    /// system tool carries a fixed JSON Schema matching `tool_executor.rs`.
     fn load_system_tools(&self, db: &AppDatabase) -> Result<Vec<SystemToolEntryDto>> {
         let Some(store) = &self.system_tools_store else {
             return Ok(Vec::new());
@@ -305,7 +305,11 @@ fn skill_item_to_tool(item: &SkillLibraryItem) -> ProviderTool {
     ProviderTool {
         name: item.name.clone(),
         description: item.description.clone(),
-        input_schema: serde_json::Value::Object(Default::default()),
+        input_schema: serde_json::json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true,
+        }),
     }
 }
 
@@ -351,7 +355,7 @@ pub fn aggregate_tool_catalog(
             definition: ProviderTool {
                 name: entry.id.clone(),
                 description: entry.description.clone(),
-                input_schema: serde_json::Value::Object(Default::default()),
+                input_schema: system_tool_schema(&entry.id),
             },
             source: ToolSource::System,
             safety: system_tool_safety(&entry.id),
@@ -371,6 +375,121 @@ pub fn aggregate_tool_catalog(
         workspace_path: workspace_path.to_string(),
         tools,
         catalog_tools,
+    }
+}
+
+fn system_tool_schema(tool_id: &str) -> serde_json::Value {
+    match tool_id {
+        "workspace.inspect" => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Optional relative subdirectory path inside the workspace to inspect."
+                },
+                "maxDepth": {
+                    "type": "integer",
+                    "description": "Maximum directory traversal depth (1-6, default 3)."
+                },
+                "maxEntries": {
+                    "type": "integer",
+                    "description": "Maximum directory entries to return (1-300, default 100)."
+                }
+            },
+            "additionalProperties": false
+        }),
+        "filesystem.read" => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Relative file path inside the workspace to read."
+                },
+                "maxBytes": {
+                    "type": "integer",
+                    "description": "Maximum UTF-8 bytes to read (1-262144, default 65536)."
+                }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }),
+        "filesystem.write" => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Relative file path inside the workspace to write."
+                },
+                "content": {
+                    "type": "string",
+                    "description": "UTF-8 file content to write."
+                },
+                "createDirectories": {
+                    "type": "boolean",
+                    "description": "Whether to create missing parent directories inside the workspace (default true)."
+                }
+            },
+            "required": ["path", "content"],
+            "additionalProperties": false
+        }),
+        "terminal.exec" => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "Command string to execute inside the workspace."
+                },
+                "cwd": {
+                    "type": "string",
+                    "description": "Optional relative working directory inside the workspace."
+                },
+                "timeoutMs": {
+                    "type": "integer",
+                    "description": "Optional timeout in milliseconds (1000-120000, default 30000)."
+                }
+            },
+            "required": ["command"],
+            "additionalProperties": false
+        }),
+        "network.request" => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "Target HTTP or HTTPS URL."
+                },
+                "method": {
+                    "type": "string",
+                    "description": "HTTP method such as GET or POST."
+                }
+            },
+            "required": ["url"],
+            "additionalProperties": false
+        }),
+        "mcp.call" => serde_json::json!({
+            "type": "object",
+            "properties": {
+                "serverId": {
+                    "type": "string",
+                    "description": "Configured MCP server identifier."
+                },
+                "tool": {
+                    "type": "string",
+                    "description": "Tool name exposed by the target MCP server."
+                },
+                "arguments": {
+                    "type": "object",
+                    "description": "JSON arguments object for the MCP tool."
+                }
+            },
+            "required": ["serverId", "tool"],
+            "additionalProperties": false
+        }),
+        _ => serde_json::json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+        }),
     }
 }
 

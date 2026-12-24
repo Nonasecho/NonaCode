@@ -571,50 +571,93 @@ pub(super) async fn run_stream(
                         });
 
                         let exec_started = Instant::now();
-                        let output = execute_tool(&workspace_path, call);
+                        let output =
+                            execute_tool(&workspace_path, call, cancel_signal.share()).await;
                         let duration_ms = exec_started.elapsed().as_millis() as i64;
-                        messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
-                        let parsed_result = parse_tool_result(output, duration_ms);
-                        let (call_status, event_kind) = match parsed_result.kind {
-                            PersistedToolResultKind::Error => (
-                                PersistedToolCallStatus::Failed,
-                                ChatStreamingUpdateKindDto::ToolFailed,
-                            ),
-                            _ => (
-                                PersistedToolCallStatus::Succeeded,
-                                ChatStreamingUpdateKindDto::ToolSucceeded,
-                            ),
-                        };
-                        let finished_call = PersistedToolCall {
-                            status: call_status,
-                            ended_at: Some(Utc::now().to_rfc3339()),
-                            result: Some(parsed_result),
-                            ..running_call
-                        };
-                        let finished_msg = upsert_tool_call(
-                            &conn,
-                            &conversation_id,
-                            &assistant_message_id,
-                            finished_call,
-                            Some(PersistedAssistantStatus::Streaming),
-                        );
-                        if let Some(updated) = &finished_msg {
-                            *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
-                        }
-                        let _ = channel.send(StreamEventDto {
-                            kind: event_kind,
-                            message: finished_msg
-                                .as_ref()
-                                .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
-                                .unwrap_or_else(|| {
-                                    message_dto_for_scope(
-                                        &workspace_path,
-                                        &conversation_id,
-                                        &conn,
-                                        &assistant_message_id,
-                                    )
+                        if cancel_signal.is_cancelled() {
+                            let cancelled_call = PersistedToolCall {
+                                status: PersistedToolCallStatus::Cancelled,
+                                ended_at: Some(Utc::now().to_rfc3339()),
+                                result: Some(PersistedToolResult {
+                                    kind: PersistedToolResultKind::Cancelled,
+                                    summary: "Tool execution cancelled".to_string(),
+                                    output: Some(output),
+                                    error: None,
+                                    duration_ms,
                                 }),
-                        });
+                                ..running_call
+                            };
+                            let cancelled_msg = upsert_tool_call(
+                                &conn,
+                                &conversation_id,
+                                &assistant_message_id,
+                                cancelled_call,
+                                Some(PersistedAssistantStatus::Stopped),
+                            );
+                            if let Some(updated) = &cancelled_msg {
+                                *live_cell.lock().unwrap_or_else(|p| p.into_inner()) =
+                                    updated.clone();
+                            }
+                            let _ = channel.send(StreamEventDto {
+                                kind: ChatStreamingUpdateKindDto::ToolCancelled,
+                                message: cancelled_msg
+                                    .as_ref()
+                                    .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                    .unwrap_or_else(|| {
+                                        message_dto_for_scope(
+                                            &workspace_path,
+                                            &conversation_id,
+                                            &conn,
+                                            &assistant_message_id,
+                                        )
+                                    }),
+                            });
+                            gate_dropped = true;
+                        } else {
+                            messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
+                            let parsed_result = parse_tool_result(output, duration_ms);
+                            let (call_status, event_kind) = match parsed_result.kind {
+                                PersistedToolResultKind::Error => (
+                                    PersistedToolCallStatus::Failed,
+                                    ChatStreamingUpdateKindDto::ToolFailed,
+                                ),
+                                _ => (
+                                    PersistedToolCallStatus::Succeeded,
+                                    ChatStreamingUpdateKindDto::ToolSucceeded,
+                                ),
+                            };
+                            let finished_call = PersistedToolCall {
+                                status: call_status,
+                                ended_at: Some(Utc::now().to_rfc3339()),
+                                result: Some(parsed_result),
+                                ..running_call
+                            };
+                            let finished_msg = upsert_tool_call(
+                                &conn,
+                                &conversation_id,
+                                &assistant_message_id,
+                                finished_call,
+                                Some(PersistedAssistantStatus::Streaming),
+                            );
+                            if let Some(updated) = &finished_msg {
+                                *live_cell.lock().unwrap_or_else(|p| p.into_inner()) =
+                                    updated.clone();
+                            }
+                            let _ = channel.send(StreamEventDto {
+                                kind: event_kind,
+                                message: finished_msg
+                                    .as_ref()
+                                    .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                    .unwrap_or_else(|| {
+                                        message_dto_for_scope(
+                                            &workspace_path,
+                                            &conversation_id,
+                                            &conn,
+                                            &assistant_message_id,
+                                        )
+                                    }),
+                            });
+                        }
                     }
                     Some((false, ack_tx)) => {
                         let decided_at = Utc::now().to_rfc3339();
@@ -748,8 +791,48 @@ pub(super) async fn run_stream(
                 });
 
                 let exec_started = Instant::now();
-                let output = execute_tool(&workspace_path, call);
+                let output = execute_tool(&workspace_path, call, cancel_signal.share()).await;
                 let duration_ms = exec_started.elapsed().as_millis() as i64;
+                if cancel_signal.is_cancelled() {
+                    let cancelled_call = PersistedToolCall {
+                        status: PersistedToolCallStatus::Cancelled,
+                        ended_at: Some(Utc::now().to_rfc3339()),
+                        result: Some(PersistedToolResult {
+                            kind: PersistedToolResultKind::Cancelled,
+                            summary: "Tool execution cancelled".to_string(),
+                            output: Some(output),
+                            error: None,
+                            duration_ms,
+                        }),
+                        ..running_call
+                    };
+                    let cancelled_msg = upsert_tool_call(
+                        &conn,
+                        &conversation_id,
+                        &assistant_message_id,
+                        cancelled_call,
+                        Some(PersistedAssistantStatus::Stopped),
+                    );
+                    if let Some(updated) = &cancelled_msg {
+                        *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                    }
+                    let _ = channel.send(StreamEventDto {
+                        kind: ChatStreamingUpdateKindDto::ToolCancelled,
+                        message: cancelled_msg
+                            .as_ref()
+                            .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                            .unwrap_or_else(|| {
+                                message_dto_for_scope(
+                                    &workspace_path,
+                                    &conversation_id,
+                                    &conn,
+                                    &assistant_message_id,
+                                )
+                            }),
+                    });
+                    gate_dropped = true;
+                    break;
+                }
                 messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
                 let parsed_result = parse_tool_result(output, duration_ms);
                 let (call_status, event_kind) = match parsed_result.kind {

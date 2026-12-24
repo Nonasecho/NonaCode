@@ -159,3 +159,43 @@
         assert!(empty.tools.is_empty());
         Ok(())
     }
+
+    #[test]
+    fn system_tools_carry_valid_object_json_schemas() {
+        let catalog = aggregate_tool_catalog(
+            "/ws",
+            Vec::new(),
+            Vec::new(),
+            &[
+                system_entry("workspace.inspect", "allow-always"),
+                system_entry("filesystem.read", "ask"),
+                system_entry("filesystem.write", "ask"),
+                system_entry("terminal.exec", "ask"),
+                system_entry("network.request", "ask"),
+                system_entry("mcp.call", "ask"),
+            ],
+        );
+        for tool in &catalog.tools {
+            assert_eq!(
+                tool.input_schema["type"], "object",
+                "tool {} should declare type=object",
+                tool.name
+            );
+            assert!(
+                tool.input_schema["properties"].is_object(),
+                "tool {} should declare properties object",
+                tool.name
+            );
+            assert_eq!(tool.input_schema["additionalProperties"], false);
+        }
+        let read = catalog.tools.iter().find(|t| t.name == "filesystem.read").unwrap();
+        assert_eq!(read.input_schema["required"], serde_json::json!(["path"]));
+        let write = catalog.tools.iter().find(|t| t.name == "filesystem.write").unwrap();
+        assert_eq!(
+            write.input_schema["required"],
+            serde_json::json!(["path", "content"])
+        );
+        let exec = catalog.tools.iter().find(|t| t.name == "terminal.exec").unwrap();
+        assert_eq!(exec.input_schema["required"], serde_json::json!(["command"]));
+    }
+
