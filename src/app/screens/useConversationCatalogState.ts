@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { type Workspace } from '../../domain/workspace';
 import { conversationListInput, conversationScopedInput, renameConversationInput, setConversationPinnedInput, setConversationSharedInput, type ConversationSummary } from '../../domain/conversation';
@@ -51,6 +51,8 @@ export function useConversationCatalogState({
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
   const [locatedHistorySegment, setLocatedHistorySegment] = useState<HistoryMessageSegment | null>(null);
 
+  const isMountedRef = useRef(true);
+
   const conversationController = useMemo(
     () => new ConversationCatalogController(services.conversationCatalog),
     [services.conversationCatalog],
@@ -59,6 +61,14 @@ export function useConversationCatalogState({
     () => new HistorySearchController(services.historySearch),
     [services.historySearch],
   );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      conversationController.setActiveWorkspacePath(null);
+    };
+  }, [conversationController]);
 
 /** Same predicate as the shell's `workspaceReady`: only an available workspace may search. */
 const workspaceReady = activeWorkspace?.status === 'available';
@@ -74,7 +84,7 @@ const workspaceReady = activeWorkspace?.status === 'available';
 
     try {
       const page = await conversationController.list(conversationListInput(workspacePath, cursor));
-      if (page === null) {
+      if (page === null || !isMountedRef.current) {
         return;
       }
       completedCurrentRequest = true;
@@ -87,6 +97,9 @@ const workspaceReady = activeWorkspace?.status === 'available';
       setConversationError(null);
       if (!loadingMore) setConversationCatalogReady(true);
     } catch (err) {
+      if (!isMountedRef.current) {
+        return;
+      }
       completedCurrentRequest = true;
       if (!loadingMore) {
         setConversations([]);
@@ -95,7 +108,7 @@ const workspaceReady = activeWorkspace?.status === 'available';
       }
       setConversationError(t('shell.error.conversationLoad'));
     } finally {
-      if (completedCurrentRequest && activeWorkspacePathRef.current === workspacePath) {
+      if (isMountedRef.current && completedCurrentRequest && activeWorkspacePathRef.current === workspacePath) {
         if (loadingMore) {
           setConversationLoadingMore(false);
         } else {
@@ -136,15 +149,15 @@ const workspaceReady = activeWorkspace?.status === 'available';
       setConversationError(null);
       try {
         const result = await operation(workspacePath);
-        if (result !== null) {
+        if (result !== null && isMountedRef.current) {
           await onSuccess(result, workspacePath);
         }
       } catch (err) {
-        if (activeWorkspacePathRef.current === workspacePath) {
+        if (isMountedRef.current && activeWorkspacePathRef.current === workspacePath) {
           setConversationError(t('shell.error.conversationMutation'));
         }
       } finally {
-        if (activeWorkspacePathRef.current === workspacePath) {
+        if (isMountedRef.current && activeWorkspacePathRef.current === workspacePath) {
           setConversationMutation(null);
         }
       }

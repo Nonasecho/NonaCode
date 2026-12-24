@@ -89,7 +89,7 @@ Tauri 命令注册在 `src-tauri/src/lib.rs:237-380`；前端调用点在各 `Ta
 | `chat_streaming_stop` | `TauriChatStreamingService.ts:64` | `stop_response` | async |
 | `chat_streaming_retry` | `TauriChatStreamingService.ts:83` | `retry_response` | **async + Channel** |
 | `chat_tool_approval_get_scope_state` | `TauriChatToolApprovalService.ts:44` | `get_scope_state` | 同步 |
-| `chat_tool_approval_follow` | `TauriChatToolApprovalService.ts:63` | `get_scope_state`（当前无真正 follow） | 同步 |
+| `chat_tool_approval_follow` | `TauriChatToolApprovalService.ts:63` | `ChatStreamingInner::follow_scope`（实时广播订阅，终态返回 `Option<ChatStreamingResultDto>`） | **async + Channel** |
 | `chat_tool_approval_decide` | `TauriChatToolApprovalService.ts:88` | `decide_tool_call` | 同步 |
 | `chat_turn_queue_list` / `enqueue` / `remove` / `pause` / `resume` / `claim_next` / `complete` / `block` | `TauriChatTurnQueueService.ts:42-123` | `ChatTurnQueueStore` 同名方法 | 同步，写事务 |
 | `chat_context_get_scope_state` | `TauriChatContextService.ts:42` | `ChatContextStore::get_scope_state` | 同步 |
@@ -252,11 +252,9 @@ Tauri 命令注册在 `src-tauri/src/lib.rs:237-380`；前端调用点在各 `Ta
    - 然后遍历 `sequence > boundary` 的消息，排除 trigger 自身、排除 `excluded_message_id`、排除内容为空的消息；**活跃态的 assistant 占位（pending/thinking/streaming/awaitingApproval/toolRunning）不进入模型可见面**（`store_writeback_ops_tail.rs:181-212`）；
    - user 消息若带附件，解析为 provider 图片块 `resolve_image_blocks`（最多 `MAX_MESSAGE_IMAGES`，单张失败只丢该张，`store_writeback_ops_tail.rs:226-247`）；
    - **最后固定 push trigger 消息**（先从原位置移除），保证 trigger 永远是最后一条（`store_writeback_ops_tail.rs:214`）；
-4. `system` 由 `build_system_prompt`（`store_writeback_ops_tail.rs:522`）生成：角色 + workspace 路径 + **排序后的工具名列表** + 4 条规则。注释明确说明这个设计目的：**系统段只放变化缓慢的内容，易变内容（当前任务、压缩摘要、事实）走 user 消息**，从而让 system 前缀稳定、利于 prompt caching；
-5. `tools` 直接来自 per-workspace 的 `ToolCatalog` 聚合快照；
-6. `mode` 固定为 `"agent"`。
-
-> 注意：`ProviderRequest.mode` 在 `provider_api/mod_ops.rs:27-30` 标注为 *"Does not currently alter the request; reserved for system-prompt routing in a follow-up"* —— 目前模式**不改变**实际请求。
+4. `system` 由 `build_system_prompt`（`store_writeback_ops_tail.rs`）生成：角色 + workspace 路径 + 当前 `mode` 约束 + 默认编排器 `instructions` + 工作区指令文件自动发现（`discover_workspace_instructions` 按 `AGENTS.md` → `.nonacode/AGENTS.md` → `CLAUDE.md` 顺序探测，不跟随符号链接、上限 8 KiB）+ **排序后的工具名列表** + 4 条规则。易变内容（当前任务、压缩摘要、事实）仍走 user 消息，保持 system 前缀稳定、利于 prompt caching；
+5. `tools` 来自 per-workspace 的 `ToolCatalog` 聚合快照，并在 `plan`/`ask` 模式下自动过滤写操作与终端执行工具（`filesystem.write`、`terminal.exec`）；
+6. `mode` 透传实际对话模式（`agent` / `plan` / `ask`）。
 
 ### B.3 模型路由（`ResolvedModelRoute`，`provider_api/mod_ops.rs:44-129`）
 
@@ -264,7 +262,7 @@ Tauri 命令注册在 `src-tauri/src/lib.rs:237-380`；前端调用点在各 `Ta
 
 - `resolve(db, snapshot, model_id)`：在快照里找**启用**的 model，找不到直接 `validation error: Assistant response model is not available`；
 - `from_provider_model`：加载 provider 的解密凭证（`Keystore::load_credential`），解析代理策略（`ProviderProxy::resolve`）；
-- 产物 `{ provider_id, model_id, base_url, protocol, api_key, proxy }`。
+- 产物 `{ provider_id, model_id, base_url, protocol, api_key, proxy, max_tokens }`。
 
 **协议属于 Model 自己**（`model.protocol` 字段，保存时已类型化校验），**没有 provider 级回退、没有 OpenAI 默认兜底**；无法解析的配置在**任何网络 I/O 之前**就失败（`provider_api/mod.rs:1-14`）。
 
@@ -284,7 +282,7 @@ Tauri 命令注册在 `src-tauri/src/lib.rs:237-380`；前端调用点在各 `Ta
 
 #### B.3.2 流式解析要点
 
-- 统一 `response.bytes_stream()` + 累积 `String` buffer，用 `String::from_utf8_lossy` 追加（`openai_completions.rs:82` 等）。**不是增量 UTF-8 解码器**：跨 chunk 被切断的多字节字符会被替换为 U+FFFD。
+- 统一 `response.bytes_stream()` + 增量 UTF-8 解码器 `sse::Utf8StreamDecoder`，跨 chunk 被切断的多字节 UTF-8 字符会暂存尾部字节直到完整拼接，避免中文/Emoji 出现 U+FFFD 乱码。
 - SSE 解码器 `parse_sse_buffer`（`provider_api/sse.rs:33-84`）：`\n\n` 为帧边界，未终结帧留在 `remaining`；多条 `data:` 以 `\n` 连接；只剥一个前导空格；`:` 开头为心跳丢弃；支持 CRLF。
 - **工具调用累积**：Completions 用 `BTreeMap<index, (id, name, args)>` 累积参数片段，**只有 `finish_reason == "tool_calls"` 才产出**（`openai_completions.rs:427-468`）；Anthropic 用单槽累积 `input_json_delta`，`content_block_stop` 时产出（`anthropic_messages.rs:477-539`）；Responses 的 arguments 一次性到达，无需累积器（`openai_responses.rs:311-319`）。
 - **usage 单调化**：Anthropic 的 `message_start` 报全量 input、`message_delta` 只报 output，故用 `AtomicI64` 记忆最后一次非零 input，`total = input + output` 重算（`anthropic_messages.rs:67-88`）。理由：下游 store/UI 拒绝倒退的 usage。
@@ -310,19 +308,20 @@ Tauri 命令注册在 `src-tauri/src/lib.rs:237-380`；前端调用点在各 `Ta
 
 ### B.4 agent loop（`run_stream`，`store_writeback.rs:20`）
 
-外层是一个 `loop`，**每轮 = 一次模型调用**；`messages` 跨轮累积（初始请求面 + 工具结果 + 新的 assistant 轮）：
+外层是一个 `loop`（受 `MAX_TOOL_TURNS = 25` 上限保护，超限时写入 `stop_reason = "max_tool_turns"` 并终止循环），**每轮 = 一次模型调用**；`messages` 跨轮累积（初始请求面 + 经 `bound_tool_output_for_model` 按 64 KiB UTF-8 安全截断的工具结果 + 新的 assistant 轮）：
 
 ```
 loop {
-    on_chunk = |chunk| { ... }                 // 累积 + 发事件 + 标记窗口
+    on_chunk = |chunk| { ... }                 // 累积 + 广播事件 + 标记窗口
     update_request_payload(...)                // 本轮请求面落盘（7a）
     result = ProviderApis::stream(route, req, cancel_rx, Some(STREAM_IDLE_TIMEOUT), on_chunk).await
     settle_terminal_state(...)                 // cancelled→Stopped, provider error→Failed(label)
     // 取出本轮累积状态
     if 没有工具调用 || 非 completed || result.is_err() { 记录终态; break }
     if stop_reason 是截断类 { 工具调用全部作废; 终态 completed; break }
+    if tool_turn_count >= MAX_TOOL_TURNS { stop_reason = "max_tool_turns"; 终态 completed; break }
     flush_window(); messages.push(assistant_with_tool_calls(...));
-    for call in 工具调用 { 审批门 / 直接执行 → 结果 push 回 messages }
+    for call in 工具调用 { 审批门 / 直接执行 → bound_tool_output_for_model(64KiB) → push 回 messages }
     accumulated.clear();
 }
 ```
@@ -389,7 +388,7 @@ loop {
 
 **结果解析**（`parse_tool_result`，`store_writeback_ops.rs`）：输出 JSON 里若有 `error` 键 → `kind = Error`，否则 `Success`，并记录真实 `duration_ms`。
 
-> **当前执行器现状**（`chat_streaming/tool_executor.rs`）：已接入真实的工作区作用域执行器，支持 `workspace.inspect`、`filesystem.read`、`filesystem.write`（基于 `WorkspacePathScope` + `fs_util` 原子写与符号链接/越界防护）、`repository.inspect`（基于 `gix`）与支持超时/输出限流/`CancelSignal` 协作取消的 `terminal.exec`；`network.request` 与 `mcp.call` 当前返回明确未启用错误，不再伪造成功响应。
+> **当前执行器现状**（`chat_streaming/tool_executor.rs` + `mcp_server/stdio_client.rs`）：已接入完整的工作区与扩展工具执行器——`workspace.inspect`（支持 ReDoS 安全的 `glob` 路径过滤与 `query` 正文 grep 搜索，自动跳过二进制/符号链接/构建目录）、`filesystem.read`（支持 1-indexed `startLine`/`endLine` 分段读取与 `lineNumbers` 输出）、`filesystem.write`（同时支持整文件写入与 `oldText`/`newText`/`replaceAll` 精准补丁替换，均走 `WorkspacePathScope` + `fs_util` 原子写）、`repository.inspect`（基于 `gix`）、`terminal.exec`（支持超时/输出限流/`CancelSignal` 协作取消）、`network.request`（只读 `GET`/`HEAD`、SSRF 防护 + DNS IP 固定 + 最多 3 跳手动重定向逐跳校验 + 64 KiB 响应体上限），以及通过 `McpExecutionContext` + JSON-RPC 2.0 stdio 客户端执行的 `mcp.call` 与直连 MCP 工具调用。
 
 ### B.7 终态收敛（`store_writeback.rs:644-693`）
 
@@ -612,10 +611,12 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 - **（c）完整状态与迁移序列**：覆盖 `awaitingApproval → approved → running → succeeded/failed`、`rejected`（含 `ended_at` 与 `result.kind = Denied`）与 `cancelled`（含 `ended_at` 与 `result.kind = Cancelled`）；前端 `chatToolCallsFollow` 允许新增条目从 `awaitingApproval` / `running`（`allow-always`）/ `failed`（截断作废）起步。
 - **（d）先落库后发事件**：所有工具状态事件均在 `upsert_tool_call` 落库并同步 `live_cell` 后发出，同时 `decide_tool_call` 通过 ack 通道返回精确快照。
 
-### 13.2 ✅ [已修复] 真实工作区/Git/终端工具执行器与系统工具 JSON Schema
+### 13.2 ✅ [已修复] 真实工作区/Git/终端/网络/MCP 工具执行器与系统工具 JSON Schema
 
-- `tool_catalog.rs` 为 6 个系统工具补齐了规范的对象 JSON Schema（`type`/`properties`/`required`/`additionalProperties`）。
-- `chat_streaming/tool_executor.rs` 实现了基于 `WorkspacePathScope` + `fs_util` 的 `workspace.inspect`、`filesystem.read`、`filesystem.write`，基于 `gix` 的 `repository.inspect`，以及支持超时/输出限流/`CancelSignal` 取消的 `terminal.exec`；未启用的 `network.request` / `mcp.call` 返回明确错误。
+- `tool_catalog.rs` 为 6 个系统工具补齐并升级了规范的对象 JSON Schema（`type`/`properties`/`required`/`additionalProperties`）。
+- `chat_streaming/tool_executor.rs` 实现了基于 `WorkspacePathScope` + `fs_util` 的增强版 `workspace.inspect`（`glob` + `query` 正文 grep）、`filesystem.read`（1-indexed 行区间分段与行号）、`filesystem.write`（整文件写 + `oldText`/`newText`/`replaceAll` 精准补丁替换），基于 `gix` 的 `repository.inspect`，支持超时/输出限流/`CancelSignal` 取消的 `terminal.exec`，以及 SSRF 加固的只读 `network.request`（DNS IP 固定 + 手动重定向逐跳复验 + 64 KiB 响应体上限）。
+- `mcp_server/stdio_client.rs` 实现了零新增依赖的 JSON-RPC 2.0 stdio MCP 客户端，经由 `McpExecutionContext` 支撑显式 `mcp.call` 与直连已发现 MCP 工具名。
+- `run_stream` 增加了 `MAX_TOOL_TURNS = 25` 循环上限（`stop_reason = "max_tool_turns"`）与 `bound_tool_output_for_model`（64 KiB UTF-8 安全截断）。
 
 ### 13.3 ✅ [已修复] 审批挂起或执行中断时保留已流出的正文
 
@@ -643,20 +644,21 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 - `decide_tool_call` 完整校验 `workspace_path`/`conversation_id`/`run_id`/`attempt`/`call_id` 并拒绝重复决策。
 - `retry_response` 重置 `tool_calls`、`request_payload`、`stop_reason`。
 
-### 13.9 ✅ [已修复] 用户消息写入 FTS5 全文索引
+### 13.9 ✅ [已修复] 用户与助手消息写入 FTS5 全文索引
 
-`chat_composer/store.rs` 在追加用户消息的同一事务内写入 `chatHistoryMessageFts`，使历史搜索可直接命中新发送的用户消息（助手消息与历史分段重建仍可按需扩展）。
+- `chat_composer/store.rs` 在追加用户消息的同一事务内写入 `chatHistoryMessageFts`（`role = 'user'`）。
+- `chat_streaming/store_writeback_ops.rs` 的 `update_assistant` 在助手终态落盘时写入 `chatHistoryMessageFts`（`role = 'assistant'`，重试时先清理旧行再覆盖），为后续全角色检索提供索引基础（`HistorySearchStore::search` 默认查询契约保持不变）。
 
 ### 13.10 未接线能力状态更新
 
 | 能力 | 状态 |
 |---|---|
-| **用户可编辑的 system prompt** | ✅ 已接入：`start_response`/`retry_response` 读取 `AgentSettingsStore` 默认编排器的 `instructions` 并注入 `build_system_prompt` |
+| **用户可编辑的 system prompt 与工作区指令** | ✅ 已接入：`start_response`/`retry_response` 注入 `AgentSettingsStore` 默认编排器 `instructions`，并自动发现工作区 `AGENTS.md` / `.nonacode/AGENTS.md` / `CLAUDE.md`（不跟随符号链接，上限 8 KiB） |
 | **`max_tokens` / 采样参数配置** | 部分完成：✅ `ResolvedModelRoute.max_tokens` 已全协议转发（OpenAI `max_tokens` / Responses `max_output_tokens` / Anthropic `max_tokens`）；`temperature`/`top_p` 尚未在模型配置模型中暴露 |
 | **`mode`（agent/plan/ask）** | ✅ 已接入：透传实际模式到 `ProviderRequest.mode` 与系统提示词，且在 `plan`/`ask` 模式下自动过滤 `filesystem.write` 与 `terminal.exec` |
+| **`chat_tool_approval_follow`** | ✅ 已接入：`ActiveRunEntry.events` 增加 `tokio::sync::broadcast` 通道，`StreamEmitter` 实时扇出，`follow_scope` 对齐前端 `Option<ChatStreamingResultDto>` 契约 |
 | **Execution Policy** | 待后续：`execution_policy/enforcement.rs` 尚未接入聊天的工具审批门 |
 | **Auto Work 多阶段路由** | 待后续：`build_pipeline_snapshot` 与 `auto_work_orchestrator` 仍处于 dormant 阶段 |
-| **`chat_tool_approval_follow`** | 待后续：当前仍是 `get_scope_state` 的一次性读，尚未注册多订阅者实时转发 |
 
 ### 13.11 [低优先级] 文档注释与少量内部死代码
 
@@ -665,8 +667,10 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 ### 13.12 前端性能与一致性
 
 - ✅ **转录面板 memo 边界**：`ChatTranscriptPanel` 已用 `useMemo` 缓存 `projectChatContextTranscriptEntries`，并将消息行抽出为 `React.memo(TranscriptMessageRow)`，流式 delta 不再重渲染历史 Markdown 消息。
+- ✅ **流式高频 delta 合批**：`liveMessageCoalescer` 在浏览器/WebView 运行时按 `requestAnimationFrame` 合批 `contentDelta`/`thinkingDelta`/`usage` 状态更新，工具/生命周期/终态事件立即刷新；Vitest 测试环境自动直通保持确定性。
+- ✅ **Mapper 去重与构建分包**：`chatTurnQueueMapper.ts` 复用 `chatComposerMapper.ts` 导出的 `mapChatComposerContext`；`vite.config.ts` 拆分 `react-vendor`/`icons-vendor`/`markdown-vendor`，主入口 chunk gzip 体积由 612 kB 降至 409 kB。
 - ✅ **分页加载状态复位**：`loadLatest` 启动时重置 `loadingOlder(false)`，避免切换会话时卡住翻页按钮；修复 `useChatRuntimeState` effect 依赖数组。
-- **待后续**：每个 delta 仍传输全量消息快照（受限于前缀单调校验契约）；`ChatTurnQueueController.consumeNext` 内自建 controller、mapper 去重与 Mock/Tauri 错误观测对齐可继续整理。
+- **待后续**：每个 delta 仍传输全量消息快照（受限于前缀单调校验契约）；`ChatTurnQueueController.consumeNext` 内自建 controller、非首屏面板/Mermaid 懒加载与 Mock/Tauri 错误观测对齐可继续整理。
 
 ### 13.13 协议适配层的细节
 
@@ -714,4 +718,4 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 5. **崩溃残留的 `pending/thinking/streaming`** 是否有本文件之外（例如前端或 cron）的补偿机制。
 6. **Tauri `Channel` 的事件顺序与合并语义** —— 前端代码假设严格有序且内容前缀单调（这是后端 live 镜像「只追加」的前提），但没有找到对 Channel 投递顺序的显式保证。
 7. **`contextWindowKnown = false` 时 256 000 的回退值** 的来源依据（是经验值还是某个 provider 的常见上限）。
-8. **多订阅者** —— Mock 用 `followers: Set<listener>` 支持多个监听者，Tauri 侧每个 `chat_streaming_start` 自带一个 Channel；`chat_tool_approval_follow` 没有真正的 follower 注册，因此「两个窗口同时看同一个 run」在 Tauri 下的行为未验证。
+8. **多订阅者** —— Tauri 侧现已通过 `ActiveRunEntry.events` 的 `broadcast` 通道与 `chat_tool_approval_follow` 接入多订阅者实时事件转发（单测已覆盖），多窗口实机并行观察同一 run 的交互体验仍待实机验证。
