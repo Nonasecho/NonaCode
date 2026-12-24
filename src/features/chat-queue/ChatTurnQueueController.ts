@@ -106,33 +106,35 @@ export class ChatTurnQueueController {
     let sent = false;
     try {
       const claim = await this.queueService.claimNext(input);
+      // Claim before validating: if the snapshot is malformed, the catch path
+      // below must still release the `sending` slot (block) instead of leaving
+      // the queue wedged until the backend's stale-sending self-heal fires.
+      claimed = claim.item;
       validateQueueSnapshot(claim.snapshot, input);
       if (!claim.item) return null;
-      claimed = claim.item;
+      const claimedTurn: ChatQueuedTurn = claim.item;
       if (
-        claim.snapshot.items[0]?.id !== claimed.id ||
-        claimed.status !== 'sending'
+        claim.snapshot.items[0]?.id !== claimedTurn.id ||
+        claimedTurn.status !== 'sending'
       ) {
         throw new AppError('IPC_ERROR', 'Chat queue service returned an invalid claim');
       }
       this.forwardQueueUpdate(projectionEpoch, input, onUpdate, claim.snapshot);
 
-      const composer = new ChatComposerController(this.composerService);
-      composer.setActiveScope(input.workspacePath, input.conversationId);
-      const sendResult = await composer.sendMessage(queuedTurnSendInput(claimed));
+      const composer = this.composerForConsume(input);
+      const sendResult = await composer.sendMessage(queuedTurnSendInput(claimedTurn));
       if (!sendResult) throw new AppError('IPC_ERROR', 'Queued composer send resolved stale unexpectedly');
       sent = true;
 
       const queue = await this.queueService.complete(chatTurnQueueActionInput(
         input.workspacePath,
         input.conversationId,
-        claimed.id,
+        claimedTurn.id,
       ));
       validateQueueSnapshot(queue, input);
       this.forwardQueueUpdate(projectionEpoch, input, onUpdate, queue);
 
-      const streaming = new ChatStreamingController(this.streamingService);
-      streaming.setActiveScope(input.workspacePath, input.conversationId);
+      const streaming = this.streamingForConsume(input);
       const terminal = await streaming.startResponse(startChatResponseInput(
         input.workspacePath,
         input.conversationId,
@@ -159,6 +161,26 @@ export class ChatTurnQueueController {
         } catch {
           // Preserve the original send/validation error; queue service tests own block failures.
         }
+      } else if (claimed && sent) {
+        // Post-send failure (`complete` or `startResponse`): the turn is
+        // already in the conversation, but the claimed item still owns the
+        // `sending` slot. Leaving it there wedges the whole queue — every
+        // future `claimNext` fails with "A queued turn is already sending"
+        // and only a restart's recovery would release it. Complete the
+        // claimed item to release the slot (best-effort; the original error
+        // still surfaces).
+        try {
+          const released = await this.queueService.complete(chatTurnQueueActionInput(
+            input.workspacePath,
+            input.conversationId,
+            claimed.id,
+          ));
+          validateQueueSnapshot(released, input);
+          this.forwardQueueUpdate(projectionEpoch, input, onUpdate, released);
+        } catch {
+          // Preserve the original failure; the startup `recover_in_flight`
+          // pass is the last-resort release for a wedged `sending` row.
+        }
       }
       if (!this.isCurrent(this.consumeEpoch, epoch, input)) return null;
       throw error;
@@ -180,6 +202,29 @@ export class ChatTurnQueueController {
       if (!this.isCurrent(this.actionEpoch, epoch, input)) return null;
       throw error;
     }
+  }
+
+  /**
+   * Scoped sub-controllers for the consume pipeline. The wrapper epoch on the
+   * queue controller (`consumeEpoch` / projection epoch / scope assertions)
+   * already covers invalidation for the whole consume pipeline, so a fresh
+   * sub-controller per call cannot project or complete work that the runtime
+   * has cancelled: every callback it would fire is gated by
+   * `canProject`/`isCurrent` on *this* controller's epochs, and the terminal
+   * result is re-checked before returning. Keeping construction local also
+   * guarantees the sub-controllers never interleave epochs with the ambient
+   * composer/streaming controllers used by direct (non-queued) sends.
+   */
+  private composerForConsume(input: ChatComposerScopeInput): ChatComposerController {
+    const composer = new ChatComposerController(this.composerService);
+    composer.setActiveScope(input.workspacePath, input.conversationId);
+    return composer;
+  }
+
+  private streamingForConsume(input: ChatComposerScopeInput): ChatStreamingController {
+    const streaming = new ChatStreamingController(this.streamingService);
+    streaming.setActiveScope(input.workspacePath, input.conversationId);
+    return streaming;
   }
 
   private forwardQueueUpdate(

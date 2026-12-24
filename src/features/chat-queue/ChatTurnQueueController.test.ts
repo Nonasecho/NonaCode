@@ -190,6 +190,50 @@ describe('ChatTurnQueueController', () => {
     await vi.waitFor(() => expect(queue.block).toHaveBeenCalledWith({ ...scope, queueItemId: 'queue-1', error: 'Queued message failed' }));
   });
 
+  it('releases a stuck sending slot by completing the claimed item when the send already happened', async () => {
+    // Post-send failure (`startResponse`): the turn is already in the
+    // conversation, so blocking (resume would duplicate the send) or removing
+    // (the backend refuses a `sending` item) would leave the queue wedged on
+    // "A queued turn is already sending" forever. Complete the item instead.
+    const queue = queueService();
+    const composer = composerService();
+    const streaming = streamingService({
+      startResponse: vi.fn(() => Promise.reject(new Error('stream start failed'))),
+    });
+    const controller = new ChatTurnQueueController(queue, composer, streaming);
+    controller.setActiveScope(scope.workspacePath, scope.conversationId);
+
+    await expect(controller.consumeNext(scope, vi.fn(), 'Queued message failed'))
+      .rejects.toMatchObject({ message: 'stream start failed' });
+    expect(queue.block).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(queue.complete).toHaveBeenCalledWith({ ...scope, queueItemId: 'queue-1' }));
+  });
+
+  it('blocks the claimed head when the claim snapshot is malformed', async () => {
+    // Regression guard: the claimed item must be captured *before* snapshot
+    // validation so a malformed claim still routes through the catch path and
+    // releases the `sending` slot via `block` — otherwise the queue wedges on
+    // "A queued turn is already sending" until the backend's stale-sending
+    // self-heal fires.
+    const composer = composerService();
+    const queue = queueService({
+      claimNext: vi.fn(async () => ({
+        ...scope,
+        item: item('sending'),
+        snapshot: { ...snapshot([item('sending')]), workspacePath: '/other' },
+      })),
+    });
+    const controller = new ChatTurnQueueController(queue, composer, streamingService());
+    controller.setActiveScope(scope.workspacePath, scope.conversationId);
+
+    await expect(controller.consumeNext(scope, vi.fn(), 'Queued message failed'))
+      .rejects.toMatchObject({ code: 'IPC_ERROR' });
+    // No composer call may happen for a malformed claim: the send is only
+    // reached after full snapshot validation.
+    expect(composer.sendMessage).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(queue.block).toHaveBeenCalledWith({ ...scope, queueItemId: 'queue-1', error: 'Queued message failed' }));
+  });
+
   it('projects canonical streaming updates after the owning scope becomes active again', async () => {
     let emit!: ChatStreamingListener;
     let resolveTerminal!: (result: ChatStreamingResult) => void;
@@ -235,4 +279,42 @@ describe('ChatTurnQueueController', () => {
     await expect(controller.enqueue(sendChatMessageInput(scope.workspacePath, scope.conversationId, 'next turn', context)))
       .rejects.toMatchObject({ code: 'IPC_ERROR' });
   });
+
+  it('cancels an in-flight queued response via the queue controller epoch (not sub-controller epochs)', async () => {
+    // The consume pipeline builds fresh composer/streaming controllers per
+    // call. Invalidation must therefore come from the *queue* controller's own
+    // epoch machinery: `cancelPending` bumps `consumeEpoch`, and the terminal
+    // result is re-checked against it, so the queued turn resolves to null
+    // instead of racing a user cancel.
+    let resolveTerminal!: (result: ChatStreamingResult) => void;
+    const terminal = { ...scope, message: assistantMessage() };
+    const streaming = streamingService({
+      startResponse: vi.fn((_input, listener) => {
+        listener({
+          kind: 'contentDelta',
+          message: {
+            ...assistantMessage(),
+            content: 'partial',
+            assistant: { ...assistantMessage().assistant!, status: 'streaming', endedAt: null },
+          },
+        });
+        return new Promise<ChatStreamingResult>((resolve) => { resolveTerminal = resolve; });
+      }),
+    });
+    const composer = composerService();
+    const controller = new ChatTurnQueueController(queueService(), composer, streaming);
+    controller.setActiveScope(scope.workspacePath, scope.conversationId);
+    const pending = controller.consumeNext(scope, vi.fn(), 'Queued message failed');
+    await vi.waitFor(() => expect(streaming.startResponse).toHaveBeenCalled());
+
+    controller.cancelPending();
+    resolveTerminal(terminal);
+
+    await expect(pending).resolves.toBeNull();
+    // The send itself already landed (the user message is in the
+    // conversation); cancellation only stops the queue from treating the
+    // terminal result as fresh work.
+    expect(composer.sendMessage).toHaveBeenCalledTimes(1);
+  });
 });
+
