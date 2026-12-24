@@ -70,12 +70,14 @@
     /// Builds a run-map entry for tests; the completion channel is inert.
     fn test_run_entry(assistant_message_id: &str) -> ActiveRunEntry {
         let (_, completion) = tokio::sync::watch::channel(None);
+        let (events, _) = tokio::sync::broadcast::channel(16);
         ActiveRunEntry {
             workspace_path: "/workspace".to_owned(),
             conversation_id: "conversation".to_owned(),
             assistant_message_id: assistant_message_id.to_owned(),
             operation_id: None,
             completion,
+            events,
         }
     }
 
@@ -594,6 +596,160 @@
         assert!(prompt.contains("Project instructions (AGENTS.md):"));
         assert!(prompt.contains("Always run cargo test before committing."));
         Ok(())
+    }
+
+    #[test]
+    fn finalized_assistant_reply_is_indexed_for_history_search_and_replaces_on_retry() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let conn = fixture.db.chat_history_conn();
+        let now = Utc::now().to_rfc3339();
+        let assistant_id = Uuid::new_v4().to_string();
+        let message = PersistedChatMessage {
+            id: assistant_id.clone(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: now.clone(),
+            sequence: 1,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "u1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::Pending,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now,
+                ended_at: None,
+                error: None,
+                tool_calls: None,
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        upsert_assistant_message(&conn, &conversation_id, &message)?;
+
+        update_assistant(
+            &conn,
+            &conversation_id,
+            &assistant_id,
+            PersistedAssistantStatus::Completed,
+            Some("First unique_alpha_token reply"),
+            None,
+            None,
+        );
+
+        let count_fts = |term: &str| -> Result<i64> {
+            let guard = lock_conn(&conn)?;
+            let count: i64 = guard.query_row(
+                "SELECT COUNT(*) FROM chatHistoryMessageFts
+                 WHERE chatHistoryMessageFts MATCH ?1
+                   AND conversation_id = ?2
+                   AND message_id = ?3
+                   AND role = 'assistant'",
+                params![term, conversation_id, assistant_id],
+                |row| row.get(0),
+            )?;
+            Ok(count)
+        };
+        assert_eq!(count_fts("unique_alpha_token")?, 1);
+
+        // Retry finalizing with different content replaces the prior FTS entry.
+        update_assistant(
+            &conn,
+            &conversation_id,
+            &assistant_id,
+            PersistedAssistantStatus::Completed,
+            Some("Second unique_beta_token reply"),
+            None,
+            None,
+        );
+        assert_eq!(count_fts("unique_alpha_token")?, 0);
+        assert_eq!(count_fts("unique_beta_token")?, 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn follow_run_events_streams_broadcast_updates_until_terminal() {
+        let (completion_tx, completion_rx) = tokio::sync::watch::channel(None);
+        let (events_tx, _) = tokio::sync::broadcast::channel(16);
+        let entry = ActiveRunEntry {
+            workspace_path: "/ws".to_string(),
+            conversation_id: "conv-1".to_string(),
+            assistant_message_id: "asst-1".to_string(),
+            operation_id: None,
+            completion: completion_rx,
+            events: events_tx.clone(),
+        };
+
+        let base_dto = crate::services::chat_streaming::ChatMessageDto {
+            id: "asst-1".to_string(),
+            workspace_path: "/ws".to_string(),
+            conversation_id: "conv-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: "hello".to_string(),
+            created_at: Utc::now().to_rfc3339(),
+            sequence: 2,
+            assistant: None,
+            attachments: None,
+        };
+        let mut final_dto = base_dto.clone();
+        final_dto.content = "hello world".to_string();
+        let expected_terminal = ChatStreamingResultDto {
+            workspace_path: "/ws".to_string(),
+            conversation_id: "conv-1".to_string(),
+            message: final_dto.clone(),
+        };
+
+        let producer = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let _ = events_tx.send(StreamEventDto {
+                kind: ChatStreamingUpdateKindDto::ContentDelta,
+                message: base_dto,
+            });
+            let _ = events_tx.send(StreamEventDto {
+                kind: ChatStreamingUpdateKindDto::Completed,
+                message: final_dto,
+            });
+            let _ = completion_tx.send(Some(expected_terminal));
+        });
+
+        let mut received_kinds = Vec::new();
+        let terminal = ChatStreamingInner::follow_run_events(&entry, |event| {
+            received_kinds.push(event.kind);
+        })
+        .await;
+        producer.await.unwrap();
+
+        assert_eq!(
+            received_kinds,
+            vec![
+                ChatStreamingUpdateKindDto::ContentDelta,
+                ChatStreamingUpdateKindDto::Completed,
+            ]
+        );
+        assert_eq!(terminal.unwrap().message.content, "hello world");
+    }
+
+    #[test]
+    fn bound_tool_output_for_model_caps_large_utf8_payloads_safely() {
+        let small = r#"{"ok":true}"#;
+        assert_eq!(bound_tool_output_for_model(small, 1024), small);
+
+        let large = "你好".repeat(200);
+        let bounded = bound_tool_output_for_model(&large, 300);
+        let parsed: serde_json::Value = serde_json::from_str(&bounded).unwrap();
+        assert_eq!(parsed["truncated"], true);
+        assert_eq!(parsed["originalBytes"], large.len());
+        assert!(parsed["preview"].as_str().unwrap().len() <= 300);
     }
 
     #[test]

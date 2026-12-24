@@ -11,11 +11,19 @@ mod ops;
 pub(crate) use self::ops::*;
 
 
+/// Hard upper bound on consecutive model-requested tool turns within one
+/// assistant response so a looping model cannot burn tokens indefinitely.
+pub(crate) const MAX_TOOL_TURNS: usize = 25;
+
+/// Maximum UTF-8 bytes of one tool result re-fed to the provider context.
+pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 64 * 1024;
+
 /// The supervised stream body. Drives the provider adapter, persists each
-/// delta, and emits Channel events. Always finalizes the assistant message
-/// (completed / stopped / failed) before returning so the persisted state is
-/// never left hanging, and returns the finalized message so the awaiting
-/// command can resolve with the terminal result.
+/// delta, and emits Channel events (plus broadcast copies to active followers).
+/// Always finalizes the assistant message (completed / stopped / failed)
+/// before returning so the persisted state is never left hanging, and returns
+/// the finalized message so the awaiting command can resolve with the terminal
+/// result.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_stream(
     conn: Arc<Mutex<Connection>>,
@@ -25,7 +33,7 @@ pub(super) async fn run_stream(
     route: ResolvedModelRoute,
     request: ProviderRequest,
     cancel_signal: CancelSignal,
-    channel: Channel<StreamEventDto>,
+    channel: StreamEmitter,
     approvals: Arc<Mutex<HashMap<String, ApprovalGate>>>,
     tool_permissions: Arc<std::collections::HashMap<String, String>>,
 ) -> Result<ChatStreamingResultDto> {
@@ -121,6 +129,7 @@ pub(super) async fn run_stream(
         .max(1);
     let live_cell = Arc::new(Mutex::new(baseline_message));
     let window_cell: Arc<Mutex<PendingWindow>> = Arc::new(Mutex::new(PendingWindow::default()));
+    let mut tool_turns = 0usize;
 
     loop {
         // The chunk callback captures accumulation state by reference. Because
@@ -397,6 +406,20 @@ pub(super) async fn run_stream(
             break;
         }
 
+        if tool_turns >= MAX_TOOL_TURNS {
+            flush_window(&write_tx, &window_cell, &live_cell).await;
+            final_content = live_cell
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .content
+                .clone();
+            last_usage = last_usage_state;
+            final_stop_reason = Some("max_tool_turns".to_string());
+            finished_terminal = (PersistedAssistantStatus::Completed, None);
+            break;
+        }
+        tool_turns += 1;
+
         // Flush the pending write-behind window so tool-call patches apply on
         // top of the latest streamed text/thinking.
         flush_window(&write_tx, &window_cell, &live_cell).await;
@@ -614,7 +637,10 @@ pub(super) async fn run_stream(
                             });
                             gate_dropped = true;
                         } else {
-                            messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
+                            messages.push(ProviderMessage::tool_result(
+                                &call.id,
+                                bound_tool_output_for_model(&output, MAX_TOOL_RESULT_BYTES),
+                            ));
                             let parsed_result = parse_tool_result(output, duration_ms);
                             let (call_status, event_kind) = match parsed_result.kind {
                                 PersistedToolResultKind::Error => (
@@ -833,7 +859,10 @@ pub(super) async fn run_stream(
                     gate_dropped = true;
                     break;
                 }
-                messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
+                messages.push(ProviderMessage::tool_result(
+                                &call.id,
+                                bound_tool_output_for_model(&output, MAX_TOOL_RESULT_BYTES),
+                            ));
                 let parsed_result = parse_tool_result(output, duration_ms);
                 let (call_status, event_kind) = match parsed_result.kind {
                     PersistedToolResultKind::Error => (

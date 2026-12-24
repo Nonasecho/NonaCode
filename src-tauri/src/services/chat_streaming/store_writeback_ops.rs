@@ -358,14 +358,15 @@ pub(crate) fn update_assistant(
             _ => Vec::new(),
         };
         let now = Utc::now().to_rfc3339();
-        let mut target: Option<&mut PersistedChatMessage> = None;
-        for message in messages.iter_mut() {
+        let mut target_index: Option<usize> = None;
+        for (index, message) in messages.iter_mut().enumerate() {
             if message.id == assistant_message_id && message.role == PersistedChatRole::Assistant {
-                target = Some(message);
+                target_index = Some(index);
                 break;
             }
         }
-        let message = target.ok_or_else(|| anyhow!("assistant message not found"))?;
+        let target_index = target_index.ok_or_else(|| anyhow!("assistant message not found"))?;
+        let message = &mut messages[target_index];
         if let Some(new_content) = content {
             message.content = new_content.to_string();
         }
@@ -401,6 +402,8 @@ pub(crate) fn update_assistant(
                 snapshot.error = None;
             }
         }
+        let final_body = message.content.trim().to_string();
+        let message_created_at = message.created_at.clone();
         let serialized =
             serde_json::to_string(&messages).context("serialize assistant segment messages")?;
         let segment_id = format!("segment-0-{conversation_id}");
@@ -422,6 +425,51 @@ pub(crate) fn update_assistant(
             ],
         )
         .context("upsert assistant segment")?;
+
+        if matches!(
+            status,
+            PersistedAssistantStatus::Completed
+                | PersistedAssistantStatus::Stopped
+                | PersistedAssistantStatus::Failed
+        ) {
+            let _ = tx.execute(
+                "DELETE FROM chatHistoryMessageFts
+                 WHERE conversation_id = ?1 AND message_id = ?2",
+                params![conversation_id, assistant_message_id],
+            );
+            if !final_body.is_empty() {
+                let meta: Option<(String, String, String)> = tx
+                    .query_row(
+                        "SELECT title, cwd, cwd_key FROM chatHistory WHERE id = ?1",
+                        params![conversation_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()
+                    .context("query conversation metadata for assistant FTS")?;
+                if let Some((title, cwd, cwd_key)) = meta {
+                    tx.execute(
+                        "INSERT INTO chatHistoryMessageFts (
+                            conversation_id, segment_index, segment_id, message_index,
+                            message_id, role, title, cwd, cwd_key, body, created_at, updated_at
+                         ) VALUES (?1, 0, ?2, ?3, ?4, 'assistant', ?5, ?6, ?7, ?8, ?9, ?10)",
+                        params![
+                            conversation_id,
+                            segment_id,
+                            target_index as i64,
+                            assistant_message_id,
+                            title,
+                            cwd,
+                            cwd_key,
+                            final_body,
+                            message_created_at,
+                            now,
+                        ],
+                    )
+                    .context("index assistant message into chatHistoryMessageFts")?;
+                }
+            }
+        }
+
         tx.commit().context("commit assistant update transaction")?;
         let finalized = messages
             .into_iter()
@@ -429,6 +477,27 @@ pub(crate) fn update_assistant(
         Ok(finalized)
     })();
     result.ok().flatten()
+}
+
+/// Cap a tool result payload before re-feeding it into the next model turn so
+/// a verbose command or large read never blows up the context window. Truncates
+/// on a valid UTF-8 boundary and keeps the returned payload valid JSON.
+pub(crate) fn bound_tool_output_for_model(output: &str, max_bytes: usize) -> String {
+    if output.len() <= max_bytes {
+        return output.to_string();
+    }
+    let preview_budget = max_bytes.saturating_sub(160).max(64);
+    let mut end = preview_budget.min(output.len());
+    while end > 0 && !output.is_char_boundary(end) {
+        end -= 1;
+    }
+    serde_json::json!({
+        "truncated": true,
+        "originalBytes": output.len(),
+        "preview": &output[..end],
+        "note": "tool output truncated to fit model context budget",
+    })
+    .to_string()
 }
 
 /// One message on the run's write-behind channel (item 3). `Window` carries

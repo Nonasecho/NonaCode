@@ -112,32 +112,23 @@ pub async fn chat_tool_approval_get_scope_state(
         .map_err(|error| CommandError::from_anyhow("chat_tool_approval_get_scope_state", error))
 }
 
-/// Follow an active assistant response. In this first version the provider
-/// stream emits only text deltas (no tool calls), so this resolves immediately
-/// to the current scope state rather than awaiting a tool gate.
-///
-/// TODO(5.3.x): stream follower events over `on_event` once the tool-approval
-/// loop is wired through the provider adapters.
+/// Follow an active assistant response, streaming live `StreamEventDto`
+/// updates over `on_event` until the run reaches a terminal state. Returns
+/// `None` (JSON `null`) when no matching active run exists in the scope,
+/// matching `TauriChatToolApprovalService.followScope`.
 #[tauri::command]
 pub async fn chat_tool_approval_follow(
     input: ChatToolFollowRequest,
     on_event: Channel<StreamEventDto>,
     state: State<'_, AppState>,
-) -> CommandResult<ChatToolScopeStateDto> {
+) -> CommandResult<Option<ChatStreamingResultDto>> {
     let authorized_workspace =
         authorize_active_workspace("chat_tool_approval_follow", &input.workspace_path, &state)?;
-    // The channel is accepted for forward compatibility; today there is no
-    // follower registration because no tool gate ever blocks the stream.
-    let _ = on_event;
     state
         .chat_streaming_store
         .inner()
-        .get_scope_state(
-            &state.db,
-            &authorized_workspace,
-            &input.workspace_path,
-            &input.conversation_id,
-        )
+        .follow_scope(&state.db, &authorized_workspace, &input, on_event)
+        .await
         .map_err(|error| CommandError::from_anyhow("chat_tool_approval_follow", error))
 }
 

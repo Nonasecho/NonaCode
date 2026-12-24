@@ -116,7 +116,6 @@ pub struct ChatToolScopeRequest {
 }
 
 /// Request DTO mirroring `ChatToolDecisionInput`.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatToolDecisionRequest {
@@ -130,7 +129,6 @@ pub struct ChatToolDecisionRequest {
 }
 
 /// Request DTO mirroring `ChatToolFollowInput`.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatToolFollowRequest {

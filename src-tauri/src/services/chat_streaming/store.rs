@@ -39,7 +39,7 @@ use crate::{
         chat_streaming::{
             to_message_dto, ActiveRun, ChatStreamingResultDto, ChatStreamingUpdateKindDto,
             ChatToolDecisionDto, ChatToolDecisionRequest, ChatToolDecisionResultDto,
-            ChatToolScopeStateDto, StartChatResponseRequest, StreamEventDto,
+            ChatToolFollowRequest, ChatToolScopeStateDto, StartChatResponseRequest, StreamEventDto,
         },
         conversation::store::ensure_conversation_exists,
         error::ServiceError,
@@ -147,6 +147,29 @@ struct ActiveRunEntry {
     assistant_message_id: String,
     operation_id: Option<Uuid>,
     completion: watch::Receiver<Option<ChatStreamingResultDto>>,
+    events: tokio::sync::broadcast::Sender<StreamEventDto>,
+}
+
+/// Fan-out emitter that forwards every streaming event to both the primary
+/// command channel and any active `follow_scope` subscribers.
+#[derive(Clone)]
+pub(super) struct StreamEmitter {
+    primary: Channel<StreamEventDto>,
+    broadcast: tokio::sync::broadcast::Sender<StreamEventDto>,
+}
+
+impl StreamEmitter {
+    pub(super) fn new(
+        primary: Channel<StreamEventDto>,
+        broadcast: tokio::sync::broadcast::Sender<StreamEventDto>,
+    ) -> Self {
+        Self { primary, broadcast }
+    }
+
+    pub(super) fn send(&self, event: StreamEventDto) {
+        let _ = self.broadcast.send(event.clone());
+        let _ = self.primary.send(event);
+    }
 }
 
 #[derive(Debug)]
@@ -342,6 +365,7 @@ impl ChatStreamingInner {
         let workspace_path = authorized_workspace;
         let assistant_message_id = Uuid::new_v4().to_string();
         let (completion_tx, completion_rx) = watch::channel(None);
+        let (events_tx, _) = tokio::sync::broadcast::channel::<StreamEventDto>(256);
         // Keep the caller's receiver up front: a stream that fails instantly
         // can remove its run-map entry before this command looks it up.
         let mut completion = completion_rx.clone();
@@ -351,6 +375,7 @@ impl ChatStreamingInner {
             assistant_message_id: assistant_message_id.clone(),
             operation_id: None,
             completion: completion_rx,
+            events: events_tx.clone(),
         })?;
 
         // 1. Validate the trigger and resolve the model route (provider
@@ -437,9 +462,10 @@ impl ChatStreamingInner {
         upsert_assistant_message(&conn, conversation_id, &message)?;
 
         let message_dto = to_message_dto(workspace_path, conversation_id, &message);
+        let emitter = StreamEmitter::new(channel.clone(), events_tx);
         // Emit the initial `started` event so the frontend can render the
         // pending placeholder before the first delta.
-        let _ = channel.send(StreamEventDto {
+        emitter.send(StreamEventDto {
             kind: ChatStreamingUpdateKindDto::Started,
             message: message_dto.clone(),
         });
@@ -455,7 +481,7 @@ impl ChatStreamingInner {
                 assistant_message_id.clone(),
                 route,
                 request,
-                channel,
+                emitter,
                 completion_tx,
                 tool_permissions,
             )
@@ -591,6 +617,7 @@ impl ChatStreamingInner {
         self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
         let workspace_path = authorized_workspace;
         let (completion_tx, completion_rx) = watch::channel(None);
+        let (events_tx, _) = tokio::sync::broadcast::channel::<StreamEventDto>(256);
         let mut completion = completion_rx.clone();
         let reservation = self.reserve_run(ActiveRunEntry {
             workspace_path: workspace_path.to_string(),
@@ -598,6 +625,7 @@ impl ChatStreamingInner {
             assistant_message_id: assistant_message_id.to_string(),
             operation_id: None,
             completion: completion_rx,
+            events: events_tx.clone(),
         })?;
 
         let conn = db.chat_history_conn();
@@ -666,7 +694,8 @@ impl ChatStreamingInner {
         upsert_assistant_message(&conn, conversation_id, &message)?;
 
         let message_dto = to_message_dto(workspace_path, conversation_id, &message);
-        let _ = channel.send(StreamEventDto {
+        let emitter = StreamEmitter::new(channel.clone(), events_tx);
+        emitter.send(StreamEventDto {
             kind: ChatStreamingUpdateKindDto::RetryStarted,
             message: message_dto.clone(),
         });
@@ -681,7 +710,7 @@ impl ChatStreamingInner {
                 assistant_message_id.to_string(),
                 route,
                 request,
-                channel,
+                emitter,
                 completion_tx,
                 tool_permissions,
             )
@@ -706,12 +735,8 @@ impl ChatStreamingInner {
     }
 
     // -----------------------------------------------------------------------
-    // Tool approval scope (stubbed for the first version).
+    // Tool approval scope & live follower attachment
     // -----------------------------------------------------------------------
-    // TODO(5.3.x): Wire `decide_tool_call` / `follow_scope` / `get_scope_state`
-    // to a real tool-request → oneshot gate inside the streaming loop once the
-    // provider adapters surface tool-call deltas. Today the provider stream
-    // only emits text deltas, so there is never a pending approval.
 
     /// Return the current assistant message for a scope, or `None` when idle.
     /// Mirrors `MockChatStreamingService.getScopeState`.
@@ -748,6 +773,92 @@ impl ChatStreamingInner {
                 .as_ref()
                 .map(|m| to_message_dto(authorized_workspace, conversation_id, m)),
         })
+    }
+
+    /// Follow an active assistant response in a scope, forwarding every
+    /// broadcast `StreamEventDto` over `channel` until the run completes,
+    /// stops, or fails. Returns `Ok(None)` when no matching active run exists.
+    pub async fn follow_scope(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace: &str,
+        input: &ChatToolFollowRequest,
+        channel: Channel<StreamEventDto>,
+    ) -> Result<Option<ChatStreamingResultDto>> {
+        let workspace_path =
+            require_text(&input.workspace_path, "workspacePath", "workspace path")?;
+        let conversation_id =
+            require_text(&input.conversation_id, "conversationId", "conversation ID")?;
+        let assistant_message_id = require_text(
+            &input.assistant_message_id,
+            "assistantMessageId",
+            "assistant message ID",
+        )?;
+        let authorized_workspace_key = workspace_path_key(authorized_workspace)?;
+        if workspace_path_key(workspace_path).ok().as_deref() != Some(&authorized_workspace_key) {
+            return Err(ServiceError::validation(
+                "workspacePath",
+                "Tool scope does not match the authorized workspace",
+            )
+            .into());
+        }
+        self.ensure_conversation_scope(db, &authorized_workspace_key, conversation_id)?;
+        let Some(entry) =
+            self.find_run(authorized_workspace, conversation_id, assistant_message_id)?
+        else {
+            return Ok(None);
+        };
+
+        if let Some(terminal) =
+            Self::follow_run_events(&entry, |event| {
+                let _ = channel.send(event);
+            })
+            .await
+        {
+            return Ok(Some(terminal));
+        }
+
+        // Fallback if the run exited without publishing a watch value.
+        let conn = db.chat_history_conn();
+        let message = read_assistant_message(&conn, conversation_id, assistant_message_id)?;
+        Ok(message.map(|m| ChatStreamingResultDto {
+            workspace_path: authorized_workspace.to_string(),
+            conversation_id: conversation_id.to_string(),
+            message: to_message_dto(authorized_workspace, conversation_id, &m),
+        }))
+    }
+
+    async fn follow_run_events(
+        entry: &ActiveRunEntry,
+        mut on_event: impl FnMut(StreamEventDto),
+    ) -> Option<ChatStreamingResultDto> {
+        let mut rx = entry.events.subscribe();
+        let mut completion = entry.completion.clone();
+        loop {
+            if let Some(terminal) = completion.borrow().clone() {
+                while let Ok(event) = rx.try_recv() {
+                    on_event(event);
+                }
+                return Some(terminal);
+            }
+            tokio::select! {
+                biased;
+                event = rx.recv() => {
+                    match event {
+                        Ok(ev) => on_event(ev),
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            return completion.borrow().clone();
+                        }
+                    }
+                }
+                changed = completion.changed() => {
+                    if changed.is_err() {
+                        return completion.borrow().clone();
+                    }
+                }
+            }
+        }
     }
 
     /// Resolve a pending tool approval (1.3). The decision (`approve` /
@@ -898,7 +1009,7 @@ impl ChatStreamingInner {
         assistant_message_id: String,
         route: ResolvedModelRoute,
         request: ProviderRequest,
-        channel: Channel<StreamEventDto>,
+        emitter: StreamEmitter,
         completion: watch::Sender<Option<ChatStreamingResultDto>>,
         tool_permissions: Arc<std::collections::HashMap<String, String>>,
     ) -> Result<Uuid> {
@@ -931,7 +1042,7 @@ impl ChatStreamingInner {
                             route,
                             request,
                             cancel_signal,
-                            channel,
+                            emitter,
                             approvals,
                             tool_permissions,
                         )
