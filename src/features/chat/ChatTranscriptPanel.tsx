@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
@@ -59,6 +59,10 @@ export function ChatTranscriptPanel({
   const displayMessages = useMemo(
     () => mergeLiveTranscriptMessage(messages, liveMessage),
     [liveMessage, messages],
+  );
+  const transcriptEntries = useMemo(
+    () => projectChatContextTranscriptEntries(displayMessages, checkpoints),
+    [checkpoints, displayMessages],
   );
   const displayTotal = total + (liveMessage && !messages.some((message) => message.id === liveMessage.id) ? 1 : 0);
 
@@ -261,38 +265,26 @@ export function ChatTranscriptPanel({
             </div>
 
             <div className="divide-y divide-divide-line-subtle border-y border-line-100">
-              {projectChatContextTranscriptEntries(displayMessages, checkpoints).map((entry) => {
+              {transcriptEntries.map((entry) => {
                 if (entry.kind === 'checkpoint') {
                   return <ChatContextCheckpointMarker key={`checkpoint:${entry.checkpoint.id}`} checkpoint={entry.checkpoint} />;
                 }
                 const message = entry.message;
-                const user = message.role === 'user';
-                const Icon = user ? UserRound : Bot;
+                const activeToolActionCallId = toolActionCallId &&
+                  message.assistant?.toolCalls?.some((call) => call.id === toolActionCallId)
+                  ? toolActionCallId
+                  : null;
                 return (
-                  <article
+                  <TranscriptMessageRow
                     key={message.id}
-                    className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-surface'}`}
-                    data-message-id={message.id}
-                  >
-                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${user ? 'bg-blue-100 text-blue-700' : 'bg-accent text-white'}`}>
-                      <Icon size={14} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-semibold text-ink-700">{user ? t('chat.role.user') : t('chat.transcript.product')}</span>
-                        <time className="shrink-0 text-[10px] text-ink-muted-400 font-mono">{formatChatMessageTime(message.createdAt, locale)}</time>
-                      </div>
-                      <ChatAssistantResponsePanel
-                        message={message}
-                        actionPending={assistantActionMessageId === message.id}
-                        toolActionCallId={toolActionCallId}
-                        onRetry={onRetryAssistant}
-                        onToolDecision={onToolDecision}
-                      >
-                        <ChatMessageContent content={message.content} />
-                      </ChatAssistantResponsePanel>
-                    </div>
-                  </article>
+                    message={message}
+                    roleLabel={message.role === 'user' ? t('chat.role.user') : t('chat.transcript.product')}
+                    locale={locale}
+                    actionPending={assistantActionMessageId === message.id}
+                    toolActionCallId={activeToolActionCallId}
+                    onRetry={onRetryAssistant}
+                    onToolDecision={onToolDecision}
+                  />
                 );
               })}
             </div>
@@ -303,6 +295,54 @@ export function ChatTranscriptPanel({
     </section>
   );
 }
+
+interface TranscriptMessageRowProps {
+  message: ChatMessage;
+  roleLabel: string;
+  locale: Parameters<typeof formatChatMessageTime>[1];
+  actionPending: boolean;
+  toolActionCallId: string | null;
+  onRetry?: (message: ChatMessage) => void;
+  onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
+}
+
+const TranscriptMessageRow = memo(function TranscriptMessageRow({
+  message,
+  roleLabel,
+  locale,
+  actionPending,
+  toolActionCallId,
+  onRetry,
+  onToolDecision,
+}: TranscriptMessageRowProps) {
+  const user = message.role === 'user';
+  const Icon = user ? UserRound : Bot;
+  return (
+    <article
+      className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-surface'}`}
+      data-message-id={message.id}
+    >
+      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${user ? 'bg-blue-100 text-blue-700' : 'bg-accent text-white'}`}>
+        <Icon size={14} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="mb-1 flex items-center justify-between gap-3">
+          <span className="text-[11px] font-semibold text-ink-700">{roleLabel}</span>
+          <time className="shrink-0 text-[10px] text-ink-muted-400 font-mono">{formatChatMessageTime(message.createdAt, locale)}</time>
+        </div>
+        <ChatAssistantResponsePanel
+          message={message}
+          actionPending={actionPending}
+          toolActionCallId={toolActionCallId}
+          onRetry={onRetry}
+          onToolDecision={onToolDecision}
+        >
+          <ChatMessageContent content={message.content} />
+        </ChatAssistantResponsePanel>
+      </div>
+    </article>
+  );
+});
 
 function mergeLiveTranscriptMessage(
   messages: readonly ChatMessage[],

@@ -405,7 +405,7 @@ export function usePipelineState({
       onLifecycleAction: mutatePipelineLifecycle,
       onRetryLifecycleMutation: retryPipelineLifecycleMutation,
     },
-  };;
+  };
 
   useEffect(() => {
     let current = true;

@@ -359,6 +359,24 @@ impl ChatStreamingInner {
             .ok_or_else(|| ServiceError::not_found("message", "Trigger user message not found"))?;
         let route = self.resolve_route(db, &input.model_id)?;
 
+        let (mode_id, task_constraint) = if let Some(constraint) = input.task_constraint {
+            (None, Some(crate::services::auto_work_contract::AcceptedTaskConstraint {
+                requested_action: constraint.requested_action,
+                review_policy: constraint.review_policy,
+                write_authorization: crate::services::auto_work_contract::WriteAuthorization::NotGranted,
+            }))
+        } else if input.mode_id.is_empty() {
+            (None, Some(crate::services::auto_work_contract::AcceptedTaskConstraint {
+                requested_action: crate::services::auto_work_contract::RequestedAction::Auto,
+                review_policy: crate::services::auto_work_contract::ReviewPolicy::Auto,
+                write_authorization: crate::services::auto_work_contract::WriteAuthorization::NotGranted,
+            }))
+        } else {
+            (Some(parse_mode_id(&input.mode_id)?), None)
+        };
+        let effective_mode = mode_label(mode_id);
+        let custom_instructions = self.default_orchestrator_instructions(db);
+
         // 3. Build the complete visible request surface before appending the
         // pending assistant placeholder. This keeps request history aligned
         // with the checkpoint boundary used by the context budget. The tool
@@ -375,6 +393,8 @@ impl ChatStreamingInner {
             trigger_message_id,
             None,
             &catalog,
+            effective_mode,
+            custom_instructions.as_deref(),
         )?;
         // Permission snapshot for the approval gate (1.3): system tool ids
         // carry `ask` / `allow-always`; anything else in the request executes
@@ -383,21 +403,6 @@ impl ChatStreamingInner {
         let now = Utc::now().to_rfc3339();
         let sequence = next_sequence(&conn, conversation_id)?;
         let run_id = Uuid::new_v4().to_string();
-        let (mode_id, task_constraint) = if let Some(constraint) = input.task_constraint {
-            (None, Some(crate::services::auto_work_contract::AcceptedTaskConstraint {
-                requested_action: constraint.requested_action,
-                review_policy: constraint.review_policy,
-                write_authorization: crate::services::auto_work_contract::WriteAuthorization::NotGranted,
-            }))
-        } else if input.mode_id.is_empty() {
-            (None, Some(crate::services::auto_work_contract::AcceptedTaskConstraint {
-                requested_action: crate::services::auto_work_contract::RequestedAction::Auto,
-                review_policy: crate::services::auto_work_contract::ReviewPolicy::Auto,
-                write_authorization: crate::services::auto_work_contract::WriteAuthorization::NotGranted,
-            }))
-        } else {
-            (Some(parse_mode_id(&input.mode_id)?), None)
-        };
         let snapshot = PersistedAssistantSnapshot {
             trigger_message_id: trigger_message_id.to_string(),
             run_id: run_id.clone(),
@@ -622,6 +627,8 @@ impl ChatStreamingInner {
         let provider_snapshot = db.with_config(load_snapshot)?;
         let route = ResolvedModelRoute::resolve_default(db, &provider_snapshot)?;
         let model_id = route.model_id.clone();
+        let effective_mode = mode_label(snapshot.mode_id);
+        let custom_instructions = self.default_orchestrator_instructions(db);
         let catalog = self.tool_catalog.snapshot(db, workspace_path)?;
         let attachment_store = AttachmentStore::new(&db.data_dir().join("attachments"));
         let request = build_request_messages(
@@ -631,6 +638,8 @@ impl ChatStreamingInner {
             &trigger_message_id,
             Some(assistant_message_id),
             &catalog,
+            effective_mode,
+            custom_instructions.as_deref(),
         )?;
         // Permission snapshot for the approval gate (1.3).
         let tool_permissions = self.tool_permissions(db, &catalog)?;
@@ -1047,6 +1056,27 @@ impl ChatStreamingInner {
             }
         }
         Ok(Arc::new(permissions))
+    }
+
+    /// Load the active default orchestrator template's custom instructions,
+    /// if configured and non-empty. Failures degrade cleanly to `None`.
+    fn default_orchestrator_instructions(&self, db: &AppDatabase) -> Option<String> {
+        let store = crate::services::agent_settings::store::AgentSettingsStore::new();
+        let snapshot = store.load_catalog(db).ok()?;
+        let template = snapshot
+            .templates
+            .iter()
+            .find(|template| template.id == snapshot.default_orchestrator_id && template.enabled)?;
+        let trimmed = template.instructions.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+}
+
+fn mode_label(mode_id: Option<PersistedComposerModeId>) -> &'static str {
+    match mode_id {
+        Some(PersistedComposerModeId::Plan) => "plan",
+        Some(PersistedComposerModeId::Ask) => "ask",
+        Some(PersistedComposerModeId::Agent) | None => "agent",
     }
 }
 

@@ -3,6 +3,8 @@
 //! Child of `store_writeback_ops`; `pub(crate)` keeps the parent glob re-export legal.
 
 use super::*;
+use crate::services::auto_work_contract::ToolSafety;
+use crate::services::provider_api::ProviderTool;
 use rusqlite::params;
 use anyhow::anyhow;
 
@@ -108,6 +110,8 @@ pub(crate) fn build_request_messages(
     trigger_message_id: &str,
     excluded_message_id: Option<&str>,
     tool_catalog: &crate::services::tool_catalog::ToolCatalog,
+    mode: &str,
+    custom_instructions: Option<&str>,
 ) -> Result<ProviderRequest> {
     // Read transcript and checkpoint under the same database lock so a
     // concurrent compaction cannot pair an old message surface with a newer
@@ -214,11 +218,40 @@ pub(crate) fn build_request_messages(
     let mut trigger_message = ProviderMessage::text("user", trigger.content.clone());
     trigger_message.image_blocks = resolve_image_blocks(attachment_store, trigger);
     result.push(trigger_message);
+
+    let effective_mode = match mode.trim() {
+        "plan" => "plan",
+        "ask" => "ask",
+        _ => "agent",
+    };
+    let effective_tools: Vec<ProviderTool> = if matches!(effective_mode, "plan" | "ask") {
+        tool_catalog
+            .tools
+            .iter()
+            .filter(|tool| {
+                let mutating = tool_catalog
+                    .catalog_tools
+                    .iter()
+                    .find(|ct| ct.definition.name == tool.name)
+                    .is_some_and(|ct| ct.safety == ToolSafety::Mutating);
+                !mutating && tool.name != "filesystem.write" && tool.name != "terminal.exec"
+            })
+            .cloned()
+            .collect()
+    } else {
+        tool_catalog.tools.clone()
+    };
+
     Ok(ProviderRequest {
         messages: result,
-        system: Some(build_system_prompt(tool_catalog)),
-        mode: "agent".to_string(),
-        tools: tool_catalog.tools.clone(),
+        system: Some(build_system_prompt(
+            &tool_catalog.workspace_path,
+            &effective_tools,
+            effective_mode,
+            custom_instructions,
+        )),
+        mode: effective_mode.to_string(),
+        tools: effective_tools,
     })
 }
 
@@ -530,9 +563,13 @@ pub(crate) fn update_stop_reason(
 /// compaction summaries) rides in user-role messages instead, so the system
 /// section's token prefix stays stable for prompt caching (item 6) while the
 /// volatile surface is free to change every request.
-pub(crate) fn build_system_prompt(tool_catalog: &crate::services::tool_catalog::ToolCatalog) -> String {
-    let mut tools = tool_catalog
-        .tools
+pub(crate) fn build_system_prompt(
+    workspace_path: &str,
+    effective_tools: &[ProviderTool],
+    mode: &str,
+    custom_instructions: Option<&str>,
+) -> String {
+    let mut tools = effective_tools
         .iter()
         .map(|tool| tool.name.as_str())
         .collect::<Vec<_>>();
@@ -542,21 +579,36 @@ pub(crate) fn build_system_prompt(tool_catalog: &crate::services::tool_catalog::
     } else {
         tools.join(", ")
     };
-    format!(
+    let mode_guidance = match mode {
+        "plan" => "Focus on inspecting the workspace, analyzing requirements, and producing a clear implementation plan. Do not modify files or execute mutating commands.",
+        "ask" => "Answer the user's question directly and concisely. Use read-only inspection only when needed; do not modify files or run mutating commands.",
+        _ => "Complete the user's engineering task end to end using available tools safely and verifying your changes.",
+    };
+    let mut prompt = format!(
         "You are NonaCode, a coding assistant working inside the user's editor.\n\
          Workspace: {}\n\
+         Mode: {}\n\
          Available tools: {}\n\
          \n\
          Rules:\n\
          - Answer in the language the user writes in.\n\
+         - {}\n\
          - When a task needs files, terminals, or network access, use the tool \
          that matches the request. Do not fabricate tool results.\n\
          - If a tool asks for approval, wait for the user's decision before \
          continuing.\n\
          - Keep responses focused; explain decisions briefly unless asked for \
          detail.",
-        tool_catalog.workspace_path, tool_list
-    )
+        workspace_path, mode, tool_list, mode_guidance
+    );
+    if let Some(instructions) = custom_instructions
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        prompt.push_str("\n\nAgent instructions:\n");
+        prompt.push_str(instructions);
+    }
+    prompt
 }
 
 /// Read one assistant message by id from segment 0.

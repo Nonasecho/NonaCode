@@ -180,6 +180,9 @@ fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_j
         "input": project_messages(&request.messages),
         "stream": true,
     });
+    if let Some(max_tokens) = route.max_tokens.filter(|&value| value > 0) {
+        body["max_output_tokens"] = serde_json::json!(max_tokens);
+    }
     if let Some(system) = request
         .system
         .as_deref()

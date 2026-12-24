@@ -217,9 +217,10 @@ pub(super) async fn complete(
 }
 
 fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_json::Value {
+    let max_tokens = route.max_tokens.filter(|&value| value > 0).unwrap_or(4096);
     let mut body = serde_json::json!({
         "model": route.model_id,
-        "max_tokens": 4096,
+        "max_tokens": max_tokens,
         "messages": project_messages(&request.messages),
         "stream": true,
     });

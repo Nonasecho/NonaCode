@@ -396,6 +396,7 @@ mod dispatch_tests {
             api_key: "shared-secret".to_owned(),
             // Direct: the fake server lives on loopback, no proxy hop.
             proxy: ProviderProxy::Direct,
+            max_tokens: None,
         }
     }
 

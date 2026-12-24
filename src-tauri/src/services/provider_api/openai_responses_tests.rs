@@ -169,7 +169,22 @@
             protocol: crate::model_protocol_catalog::ModelProtocol::OpenAiResponses,
             api_key: "secret".to_string(),
             proxy: crate::services::provider_http::ProviderProxy::default(),
+            max_tokens: None,
         }
+    }
+
+    #[test]
+    fn stream_body_forwards_configured_max_output_tokens() {
+        let mut route = test_route();
+        let req = ProviderRequest {
+            messages: vec![ProviderMessage::text("user", "hi")],
+            system: None,
+            mode: "agent".to_string(),
+            tools: Vec::new(),
+        };
+        assert!(stream_body(&route, &req).get("max_output_tokens").is_none());
+        route.max_tokens = Some(16384);
+        assert_eq!(stream_body(&route, &req)["max_output_tokens"], 16384);
     }
 
     #[test]

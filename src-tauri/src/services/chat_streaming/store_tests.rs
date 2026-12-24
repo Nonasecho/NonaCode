@@ -1185,6 +1185,8 @@
             "u2",
             None,
             &empty_catalog,
+            "agent",
+            None,
         )?;
         assert_eq!(
             request
@@ -1230,6 +1232,8 @@
             "u2",
             None,
             &empty_catalog,
+            "agent",
+            None,
         )?;
         assert_eq!(compacted.messages.len(), 2);
         assert!(compacted.messages[0].content.contains("prior facts"));
@@ -1239,6 +1243,76 @@
         // The tool catalog rides through the seam: empty here, but the shape
         // is the full request surface.
         assert!(compacted.tools.is_empty());
+
+        // Plan/Ask modes strip mutating tools and inject mode + custom instructions.
+        let full_catalog = crate::services::tool_catalog::ToolCatalog {
+            workspace_path: "/ws".to_string(),
+            tools: vec![
+                ProviderTool {
+                    name: "filesystem.read".to_string(),
+                    description: "Read file".to_string(),
+                    input_schema: serde_json::json!({ "type": "object" }),
+                },
+                ProviderTool {
+                    name: "filesystem.write".to_string(),
+                    description: "Write file".to_string(),
+                    input_schema: serde_json::json!({ "type": "object" }),
+                },
+                ProviderTool {
+                    name: "terminal.exec".to_string(),
+                    description: "Run shell".to_string(),
+                    input_schema: serde_json::json!({ "type": "object" }),
+                },
+            ],
+            catalog_tools: vec![
+                crate::services::tool_catalog::CatalogTool::test(
+                    "filesystem.read",
+                    crate::services::auto_work_contract::ToolSafety::ReadOnly,
+                    crate::services::auto_work_contract::ToolPermission::Ask,
+                ),
+                crate::services::tool_catalog::CatalogTool::test(
+                    "filesystem.write",
+                    crate::services::auto_work_contract::ToolSafety::Mutating,
+                    crate::services::auto_work_contract::ToolPermission::Ask,
+                ),
+                crate::services::tool_catalog::CatalogTool::test(
+                    "terminal.exec",
+                    crate::services::auto_work_contract::ToolSafety::Unknown,
+                    crate::services::auto_work_contract::ToolPermission::Ask,
+                ),
+            ],
+        };
+        let plan_req = build_request_messages(
+            &conn,
+            &attachment_store,
+            &conversation_id,
+            "u2",
+            None,
+            &full_catalog,
+            "plan",
+            Some("Always prefer minimal diffs."),
+        )?;
+        assert_eq!(plan_req.mode, "plan");
+        let plan_tool_names: Vec<_> = plan_req.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(plan_tool_names, vec!["filesystem.read"]);
+        let plan_system = plan_req.system.as_deref().unwrap();
+        assert!(plan_system.contains("Mode: plan"));
+        assert!(plan_system.contains("Always prefer minimal diffs."));
+        assert!(!plan_system.contains("filesystem.write"));
+
+        let agent_req = build_request_messages(
+            &conn,
+            &attachment_store,
+            &conversation_id,
+            "u2",
+            None,
+            &full_catalog,
+            "agent",
+            Some("Always prefer minimal diffs."),
+        )?;
+        assert_eq!(agent_req.mode, "agent");
+        assert_eq!(agent_req.tools.len(), 3);
+        assert!(agent_req.system.as_deref().unwrap().contains("Mode: agent"));
         Ok(())
     }
 

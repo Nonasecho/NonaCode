@@ -184,7 +184,7 @@ export function useChatRuntimeState({
         setError(t('shell.error.chatToolState'));
       }
     });
-  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, context.activate, context.syncScope, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, context.ensureReady, context.followScope, context.loadScope, t]);
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, activeConversationIdRef, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, context.activate, context.ensureReady, context.loadScope, context.reset, context.syncScope, isCurrentChatScope, setError, t]);
 
   const applyStreamingUpdate = useCallback((
     workspacePath: string,

@@ -281,5 +281,21 @@
             protocol: crate::model_protocol_catalog::ModelProtocol::AnthropicMessages,
             api_key: "secret".to_string(),
             proxy: crate::services::provider_http::ProviderProxy::default(),
+            max_tokens: None,
         }
     }
+
+    #[test]
+    fn stream_body_uses_configured_max_tokens_or_default() {
+        let mut route = test_route();
+        let req = ProviderRequest {
+            messages: vec![ProviderMessage::text("user", "hi")],
+            system: None,
+            mode: "agent".to_string(),
+            tools: Vec::new(),
+        };
+        assert_eq!(stream_body(&route, &req)["max_tokens"], 4096);
+        route.max_tokens = Some(8192);
+        assert_eq!(stream_body(&route, &req)["max_tokens"], 8192);
+    }
+

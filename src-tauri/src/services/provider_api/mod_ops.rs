@@ -24,9 +24,8 @@ pub(crate) struct ProviderRequest {
     /// Stable system instructions kept separate for protocols with a
     /// dedicated system/instructions field (Anthropic, Responses).
     pub system: Option<String>,
-    /// Composer mode (`agent`/`plan`/`ask`). Does not currently alter the
-    /// request; reserved for system-prompt routing in a follow-up.
-    #[allow(dead_code)]
+    /// Composer mode (`agent`/`plan`/`ask`), forwarded into system-prompt
+    /// guidance and tool filtering.
     pub mode: String,
     /// Tools available to the model for this call. Empty means no tools are
     /// sent (the current behavior before the agent loop lands).
@@ -53,6 +52,8 @@ pub(crate) struct ResolvedModelRoute {
     /// Decrypted credential snapshot (never logged, never in error text).
     pub api_key: String,
     pub proxy: ProviderProxy,
+    /// Optional per-model output token cap configured in Provider & Model Settings.
+    pub max_tokens: Option<i64>,
 }
 
 impl ResolvedModelRoute {
@@ -124,6 +125,7 @@ impl ResolvedModelRoute {
             protocol: model.protocol,
             api_key,
             proxy,
+            max_tokens: model.max_tokens,
         })
     }
 }

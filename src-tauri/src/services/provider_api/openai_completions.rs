@@ -308,6 +308,9 @@ fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_j
         "stream": true,
         "stream_options": { "include_usage": true },
     });
+    if let Some(max_tokens) = route.max_tokens.filter(|&value| value > 0) {
+        body["max_tokens"] = serde_json::json!(max_tokens);
+    }
     if !request.tools.is_empty() {
         body["tools"] = serde_json::json!(request.tools.iter().map(|tool| {
             serde_json::json!({
