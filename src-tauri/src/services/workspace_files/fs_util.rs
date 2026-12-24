@@ -214,7 +214,16 @@ fn write_new_file(path: &Path, content: &[u8]) -> Result<()> {
         .write(true)
         .create_new(true)
         .open(path)
-        .context("create workspace document staging file")?;
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                anyhow::Error::from(ServiceError::unavailable(
+                    "workspace_document",
+                    "workspace directory is not writable",
+                ))
+            } else {
+                anyhow::Error::new(error).context("create workspace document staging file")
+            }
+        })?;
     file.write_all(content)
         .context("write workspace document staging file")?;
     file.sync_all()

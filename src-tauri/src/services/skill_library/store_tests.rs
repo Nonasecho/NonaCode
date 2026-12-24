@@ -497,8 +497,13 @@ fn persists_enablement_across_store_and_database_reopen() -> Result<()> {
     let dependent = skill(&first, "dependent-skill");
     fixture.enable(&dependent.id, dependent.revision)?;
 
-    let data_dir = fixture.data_dir.clone();
-    drop(fixture);
+    let Fixture {
+        root: _root,
+        data_dir,
+        db,
+        store,
+    } = fixture;
+    drop((db, store));
     let db = AppDatabase::open_at(data_dir.clone())?;
     let store = SkillLibraryStore::new(&data_dir);
     store.initialize()?;
@@ -1319,8 +1324,13 @@ fn validation_persists_invalid_state_and_clears_it_after_content_change() -> Res
         Some(invalid.report.checked_at.as_str())
     );
 
-    let data_dir = fixture.data_dir.clone();
-    drop(fixture);
+    let Fixture {
+        root: _root,
+        data_dir,
+        db,
+        store,
+    } = fixture;
+    drop((db, store));
     let db = AppDatabase::open_at(data_dir.clone())?;
     let store = SkillLibraryStore::new(&data_dir);
     store.initialize()?;

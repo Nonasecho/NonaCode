@@ -349,6 +349,13 @@ impl WorkspaceFileStore {
         // `remove_dir_all` only descends inside the authorized root and removes
         // nested links as links.
         let new_revision = bump_then_mutate(db, &scope.workspace_key, || {
+            if no_follow_kind(Path::new(&node_path), "workspace_entry")? == NoFollowKind::Link {
+                return Err(ServiceError::validation(
+                    "path",
+                    "workspace links cannot be deleted",
+                )
+                .into());
+            }
             match no_follow_kind(&target, "workspace_entry")? {
                 NoFollowKind::Directory => {
                     fs::remove_dir_all(&target).context("delete workspace directory")

@@ -110,7 +110,12 @@ fn loads_the_seeded_fixture_with_persisted_capabilities() -> Result<()> {
 #[test]
 fn fresh_workspace_starts_empty_and_is_isolated() -> Result<()> {
     let (_dir, db, store) = fixture();
-    let snapshot = store.load(&db, load_input("E:/other-workspace"))?;
+    let other_workspace = if cfg!(windows) {
+        "E:/other-workspace"
+    } else {
+        "/other-workspace"
+    };
+    let snapshot = store.load(&db, load_input(other_workspace))?;
     assert_eq!(snapshot.revision, 1);
     assert_eq!(snapshot.tunnel, None);
     // The fixture workspace is untouched.
@@ -125,7 +130,11 @@ fn fresh_workspace_starts_empty_and_is_isolated() -> Result<()> {
 #[test]
 fn create_advances_revision_with_generated_id_and_public_url() -> Result<()> {
     let (_dir, db, store) = fixture();
-    let workspace = "E:/tunnel-workspace";
+    let workspace = if cfg!(windows) {
+        "E:/tunnel-workspace"
+    } else {
+        "/tunnel-workspace"
+    };
     let snapshot = store.create(&db, create_input(workspace, 1, 8_080))?;
     assert_eq!(snapshot.revision, 2);
     let tunnel = snapshot.tunnel.expect("created tunnel exists");
@@ -330,7 +339,11 @@ fn serializes_wire_shapes_with_camel_case() -> Result<()> {
     assert_eq!(wire["scope"], "workspace");
 
     let (_dir, db, store) = fixture();
-    let workspace = "E:/serialize-workspace";
+    let workspace = if cfg!(windows) {
+        "E:/serialize-workspace"
+    } else {
+        "/serialize-workspace"
+    };
     let snapshot = store.create(&db, create_input(workspace, 1, 8_080))?;
     let value = serde_json::to_value(&snapshot)?;
     assert_eq!(value["workspacePath"], workspace);

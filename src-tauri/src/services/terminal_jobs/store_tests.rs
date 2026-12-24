@@ -125,13 +125,18 @@ fn loads_the_seeded_fixture_with_persisted_capabilities() -> Result<()> {
 #[test]
 fn fresh_workspace_starts_empty_and_is_isolated() -> Result<()> {
     let (_dir, db, store) = fixture();
-    let snapshot = store.load_sessions(&db, load_input("E:/other-workspace"))?;
+    let other_workspace = if cfg!(windows) {
+        "E:/other-workspace"
+    } else {
+        "/other-workspace"
+    };
+    let snapshot = store.load_sessions(&db, load_input(other_workspace))?;
     assert_eq!(snapshot.revision, 1);
     assert!(snapshot.sessions.is_empty());
     let jobs = store.load_jobs(
         &db,
         BackgroundJobLoadInputDto {
-            workspace_path: "E:/other-workspace".to_owned(),
+            workspace_path: other_workspace.to_owned(),
         },
     )?;
     assert!(jobs.jobs.is_empty());

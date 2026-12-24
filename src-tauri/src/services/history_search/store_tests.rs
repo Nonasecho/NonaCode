@@ -461,6 +461,7 @@ fn test_search_workspace_isolation() {
     assert_eq!(result.items[0].message_id, "msg1");
 }
 
+#[cfg(target_os = "windows")]
 #[test]
 fn test_search_workspace_isolation_windows_paths() {
     let conn = setup_test_db();

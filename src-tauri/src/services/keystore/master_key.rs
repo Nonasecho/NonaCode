@@ -140,7 +140,9 @@ fn random_key() -> MasterKey {
 }
 
 /// Credential-store coordinates of the master key.
+#[cfg(target_os = "windows")]
 const CREDENTIAL_SERVICE: &str = "nonacode";
+#[cfg(target_os = "windows")]
 const CREDENTIAL_ACCOUNT: &str = "keystore.master-key";
 
 /// Reads the master key from the OS credential store, creating it on first use.
