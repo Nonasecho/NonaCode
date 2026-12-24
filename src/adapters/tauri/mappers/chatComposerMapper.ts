@@ -102,7 +102,7 @@ export function mapCreateAndSendMessageResultIpc(
   return { conversation, sendResult };
 }
 
-function mapChatComposerContext(value: unknown, context: string): ChatComposerContext {
+export function mapChatComposerContext(value: unknown, context: string): ChatComposerContext {
   const dto = expectRecord(value, context);
   const mapped: ChatComposerContext = {
     workingDirectory: expectString(dto, 'workingDirectory', context),

@@ -13,4 +13,32 @@ export default defineConfig({
       ignored: ['**/src-tauri/**'],
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {
+            return 'react-vendor';
+          }
+          if (id.includes('lucide-react')) {
+            return 'icons-vendor';
+          }
+          if (
+            id.includes('react-markdown') ||
+            id.includes('remark-') ||
+            id.includes('rehype-') ||
+            id.includes('katex') ||
+            id.includes('unified') ||
+            id.includes('mdast') ||
+            id.includes('hast') ||
+            id.includes('micromark')
+          ) {
+            return 'markdown-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });

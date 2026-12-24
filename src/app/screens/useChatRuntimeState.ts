@@ -10,6 +10,7 @@ import { type Workspace } from '../../domain/workspace';
 import { ChatComposerController } from '../../features/chat-composer/ChatComposerController';
 import { ChatTurnQueueController } from '../../features/chat-queue/ChatTurnQueueController';
 import { ChatStreamingController } from '../../features/chat-streaming/ChatStreamingController';
+import { createLiveMessageCoalescer } from '../../features/chat-streaming/liveMessageCoalescer';
 import { ChatToolApprovalController } from '../../features/chat-tools/ChatToolApprovalController';
 import { ChatTranscriptController } from '../../features/chat/ChatTranscriptController';
 import type { Translate } from '../../i18n';
@@ -99,6 +100,11 @@ export function useChatRuntimeState({
     [services.chatComposer, services.chatStreaming, services.chatTurnQueue],
   );
 
+  const liveMessageCoalescer = useMemo(
+    () => createLiveMessageCoalescer<ChatMessage | null>((message) => setLiveAssistantMessage(message)),
+    [],
+  );
+
   useEffect(() => {
     const workspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
     const conversationId = workspacePath ? activeConversation?.id ?? null : null;
@@ -116,7 +122,7 @@ export function useChatRuntimeState({
     if (!chatRuntimeAvailable) {
       queueDrainScopesRef.current.clear();
     }
-    setLiveAssistantMessage(null);
+    liveMessageCoalescer.flushNow(null);
     setResponseActive(Boolean(
       runtimeWorkspacePath &&
       runtimeConversationId &&
@@ -131,7 +137,11 @@ export function useChatRuntimeState({
     context.reset();
     setError(null);
 
-    if (!chatRuntimeAvailable || !workspacePath || !conversationId) return;
+    if (!chatRuntimeAvailable || !workspacePath || !conversationId) {
+      return () => {
+        liveMessageCoalescer.cancel();
+      };
+    }
     const scope = chatComposerScopeInput(workspacePath, conversationId);
     context.syncScope(workspacePath, conversationId);
     void chatTurnQueueController.list(scope).then((snapshot) => {
@@ -146,7 +156,7 @@ export function useChatRuntimeState({
     void chatToolApprovalController.getScopeState(chatToolScopeInput(workspacePath, conversationId)).then((state) => {
       if (!state || !isCurrentChatScope(workspacePath, conversationId)) return;
       if (state.message?.assistant && isActiveChatAssistantStatus(state.message.assistant.status)) {
-        setLiveAssistantMessage(cloneChatMessage(state.message));
+        liveMessageCoalescer.flushNow(cloneChatMessage(state.message));
         setResponseActive(true);
         void chatToolApprovalController.followScope(chatToolFollowInput(
           workspacePath,
@@ -154,12 +164,12 @@ export function useChatRuntimeState({
           state.message.id,
         ), (update) => {
           if (isCurrentChatScope(workspacePath, conversationId)) {
-            setLiveAssistantMessage(cloneChatMessage(update.message));
+            liveMessageCoalescer.schedule(cloneChatMessage(update.message), update.kind);
             setResponseActive(true);
           }
         }).then(async (terminal) => {
           if (terminal && isCurrentChatScope(workspacePath, conversationId)) {
-            setLiveAssistantMessage(cloneChatMessage(terminal.message));
+            liveMessageCoalescer.flushNow(cloneChatMessage(terminal.message));
             setTranscriptRefreshVersion((current) => current + 1);
             if (terminal.message.assistant?.status === 'stopped') {
               await context.loadScope(workspacePath, conversationId);
@@ -184,7 +194,10 @@ export function useChatRuntimeState({
         setError(t('shell.error.chatToolState'));
       }
     });
-  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, activeConversationIdRef, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, context.activate, context.ensureReady, context.loadScope, context.reset, context.syncScope, isCurrentChatScope, setError, t]);
+    return () => {
+      liveMessageCoalescer.cancel();
+    };
+  }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, activeConversationIdRef, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, context.activate, context.ensureReady, context.loadScope, context.reset, context.syncScope, isCurrentChatScope, liveMessageCoalescer, setError, t]);
 
   const applyStreamingUpdate = useCallback((
     workspacePath: string,
@@ -194,7 +207,7 @@ export function useChatRuntimeState({
     if (!isCurrentChatScope(workspacePath, conversationId)) {
       return;
     }
-    setLiveAssistantMessage(cloneChatMessage(update.message));
+    liveMessageCoalescer.schedule(cloneChatMessage(update.message), update.kind);
     setError(null);
     const status = update.message.assistant?.status;
     if (status !== undefined && isTerminalChatAssistantStatus(status)) {
@@ -208,7 +221,7 @@ export function useChatRuntimeState({
     } else {
       setResponseActive(true);
     }
-  }, [isCurrentChatScope, context.loadScope]);
+  }, [isCurrentChatScope, context.loadScope, liveMessageCoalescer, setError]);
 
   const drainQueuedTurns = useCallback((workspacePath: string, conversationId: string) => {
     if (!isCurrentChatScope(workspacePath, conversationId)) return;
@@ -241,7 +254,7 @@ export function useChatRuntimeState({
           if (!result || !isCurrentChatScope(workspacePath, conversationId)) return;
           setQueueSnapshot(result.queue);
           void context.loadScope(workspacePath, conversationId);
-          setLiveAssistantMessage(cloneChatMessage(result.terminal.message));
+          liveMessageCoalescer.flushNow(cloneChatMessage(result.terminal.message));
           setTranscriptRefreshVersion((current) => current + 1);
           const stopped = result.terminal.message.assistant?.status === 'stopped';
           if (stopped) {
