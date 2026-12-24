@@ -188,13 +188,17 @@
             );
             assert_eq!(tool.input_schema["additionalProperties"], false);
         }
+        let inspect = catalog.tools.iter().find(|t| t.name == "workspace.inspect").unwrap();
+        assert!(inspect.input_schema["properties"]["query"].is_object());
+        assert!(inspect.input_schema["properties"]["glob"].is_object());
         let read = catalog.tools.iter().find(|t| t.name == "filesystem.read").unwrap();
         assert_eq!(read.input_schema["required"], serde_json::json!(["path"]));
+        assert!(read.input_schema["properties"]["startLine"].is_object());
+        assert!(read.input_schema["properties"]["endLine"].is_object());
         let write = catalog.tools.iter().find(|t| t.name == "filesystem.write").unwrap();
-        assert_eq!(
-            write.input_schema["required"],
-            serde_json::json!(["path", "content"])
-        );
+        assert_eq!(write.input_schema["required"], serde_json::json!(["path"]));
+        assert!(write.input_schema["properties"]["oldText"].is_object());
+        assert!(write.input_schema["properties"]["newText"].is_object());
         let exec = catalog.tools.iter().find(|t| t.name == "terminal.exec").unwrap();
         assert_eq!(exec.input_schema["required"], serde_json::json!(["command"]));
     }

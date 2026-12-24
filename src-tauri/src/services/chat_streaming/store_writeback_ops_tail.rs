@@ -563,6 +563,61 @@ pub(crate) fn update_stop_reason(
 /// compaction summaries) rides in user-role messages instead, so the system
 /// section's token prefix stays stable for prompt caching (item 6) while the
 /// volatile surface is free to change every request.
+const MAX_WORKSPACE_INSTRUCTIONS_BYTES: u64 = 8 * 1024;
+const WORKSPACE_INSTRUCTION_CANDIDATES: &[&str] = &[
+    "AGENTS.md",
+    ".nonacode/AGENTS.md",
+    "CLAUDE.md",
+];
+
+/// Safely discover repository-level agent instructions (`AGENTS.md`,
+/// `.nonacode/AGENTS.md`, or `CLAUDE.md`) inside `workspace_path` without
+/// following symlinks and capped at 8 KiB so prompts stay bounded and
+/// prompt-cache friendly.
+fn discover_workspace_instructions(workspace_path: &str) -> Option<(&'static str, String)> {
+    let trimmed_root = workspace_path.trim();
+    if trimmed_root.is_empty() {
+        return None;
+    }
+    let scope = crate::services::security::path_scope::WorkspacePathScope::new(trimmed_root).ok()?;
+    for &candidate in WORKSPACE_INSTRUCTION_CANDIDATES {
+        let mut current = scope.root().to_path_buf();
+        let mut safe = true;
+        for segment in candidate.split('/') {
+            current.push(segment);
+            match crate::services::workspace_files::fs_util::no_follow_metadata(
+                &current,
+                "workspace_instructions",
+            ) {
+                Ok(meta) => {
+                    if crate::services::workspace_files::fs_util::is_link_like(&meta) {
+                        safe = false;
+                        break;
+                    }
+                }
+                Err(_) => {
+                    safe = false;
+                    break;
+                }
+            }
+        }
+        if !safe {
+            continue;
+        }
+        let bytes = crate::services::workspace_files::fs_util::read_bounded_file(
+            &current,
+            MAX_WORKSPACE_INSTRUCTIONS_BYTES,
+        )
+        .ok()?;
+        let text = String::from_utf8(bytes).ok()?;
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            return Some((candidate, trimmed.to_string()));
+        }
+    }
+    None
+}
+
 pub(crate) fn build_system_prompt(
     workspace_path: &str,
     effective_tools: &[ProviderTool],
@@ -601,6 +656,12 @@ pub(crate) fn build_system_prompt(
          detail.",
         workspace_path, mode, tool_list, mode_guidance
     );
+    if let Some((source_file, project_rules)) = discover_workspace_instructions(workspace_path) {
+        prompt.push_str("\n\nProject instructions (");
+        prompt.push_str(source_file);
+        prompt.push_str("):\n");
+        prompt.push_str(&project_rules);
+    }
     if let Some(instructions) = custom_instructions
         .map(str::trim)
         .filter(|value| !value.is_empty())

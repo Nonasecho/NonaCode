@@ -213,6 +213,12 @@ fn resolve_existing_no_follow(
     Ok(current)
 }
 
+const DEFAULT_GREP_MAX_MATCHES: usize = 50;
+const MAX_GREP_MATCHES: usize = 200;
+const MAX_GREP_FILE_BYTES: u64 = 512 * 1024;
+const MAX_GREP_FILES_SCANNED: usize = 1_000;
+const MAX_GREP_PREVIEW_CHARS: usize = 240;
+
 fn run_workspace_inspect(workspace_path: &str, args: &Map<String, Value>) -> Result<Value, String> {
     let scope = open_scope(workspace_path)?;
     let raw_subpath = args
@@ -227,11 +233,50 @@ fn run_workspace_inspect(workspace_path: &str, args: &Map<String, Value>) -> Res
         return Err("workspace.inspect target must be a directory".to_string());
     }
 
+    let glob_pattern = args
+        .get("glob")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty());
+
+    let default_depth = if query.is_some() || glob_pattern.is_some() {
+        MAX_INSPECT_DEPTH
+    } else {
+        DEFAULT_INSPECT_MAX_DEPTH
+    };
     let max_depth = args
         .get("maxDepth")
         .and_then(Value::as_u64)
         .map(|v| (v as usize).clamp(1, MAX_INSPECT_DEPTH))
-        .unwrap_or(DEFAULT_INSPECT_MAX_DEPTH);
+        .unwrap_or(default_depth);
+    let base_prefix = segments.join("/");
+
+    if let Some(query_text) = query {
+        let case_sensitive = args
+            .get("caseSensitive")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let max_matches = args
+            .get("maxMatches")
+            .and_then(Value::as_u64)
+            .map(|v| (v as usize).clamp(1, MAX_GREP_MATCHES))
+            .unwrap_or(DEFAULT_GREP_MAX_MATCHES);
+        return run_workspace_grep(
+            &scope,
+            &inspect_root,
+            &base_prefix,
+            query_text,
+            glob_pattern,
+            case_sensitive,
+            max_depth,
+            max_matches,
+        );
+    }
+
     let max_entries = args
         .get("maxEntries")
         .and_then(Value::as_u64)
@@ -245,7 +290,6 @@ fn run_workspace_inspect(workspace_path: &str, args: &Map<String, Value>) -> Res
     let mut truncated = false;
 
     let mut queue: VecDeque<(PathBuf, String, usize)> = VecDeque::new();
-    let base_prefix = segments.join("/");
     queue.push_back((inspect_root, base_prefix.clone(), 0));
 
     while let Some((dir_path, rel_prefix, depth)) = queue.pop_front() {
@@ -279,25 +323,36 @@ fn run_workspace_inspect(workspace_path: &str, args: &Map<String, Value>) -> Res
             if is_dir && SKIPPED_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            if entries.len() >= max_entries {
-                truncated = true;
-                break;
-            }
             let rel_path = if rel_prefix.is_empty() {
                 name.clone()
             } else {
                 format!("{rel_prefix}/{name}")
             };
             if is_dir {
-                dir_count += 1;
-                entries.push(json!({
-                    "path": rel_path,
-                    "kind": "dir",
-                }));
+                if glob_pattern.is_none() {
+                    if entries.len() >= max_entries {
+                        truncated = true;
+                        break;
+                    }
+                    dir_count += 1;
+                    entries.push(json!({
+                        "path": rel_path,
+                        "kind": "dir",
+                    }));
+                }
                 if depth + 1 < max_depth {
                     queue.push_back((child_path, rel_path, depth + 1));
                 }
             } else {
+                if let Some(pattern) = glob_pattern {
+                    if !matches_glob_filter(pattern, &rel_path, &name) {
+                        continue;
+                    }
+                }
+                if entries.len() >= max_entries {
+                    truncated = true;
+                    break;
+                }
                 file_count += 1;
                 if let Some(ext) = Path::new(&name).extension().and_then(|e| e.to_str()) {
                     *extensions.entry(ext.to_ascii_lowercase()).or_insert(0) += 1;
@@ -327,6 +382,180 @@ fn run_workspace_inspect(workspace_path: &str, args: &Map<String, Value>) -> Res
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_workspace_grep(
+    scope: &WorkspacePathScope,
+    inspect_root: &Path,
+    base_prefix: &str,
+    query: &str,
+    glob_pattern: Option<&str>,
+    case_sensitive: bool,
+    max_depth: usize,
+    max_matches: usize,
+) -> Result<Value, String> {
+    let needle = if case_sensitive {
+        query.to_string()
+    } else {
+        query.to_lowercase()
+    };
+    let mut matches = Vec::new();
+    let mut files_searched = 0usize;
+    let mut truncated = false;
+
+    let mut queue: VecDeque<(PathBuf, String, usize)> = VecDeque::new();
+    queue.push_back((inspect_root.to_path_buf(), base_prefix.to_string(), 0));
+
+    while let Some((dir_path, rel_prefix, depth)) = queue.pop_front() {
+        if depth >= max_depth || truncated {
+            continue;
+        }
+        let Ok(read_dir) = fs::read_dir(&dir_path) else {
+            continue;
+        };
+        let mut children: Vec<(String, PathBuf)> = read_dir
+            .filter_map(|entry| entry.ok())
+            .filter_map(|entry| {
+                let name = entry.file_name().to_str()?.to_string();
+                Some((name, entry.path()))
+            })
+            .collect();
+        children.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (name, child_path) in children {
+            if is_staging_name(&name) {
+                continue;
+            }
+            let Ok(meta) = fs::symlink_metadata(&child_path) else {
+                continue;
+            };
+            if is_link_like(&meta) {
+                continue;
+            }
+            let rel_path = if rel_prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+            if meta.is_dir() {
+                if SKIPPED_DIRS.contains(&name.as_str()) {
+                    continue;
+                }
+                if depth + 1 < max_depth {
+                    queue.push_back((child_path, rel_path, depth + 1));
+                }
+                continue;
+            }
+            if !meta.is_file() || meta.len() > MAX_GREP_FILE_BYTES {
+                continue;
+            }
+            if let Some(pattern) = glob_pattern {
+                if !matches_glob_filter(pattern, &rel_path, &name) {
+                    continue;
+                }
+            }
+            if files_searched >= MAX_GREP_FILES_SCANNED {
+                truncated = true;
+                break;
+            }
+            let Ok(mut file) = File::open(&child_path) else {
+                continue;
+            };
+            let mut bytes = Vec::new();
+            if Read::by_ref(&mut file)
+                .take(MAX_GREP_FILE_BYTES)
+                .read_to_end(&mut bytes)
+                .is_err()
+            {
+                continue;
+            }
+            if bytes.contains(&0) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            files_searched += 1;
+            for (index, line) in text.lines().enumerate() {
+                let hit = if case_sensitive {
+                    line.contains(&needle)
+                } else {
+                    line.to_lowercase().contains(&needle)
+                };
+                if hit {
+                    if matches.len() >= max_matches {
+                        truncated = true;
+                        break;
+                    }
+                    let preview: String = if line.chars().count() > MAX_GREP_PREVIEW_CHARS {
+                        let mut sliced: String = line.chars().take(MAX_GREP_PREVIEW_CHARS).collect();
+                        sliced.push('…');
+                        sliced
+                    } else {
+                        line.to_string()
+                    };
+                    matches.push(json!({
+                        "path": rel_path,
+                        "line": index + 1,
+                        "preview": preview,
+                    }));
+                }
+            }
+            if truncated {
+                break;
+            }
+        }
+    }
+
+    Ok(json!({
+        "workspacePath": scope.root().to_string_lossy(),
+        "inspectedPath": if base_prefix.is_empty() { "." } else { base_prefix },
+        "mode": "grep",
+        "query": query,
+        "caseSensitive": case_sensitive,
+        "filesSearched": files_searched,
+        "matchCount": matches.len(),
+        "truncated": truncated,
+        "matches": matches,
+    }))
+}
+
+fn matches_glob_filter(pattern: &str, rel_path: &str, file_name: &str) -> bool {
+    if pattern.contains('/') {
+        wildcard_match(pattern, rel_path)
+    } else {
+        wildcard_match(pattern, file_name) || wildcard_match(pattern, rel_path)
+    }
+}
+
+/// Linear-space wildcard matcher supporting `*` and `?` (safe against ReDoS).
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_idx, mut match_idx) = (None::<usize>, 0usize);
+
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star_idx = Some(pi);
+            match_idx = ti;
+            pi += 1;
+        } else if let Some(si) = star_idx {
+            pi = si + 1;
+            match_idx += 1;
+            ti = match_idx;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
 fn run_filesystem_read(workspace_path: &str, args: &Map<String, Value>) -> Result<Value, String> {
     let scope = open_scope(workspace_path)?;
     let raw_path = args
@@ -351,6 +580,26 @@ fn run_filesystem_read(workspace_path: &str, args: &Map<String, Value>) -> Resul
         .and_then(Value::as_u64)
         .map(|v| (v as usize).clamp(1, MAX_READ_BYTES))
         .unwrap_or(DEFAULT_READ_MAX_BYTES);
+    let start_line = args
+        .get("startLine")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize);
+    let end_line = args
+        .get("endLine")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize);
+    let line_numbers = args
+        .get("lineNumbers")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if matches!(start_line, Some(0)) || matches!(end_line, Some(0)) {
+        return Err("startLine and endLine must be 1-indexed positive integers".to_string());
+    }
+    if let (Some(s), Some(e)) = (start_line, end_line) {
+        if e < s {
+            return Err("endLine must be greater than or equal to startLine".to_string());
+        }
+    }
 
     let mut file = File::open(&target).map_err(|err| format!("failed to open file: {err}"))?;
     let opened = file
@@ -361,25 +610,66 @@ fn run_filesystem_read(workspace_path: &str, args: &Map<String, Value>) -> Resul
     }
     let total_bytes = opened.len();
 
+    let read_limit = if start_line.is_some() || end_line.is_some() {
+        MAX_WRITE_BYTES
+    } else {
+        max_bytes
+    };
     let mut buffer = Vec::new();
     Read::by_ref(&mut file)
-        .take((max_bytes + 1) as u64)
+        .take((read_limit + 1) as u64)
         .read_to_end(&mut buffer)
         .map_err(|err| format!("failed to read file: {err}"))?;
 
-    let truncated = buffer.len() > max_bytes;
+    let mut truncated = buffer.len() > read_limit;
     if truncated {
-        buffer.truncate(max_bytes);
+        buffer.truncate(read_limit);
         trim_incomplete_utf8_tail(&mut buffer);
     }
     if buffer.contains(&0) {
         return Err("binary file cannot be read as UTF-8 text".to_string());
     }
-    let content = String::from_utf8(buffer)
+    let raw_text = String::from_utf8(buffer)
         .map_err(|_| "file is not valid UTF-8 text".to_string())?;
+
+    let all_lines: Vec<&str> = raw_text.lines().collect();
+    let total_lines = all_lines.len();
+    let (resolved_start, resolved_end, mut content) = if start_line.is_some() || end_line.is_some() || line_numbers {
+        let s = start_line.unwrap_or(1);
+        let e = end_line.unwrap_or(total_lines.max(1)).min(total_lines);
+        if total_lines == 0 || s > total_lines {
+            (s, e, String::new())
+        } else {
+            let slice = &all_lines[(s - 1)..e];
+            let rendered = if line_numbers {
+                slice
+                    .iter()
+                    .enumerate()
+                    .map(|(offset, line)| format!("{}: {line}", s + offset))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                slice.join("\n")
+            };
+            (s, e, rendered)
+        }
+    } else {
+        (1, total_lines, raw_text)
+    };
+
+    if content.len() > max_bytes {
+        let mut bytes = content.into_bytes();
+        bytes.truncate(max_bytes);
+        trim_incomplete_utf8_tail(&mut bytes);
+        content = String::from_utf8(bytes).unwrap_or_default();
+        truncated = true;
+    }
 
     Ok(json!({
         "path": segments.join("/"),
+        "startLine": resolved_start,
+        "endLine": resolved_end,
+        "totalLines": total_lines,
         "bytesRead": content.len(),
         "totalBytes": total_bytes,
         "truncated": truncated,
@@ -406,20 +696,6 @@ fn run_filesystem_write(workspace_path: &str, args: &Map<String, Value>) -> Resu
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "filesystem.write requires a non-empty 'path' argument".to_string())?;
-    let content = args
-        .get("content")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "filesystem.write requires a string 'content' argument".to_string())?;
-    if content.len() > MAX_WRITE_BYTES {
-        return Err(format!(
-            "content exceeds maximum write size of {MAX_WRITE_BYTES} bytes"
-        ));
-    }
-    let create_directories = args
-        .get("createDirectories")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-
     let segments = parse_workspace_segments(&scope, workspace_path, raw_path)?;
     if segments.is_empty() {
         return Err("filesystem.write cannot overwrite the workspace root".to_string());
@@ -431,6 +707,83 @@ fn run_filesystem_write(workspace_path: &str, args: &Map<String, Value>) -> Resu
     if is_staging_name(file_name) {
         return Err("cannot write to an internal staging filename".to_string());
     }
+
+    // Surgical search-and-replace patch mode when `oldText` is supplied.
+    if let Some(old_text) = args.get("oldText").and_then(Value::as_str) {
+        if old_text.is_empty() {
+            return Err("filesystem.write patch mode requires non-empty 'oldText'".to_string());
+        }
+        let new_text = args
+            .get("newText")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "filesystem.write patch mode requires a string 'newText' argument".to_string())?;
+        let replace_all = args
+            .get("replaceAll")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        let target = resolve_existing_no_follow(&scope, &segments)?;
+        let meta = no_follow_metadata(&target, "workspace_document")
+            .map_err(|_| format!("file not found: {}", segments.join("/")))?;
+        if classify_no_follow(&meta) != NoFollowKind::File {
+            return Err("filesystem.write patch target must be a regular file".to_string());
+        }
+        if meta.len() as usize > MAX_WRITE_BYTES {
+            return Err(format!(
+                "target file exceeds maximum patch size of {MAX_WRITE_BYTES} bytes"
+            ));
+        }
+        let existing_bytes = fs::read(&target)
+            .map_err(|err| format!("failed to read target file for patch: {err}"))?;
+        if existing_bytes.contains(&0) {
+            return Err("cannot patch a binary file".to_string());
+        }
+        let existing = String::from_utf8(existing_bytes)
+            .map_err(|_| "target file is not valid UTF-8 text".to_string())?;
+        let match_count = existing.matches(old_text).count();
+        if match_count == 0 {
+            return Err("oldText was not found in the target file".to_string());
+        }
+        if match_count > 1 && !replace_all {
+            return Err(format!(
+                "oldText matched {match_count} times; provide more surrounding context or set replaceAll=true"
+            ));
+        }
+        let (updated, replacements) = if replace_all {
+            (existing.replace(old_text, new_text), match_count)
+        } else {
+            (existing.replacen(old_text, new_text, 1), 1)
+        };
+        if updated.len() > MAX_WRITE_BYTES {
+            return Err(format!(
+                "patched content exceeds maximum write size of {MAX_WRITE_BYTES} bytes"
+            ));
+        }
+        atomic_write(&target, updated.as_bytes())
+            .map_err(|err| format!("failed to write patched workspace file: {err}"))?;
+        return Ok(json!({
+            "path": segments.join("/"),
+            "mode": "patch",
+            "replacements": replacements,
+            "bytesWritten": updated.len(),
+            "created": false,
+            "status": "written",
+        }));
+    }
+
+    let content = args
+        .get("content")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "filesystem.write requires either 'content' or 'oldText'+'newText'".to_string())?;
+    if content.len() > MAX_WRITE_BYTES {
+        return Err(format!(
+            "content exceeds maximum write size of {MAX_WRITE_BYTES} bytes"
+        ));
+    }
+    let create_directories = args
+        .get("createDirectories")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
 
     let mut current = scope.root().to_path_buf();
     for segment in parent_segments {
@@ -480,6 +833,7 @@ fn run_filesystem_write(workspace_path: &str, args: &Map<String, Value>) -> Resu
 
     Ok(json!({
         "path": segments.join("/"),
+        "mode": "write",
         "bytesWritten": content.len(),
         "created": created,
         "status": "written",

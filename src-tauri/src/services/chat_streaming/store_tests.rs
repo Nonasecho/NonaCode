@@ -468,6 +468,134 @@
         Ok(())
     }
 
+    #[tokio::test]
+    async fn execute_tool_supports_grep_glob_line_read_and_surgical_patch() -> Result<()> {
+        let root = TempDir::new()?;
+        let ws = root.path().to_string_lossy().into_owned();
+        std::fs::create_dir_all(root.path().join("src"))?;
+        std::fs::write(
+            root.path().join("src/app.rs"),
+            "line one\nlet timeout = 10;\nlet timeout = 10;\n// TODO: verify\nline five\n",
+        )?;
+        std::fs::write(root.path().join("src/notes.md"), "TODO in markdown\n")?;
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+
+        // 1. workspace.inspect with glob filter returns only matching files.
+        let globbed = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "g1".to_string(),
+                name: "workspace.inspect".to_string(),
+                arguments: r#"{"glob":"*.rs"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&globbed)?;
+        let entries = parsed["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["path"], "src/app.rs");
+
+        // 2. workspace.inspect with query performs case-insensitive grep + glob filtering.
+        let grepped = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "g2".to_string(),
+                name: "workspace.inspect".to_string(),
+                arguments: r#"{"query":"todo","glob":"*.rs"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&grepped)?;
+        assert_eq!(parsed["mode"], "grep");
+        assert_eq!(parsed["matchCount"], 1);
+        assert_eq!(parsed["matches"][0]["path"], "src/app.rs");
+        assert_eq!(parsed["matches"][0]["line"], 4);
+
+        // 3. filesystem.read with startLine/endLine and lineNumbers slices accurately.
+        let ranged = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "r1".to_string(),
+                name: "filesystem.read".to_string(),
+                arguments: r#"{"path":"src/app.rs","startLine":2,"endLine":4,"lineNumbers":true}"#
+                    .to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&ranged)?;
+        assert_eq!(parsed["totalLines"], 5);
+        assert_eq!(parsed["startLine"], 2);
+        assert_eq!(parsed["endLine"], 4);
+        assert_eq!(
+            parsed["content"],
+            "2: let timeout = 10;\n3: let timeout = 10;\n4: // TODO: verify"
+        );
+
+        // 4. filesystem.write patch mode rejects ambiguous match unless replaceAll=true.
+        let ambiguous = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "p1".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"src/app.rs","oldText":"let timeout = 10;","newText":"let timeout = 30;"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(ambiguous.contains("matched 2 times"), "got: {ambiguous}");
+
+        let patched_all = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "p2".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"src/app.rs","oldText":"let timeout = 10;","newText":"let timeout = 30;","replaceAll":true}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&patched_all)?;
+        assert_eq!(parsed["mode"], "patch");
+        assert_eq!(parsed["replacements"], 2);
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/app.rs"))?,
+            "line one\nlet timeout = 30;\nlet timeout = 30;\n// TODO: verify\nline five\n"
+        );
+
+        // 5. Unique single patch succeeds cleanly.
+        let patched_one = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "p3".to_string(),
+                name: "filesystem.write".to_string(),
+                arguments: r#"{"path":"src/app.rs","oldText":"// TODO: verify","newText":"// verified"}"#.to_string(),
+            },
+            rx,
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&patched_one)?;
+        assert_eq!(parsed["replacements"], 1);
+        assert!(std::fs::read_to_string(root.path().join("src/app.rs"))?.contains("// verified"));
+        Ok(())
+    }
+
+    #[test]
+    fn build_system_prompt_discovers_workspace_agents_md() -> Result<()> {
+        let root = TempDir::new()?;
+        std::fs::write(
+            root.path().join("AGENTS.md"),
+            "Always run cargo test before committing.\n",
+        )?;
+        let ws = root.path().to_string_lossy().into_owned();
+        let prompt = build_system_prompt(&ws, &[], "agent", None);
+        assert!(prompt.contains("Project instructions (AGENTS.md):"));
+        assert!(prompt.contains("Always run cargo test before committing."));
+        Ok(())
+    }
+
     #[test]
     fn parse_tool_result_classifies_success_and_error_and_round_trips() {
         let ok = parse_tool_result(r#"{"path":"a.txt","bytesWritten":12}"#.to_string(), 42);

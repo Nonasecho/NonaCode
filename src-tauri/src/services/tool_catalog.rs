@@ -385,15 +385,31 @@ fn system_tool_schema(tool_id: &str) -> serde_json::Value {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "Optional relative subdirectory path inside the workspace to inspect."
+                    "description": "Optional relative subdirectory path inside the workspace to inspect or search."
+                },
+                "glob": {
+                    "type": "string",
+                    "description": "Optional wildcard filter on relative path or filename (e.g. '*.rs', 'src/*.tsx')."
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Optional text query to search inside workspace text files (returns matching file paths, line numbers, and previews)."
+                },
+                "caseSensitive": {
+                    "type": "boolean",
+                    "description": "Whether 'query' search is case-sensitive (default false)."
                 },
                 "maxDepth": {
                     "type": "integer",
-                    "description": "Maximum directory traversal depth (1-6, default 3)."
+                    "description": "Maximum directory traversal depth (1-6, default 3 for listing or 6 for search)."
                 },
                 "maxEntries": {
                     "type": "integer",
                     "description": "Maximum directory entries to return (1-300, default 100)."
+                },
+                "maxMatches": {
+                    "type": "integer",
+                    "description": "Maximum matching lines to return when 'query' is provided (1-200, default 50)."
                 }
             },
             "additionalProperties": false
@@ -405,9 +421,21 @@ fn system_tool_schema(tool_id: &str) -> serde_json::Value {
                     "type": "string",
                     "description": "Relative file path inside the workspace to read."
                 },
+                "startLine": {
+                    "type": "integer",
+                    "description": "Optional 1-indexed starting line number (inclusive)."
+                },
+                "endLine": {
+                    "type": "integer",
+                    "description": "Optional 1-indexed ending line number (inclusive)."
+                },
+                "lineNumbers": {
+                    "type": "boolean",
+                    "description": "Prefix returned lines with 1-indexed line numbers (default false)."
+                },
                 "maxBytes": {
                     "type": "integer",
-                    "description": "Maximum UTF-8 bytes to read (1-262144, default 65536)."
+                    "description": "Maximum UTF-8 bytes to return (1-262144, default 65536)."
                 }
             },
             "required": ["path"],
@@ -418,18 +446,30 @@ fn system_tool_schema(tool_id: &str) -> serde_json::Value {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "Relative file path inside the workspace to write."
+                    "description": "Relative file path inside the workspace to write or patch."
                 },
                 "content": {
                     "type": "string",
-                    "description": "UTF-8 file content to write."
+                    "description": "Full UTF-8 file content to write (omit when using oldText/newText patch mode)."
+                },
+                "oldText": {
+                    "type": "string",
+                    "description": "Exact existing text snippet to replace in an existing file (patch mode)."
+                },
+                "newText": {
+                    "type": "string",
+                    "description": "Replacement text for oldText (required when oldText is provided)."
+                },
+                "replaceAll": {
+                    "type": "boolean",
+                    "description": "Replace every occurrence of oldText instead of requiring a unique match (default false)."
                 },
                 "createDirectories": {
                     "type": "boolean",
                     "description": "Whether to create missing parent directories inside the workspace (default true)."
                 }
             },
-            "required": ["path", "content"],
+            "required": ["path"],
             "additionalProperties": false
         }),
         "terminal.exec" => serde_json::json!({
