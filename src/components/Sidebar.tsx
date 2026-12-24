@@ -5,7 +5,6 @@ import type { AppView } from '../domain/appView';
 import { ConversationCatalogPanel } from '../features/conversations/ConversationCatalogPanel';
 import {
   Brain,
-  Code2,
   Folder,
   GitBranch,
   Loader2,
@@ -18,6 +17,7 @@ import {
   TriangleAlert,
   Zap,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { RailButton, SectionTitle, SidebarButton } from './common';
 import { useI18n } from '../i18n';
 
@@ -94,7 +94,7 @@ export function Sidebar({
     return (
       <aside className="flex h-full w-[64px] shrink-0 flex-col items-center border-r border-line-200 bg-surface py-3.5">
         <div className="brand-mark">
-          <Code2 size={16} strokeWidth={2.5} />
+          <BrandLogo size="sm" />
         </div>
         <button className="panel-toggle mt-3" onClick={onToggle} aria-label={t('components.sidebar.expand')}>
           <PanelLeftOpen size={16} />
@@ -117,7 +117,7 @@ export function Sidebar({
       <div className="flex h-[60px] shrink-0 items-center justify-between px-4 border-b border-line-100">
         <div className="flex items-center gap-2.5">
           <div className="brand-mark">
-            <Code2 size={16} strokeWidth={2.5} />
+            <BrandLogo size="sm" />
           </div>
           <span className="text-[14px] font-bold text-ink-900 tracking-tight">NonaCode</span>
         </div>

@@ -1,6 +1,7 @@
 import type { QuickAction } from '../domain/capability';
-import { CircleHelp, Code2 } from 'lucide-react';
+import { CircleHelp } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { useI18n } from '../i18n';
 
 function greetingKeyFor(date: Date): string {
@@ -40,7 +41,7 @@ export function WorkspaceWelcome({
     >
       <div className="flex flex-col items-center">
         <div className="hero-mark">
-          <Code2 size={28} strokeWidth={2.4} />
+          <BrandLogo size="lg" />
         </div>
         <h1 className="mt-5 text-[24px] font-bold tracking-tight text-ink-900">{t(greetingKey)}</h1>
         <p className="mt-2 flex items-center gap-1.5 text-[13px] text-ink-muted-500">

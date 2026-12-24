@@ -15,6 +15,7 @@ import {
   chatContextStateBlocksInteraction,
 } from '../domain/chatContext';
 import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
+import { createAppThemeMutation } from '../domain/appSettings';
 import type { SettingsSection } from '../domain/settingsNavigation';
 import { safeErrorMessage } from '../shared/safeErrorMessage';
 import { resolveSystemLocale, useI18n } from '../i18n';
@@ -147,13 +148,23 @@ export function AppShell({
   const cronRunHandoffReceipt = cronRunState.handoffReceipt;
   const clearCronRunHandoffReceipt = cronRunState.clearHandoffReceipt;
 
+  const [quickThemeOverride, setQuickThemeOverride] = useState<'light' | 'dark' | null>(null);
+  const snapshotEffectiveTheme = appSettingsState.settingsSnapshot?.effectiveTheme;
+
+  useEffect(() => {
+    if (snapshotEffectiveTheme) {
+      setQuickThemeOverride(null);
+    }
+  }, [snapshotEffectiveTheme]);
+
+  const effectiveTheme = quickThemeOverride ?? snapshotEffectiveTheme;
+
   useEffect(() => {
     const root = document.documentElement;
-    const theme = appSettingsState.settingsSnapshot?.effectiveTheme;
     const language = appSettingsState.settingsSnapshot?.language;
-    if (theme) {
-      root.dataset.appTheme = theme;
-      root.style.colorScheme = theme;
+    if (effectiveTheme) {
+      root.dataset.appTheme = effectiveTheme;
+      root.style.colorScheme = effectiveTheme;
     } else {
       delete root.dataset.appTheme;
       root.style.colorScheme = '';
@@ -162,10 +173,24 @@ export function AppShell({
     // 应用语言设置驱动 i18n 语言；'system' 在展示层解析为具体 Locale（AppLanguage 与 Locale 的关系见 i18n/index.tsx）。
     if (language) setLocale(language === 'system' ? resolveSystemLocale() : language);
   }, [
-    appSettingsState.settingsSnapshot?.effectiveTheme,
+    effectiveTheme,
     appSettingsState.settingsSnapshot?.language,
     setLocale,
   ]);
+
+  const handleToggleTheme = useCallback(() => {
+    const current = effectiveTheme ?? (document.documentElement.dataset.appTheme === 'dark' ? 'dark' : 'light');
+    const next: 'light' | 'dark' = current === 'dark' ? 'light' : 'dark';
+    setQuickThemeOverride(next);
+    if (activeView === 'settings' && settingsSection === 'app' && appSettingsState.settingsSnapshot) {
+      void appSettingsState.setTheme(next);
+      return;
+    }
+    void services.appSettings
+      .loadSettings()
+      .then((snap) => services.appSettings.mutateSettings(createAppThemeMutation(snap.revision, next)))
+      .catch(() => undefined);
+  }, [activeView, appSettingsState, effectiveTheme, services.appSettings, settingsSection]);
 
   const providerScreen = useProviderSettingsState({
     services,
@@ -589,9 +614,12 @@ export function AppShell({
             statusText={statusText}
             hasError={Boolean(notification)}
             activeWorkspace={activeWorkspace}
+            activeTitle={activeView === 'workbench' ? activeConversation?.title ?? null : null}
+            effectiveTheme={effectiveTheme ?? 'light'}
             searchOpen={conversationCatalog.state.historySearchOpen}
             settingsOpen={activeView === 'settings'}
             onSearch={toggleHeaderSearch}
+            onToggleTheme={handleToggleTheme}
             onSettings={() => navigateToView('settings')}
           />
 

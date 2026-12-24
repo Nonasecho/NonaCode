@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
+import { ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
+import { BrandLogo } from '../../components/BrandLogo';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
 import { chatTranscriptInput } from '../../domain/chatTranscript';
@@ -316,15 +317,18 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   onToolDecision,
 }: TranscriptMessageRowProps) {
   const user = message.role === 'user';
-  const Icon = user ? UserRound : Bot;
   return (
     <article
       className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-surface'}`}
       data-message-id={message.id}
     >
-      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${user ? 'bg-blue-100 text-blue-700' : 'bg-accent text-white'}`}>
-        <Icon size={14} />
-      </span>
+      {user ? (
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-blue-100 text-blue-700">
+          <UserRound size={14} />
+        </span>
+      ) : (
+        <BrandLogo size="xs" />
+      )}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center justify-between gap-3">
           <span className="text-[11px] font-semibold text-ink-700">{roleLabel}</span>
