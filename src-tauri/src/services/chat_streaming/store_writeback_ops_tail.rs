@@ -211,7 +211,9 @@ pub(crate) fn build_request_messages(
         result.push(provider_message);
     }
 
-    result.push(ProviderMessage::text("user", trigger.content.clone()));
+    let mut trigger_message = ProviderMessage::text("user", trigger.content.clone());
+    trigger_message.image_blocks = resolve_image_blocks(attachment_store, trigger);
+    result.push(trigger_message);
     Ok(ProviderRequest {
         messages: result,
         system: Some(build_system_prompt(tool_catalog)),
@@ -334,32 +336,41 @@ pub(crate) fn retained_facts_section(facts: &[String]) -> String {
 pub(crate) fn void_tool_calls_on_truncation(
     conn: &Arc<Mutex<Connection>>,
     conversation_id: &str,
-    assistant_message_id: &str,
+    owner: ToolCallOwner<'_>,
+    tool_descriptions: &std::collections::HashMap<String, String>,
     collected: &[ProviderToolCall],
     stop_reason: Option<&str>,
 ) {
     let now = Utc::now().to_rfc3339();
     for call in collected {
+        let mut persisted = persisted_tool_call(
+            owner,
+            call,
+            tool_descriptions.get(&call.name).map(String::as_str),
+            "Voided because the model response was truncated",
+            PersistedToolCallStatus::Failed,
+            &now,
+        );
+        persisted.decided_at = Some(now.clone());
+        persisted.started_at = Some(now.clone());
+        persisted.ended_at = Some(now.clone());
+        persisted.result = Some(PersistedToolResult {
+            kind: PersistedToolResultKind::Error,
+            summary: "响应被截断，工具调用已作废".to_string(),
+            // Code-owned tail only; never the raw provider error body.
+            output: Some(format!(
+                "provider stop_reason: {}",
+                stop_reason.unwrap_or("unknown")
+            )),
+            error: Some("turn truncated: tool call voided".to_string()),
+            duration_ms: 0,
+        });
         upsert_tool_call(
             conn,
             conversation_id,
-            assistant_message_id,
-            PersistedToolCall {
-                status: PersistedToolCallStatus::Failed,
-                ended_at: Some(now.clone()),
-                result: Some(PersistedToolResult {
-                    kind: PersistedToolResultKind::Error,
-                    summary: "响应被截断，工具调用已作废".to_string(),
-                    // Code-owned tail only; never the raw provider error body.
-                    output: Some(format!(
-                        "provider stop_reason: {}",
-                        stop_reason.unwrap_or("unknown")
-                    )),
-                    error: Some("turn truncated: tool call voided".to_string()),
-                    duration_ms: 0,
-                }),
-                ..persisted_tool_call("", call, PersistedToolCallStatus::Failed, &now)
-            },
+            owner.assistant_message_id,
+            persisted,
+            None,
         );
     }
 }

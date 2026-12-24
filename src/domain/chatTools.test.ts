@@ -41,6 +41,9 @@ describe('chatTools domain', () => {
     expect(chatToolCallsMatchOwner([pending], 'assistant-1', 'run-1', 1)).toBe(true);
     expect(chatToolCallsMatchOwner([pending, { ...pending, id: 'call-2' }], 'assistant-1', 'run-1', 1)).toBe(false);
     expect(chatToolCallsFollow([], [pending])).toBe(true);
+    expect(chatToolCallsFollow([], [call('running')])).toBe(true);
+    expect(chatToolCallsFollow([], [call('failed')])).toBe(true);
+    expect(chatToolCallsFollow([], [call('succeeded')])).toBe(false);
     expect(chatToolCallsFollow([pending], [call('approved')])).toBe(true);
     expect(chatToolCallsFollow([pending], [call('running')])).toBe(false);
     expect(chatToolCallsFollow([call('running')], [call('succeeded')])).toBe(true);

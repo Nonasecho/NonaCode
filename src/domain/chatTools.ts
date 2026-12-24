@@ -195,7 +195,9 @@ export function chatToolCallsFollow(
   for (let index = 0; index < previous.length; index += 1) {
     if (!chatToolCallFollows(previous[index], next[index])) return false;
   }
-  return next.slice(previous.length).every((call) => call.status === 'awaitingApproval');
+  return next
+    .slice(previous.length)
+    .every((call) => call.status === 'awaitingApproval' || call.status === 'running' || call.status === 'failed');
 }
 
 export function chatToolCallIsValid(call: ChatToolCallSnapshot): boolean {

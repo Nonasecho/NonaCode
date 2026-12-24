@@ -26,7 +26,7 @@ pub(super) async fn run_stream(
     request: ProviderRequest,
     cancel_signal: CancelSignal,
     channel: Channel<StreamEventDto>,
-    approvals: Arc<Mutex<HashMap<String, watch::Sender<Option<bool>>>>>,
+    approvals: Arc<Mutex<HashMap<String, ApprovalGate>>>,
     tool_permissions: Arc<std::collections::HashMap<String, String>>,
 ) -> Result<ChatStreamingResultDto> {
     // Share the watch receiver so the provider adapter can select on cancel.
@@ -39,8 +39,12 @@ pub(super) async fn run_stream(
     // turns (initial surface + tool results + the new assistant turn).
     let mut messages = request.messages.clone();
     let mut pending_tool_calls: Vec<ProviderToolCall> = Vec::new();
-    let mut accumulated = String::new();
     let mut last_usage_state: Option<(i64, i64, i64)> = None;
+    let tool_descriptions: HashMap<String, String> = request
+        .tools
+        .iter()
+        .map(|tool| (tool.name.clone(), tool.description.clone()))
+        .collect();
     // The trigger message is always the last entry of the initial request
     // surface (`build_request_messages` pins it to the end). Captured once so
     // the per-turn request payload can reference it without re-searching.
@@ -65,11 +69,7 @@ pub(super) async fn run_stream(
     // provider chunk callback only updates the in-memory snapshot and sends
     // real-time events; the writer holds the chat-history lock for batched
     // `update_window` writes instead of the callback blocking on it per
-    // delta. The turn-carried state in the loop below (content, usage, tool
-    // calls) is assembled from these cells after each turn ends. The channel
-    // is unbounded because a window is a single snapshot that replaces the
-    // previous one — at most one write per ~200ms, coalesced by the
-    // on_chunk-side window gate (see `PendingWindow`).
+    // delta.
     let (write_tx, write_rx) = mpsc::unbounded_channel::<WriteMsg>();
     let writer = tokio::spawn({
         let conn = Arc::clone(&conn);
@@ -93,34 +93,39 @@ pub(super) async fn run_stream(
     });
 
     // The in-memory mirror of the assistant message that event DTOs render
-    // from (the baseline read once, then mutated per delta). Item 3
-    // deliberately does not re-read the database per delta — the snapshot
-    // grows monotonically so the frontend's prefix validity checks stay
-    // satisfied. `window_cell` is the write-behind window accumulator (the
-    // dsh design's `PendingWindow`, closed over the whole run): the chunk
-    // callback marks content/usage into it and sends a `WriteMsg::Window`
-    // only when the window is due.
-    let live_cell = Arc::new(Mutex::new(
-        read_assistant_message(&conn, &conversation_id, &assistant_message_id)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| PersistedChatMessage {
-                id: assistant_message_id.clone(),
-                role: PersistedChatRole::Assistant,
-                content: String::new(),
-                created_at: String::new(),
-                sequence: 0,
-                assistant: None,
-                attachments: None,
-            }),
-    ));
+    // from (the baseline read once, then mutated per delta and synchronized
+    // after each tool-call persistence step).
+    let baseline_message = read_assistant_message(&conn, &conversation_id, &assistant_message_id)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| PersistedChatMessage {
+            id: assistant_message_id.clone(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: String::new(),
+            sequence: 0,
+            assistant: None,
+            attachments: None,
+        });
+    let owner_run_id = baseline_message
+        .assistant
+        .as_ref()
+        .map(|snapshot| snapshot.run_id.clone())
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let owner_attempt = baseline_message
+        .assistant
+        .as_ref()
+        .map(|snapshot| snapshot.attempt)
+        .unwrap_or(1)
+        .max(1);
+    let live_cell = Arc::new(Mutex::new(baseline_message));
     let window_cell: Arc<Mutex<PendingWindow>> = Arc::new(Mutex::new(PendingWindow::default()));
 
     loop {
         // The chunk callback captures accumulation state by reference. Because
         // the adapter takes `impl Fn + Send` (not `FnMut`), we route through
-        // interior mutability: an `Arc<Mutex<...>>` accumulates the streamed
-        // text, and the closure clones it for persistence on every delta.
+        // interior mutability.
         let tool_calls: std::sync::Arc<std::sync::Mutex<Vec<ProviderToolCall>>> =
             std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut pending_tool_calls)));
         let accumulated_cell = Arc::new(Mutex::new(String::new()));
@@ -145,186 +150,126 @@ pub(super) async fn run_stream(
             let live_cell = Arc::clone(&live_cell);
             let window_cell = Arc::clone(&window_cell);
             move |chunk: ProviderChunk| match chunk {
-            ProviderChunk::ThinkingDelta(delta) => {
-                // Reasoning content (6.2): appended to the live mirror's
-                // `thinking`, windowed with the same write-behind as content,
-                // and surfaced as a real-time ThinkingDelta event. Status is
-                // `Thinking`, not `Streaming` — the frontend maps
-                // thinkingDelta → thinking and renders the expanded panel.
-                {
-                    let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    if let Some(assistant) = live.assistant.as_mut() {
-                        assistant.thinking.push_str(&delta);
-                        assistant.status = PersistedAssistantStatus::Thinking;
+                ProviderChunk::ThinkingDelta(delta) => {
+                    let now = Instant::now();
+                    let dto = {
+                        let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        if let Some(assistant) = live.assistant.as_mut() {
+                            assistant.thinking.push_str(&delta);
+                            assistant.status = PersistedAssistantStatus::Thinking;
+                        }
+                        let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        if window.record_delta(delta.len(), now) {
+                            let usage = window.usage.take();
+                            let thinking = live
+                                .assistant
+                                .as_ref()
+                                .map(|snapshot| snapshot.thinking.clone());
+                            let _ = write_tx.send(WriteMsg::Window(WindowWrite {
+                                content: Some(live.content.clone()),
+                                thinking,
+                                usage,
+                            }));
+                        }
+                        to_message_dto(&workspace_path, &conversation_id, &live)
+                    };
+                    let _ = channel.send(StreamEventDto {
+                        kind: ChatStreamingUpdateKindDto::ThinkingDelta,
+                        message: dto,
+                    });
+                }
+                ProviderChunk::TextDelta(delta) => {
+                    {
+                        let mut buffer = accumulated_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        buffer.push_str(&delta);
                     }
+                    let now = Instant::now();
+                    let dto = {
+                        let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        live.content.push_str(&delta);
+                        if let Some(assistant) = live.assistant.as_mut() {
+                            assistant.status = PersistedAssistantStatus::Streaming;
+                        }
+                        let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        if window.record_delta(delta.len(), now) {
+                            let usage = window.usage.take();
+                            let thinking = live
+                                .assistant
+                                .as_ref()
+                                .map(|snapshot| snapshot.thinking.clone());
+                            let _ = write_tx.send(WriteMsg::Window(WindowWrite {
+                                content: Some(live.content.clone()),
+                                thinking,
+                                usage,
+                            }));
+                        }
+                        to_message_dto(&workspace_path, &conversation_id, &live)
+                    };
+                    let _ = channel.send(StreamEventDto {
+                        kind: ChatStreamingUpdateKindDto::ContentDelta,
+                        message: dto,
+                    });
                 }
-                let now = Instant::now();
-                {
-                    let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    // Thinking rides the same window budget as content — a
-                    // long reasoning block still flushes without its own
-                    // byte cap.
-                    window.bytes += delta.len();
-                    let due = window.started.is_some_and(|started| {
-                        now.saturating_duration_since(started) >= WRITE_BATCH_MAX_DELAY
-                    }) || window.bytes >= WRITE_BATCH_MAX_BYTES;
-                    window.started = Some(now);
-                    if due {
-                        window.bytes = 0;
-                        let usage = window.usage.take();
-                        let content = live_cell
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .content
-                            .clone();
-                        let thinking = live_cell
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .assistant
-                            .as_ref()
-                            .map(|snapshot| snapshot.thinking.clone());
-                        let _ = write_tx.send(WriteMsg::Window(WindowWrite {
-                            content: Some(content),
-                            thinking,
-                            usage,
-                        }));
+                ProviderChunk::Usage {
+                    input_tokens,
+                    output_tokens,
+                    total_tokens,
+                } => {
+                    {
+                        let mut state = last_usage_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        *state = Some((input_tokens, output_tokens, total_tokens));
                     }
+                    let dto = {
+                        let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        if let Some(assistant) = live.assistant.as_mut() {
+                            assistant.status = PersistedAssistantStatus::Streaming;
+                            assistant.usage = Some(PersistedAssistantUsage {
+                                input_tokens,
+                                output_tokens,
+                                total_tokens,
+                                elapsed_ms: 0,
+                            });
+                        }
+                        let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
+                        window.usage = Some((input_tokens, output_tokens, total_tokens));
+                        to_message_dto(&workspace_path, &conversation_id, &live)
+                    };
+                    let _ = channel.send(StreamEventDto {
+                        kind: ChatStreamingUpdateKindDto::Usage,
+                        message: dto,
+                    });
                 }
-                let live = live_cell.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                let dto = to_message_dto(&workspace_path, &conversation_id, &live);
-                let _ = channel.send(StreamEventDto {
-                    kind: ChatStreamingUpdateKindDto::ThinkingDelta,
-                    message: dto,
-                });
-            }
-            ProviderChunk::TextDelta(delta) => {
-                {
-                    let mut buffer = accumulated_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    buffer.push_str(&delta);
-                }
-                // Item 3: keep the in-memory mirror current and emit the
-                // real-time event; the DB write is deferred to the background
-                // writer. The live mirror APPENDS the delta (never replaces
-                // with the turn cell): across turns the mirror keeps the
-                // previous turns' text, so event content is monotonically
-                // growing and the frontend's prefix validity checks hold. The
-                // event must carry the streaming status (the baseline starts
-                // `Pending`), so the mirror is updated before the DTO is
-                // assembled — the same status/content the windowed write will
-                // persist.
-                {
-                    let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    live.content.push_str(&delta);
-                    if let Some(assistant) = live.assistant.as_mut() {
-                        assistant.status = PersistedAssistantStatus::Streaming;
-                    }
-                }
-                let now = Instant::now();
-                {
-                    let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    // The window opens with the first delta and stays open for
-                    // at most `WRITE_BATCH_MAX_DELAY` (or until the byte cap).
-                    // When a due window fires, this delta starts the next one
-                    // at `now`.
-                    window.bytes += delta.len();
-                    let due = window.started.is_some_and(|started| {
-                        now.saturating_duration_since(started) >= WRITE_BATCH_MAX_DELAY
-                    }) || window.bytes >= WRITE_BATCH_MAX_BYTES;
-                    window.started = Some(now);
-                    if due {
-                        window.bytes = 0;
-                        let usage = window.usage.take();
-                        let content = live_cell
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .content
-                            .clone();
-                        let thinking = live_cell
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .assistant
-                            .as_ref()
-                            .map(|snapshot| snapshot.thinking.clone());
-                        let _ = write_tx.send(WriteMsg::Window(WindowWrite {
-                            content: Some(content),
-                            thinking,
-                            usage,
-                        }));
-                    }
-                }
-                let live = live_cell.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                let dto = to_message_dto(&workspace_path, &conversation_id, &live);
-                let _ = channel.send(StreamEventDto {
-                    kind: ChatStreamingUpdateKindDto::ContentDelta,
-                    message: dto,
-                });
-            }
-            ProviderChunk::Usage {
-                input_tokens,
-                output_tokens,
-                total_tokens,
-            } => {
-                {
-                    let mut state = last_usage_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    *state = Some((input_tokens, output_tokens, total_tokens));
-                }
-                // Item 3: usage rides the same window as content — it is
-                // accumulated into the pending window and persisted alongside
-                // the next content flush (a bare usage send never reaches the
-                // writer by itself).
-                {
-                    let mut live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
-                    if let Some(assistant) = live.assistant.as_mut() {
-                        assistant.status = PersistedAssistantStatus::Streaming;
-                        assistant.usage = Some(PersistedAssistantUsage {
-                            input_tokens,
-                            output_tokens,
-                            total_tokens,
-                            elapsed_ms: 0,
-                        });
-                    }
-                }
-                let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
-                window.usage = Some((input_tokens, output_tokens, total_tokens));
-                drop(window);
-                let live = live_cell.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                let dto = to_message_dto(&workspace_path, &conversation_id, &live);
-                let _ = channel.send(StreamEventDto {
-                    kind: ChatStreamingUpdateKindDto::Usage,
-                    message: dto,
-                });
-            }
-            ProviderChunk::ToolCall {
-                call_id,
-                name,
-                arguments,
-            } => {
-                // Collect for the loop; the tool is executed after this turn
-                // (1.2) and its result re-fed.
-                let mut calls = tool_calls.lock().unwrap_or_else(|p| p.into_inner());
-                calls.push(ProviderToolCall {
-                    id: call_id,
+                ProviderChunk::ToolCall {
+                    call_id,
                     name,
                     arguments,
-                });
+                } => {
+                    // Collect for the loop; the tool is executed after this turn
+                    // (1.2) and its result re-fed.
+                    let mut calls = tool_calls.lock().unwrap_or_else(|p| p.into_inner());
+                    calls.push(ProviderToolCall {
+                        id: call_id,
+                        name,
+                        arguments,
+                    });
+                }
+                ProviderChunk::StopReason(reason) => {
+                    // The provider's termination reason (`max_tokens` /
+                    // `length` / `tool_calls` / ...). Used to decide whether this
+                    // turn was truncated, in which case its tool calls are void.
+                    let mut slot = stop_reason_cell.lock().unwrap_or_else(|p| p.into_inner());
+                    *slot = Some(reason);
+                }
+                ProviderChunk::Done => {
+                    let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
+                    state.0 = PersistedAssistantStatus::Completed;
+                }
+                ProviderChunk::Error(_) => {
+                    let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
+                    state.0 = PersistedAssistantStatus::Failed;
+                    state.1 = Some("provider stream error".to_string());
+                }
             }
-            ProviderChunk::StopReason(reason) => {
-                // The provider's termination reason (`max_tokens` /
-                // `length` / `tool_calls` / ...). Used to decide whether this
-                // turn was truncated, in which case its tool calls are void.
-                let mut slot = stop_reason_cell.lock().unwrap_or_else(|p| p.into_inner());
-                *slot = Some(reason);
-            }
-            ProviderChunk::Done => {
-                let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
-                state.0 = PersistedAssistantStatus::Completed;
-            }
-            ProviderChunk::Error(_) => {
-                let mut state = terminal.lock().unwrap_or_else(|p| p.into_inner());
-                state.0 = PersistedAssistantStatus::Failed;
-                state.1 = Some("provider stream error".to_string());
-            }
-        }
         };
 
         // The single protocol dispatch lives in ProviderApis: the route's model
@@ -346,7 +291,7 @@ pub(super) async fn run_stream(
             None,
         );
         let latest_cancel = cancel_rx.clone();
-        // Item 4: a 120s cap on each inter-byte gap (streaming has no fixed
+        // Item 4: a 120s cap on each inter-chunk gap (streaming has no fixed
         // total cadence), and automatic retry of output-free failures inside
         // ProviderApis.
         let result = ProviderApis::stream(
@@ -368,12 +313,18 @@ pub(super) async fn run_stream(
             );
         }
 
-        // Pull the accumulated turn state out of the interior-mutability cells.
-        accumulated.push_str(&accumulated_cell.lock().unwrap_or_else(|p| p.into_inner()));
+        // Pull the per-turn text and usage out of the interior-mutability cells.
+        let turn_content = accumulated_cell
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         if let Some(usage) = *last_usage_cell.lock().unwrap_or_else(|p| p.into_inner()) {
             last_usage_state = Some(usage);
         }
-        let stop_reason = stop_reason_cell.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let stop_reason = stop_reason_cell
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
 
         // Carry the turn's terminal decision into the loop-carried state.
         let turn_terminal = {
@@ -383,13 +334,17 @@ pub(super) async fn run_stream(
 
         // If the model asked for tools, execute them and loop for the next
         // turn. Otherwise this was the terminal turn.
-        // The guard is scoped tightly so it is dropped before any `.await`
-        // in the loop body below (the future must stay `Send`).
         let collected = {
             let mut calls = tool_calls.lock().unwrap_or_else(|p| p.into_inner());
             let collected = calls.drain(..).collect::<Vec<_>>();
             drop(calls);
             collected
+        };
+
+        let owner = ToolCallOwner {
+            assistant_message_id: &assistant_message_id,
+            run_id: &owner_run_id,
+            attempt: owner_attempt,
         };
 
         // A provider error or user stop means nothing else runs — terminate
@@ -402,7 +357,11 @@ pub(super) async fn run_stream(
             || terminal_status != PersistedAssistantStatus::Completed
             || result.is_err()
         {
-            final_content = accumulated.clone();
+            final_content = live_cell
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .content
+                .clone();
             last_usage = last_usage_state;
             final_stop_reason = stop_reason;
             finished_terminal = (terminal_status, terminal_error);
@@ -411,171 +370,337 @@ pub(super) async fn run_stream(
 
         // A truncated turn must not execute its tool calls (item 2): streamed
         // tool arguments can parse and validate while being silently
-        // incomplete, so running them is dangerous (pi's experience). The
-        // calls are voided — persisted as failed, never executed, never
-        // re-fed — and the turn ends `completed` with its visible text, so
-        // the user can see what was produced and retry manually. We do not
-        // auto-retry: the output limit is unchanged, so a retry would only
-        // truncate again (an infinite loop).
+        // incomplete. Persist voided calls with valid contract metadata and
+        // finish `completed` without re-feeding them.
         if truncated {
+            flush_window(&write_tx, &window_cell, &live_cell).await;
             void_tool_calls_on_truncation(
                 &conn,
                 &conversation_id,
-                &assistant_message_id,
+                owner,
+                &tool_descriptions,
                 &collected,
                 stop_reason.as_deref(),
             );
-            final_content = accumulated.clone();
+            if let Some(updated) = read_one_message(&conn, &conversation_id, &assistant_message_id)
+            {
+                *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated;
+            }
+            final_content = live_cell
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .content
+                .clone();
             last_usage = last_usage_state;
             final_stop_reason = stop_reason;
             finished_terminal = (PersistedAssistantStatus::Completed, None);
             break;
         }
 
-        // Append the assistant turn with its tool calls, then execute each
-        // call and re-feed its result into the request surface for the next
-        // round (1.2 loop body; 1.3 approval + execution live here). Before
-        // the first tool write (`upsert_tool_call`) happens, the current
-        // window must be on disk so the tool call patches apply on top of the
-        // latest content — flush the pending window (if any) and wait for the
-        // writer to drain it.
+        // Flush the pending write-behind window so tool-call patches apply on
+        // top of the latest streamed text/thinking.
         flush_window(&write_tx, &window_cell, &live_cell).await;
         messages.push(ProviderMessage::assistant_with_tool_calls(
-            accumulated.clone(),
+            turn_content,
             collected.clone(),
         ));
+
         for call in &collected {
             let permission = tool_permissions
                 .get(&call.name)
                 .map(|p| p.as_str())
                 .unwrap_or("allow-always");
-            // 1.3 approval gate: `ask` parks the stream until the user
-            // decides; `allow-always` (and any tool without a recorded
-            // permission) executes directly. `deny` never arrives here —
-            // 1.1c excluded denied tools from the catalog before the request.
-            //
-            // Every call is persisted (`upsert_tool_call`) through its
-            // lifecycle so the UI panel (`ChatToolCallPanel`) renders it from
-            // the assistant snapshot with the matching status/result.
-            let now = Utc::now().to_rfc3339();
+            let tool_description = tool_descriptions.get(&call.name).map(String::as_str);
+            let requested_at = Utc::now().to_rfc3339();
+
             if permission == "ask" {
-                let (tx, rx) = watch::channel(None);
-                approvals
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(assistant_message_id.clone(), tx);
-                let _ = channel.send(StreamEventDto {
-                    kind: ChatStreamingUpdateKindDto::ToolRequested,
-                    message: message_dto_for_scope(
-                        &workspace_path,
-                        &conversation_id,
-                        &conn,
-                        &assistant_message_id,
-                    ),
-                });
-                // The gate is persisted with the requested status until the
-                // user decides.
-                upsert_tool_call(
+                let approval_reason = format!("Approval required before running {}", call.name);
+                let requested_call = persisted_tool_call(
+                    owner,
+                    call,
+                    tool_description,
+                    &approval_reason,
+                    PersistedToolCallStatus::AwaitingApproval,
+                    &requested_at,
+                );
+                // Persist BEFORE emitting so the emitted snapshot carries the
+                // awaitingApproval assistant status and tool call entry.
+                let persisted = upsert_tool_call(
                     &conn,
                     &conversation_id,
                     &assistant_message_id,
-                    persisted_tool_call("", call, PersistedToolCallStatus::AwaitingApproval, &now),
+                    requested_call.clone(),
+                    Some(PersistedAssistantStatus::AwaitingApproval),
                 );
+                if let Some(updated) = &persisted {
+                    *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                }
+
+                let (tx, mut rx) = watch::channel(None);
+                approvals
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(
+                        assistant_message_id.clone(),
+                        ApprovalGate {
+                            workspace_path: workspace_path.clone(),
+                            conversation_id: conversation_id.clone(),
+                            run_id: owner_run_id.clone(),
+                            attempt: owner_attempt,
+                            call_id: call.id.clone(),
+                            settled: false,
+                            sender: tx,
+                        },
+                    );
+
+                let _ = channel.send(StreamEventDto {
+                    kind: ChatStreamingUpdateKindDto::ToolRequested,
+                    message: persisted
+                        .as_ref()
+                        .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                        .unwrap_or_else(|| {
+                            message_dto_for_scope(
+                                &workspace_path,
+                                &conversation_id,
+                                &conn,
+                                &assistant_message_id,
+                            )
+                        }),
+                });
+
                 // Wait for the decision (or cancel/stop while parked).
-                let mut rx = rx;
+                let mut cancel_watch = cancel_signal.share();
                 let decided = loop {
                     if cancel_signal.is_cancelled() {
                         break None;
                     }
-                    if rx.borrow().is_some() {
-                        break *rx.borrow();
-                    }
-                    if rx.changed().await.is_err() {
-                        break None;
-                    }
-                    if let Some(value) = *rx.borrow() {
+                    if let Some(value) = rx.borrow().clone() {
                         break Some(value);
                     }
+                    tokio::select! {
+                        biased;
+                        _ = cancel_watch.changed() => {
+                            if cancel_signal.is_cancelled() {
+                                break None;
+                            }
+                        }
+                        changed = rx.changed() => {
+                            if changed.is_err() {
+                                break None;
+                            }
+                            if let Some(value) = rx.borrow().clone() {
+                                break Some(value);
+                            }
+                        }
+                    }
                 };
+
+                // Remove the gate immediately so stale approvals never accumulate.
+                approvals
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(&assistant_message_id);
+
                 match decided {
-                    Some(true) => {
+                    Some((true, ack_tx)) => {
+                        let decided_at = Utc::now().to_rfc3339();
+                        let approved_call = PersistedToolCall {
+                            status: PersistedToolCallStatus::Approved,
+                            decided_at: Some(decided_at.clone()),
+                            ..requested_call.clone()
+                        };
+                        let approved_msg = upsert_tool_call(
+                            &conn,
+                            &conversation_id,
+                            &assistant_message_id,
+                            approved_call.clone(),
+                            Some(PersistedAssistantStatus::ToolRunning),
+                        );
+                        if let Some(updated) = &approved_msg {
+                            *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                        }
                         let _ = channel.send(StreamEventDto {
                             kind: ChatStreamingUpdateKindDto::ToolApproved,
-                            message: message_dto_for_scope(
-                                &workspace_path,
-                                &conversation_id,
-                                &conn,
-                                &assistant_message_id,
-                            ),
+                            message: approved_msg
+                                .as_ref()
+                                .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                .unwrap_or_else(|| {
+                                    message_dto_for_scope(
+                                        &workspace_path,
+                                        &conversation_id,
+                                        &conn,
+                                        &assistant_message_id,
+                                    )
+                                }),
                         });
-                        // Execute, then persist the approved + result state.
-                        upsert_tool_call(
+                        // Hand the exact `approved` snapshot back to `decide_tool_call`
+                        // before advancing the state to `running`.
+                        if let Some(msg) = approved_msg {
+                            let _ = ack_tx.send(msg);
+                        }
+
+                        let started_at = Utc::now().to_rfc3339();
+                        let running_call = PersistedToolCall {
+                            status: PersistedToolCallStatus::Running,
+                            started_at: Some(started_at.clone()),
+                            ..approved_call
+                        };
+                        let running_msg = upsert_tool_call(
                             &conn,
                             &conversation_id,
                             &assistant_message_id,
-                            persisted_tool_call("", call, PersistedToolCallStatus::Running, &now),
+                            running_call.clone(),
+                            Some(PersistedAssistantStatus::ToolRunning),
                         );
-                        let output = execute_tool(&workspace_path, call);
-                        messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
-                        let result = parse_tool_result(output);
-                        upsert_tool_call(
-                            &conn,
-                            &conversation_id,
-                            &assistant_message_id,
-                            PersistedToolCall {
-                                status: PersistedToolCallStatus::Succeeded,
-                                ended_at: Some(Utc::now().to_rfc3339()),
-                                result: Some(result),
-                                ..persisted_tool_call(
-                                    "",
-                                    call,
-                                    PersistedToolCallStatus::Succeeded,
-                                    &now,
-                                )
-                            },
-                        );
+                        if let Some(updated) = &running_msg {
+                            *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                        }
                         let _ = channel.send(StreamEventDto {
-                            kind: ChatStreamingUpdateKindDto::ToolSucceeded,
-                            message: message_dto_for_scope(
-                                &workspace_path,
-                                &conversation_id,
-                                &conn,
-                                &assistant_message_id,
+                            kind: ChatStreamingUpdateKindDto::ToolStarted,
+                            message: running_msg
+                                .as_ref()
+                                .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                .unwrap_or_else(|| {
+                                    message_dto_for_scope(
+                                        &workspace_path,
+                                        &conversation_id,
+                                        &conn,
+                                        &assistant_message_id,
+                                    )
+                                }),
+                        });
+
+                        let exec_started = Instant::now();
+                        let output = execute_tool(&workspace_path, call);
+                        let duration_ms = exec_started.elapsed().as_millis() as i64;
+                        messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
+                        let parsed_result = parse_tool_result(output, duration_ms);
+                        let (call_status, event_kind) = match parsed_result.kind {
+                            PersistedToolResultKind::Error => (
+                                PersistedToolCallStatus::Failed,
+                                ChatStreamingUpdateKindDto::ToolFailed,
                             ),
+                            _ => (
+                                PersistedToolCallStatus::Succeeded,
+                                ChatStreamingUpdateKindDto::ToolSucceeded,
+                            ),
+                        };
+                        let finished_call = PersistedToolCall {
+                            status: call_status,
+                            ended_at: Some(Utc::now().to_rfc3339()),
+                            result: Some(parsed_result),
+                            ..running_call
+                        };
+                        let finished_msg = upsert_tool_call(
+                            &conn,
+                            &conversation_id,
+                            &assistant_message_id,
+                            finished_call,
+                            Some(PersistedAssistantStatus::Streaming),
+                        );
+                        if let Some(updated) = &finished_msg {
+                            *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                        }
+                        let _ = channel.send(StreamEventDto {
+                            kind: event_kind,
+                            message: finished_msg
+                                .as_ref()
+                                .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                .unwrap_or_else(|| {
+                                    message_dto_for_scope(
+                                        &workspace_path,
+                                        &conversation_id,
+                                        &conn,
+                                        &assistant_message_id,
+                                    )
+                                }),
                         });
                     }
-                    Some(false) => {
+                    Some((false, ack_tx)) => {
+                        let decided_at = Utc::now().to_rfc3339();
+                        let rejected_call = PersistedToolCall {
+                            status: PersistedToolCallStatus::Rejected,
+                            decided_at: Some(decided_at.clone()),
+                            ended_at: Some(decided_at),
+                            result: Some(PersistedToolResult {
+                                kind: PersistedToolResultKind::Denied,
+                                summary: "Tool call rejected by user".to_string(),
+                                output: None,
+                                error: None,
+                                duration_ms: 0,
+                            }),
+                            ..requested_call
+                        };
+                        let rejected_msg = upsert_tool_call(
+                            &conn,
+                            &conversation_id,
+                            &assistant_message_id,
+                            rejected_call,
+                            Some(PersistedAssistantStatus::Streaming),
+                        );
+                        if let Some(updated) = &rejected_msg {
+                            *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                        }
                         let _ = channel.send(StreamEventDto {
                             kind: ChatStreamingUpdateKindDto::ToolRejected,
-                            message: message_dto_for_scope(
-                                &workspace_path,
-                                &conversation_id,
-                                &conn,
-                                &assistant_message_id,
-                            ),
+                            message: rejected_msg
+                                .as_ref()
+                                .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                .unwrap_or_else(|| {
+                                    message_dto_for_scope(
+                                        &workspace_path,
+                                        &conversation_id,
+                                        &conn,
+                                        &assistant_message_id,
+                                    )
+                                }),
                         });
+                        if let Some(msg) = rejected_msg {
+                            let _ = ack_tx.send(msg);
+                        }
                         messages.push(ProviderMessage::tool_result(
                             &call.id,
                             r#"{"error":"tool call rejected by the user","denied":true}"#,
                         ));
-                        upsert_tool_call(
+                    }
+                    None => {
+                        let ended_at = Utc::now().to_rfc3339();
+                        let cancelled_call = PersistedToolCall {
+                            status: PersistedToolCallStatus::Cancelled,
+                            ended_at: Some(ended_at),
+                            result: Some(PersistedToolResult {
+                                kind: PersistedToolResultKind::Cancelled,
+                                summary: "Tool call cancelled before approval".to_string(),
+                                output: None,
+                                error: None,
+                                duration_ms: 0,
+                            }),
+                            ..requested_call
+                        };
+                        let cancelled_msg = upsert_tool_call(
                             &conn,
                             &conversation_id,
                             &assistant_message_id,
-                            PersistedToolCall {
-                                status: PersistedToolCallStatus::Rejected,
-                                decided_at: Some(Utc::now().to_rfc3339()),
-                                ..persisted_tool_call(
-                                    "",
-                                    call,
-                                    PersistedToolCallStatus::Rejected,
-                                    &now,
-                                )
-                            },
+                            cancelled_call,
+                            Some(PersistedAssistantStatus::Stopped),
                         );
-                    }
-                    None => {
-                        // Gate dropped (stop/cancel); terminate the run.
+                        if let Some(updated) = &cancelled_msg {
+                            *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                        }
+                        let _ = channel.send(StreamEventDto {
+                            kind: ChatStreamingUpdateKindDto::ToolCancelled,
+                            message: cancelled_msg
+                                .as_ref()
+                                .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                                .unwrap_or_else(|| {
+                                    message_dto_for_scope(
+                                        &workspace_path,
+                                        &conversation_id,
+                                        &conn,
+                                        &assistant_message_id,
+                                    )
+                                }),
+                        });
                         gate_dropped = true;
                     }
                 }
@@ -583,57 +708,102 @@ pub(super) async fn run_stream(
                     break;
                 }
             } else {
+                let approval_reason = format!(
+                    "Automatically approved by workspace tool policy ({})",
+                    call.name
+                );
+                let mut running_call = persisted_tool_call(
+                    owner,
+                    call,
+                    tool_description,
+                    &approval_reason,
+                    PersistedToolCallStatus::Running,
+                    &requested_at,
+                );
+                running_call.decided_at = Some(requested_at.clone());
+                running_call.started_at = Some(requested_at);
+                let running_msg = upsert_tool_call(
+                    &conn,
+                    &conversation_id,
+                    &assistant_message_id,
+                    running_call.clone(),
+                    Some(PersistedAssistantStatus::ToolRunning),
+                );
+                if let Some(updated) = &running_msg {
+                    *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                }
                 let _ = channel.send(StreamEventDto {
                     kind: ChatStreamingUpdateKindDto::ToolStarted,
-                    message: message_dto_for_scope(
-                        &workspace_path,
-                        &conversation_id,
-                        &conn,
-                        &assistant_message_id,
-                    ),
+                    message: running_msg
+                        .as_ref()
+                        .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                        .unwrap_or_else(|| {
+                            message_dto_for_scope(
+                                &workspace_path,
+                                &conversation_id,
+                                &conn,
+                                &assistant_message_id,
+                            )
+                        }),
                 });
-                upsert_tool_call(
-                    &conn,
-                    &conversation_id,
-                    &assistant_message_id,
-                    persisted_tool_call("", call, PersistedToolCallStatus::Running, &now),
-                );
+
+                let exec_started = Instant::now();
                 let output = execute_tool(&workspace_path, call);
+                let duration_ms = exec_started.elapsed().as_millis() as i64;
                 messages.push(ProviderMessage::tool_result(&call.id, output.clone()));
-                let result = parse_tool_result(output);
-                upsert_tool_call(
+                let parsed_result = parse_tool_result(output, duration_ms);
+                let (call_status, event_kind) = match parsed_result.kind {
+                    PersistedToolResultKind::Error => (
+                        PersistedToolCallStatus::Failed,
+                        ChatStreamingUpdateKindDto::ToolFailed,
+                    ),
+                    _ => (
+                        PersistedToolCallStatus::Succeeded,
+                        ChatStreamingUpdateKindDto::ToolSucceeded,
+                    ),
+                };
+                let finished_call = PersistedToolCall {
+                    status: call_status,
+                    ended_at: Some(Utc::now().to_rfc3339()),
+                    result: Some(parsed_result),
+                    ..running_call
+                };
+                let finished_msg = upsert_tool_call(
                     &conn,
                     &conversation_id,
                     &assistant_message_id,
-                    PersistedToolCall {
-                        status: PersistedToolCallStatus::Succeeded,
-                        ended_at: Some(Utc::now().to_rfc3339()),
-                        result: Some(result),
-                        ..persisted_tool_call(
-                            "",
-                            call,
-                            PersistedToolCallStatus::Succeeded,
-                            &now,
-                        )
-                    },
+                    finished_call,
+                    Some(PersistedAssistantStatus::Streaming),
                 );
+                if let Some(updated) = &finished_msg {
+                    *live_cell.lock().unwrap_or_else(|p| p.into_inner()) = updated.clone();
+                }
                 let _ = channel.send(StreamEventDto {
-                    kind: ChatStreamingUpdateKindDto::ToolSucceeded,
-                    message: message_dto_for_scope(
-                        &workspace_path,
-                        &conversation_id,
-                        &conn,
-                        &assistant_message_id,
-                    ),
+                    kind: event_kind,
+                    message: finished_msg
+                        .as_ref()
+                        .map(|m| to_message_dto(&workspace_path, &conversation_id, m))
+                        .unwrap_or_else(|| {
+                            message_dto_for_scope(
+                                &workspace_path,
+                                &conversation_id,
+                                &conn,
+                                &assistant_message_id,
+                            )
+                        }),
                 });
             }
         }
-        accumulated.clear();
 
         // The loop iteration ends. A dropped gate (stop/cancel while parked at
-        // an approval) collapses to the terminal state and exits.
+        // an approval) preserves all already-streamed content from `live_cell`
+        // and collapses cleanly to `Stopped`.
         if gate_dropped {
-            final_content = accumulated.clone();
+            final_content = live_cell
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .content
+                .clone();
             last_usage = last_usage_state;
             final_stop_reason = stop_reason;
             finished_terminal = (PersistedAssistantStatus::Stopped, None);
@@ -641,11 +811,7 @@ pub(super) async fn run_stream(
         }
     }
 
-    // Finalize: persist terminal status + emit the matching event. The
-    // windowed writer may still hold one unpersisted window; flush it first
-    // so the terminal write is the single authoritative final state (item 3:
-    // the terminal write is the forced flush point), then tear down the
-    // writer.
+    // Finalize: persist terminal status + emit the matching event.
     flush_barrier(&write_tx).await;
     drop(write_tx);
     let _ = writer.await;
@@ -659,20 +825,11 @@ pub(super) async fn run_stream(
         last_usage,
         terminal_error.clone(),
     );
-    // Persist the provider's termination reason for the final turn (item 2)
-    // after the terminal write: a narrow patch that touches only
-    // `stop_reason`, so it never races the write above or clobbers the
-    // terminal status/content/usage/error. Skipped when the provider never
-    // reported a reason (the snapshot keeps the field absent).
     if let Some(reason) = &final_stop_reason {
         let _ = update_stop_reason(&conn, &conversation_id, &assistant_message_id, reason);
     }
-    // Re-read after the stop-reason patch so the emitted terminal event (and
-    // result DTO) carries the field, not just the pre-patch snapshot.
     let message = read_one_message(&conn, &conversation_id, &assistant_message_id).or(finalized);
     let Some(message) = message else {
-        // The finalized message could not be read back; report the failure so
-        // the awaiting command surfaces an error instead of hanging.
         return Err(anyhow!("assistant response could not be finalized"));
     };
     let kind_event = match terminal_status {

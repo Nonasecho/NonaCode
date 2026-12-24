@@ -242,15 +242,18 @@
 
     #[test]
     fn parse_tool_result_classifies_success_and_error_and_round_trips() {
-        let ok = parse_tool_result(r#"{"path":"a.txt","bytesWritten":12}"#.to_string());
+        let ok = parse_tool_result(r#"{"path":"a.txt","bytesWritten":12}"#.to_string(), 42);
         assert_eq!(ok.kind, PersistedToolResultKind::Success);
         assert!(ok.error.is_none());
+        assert_eq!(ok.duration_ms, 42);
         assert!(ok.output.as_deref().unwrap().contains("a.txt"));
 
         let err = parse_tool_result(
             r#"{"error":"tool not implemented by the simulated executor: nope"}"#.to_string(),
+            7,
         );
         assert_eq!(err.kind, PersistedToolResultKind::Error);
+        assert_eq!(err.duration_ms, 7);
         assert!(err.error.as_deref().unwrap().contains("not implemented"));
     }
 
@@ -259,12 +262,28 @@
         let call = ProviderToolCall {
             id: "toolu_1".to_string(),
             name: "filesystem.write".to_string(),
-            arguments: r#"{"path":"src/a.ts","overwrite":true}"#.to_string(),
+            arguments: r#"{"path":"src/a.ts","overwrite":true,"   ":"ignored"}"#.to_string(),
         };
-        let persisted = persisted_tool_call("run-1", &call, PersistedToolCallStatus::Running, "2026-08-30T00:00:00.000Z");
+        let owner = ToolCallOwner {
+            assistant_message_id: "assistant-1",
+            run_id: "run-1",
+            attempt: 2,
+        };
+        let persisted = persisted_tool_call(
+            owner,
+            &call,
+            Some("Write a file inside the workspace"),
+            "Approval required before writing files",
+            PersistedToolCallStatus::Running,
+            "2026-08-30T00:00:00.000Z",
+        );
         assert_eq!(persisted.id, "toolu_1");
+        assert_eq!(persisted.assistant_message_id, "assistant-1");
         assert_eq!(persisted.run_id, "run-1");
+        assert_eq!(persisted.attempt, 2);
         assert_eq!(persisted.tool.label, "filesystem.write");
+        assert_eq!(persisted.tool.description, "Write a file inside the workspace");
+        assert_eq!(persisted.approval_reason, "Approval required before writing files");
         assert_eq!(persisted.status, PersistedToolCallStatus::Running);
         assert_eq!(persisted.input_fields.len(), 2);
         assert!(persisted.input_fields.iter().any(|f| f.name == "path" && f.value.contains("a.ts")));
@@ -558,7 +577,21 @@
                 arguments: r#"{"command":"npm test"}"#.to_string(),
             },
         ];
-        void_tool_calls_on_truncation(&conn, &conversation_id, "assistant-1", &calls, Some("max_tokens"));
+        let owner = ToolCallOwner {
+            assistant_message_id: "assistant-1",
+            run_id: "run-1",
+            attempt: 1,
+        };
+        let mut descriptions = HashMap::new();
+        descriptions.insert("filesystem.write".to_string(), "Write workspace file".to_string());
+        void_tool_calls_on_truncation(
+            &conn,
+            &conversation_id,
+            owner,
+            &descriptions,
+            &calls,
+            Some("max_tokens"),
+        );
 
         let snapshot = read_assistant_message(&conn, &conversation_id, "assistant-1")?
             .expect("assistant message present")
@@ -570,7 +603,14 @@
             .expect("voided calls persisted");
         assert_eq!(persisted.len(), 2, "every collected call is recorded");
         for call in persisted {
+            assert_eq!(call.assistant_message_id, "assistant-1");
+            assert_eq!(call.run_id, "run-1");
+            assert_eq!(call.attempt, 1);
+            assert!(!call.tool.description.trim().is_empty());
+            assert!(!call.approval_reason.trim().is_empty());
             assert_eq!(call.status, PersistedToolCallStatus::Failed);
+            assert!(call.decided_at.is_some());
+            assert!(call.started_at.is_some());
             assert!(call.ended_at.is_some());
             let result = call.result.as_ref().expect("voided call has a result");
             assert_eq!(result.kind, PersistedToolResultKind::Error);
@@ -604,7 +644,7 @@
                 trigger_message_id: "u1".to_string(),
                 run_id: "run".to_string(),
                 attempt: 1,
-                status: PersistedAssistantStatus::AwaitingApproval,
+                status: PersistedAssistantStatus::Streaming,
                 thinking: String::new(),
                 model_id: "claude-sonnet".to_string(),
                 mode_id: Some(PersistedComposerModeId::Agent),
@@ -631,15 +671,29 @@
             name: "filesystem.read".to_string(),
             arguments: "{}".to_string(),
         };
-        // First upsert appends.
+        let owner = ToolCallOwner {
+            assistant_message_id: "assistant-1",
+            run_id: "run",
+            attempt: 1,
+        };
+        // First upsert appends and updates assistant status atomically.
         upsert_tool_call(
             &conn,
             &conversation_id,
             "assistant-1",
-            persisted_tool_call("run", &call, PersistedToolCallStatus::AwaitingApproval, &now),
+            persisted_tool_call(
+                owner,
+                &call,
+                Some("Read file"),
+                "Approval required",
+                PersistedToolCallStatus::AwaitingApproval,
+                &now,
+            ),
+            Some(PersistedAssistantStatus::AwaitingApproval),
         );
         let messages = read_segment_zero(&conn, &conversation_id)?;
         let snapshot = messages[0].assistant.as_ref().unwrap();
+        assert_eq!(snapshot.status, PersistedAssistantStatus::AwaitingApproval);
         let calls = snapshot.tool_calls.as_ref().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].status, PersistedToolCallStatus::AwaitingApproval);
@@ -649,10 +703,20 @@
             &conn,
             &conversation_id,
             "assistant-1",
-            persisted_tool_call("run", &call, PersistedToolCallStatus::Succeeded, &now),
+            persisted_tool_call(
+                owner,
+                &call,
+                Some("Read file"),
+                "Approval required",
+                PersistedToolCallStatus::Succeeded,
+                &now,
+            ),
+            Some(PersistedAssistantStatus::Streaming),
         );
         let messages = read_segment_zero(&conn, &conversation_id)?;
-        let calls = messages[0].assistant.as_ref().unwrap().tool_calls.as_ref().unwrap();
+        let snapshot = messages[0].assistant.as_ref().unwrap();
+        assert_eq!(snapshot.status, PersistedAssistantStatus::Streaming);
+        let calls = snapshot.tool_calls.as_ref().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].status, PersistedToolCallStatus::Succeeded);
         Ok(())
@@ -665,40 +729,62 @@
         let conn = fixture.db.chat_history_conn();
         let now = Utc::now().to_rfc3339();
 
-        let make_assistant = |id: &str, status: PersistedAssistantStatus| PersistedChatMessage {
-            id: id.to_string(),
-            role: PersistedChatRole::Assistant,
-            content: "draft".to_string(),
-            created_at: now.clone(),
-            sequence: 2,
-            assistant: Some(PersistedAssistantSnapshot {
-                trigger_message_id: "u1".to_string(),
-                run_id: "run".to_string(),
-                attempt: 1,
-                status,
-                thinking: String::new(),
-                model_id: "claude-sonnet".to_string(),
-                mode_id: Some(PersistedComposerModeId::Agent),
-                task_policy: None,
-                task_constraint: None,
-                start_model_id: None,
-                work_path: None,
-                phase_log: None,
-                usage: None,
-                started_at: now.clone(),
-                updated_at: now.clone(),
-                ended_at: None,
-                error: None,
-                tool_calls: None,
-                request_payload: None,
-                stop_reason: None,
-            }),
-            attachments: None,
+        let make_assistant = |id: &str, status: PersistedAssistantStatus, with_pending_tool: bool| {
+            let tool_calls = with_pending_tool.then(|| {
+                vec![persisted_tool_call(
+                    ToolCallOwner {
+                        assistant_message_id: id,
+                        run_id: "run",
+                        attempt: 1,
+                    },
+                    &ProviderToolCall {
+                        id: format!("call-{id}"),
+                        name: "filesystem.write".to_string(),
+                        arguments: "{}".to_string(),
+                    },
+                    Some("Write file"),
+                    "Approval required",
+                    PersistedToolCallStatus::AwaitingApproval,
+                    &now,
+                )]
+            });
+            PersistedChatMessage {
+                id: id.to_string(),
+                role: PersistedChatRole::Assistant,
+                content: "draft".to_string(),
+                created_at: now.clone(),
+                sequence: 2,
+                assistant: Some(PersistedAssistantSnapshot {
+                    trigger_message_id: "u1".to_string(),
+                    run_id: "run".to_string(),
+                    attempt: 1,
+                    status,
+                    thinking: String::new(),
+                    model_id: "claude-sonnet".to_string(),
+                    mode_id: Some(PersistedComposerModeId::Agent),
+                    task_policy: None,
+                    task_constraint: None,
+                    start_model_id: None,
+                    work_path: None,
+                    phase_log: None,
+                    usage: None,
+                    started_at: now.clone(),
+                    updated_at: now.clone(),
+                    ended_at: None,
+                    error: None,
+                    tool_calls,
+                    request_payload: None,
+                    stop_reason: None,
+                }),
+                attachments: None,
+            }
         };
         let messages = vec![
-            make_assistant("a-stuck-approval", PersistedAssistantStatus::AwaitingApproval),
-            make_assistant("a-stuck-tool", PersistedAssistantStatus::ToolRunning),
-            make_assistant("a-completed", PersistedAssistantStatus::Completed),
+            make_assistant("a-stuck-approval", PersistedAssistantStatus::AwaitingApproval, true),
+            make_assistant("a-stuck-tool", PersistedAssistantStatus::ToolRunning, false),
+            make_assistant("a-stuck-streaming", PersistedAssistantStatus::Streaming, false),
+            make_assistant("a-stuck-pending", PersistedAssistantStatus::Pending, false),
+            make_assistant("a-completed", PersistedAssistantStatus::Completed, false),
         ];
         {
             let guard = lock_conn(&conn)?;
@@ -722,7 +808,7 @@
         }
 
         let recovered = ChatStreamingInner::recover_orphaned_approvals(&fixture.db)?;
-        assert_eq!(recovered, 2, "only the stuck messages are downgraded");
+        assert_eq!(recovered, 4, "all active messages are downgraded on restart");
 
         let messages = read_segment_zero(&conn, &conversation_id)?;
         let status_of = |id: &str| {
@@ -733,15 +819,31 @@
                 .map(|s| s.status)
                 .unwrap()
         };
-        assert_eq!(
-            status_of("a-stuck-approval"),
-            PersistedAssistantStatus::Stopped
-        );
+        assert_eq!(status_of("a-stuck-approval"), PersistedAssistantStatus::Stopped);
         assert_eq!(status_of("a-stuck-tool"), PersistedAssistantStatus::Stopped);
+        assert_eq!(status_of("a-stuck-streaming"), PersistedAssistantStatus::Stopped);
+        assert_eq!(status_of("a-stuck-pending"), PersistedAssistantStatus::Stopped);
         assert_eq!(
             status_of("a-completed"),
             PersistedAssistantStatus::Completed,
             "terminal messages are untouched"
+        );
+        let recovered_tool = messages
+            .iter()
+            .find(|m| m.id == "a-stuck-approval")
+            .unwrap()
+            .assistant
+            .as_ref()
+            .unwrap()
+            .tool_calls
+            .as_ref()
+            .unwrap()[0]
+            .clone();
+        assert_eq!(recovered_tool.status, PersistedToolCallStatus::Cancelled);
+        assert!(recovered_tool.ended_at.is_some());
+        assert_eq!(
+            recovered_tool.result.as_ref().map(|r| r.kind),
+            Some(PersistedToolResultKind::Cancelled)
         );
         Ok(())
     }
@@ -1076,23 +1178,178 @@
     }
 
     #[test]
-    fn run_cleanup_releases_scope_after_supervised_exit() -> Result<()> {
+    fn run_cleanup_releases_scope_and_approvals_after_supervised_exit() -> Result<()> {
         let fixture = Fixture::new()?;
         let assistant_message_id = "assistant-cleanup".to_owned();
         fixture.inner.runs.lock().unwrap().insert(
             assistant_message_id.clone(),
             test_run_entry(&assistant_message_id),
         );
+        let (tx, _rx) = tokio::sync::watch::channel(None);
+        fixture.inner.approvals.lock().unwrap().insert(
+            assistant_message_id.clone(),
+            ApprovalGate {
+                workspace_path: "/workspace".to_owned(),
+                conversation_id: "conversation".to_owned(),
+                run_id: "run-1".to_owned(),
+                attempt: 1,
+                call_id: "call-1".to_owned(),
+                settled: false,
+                sender: tx,
+            },
+        );
         {
             let _cleanup = RunCleanup {
                 runs: Arc::clone(&fixture.inner.runs),
-                assistant_message_id,
+                approvals: Arc::clone(&fixture.inner.approvals),
+                assistant_message_id: assistant_message_id.clone(),
             };
         }
         assert!(fixture
             .inner
             .active_run_for_scope("/workspace", "conversation")
             .is_none());
+        assert!(!fixture
+            .inner
+            .approvals
+            .lock()
+            .unwrap()
+            .contains_key(&assistant_message_id));
+        Ok(())
+    }
+
+    #[test]
+    fn decide_tool_call_validates_identity_and_returns_acked_snapshot() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let conversation_id = fixture.create_conversation()?;
+        let workspace = fixture.workspace();
+        let (tx, mut rx) = tokio::sync::watch::channel(None);
+        fixture.inner.approvals.lock().unwrap().insert(
+            "assistant-1".to_string(),
+            ApprovalGate {
+                workspace_path: workspace.clone(),
+                conversation_id: conversation_id.clone(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                call_id: "call-1".to_string(),
+                settled: false,
+                sender: tx,
+            },
+        );
+
+        let wrong_call = fixture.inner.decide_tool_call(
+            &fixture.db,
+            &workspace,
+            &ChatToolDecisionRequest {
+                workspace_path: workspace.clone(),
+                conversation_id: conversation_id.clone(),
+                assistant_message_id: "assistant-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                call_id: "wrong-call".to_string(),
+                decision: ChatToolDecisionDto::Approve,
+            },
+        );
+        assert!(wrong_call.is_err());
+
+        let now = Utc::now().to_rfc3339();
+        let expected_msg = PersistedChatMessage {
+            id: "assistant-1".to_string(),
+            role: PersistedChatRole::Assistant,
+            content: String::new(),
+            created_at: now.clone(),
+            sequence: 2,
+            assistant: Some(PersistedAssistantSnapshot {
+                trigger_message_id: "user-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                status: PersistedAssistantStatus::ToolRunning,
+                thinking: String::new(),
+                model_id: "claude-sonnet".to_string(),
+                mode_id: Some(PersistedComposerModeId::Agent),
+                task_policy: None,
+                task_constraint: None,
+                start_model_id: None,
+                work_path: None,
+                phase_log: None,
+                usage: None,
+                started_at: now.clone(),
+                updated_at: now.clone(),
+                ended_at: None,
+                error: None,
+                tool_calls: Some(vec![PersistedToolCall {
+                    decided_at: Some(now.clone()),
+                    ..persisted_tool_call(
+                        ToolCallOwner {
+                            assistant_message_id: "assistant-1",
+                            run_id: "run-1",
+                            attempt: 1,
+                        },
+                        &ProviderToolCall {
+                            id: "call-1".to_string(),
+                            name: "filesystem.write".to_string(),
+                            arguments: "{}".to_string(),
+                        },
+                        Some("Write file"),
+                        "Approval required",
+                        PersistedToolCallStatus::Approved,
+                        &now,
+                    )
+                }]),
+                request_payload: None,
+                stop_reason: None,
+            }),
+            attachments: None,
+        };
+        let ack_msg = expected_msg.clone();
+        let responder = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                loop {
+                    if let Some((approved, ack_tx)) = rx.borrow().clone() {
+                        assert!(approved);
+                        let _ = ack_tx.send(ack_msg);
+                        break;
+                    }
+                    rx.changed().await.unwrap();
+                }
+            });
+        });
+
+        let decided = fixture.inner.decide_tool_call(
+            &fixture.db,
+            &workspace,
+            &ChatToolDecisionRequest {
+                workspace_path: workspace.clone(),
+                conversation_id: conversation_id.clone(),
+                assistant_message_id: "assistant-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                call_id: "call-1".to_string(),
+                decision: ChatToolDecisionDto::Approve,
+            },
+        )?;
+        responder.join().unwrap();
+        let call = &decided.message.assistant.as_ref().unwrap().tool_calls.as_ref().unwrap()[0];
+        assert_eq!(call.status, PersistedToolCallStatus::Approved);
+
+        let duplicate = fixture.inner.decide_tool_call(
+            &fixture.db,
+            &workspace,
+            &ChatToolDecisionRequest {
+                workspace_path: workspace.clone(),
+                conversation_id,
+                assistant_message_id: "assistant-1".to_string(),
+                run_id: "run-1".to_string(),
+                attempt: 1,
+                call_id: "call-1".to_string(),
+                decision: ChatToolDecisionDto::Reject,
+            },
+        );
+        assert!(duplicate.is_err());
         Ok(())
     }
 
@@ -1168,44 +1425,40 @@
         Ok((conversation_id, id))
     }
 
-    /// Drive the same window-gating math the TextDelta arm applies: append the
-    /// delta to the live mirror, accumulate bytes, and report whether a
-    /// windowed write fires.
-    fn push_and_maybe_fire(
+    /// Drive the exact `PendingWindow::record_delta` helper used by `on_chunk`.
+    fn push_and_maybe_fire_at(
         delta: &str,
+        now: Instant,
         window_cell: &Arc<Mutex<PendingWindow>>,
         live_cell: &Arc<Mutex<PersistedChatMessage>>,
     ) -> Option<WindowWrite> {
-        {
-            let mut live = live_cell.lock().unwrap();
-            live.content.push_str(delta);
-        }
-        let now = Instant::now();
+        let mut live = live_cell.lock().unwrap();
+        live.content.push_str(delta);
         let mut window = window_cell.lock().unwrap();
-        window.bytes += delta.as_bytes().len();
-        let due = window.started.is_some_and(|started| {
-            now.saturating_duration_since(started) >= WRITE_BATCH_MAX_DELAY
-        }) || window.bytes >= WRITE_BATCH_MAX_BYTES;
-        window.started = Some(now);
-        if due {
-            let fired = WindowWrite {
-                content: Some(live_cell.lock().unwrap().content.clone()),
+        if window.record_delta(delta.as_bytes().len(), now) {
+            Some(WindowWrite {
+                content: Some(live.content.clone()),
                 thinking: None,
                 usage: window.usage.take(),
-            };
-            window.bytes = 0;
-            Some(fired)
+            })
         } else {
             None
         }
     }
 
-    /// The on_chunk window gate opens the first window on the first delta (no
-    /// fire — there is nothing to flush yet) and stays quiet while the stream
-    /// is younger than the batch delay. A never-fired window is caught by the
-    /// explicit flush at turn end.
+    fn push_and_maybe_fire(
+        delta: &str,
+        window_cell: &Arc<Mutex<PendingWindow>>,
+        live_cell: &Arc<Mutex<PersistedChatMessage>>,
+    ) -> Option<WindowWrite> {
+        push_and_maybe_fire_at(delta, Instant::now(), window_cell, live_cell)
+    }
+
+    /// The on_chunk window gate opens the first window on the first delta and
+    /// fires once `WRITE_BATCH_MAX_DELAY` has elapsed since opening — even
+    /// when small deltas keep arriving faster than 200ms apart.
     #[test]
-    fn streaming_window_gate_opens_on_first_delta_and_batches_followups() {
+    fn streaming_window_gate_opens_on_first_delta_and_fires_after_max_delay() {
         let live = Arc::new(Mutex::new(PersistedChatMessage {
             id: "assistant-1".to_string(),
             role: PersistedChatRole::Assistant,
@@ -1216,27 +1469,25 @@
             attachments: None,
         }));
         let window = Arc::new(Mutex::new(PendingWindow::default()));
+        let t0 = Instant::now();
 
-        // First delta opens the window without firing (started was None →
-        // elapsed 0 → the budget has not elapsed).
         assert!(
-            push_and_maybe_fire("Hello", &window, &live).is_none(),
+            push_and_maybe_fire_at("Hello", t0, &window, &live).is_none(),
             "opening a window does not fire"
         );
-        let opened = window.lock().unwrap();
-        assert!(opened.started.is_some(), "first delta opens the window");
-        assert_eq!(opened.bytes, "Hello".len());
-        drop(opened);
-
-        // Subsequent deltas within the budget accumulate without firing.
-        for delta in [" ", "world", "!"] {
-            assert!(
-                push_and_maybe_fire(delta, &window, &live).is_none(),
-                "delta must not fire within the 200ms budget"
-            );
-        }
-        let window_after = window.lock().unwrap();
-        assert_eq!(window_after.bytes, "Hello world!".len());
+        assert!(
+            push_and_maybe_fire_at(" ", t0 + Duration::from_millis(80), &window, &live).is_none(),
+            "delta within 200ms of opening does not fire"
+        );
+        assert!(
+            push_and_maybe_fire_at("world", t0 + Duration::from_millis(160), &window, &live)
+                .is_none(),
+            "delta still within 200ms of opening does not fire"
+        );
+        let fired = push_and_maybe_fire_at("!", t0 + Duration::from_millis(240), &window, &live)
+            .expect("slow stream must fire once 200ms elapsed since window opened");
+        assert_eq!(fired.content.as_deref(), Some("Hello world!"));
+        assert!(window.lock().unwrap().started.is_none());
     }
 
     /// The byte cap forces a window even when the time budget has not elapsed

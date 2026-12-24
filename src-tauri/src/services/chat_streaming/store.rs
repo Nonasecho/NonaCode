@@ -116,12 +116,21 @@ pub(crate) struct ChatStreamingInner {
     approvals: Arc<Mutex<HashMap<String, ApprovalGate>>>,
 }
 
-/// One pending approval gate. The `watch::Sender<Option<bool>>` carries
-/// `Some(true)` (approve) / `Some(false)` (reject) once `decide_tool_call`
-/// resolves it; the stream awaits it while parked. When the sender is
-/// dropped (the run ended) the stream observes the channel close and
-/// terminates the run.
-type ApprovalGate = watch::Sender<Option<bool>>;
+/// One pending approval gate. Captures the full call identity so
+/// `decide_tool_call` rejects stale/mismatched decisions (mirroring
+/// `MockChatStreamingService.decideToolCall`), prevents double decisions, and
+/// waits on an ack channel until the stream persists the `approved`/`rejected`
+/// snapshot so the returned DTO always matches `ChatToolApprovalController`.
+#[derive(Debug)]
+pub(super) struct ApprovalGate {
+    pub(super) workspace_path: String,
+    pub(super) conversation_id: String,
+    pub(super) run_id: String,
+    pub(super) attempt: i64,
+    pub(super) call_id: String,
+    pub(super) settled: bool,
+    pub(super) sender: watch::Sender<Option<(bool, std::sync::mpsc::SyncSender<PersistedChatMessage>)>>,
+}
 
 /// One entry in the run map: the scope keys + the lifecycle operation id used
 /// to cancel the stream. The handle itself is held by the supervisor; we only
@@ -173,10 +182,12 @@ impl Drop for RunReservation<'_> {
     }
 }
 
-/// Removes the chat run reservation when the supervised stream exits through
-/// completion, cancellation, panic, or supervisor shutdown.
+/// Removes the chat run reservation and any lingering approval gate when the
+/// supervised stream exits through completion, cancellation, panic, or
+/// supervisor shutdown.
 struct RunCleanup {
     runs: Arc<Mutex<HashMap<String, ActiveRunEntry>>>,
+    approvals: Arc<Mutex<HashMap<String, ApprovalGate>>>,
     assistant_message_id: String,
 }
 
@@ -184,6 +195,9 @@ impl Drop for RunCleanup {
     fn drop(&mut self) {
         if let Ok(mut runs) = self.runs.lock() {
             runs.remove(&self.assistant_message_id);
+        }
+        if let Ok(mut approvals) = self.approvals.lock() {
+            approvals.remove(&self.assistant_message_id);
         }
     }
 }
@@ -198,19 +212,17 @@ impl ChatStreamingInner {
         }
     }
 
-    /// Recover orphaned tool approvals after a restart (1.5).
+    /// Recover orphaned active assistant runs and tool approvals after a
+    /// restart (1.5).
     ///
-    /// Before a restart, an approval gate (`AwaitingApproval`) or an in-flight
-    /// tool (`ToolRunning`) is backed by an in-memory executor. After a
-    /// restart that executor is gone: the conversation history survives (in
-    /// `chatHistorySegment`), but nothing can ever answer the pending tool
-    /// call. Such a message is downgraded to `Stopped` — the honest terminal
-    /// state ("the agent stopped before that tool ran") — instead of leaving
-    /// a permanent gate that no command can resolve.
-    ///
-    /// The conversation history itself is untouched: the user can re-ask and
-    /// the request surface rebuilds from history, so the model still sees what
-    /// the assistant proposed.
+    /// Before a restart, any non-terminal assistant message (`Pending`,
+    /// `Thinking`, `Streaming`, `AwaitingApproval`, or `ToolRunning`) was
+    /// backed by an in-memory supervised task. After a restart that task is
+    /// gone: leaving it active would permanently block context compaction
+    /// (`assert_idle`) and leave pending approval gates unanswerable. Every
+    /// stuck active message is downgraded to `Stopped`, and any active tool
+    /// call inside it is transitioned to `Cancelled` so persisted snapshots
+    /// remain contract-valid.
     pub fn recover_orphaned_approvals(db: &AppDatabase) -> Result<usize> {
         let conn = db.chat_history_conn();
         let conversations: Vec<String> = {
@@ -229,18 +241,54 @@ impl ChatStreamingInner {
         let mut recovered = 0usize;
         for conversation_id in conversations {
             let messages = read_segment_zero(&conn, &conversation_id)?;
-            // Find messages that are stuck mid-approval / mid-tool.
             let stuck = messages.iter().filter(|message| {
                 message.role == PersistedChatRole::Assistant
                     && message.assistant.as_ref().is_some_and(|snapshot| {
                         matches!(
                             snapshot.status,
-                            PersistedAssistantStatus::AwaitingApproval
+                            PersistedAssistantStatus::Pending
+                                | PersistedAssistantStatus::Thinking
+                                | PersistedAssistantStatus::Streaming
+                                | PersistedAssistantStatus::AwaitingApproval
                                 | PersistedAssistantStatus::ToolRunning
                         )
                     })
             });
             for message in stuck {
+                let now = Utc::now().to_rfc3339();
+                if let Some(calls) = message
+                    .assistant
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.tool_calls.as_ref())
+                {
+                    for call in calls {
+                        if matches!(
+                            call.status,
+                            PersistedToolCallStatus::AwaitingApproval
+                                | PersistedToolCallStatus::Approved
+                                | PersistedToolCallStatus::Running
+                        ) {
+                            let mut cancelled = call.clone();
+                            cancelled.status = PersistedToolCallStatus::Cancelled;
+                            cancelled.ended_at = Some(now.clone());
+                            cancelled.result = Some(PersistedToolResult {
+                                kind: PersistedToolResultKind::Cancelled,
+                                summary: "Tool call cancelled after restart".to_string(),
+                                output: None,
+                                error: None,
+                                duration_ms: 0,
+                            });
+                            upsert_tool_call(&conn, &conversation_id, &message.id, cancelled, None);
+                        }
+                    }
+                }
+                let reason = match message.assistant.as_ref().map(|s| s.status) {
+                    Some(
+                        PersistedAssistantStatus::AwaitingApproval
+                        | PersistedAssistantStatus::ToolRunning,
+                    ) => "interrupted by restart; pending tool approval was not answerable",
+                    _ => "interrupted by restart before response completed",
+                };
                 update_assistant(
                     &conn,
                     &conversation_id,
@@ -248,7 +296,7 @@ impl ChatStreamingInner {
                     PersistedAssistantStatus::Stopped,
                     None,
                     None,
-                    Some("interrupted by restart; pending tool approval was not answerable".to_string()),
+                    Some(reason.to_string()),
                 );
                 recovered += 1;
             }
@@ -602,6 +650,9 @@ impl ChatStreamingInner {
         snapshot.updated_at = now.clone();
         snapshot.ended_at = None;
         snapshot.error = None;
+        snapshot.tool_calls = None;
+        snapshot.request_payload = None;
+        snapshot.stop_reason = None;
         message.content = String::new();
         upsert_assistant_message(&conn, conversation_id, &message)?;
 
@@ -704,11 +755,31 @@ impl ChatStreamingInner {
         authorized_workspace: &str,
         input: &ChatToolDecisionRequest,
     ) -> Result<ChatToolDecisionResultDto> {
+        let workspace_path =
+            require_text(&input.workspace_path, "workspacePath", "workspace path")?;
+        let conversation_id =
+            require_text(&input.conversation_id, "conversationId", "conversation ID")?;
+        let assistant_message_id = require_text(
+            &input.assistant_message_id,
+            "assistantMessageId",
+            "assistant message ID",
+        )?;
+        let run_id = require_text(&input.run_id, "runId", "run ID")?;
+        let call_id = require_text(&input.call_id, "callId", "call ID")?;
+        if input.attempt < 1 {
+            return Err(ServiceError::validation(
+                "attempt",
+                "Tool decision attempt must be a positive integer",
+            )
+            .into());
+        }
+
         // Scope check: the decision may only address the active workspace.
-        if workspace_path_key(&input.workspace_path)
+        let authorized_workspace_key = workspace_path_key(authorized_workspace)
+            .map_err(|_| ServiceError::validation("workspacePath", "Invalid workspace"))?;
+        if workspace_path_key(workspace_path)
             .map_err(|_| ServiceError::validation("workspacePath", "Invalid workspace"))?
-            != workspace_path_key(authorized_workspace)
-                .map_err(|_| ServiceError::validation("workspacePath", "Invalid workspace"))?
+            != authorized_workspace_key
         {
             return Err(ServiceError::validation(
                 "workspacePath",
@@ -718,34 +789,63 @@ impl ChatStreamingInner {
         }
 
         let approved = matches!(input.decision, ChatToolDecisionDto::Approve);
+        let (ack_tx, ack_rx) = std::sync::mpsc::sync_channel::<PersistedChatMessage>(1);
 
-        // Resolve the gate; the stream is awaiting this decision.
-        let approvals = self
-            .approvals
-            .lock()
-            .map_err(|_| anyhow!("chat streaming approval lock poisoned"))?;
-        let sender = approvals
-            .get(&input.assistant_message_id)
-            .ok_or_else(|| {
+        // Validate full call identity and resolve the gate.
+        {
+            let mut approvals = self
+                .approvals
+                .lock()
+                .map_err(|_| anyhow!("chat streaming approval lock poisoned"))?;
+            let gate = approvals.get_mut(assistant_message_id).ok_or_else(|| {
                 ServiceError::not_found("approval", "Pending tool approval not found")
             })?;
-        if sender.send(Some(approved)).is_err() {
-            // The stream dropped the gate (run ended while waiting).
-            return Err(ServiceError::not_found(
-                "approval",
-                "Pending tool approval is no longer active",
-            )
-            .into());
+            let gate_workspace_matches = workspace_path_key(&gate.workspace_path)
+                .ok()
+                .as_deref()
+                == Some(authorized_workspace_key.as_str());
+            if !gate_workspace_matches
+                || gate.conversation_id != conversation_id
+                || gate.call_id != call_id
+                || gate.run_id != run_id
+                || gate.attempt != input.attempt
+            {
+                return Err(ServiceError::not_found(
+                    "approval",
+                    "Pending tool approval not found",
+                )
+                .into());
+            }
+            if gate.settled {
+                return Err(ServiceError::validation(
+                    "decision",
+                    "Tool approval is already decided",
+                )
+                .into());
+            }
+            if gate.sender.send(Some((approved, ack_tx))).is_err() {
+                approvals.remove(assistant_message_id);
+                return Err(ServiceError::not_found(
+                    "approval",
+                    "Pending tool approval is no longer active",
+                )
+                .into());
+            }
+            gate.settled = true;
         }
-        drop(approvals);
 
-        // The run is still live (the sender exists); report the current
-        // assistant message so the UI can render the decision state.
-        let run = self.find_run(
-            &input.workspace_path,
-            &input.conversation_id,
-            &input.assistant_message_id,
-        )?;
+        // Wait briefly for the streaming loop to persist and ack the exact
+        // `approved`/`rejected` snapshot before advancing to `running`.
+        if let Ok(acked_message) = ack_rx.recv_timeout(Duration::from_secs(5)) {
+            return Ok(ChatToolDecisionResultDto {
+                workspace_path: authorized_workspace.to_string(),
+                conversation_id: conversation_id.to_string(),
+                message: to_message_dto(authorized_workspace, conversation_id, &acked_message),
+            });
+        }
+
+        // Fallback if the run exited before sending the ack.
+        let run = self.find_run(authorized_workspace, conversation_id, assistant_message_id)?;
         let Some(run) = run else {
             return Err(ServiceError::not_found(
                 "message",
@@ -757,8 +857,7 @@ impl ChatStreamingInner {
     }
 
     /// Read the assistant message for a run and render its DTO at the current
-    /// persisted state (used by approval resolution to report the post-decision
-    /// message).
+    /// persisted state (used by approval resolution fallback).
     fn message_dto_for_run(
         &self,
         db: &AppDatabase,
@@ -808,6 +907,7 @@ impl ChatStreamingInner {
                     let assistant_message_id = assistant_message_id.clone();
                     let cleanup = RunCleanup {
                         runs: Arc::clone(&runs),
+                        approvals: Arc::clone(&approvals),
                         assistant_message_id: assistant_message_id.clone(),
                     };
                     let route = route.clone();

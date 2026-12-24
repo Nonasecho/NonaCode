@@ -10,44 +10,73 @@ pub(crate) use self::tail_ops::*;
 
 use anyhow::anyhow;
 
+/// Owner identity binding a tool call to its assistant message, run, and attempt.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ToolCallOwner<'a> {
+    pub(crate) assistant_message_id: &'a str,
+    pub(crate) run_id: &'a str,
+    pub(crate) attempt: i64,
+}
+
 /// Build a `PersistedToolCall` from a provider call, tying it to the current
-/// run and attempt. `approval_reason` is the model-facing surface for
-/// decisions; `input_fields` are the parsed arguments (empty for simulated
-/// tools).
+/// assistant message, run, and attempt. Every contract-required metadata field
+/// (`assistant_message_id`, `run_id`, `attempt`, `tool.description`,
+/// `approval_reason`, and non-empty `input_fields` names/labels) is guaranteed
+/// non-empty so the frontend `chatToolCallIsValid` / `chatToolCallsMatchOwner`
+/// invariants hold on every emitted event.
 pub(crate) fn persisted_tool_call(
-    run_id: &str,
+    owner: ToolCallOwner<'_>,
     call: &ProviderToolCall,
+    tool_description: Option<&str>,
+    approval_reason: &str,
     status: PersistedToolCallStatus,
-    now: &str,
+    requested_at: &str,
 ) -> PersistedToolCall {
     let arguments = serde_json::from_str::<serde_json::Value>(&call.arguments)
         .unwrap_or(serde_json::Value::Object(Default::default()));
     let input_fields = match arguments {
         serde_json::Value::Object(map) => map
             .into_iter()
-            .map(|(name, value)| PersistedToolInputField {
-                label: name.clone(),
-                name,
-                value: value.to_string(),
-                sensitive: false,
+            .filter_map(|(name, value)| {
+                let trimmed = name.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                Some(PersistedToolInputField {
+                    label: trimmed.to_string(),
+                    name: trimmed.to_string(),
+                    value: value.to_string(),
+                    sensitive: false,
+                })
             })
             .collect::<Vec<_>>(),
         _ => Vec::new(),
     };
+    let description = tool_description
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("Invoke tool {}", call.name));
+    let reason = approval_reason.trim();
+    let approval_reason = if reason.is_empty() {
+        format!("Tool call requested for {}", call.name)
+    } else {
+        reason.to_string()
+    };
     PersistedToolCall {
         id: call.id.clone(),
-        assistant_message_id: String::new(),
-        run_id: run_id.to_string(),
-        attempt: 1,
+        assistant_message_id: owner.assistant_message_id.to_string(),
+        run_id: owner.run_id.to_string(),
+        attempt: owner.attempt.max(1),
         tool: PersistedToolDefinition {
             id: call.name.clone(),
             label: call.name.clone(),
-            description: String::new(),
+            description,
         },
         input_fields,
-        approval_reason: String::new(),
+        approval_reason,
         status,
-        requested_at: now.to_string(),
+        requested_at: requested_at.to_string(),
         decided_at: None,
         started_at: None,
         ended_at: None,
@@ -125,10 +154,9 @@ pub(crate) fn execute_tool(workspace_path: &str, call: &ProviderToolCall) -> Str
 }
 
 /// Convert a tool-output JSON string into the persisted result shape the UI
-/// panel renders. An `error` key (or an "error" substring in the payload)
-/// maps to a failed result; everything else is a success with the output kept
-/// verbatim.
-pub(crate) fn parse_tool_result(output: String) -> PersistedToolResult {
+/// panel renders. An `error` key maps to a failed result; everything else is a
+/// success with the output kept verbatim.
+pub(crate) fn parse_tool_result(output: String, duration_ms: i64) -> PersistedToolResult {
     let parsed = serde_json::from_str::<serde_json::Value>(&output).unwrap_or_default();
     let has_error = parsed.get("error").is_some();
     PersistedToolResult {
@@ -141,6 +169,7 @@ pub(crate) fn parse_tool_result(output: String) -> PersistedToolResult {
             parsed
                 .get("error")
                 .and_then(|v| v.as_str())
+                .filter(|value| !value.trim().is_empty())
                 .unwrap_or("tool call failed")
                 .to_string()
         } else {
@@ -151,10 +180,11 @@ pub(crate) fn parse_tool_result(output: String) -> PersistedToolResult {
             parsed
                 .get("error")
                 .and_then(|v| v.as_str())
+                .filter(|value| !value.trim().is_empty())
                 .unwrap_or("tool call failed")
                 .to_string()
         }),
-        duration_ms: 0,
+        duration_ms: duration_ms.max(0),
     }
 }
 
@@ -278,6 +308,7 @@ pub(crate) fn upsert_tool_call(
     conversation_id: &str,
     assistant_message_id: &str,
     call: PersistedToolCall,
+    assistant_status: Option<PersistedAssistantStatus>,
 ) -> Option<PersistedChatMessage> {
     let result: Result<Option<PersistedChatMessage>> = (|| {
         let mut guard = lock_conn(conn)?;
@@ -299,6 +330,7 @@ pub(crate) fn upsert_tool_call(
             }
             _ => Vec::new(),
         };
+        let now = Utc::now().to_rfc3339();
         let message = messages
             .iter_mut()
             .find(|m| {
@@ -309,6 +341,20 @@ pub(crate) fn upsert_tool_call(
             .assistant
             .as_mut()
             .ok_or_else(|| anyhow!("assistant snapshot missing"))?;
+        if let Some(status) = assistant_status {
+            snapshot.status = status;
+            if matches!(
+                status,
+                PersistedAssistantStatus::Completed
+                    | PersistedAssistantStatus::Stopped
+                    | PersistedAssistantStatus::Failed
+            ) {
+                snapshot.ended_at = Some(now.clone());
+            } else {
+                snapshot.ended_at = None;
+            }
+        }
+        snapshot.updated_at = now.clone();
         let calls = snapshot.tool_calls.get_or_insert_with(Vec::new);
         if let Some(existing) = calls.iter_mut().find(|c| c.id == call.id) {
             *existing = call;
@@ -334,7 +380,7 @@ pub(crate) fn upsert_tool_call(
                 segment_id,
                 serialized,
                 updated.len() as i64,
-                Utc::now().to_rfc3339(),
+                now,
             ],
         )
         .context("upsert tool-call segment")?;
@@ -484,6 +530,26 @@ pub(crate) struct PendingWindow {
     pub(crate) usage: Option<(i64, i64, i64)>,
 }
 
+impl PendingWindow {
+    /// Record an incoming delta's byte length and return `true` when the
+    /// batching window should flush (either `WRITE_BATCH_MAX_DELAY` has
+    /// elapsed since the window opened, or accumulated bytes reached
+    /// `WRITE_BATCH_MAX_BYTES`). Unlike resetting `started` on every delta,
+    /// anchoring `started` to the first delta guarantees even a slow stream
+    /// flushes within the 200ms bound.
+    pub(crate) fn record_delta(&mut self, bytes: usize, now: Instant) -> bool {
+        let started = *self.started.get_or_insert(now);
+        self.bytes += bytes;
+        let due = now.saturating_duration_since(started) >= WRITE_BATCH_MAX_DELAY
+            || self.bytes >= WRITE_BATCH_MAX_BYTES;
+        if due {
+            self.bytes = 0;
+            self.started = None;
+        }
+        due
+    }
+}
+
 /// Flush the pending window to the writer and wait for it to land on disk:
 /// emits the accumulated snapshot as a window message, then sends a flush
 /// barrier and awaits the writer's ack (a caller that must read the
@@ -499,9 +565,9 @@ pub(crate) async fn flush_window(
     // current content, the window cell decides whether that content is still
     // unpersisted. Lock order is live → window everywhere (see on_chunk).
     let pending = {
+        let live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
         let mut window = window_cell.lock().unwrap_or_else(|p| p.into_inner());
         let content = if window.started.is_some() {
-            let live = live_cell.lock().unwrap_or_else(|p| p.into_inner());
             // Thinking rides the same window as content: capture it in the
             // same snapshot so the writer persists both together (6.2).
             let thinking = live
