@@ -95,7 +95,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
-          releaseName: 'NonaCode ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}'
+          releaseName: "NonaCode ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}"
           releaseBody: |
             ## NonaCode ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
 
@@ -105,6 +105,6 @@ jobs:
             - **Linux**: `*.AppImage` or `*.deb`
 
             > Note: Builds are currently unsigned; on Windows SmartScreen click **More info -> Run anyway**.
-          releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
-          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || contains(github.ref_name, '-') }}
+          releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft == true }}
+          prerelease: ${{ (github.event_name == 'workflow_dispatch' && inputs.prerelease == true) || (github.event_name != 'workflow_dispatch' && contains(github.ref_name, '-')) }}
           args: ${{ matrix.args }}
