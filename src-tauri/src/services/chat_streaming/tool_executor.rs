@@ -10,24 +10,28 @@
 //! session.
 
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     fs::{self, File},
     io::Read,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
 
+use futures_util::StreamExt;
 use gix::{bstr::ByteSlice, status::UntrackedFiles};
 use serde_json::{json, Map, Value};
 use tokio::{io::AsyncReadExt, process::Command, sync::watch};
+use url::Url;
 
 use crate::services::{
+    mcp_server::stdio_client::{call_stdio_tool, McpStdioServerSpec},
     provider_api::ProviderToolCall,
     security::path_scope::WorkspacePathScope,
     workspace_files::fs_util::{
-        classify_no_follow, create_new_dir, create_new_file, is_link_like, is_staging_name,
-        no_follow_metadata, NoFollowKind, atomic_write,
+        atomic_write, classify_no_follow, create_new_dir, create_new_file, is_link_like,
+        is_staging_name, no_follow_metadata, NoFollowKind,
     },
 };
 
@@ -48,6 +52,11 @@ const MAX_EXEC_TIMEOUT_MS: u64 = 120_000;
 const MAX_EXEC_STREAM_BYTES: usize = 32 * 1024;
 const EXEC_DRAIN_GRACE_MS: u64 = 500;
 
+const DEFAULT_NET_TIMEOUT_MS: u64 = 15_000;
+const MAX_NET_TIMEOUT_MS: u64 = 30_000;
+const MAX_NET_BODY_BYTES: usize = 64 * 1024;
+const MAX_NET_REDIRECTS: usize = 3;
+
 const SKIPPED_DIRS: &[&str] = &[
     ".git",
     "node_modules",
@@ -60,11 +69,33 @@ const SKIPPED_DIRS: &[&str] = &[
     ".venv",
 ];
 
-/// Execute one model tool call inside `workspace_path`, respecting cooperative
-/// cancellation via `cancel_rx`.
+/// Frozen per-run snapshot of running stdio MCP servers and tool-to-server
+/// routes discovered from `ToolCatalogStore`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct McpExecutionContext {
+    pub(crate) stdio_servers: HashMap<String, McpStdioServerSpec>,
+    pub(crate) tool_routes: HashMap<String, String>,
+}
+
+/// Execute one model tool call inside `workspace_path` with an empty MCP
+/// context (convenience wrapper used by isolated unit tests).
+#[cfg(test)]
 pub(crate) async fn execute_tool(
     workspace_path: &str,
     call: &ProviderToolCall,
+    cancel_rx: watch::Receiver<bool>,
+) -> String {
+    execute_tool_with_context(workspace_path, call, &McpExecutionContext::default(), cancel_rx)
+        .await
+}
+
+/// Execute one model tool call inside `workspace_path`, using `mcp_context`
+/// for live stdio MCP invocations and respecting cooperative cancellation via
+/// `cancel_rx`.
+pub(crate) async fn execute_tool_with_context(
+    workspace_path: &str,
+    call: &ProviderToolCall,
+    mcp_context: &McpExecutionContext,
     cancel_rx: watch::Receiver<bool>,
 ) -> String {
     let args = match parse_arguments(&call.arguments) {
@@ -90,15 +121,25 @@ pub(crate) async fn execute_tool(
             run_blocking(move || run_repository_inspect(&workspace, &args)).await
         }
         "terminal.exec" => run_terminal_exec(workspace_path, &args, cancel_rx).await,
-        "network.request" => {
-            json!({ "error": "network.request backend executor is not enabled in this build" })
+        "network.request" => run_network_request(&args, cancel_rx).await,
+        "mcp.call" => run_mcp_call(workspace_path, &args, mcp_context, cancel_rx).await,
+        other => {
+            if let Some(server_id) = mcp_context.tool_routes.get(other) {
+                run_mcp_server_tool(
+                    workspace_path,
+                    server_id,
+                    other,
+                    Value::Object(args),
+                    mcp_context,
+                    cancel_rx,
+                )
+                .await
+            } else {
+                json!({
+                    "error": format!("tool is not implemented by the executor: {other}"),
+                })
+            }
         }
-        "mcp.call" => {
-            json!({ "error": "mcp.call live transport executor is not enabled in this build" })
-        }
-        other => json!({
-            "error": format!("tool is not implemented by the executor: {other}"),
-        }),
     };
 
     serde_json::to_string(&body)
@@ -1121,4 +1162,296 @@ async fn join_pipe_reader(
         Ok(Ok(result)) => result,
         _ => (String::new(), false),
     }
+}
+
+async fn run_mcp_call(
+    workspace_path: &str,
+    args: &Map<String, Value>,
+    mcp_context: &McpExecutionContext,
+    cancel_rx: watch::Receiver<bool>,
+) -> Value {
+    let Some(server_id) = args
+        .get("serverId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return json!({ "error": "mcp.call requires a non-empty 'serverId' argument" });
+    };
+    let Some(tool_name) = args
+        .get("tool")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return json!({ "error": "mcp.call requires a non-empty 'tool' argument" });
+    };
+    let tool_args = args
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+
+    run_mcp_server_tool(
+        workspace_path,
+        server_id,
+        tool_name,
+        tool_args,
+        mcp_context,
+        cancel_rx,
+    )
+    .await
+}
+
+async fn run_mcp_server_tool(
+    workspace_path: &str,
+    server_id: &str,
+    tool_name: &str,
+    tool_args: Value,
+    mcp_context: &McpExecutionContext,
+    cancel_rx: watch::Receiver<bool>,
+) -> Value {
+    let Some(spec) = mcp_context.stdio_servers.get(server_id) else {
+        return json!({
+            "error": format!("running stdio MCP server '{server_id}' was not found in active configuration"),
+        });
+    };
+    let fallback_cwd = match open_scope(workspace_path) {
+        Ok(scope) => scope.root().to_path_buf(),
+        Err(message) => return json!({ "error": message }),
+    };
+    match call_stdio_tool(spec, &fallback_cwd, tool_name, tool_args, None, cancel_rx).await {
+        Ok(result) => json!({
+            "serverId": server_id,
+            "tool": tool_name,
+            "result": result,
+        }),
+        Err(message) => json!({
+            "serverId": server_id,
+            "tool": tool_name,
+            "error": message,
+        }),
+    }
+}
+
+/// SSRF-hardened read-only HTTP(S) request executor (GET/HEAD only, private/
+/// loopback/link-local/CGNAT IPs rejected on initial host and every redirect).
+async fn run_network_request(
+    args: &Map<String, Value>,
+    mut cancel_rx: watch::Receiver<bool>,
+) -> Value {
+    let Some(raw_url) = args
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return json!({ "error": "network.request requires a non-empty 'url' argument" });
+    };
+    let method_str = args
+        .get("method")
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_ascii_uppercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "GET".to_string());
+    let method = match method_str.as_str() {
+        "GET" => reqwest::Method::GET,
+        "HEAD" => reqwest::Method::HEAD,
+        other => {
+            return json!({
+                "error": format!("network.request only supports read-only GET/HEAD methods (got {other})"),
+            });
+        }
+    };
+    if *cancel_rx.borrow() {
+        return json!({ "url": raw_url, "error": "network request cancelled" });
+    }
+
+    let timeout = Duration::from_millis(DEFAULT_NET_TIMEOUT_MS.min(MAX_NET_TIMEOUT_MS));
+    let mut current_url = match parse_and_validate_url(raw_url) {
+        Ok(url) => url,
+        Err(message) => return json!({ "url": raw_url, "error": message }),
+    };
+
+    let fetch_future = async {
+        for _hop in 0..=MAX_NET_REDIRECTS {
+            let (host, resolved_addr) = resolve_and_check_public_host(&current_url).await?;
+            let client = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(timeout)
+                .resolve(&host, resolved_addr)
+                .user_agent("NonaCode/0.1")
+                .build()
+                .map_err(|err| format!("failed to build HTTP client: {err}"))?;
+
+            let response = client
+                .request(method.clone(), current_url.clone())
+                .send()
+                .await
+                .map_err(|err| format!("network request failed: {err}"))?;
+
+            let status = response.status();
+            if status.is_redirection() {
+                let Some(location) = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                else {
+                    return Err("redirect response missing Location header".to_string());
+                };
+                let next_url = current_url
+                    .join(location)
+                    .map_err(|err| format!("invalid redirect URL: {err}"))?;
+                current_url = parse_and_validate_url(next_url.as_str())?;
+                continue;
+            }
+
+            let content_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+
+            let mut collected = Vec::new();
+            let mut truncated = false;
+            if method != reqwest::Method::HEAD {
+                let mut stream = response.bytes_stream();
+                while let Some(chunk) = stream.next().await {
+                    let chunk = chunk.map_err(|err| format!("failed reading response body: {err}"))?;
+                    if collected.len() < MAX_NET_BODY_BYTES {
+                        let remaining = MAX_NET_BODY_BYTES - collected.len();
+                        let take = remaining.min(chunk.len());
+                        collected.extend_from_slice(&chunk[..take]);
+                        if take < chunk.len() {
+                            truncated = true;
+                            break;
+                        }
+                    } else {
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
+            if truncated {
+                trim_incomplete_utf8_tail(&mut collected);
+            }
+            let body = String::from_utf8_lossy(&collected).into_owned();
+            return Ok(json!({
+                "url": raw_url,
+                "finalUrl": current_url.as_str(),
+                "method": method_str,
+                "status": status.as_u16(),
+                "contentType": content_type,
+                "bytesRead": body.len(),
+                "truncated": truncated,
+                "body": body,
+            }));
+        }
+        Err(format!("exceeded maximum redirect limit ({MAX_NET_REDIRECTS})"))
+    };
+
+    tokio::select! {
+        res = fetch_future => match res {
+            Ok(value) => value,
+            Err(message) => json!({ "url": raw_url, "error": message }),
+        },
+        _ = wait_cancelled(&mut cancel_rx) => json!({
+            "url": raw_url,
+            "error": "network request cancelled",
+        }),
+    }
+}
+
+fn parse_and_validate_url(raw: &str) -> Result<Url, String> {
+    let url = Url::parse(raw).map_err(|err| format!("invalid URL: {err}"))?;
+    match url.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(format!(
+                "unsupported URL scheme '{other}': only http and https are allowed"
+            ));
+        }
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("URLs containing embedded credentials are not allowed".to_string());
+    }
+    let host = url
+        .host_str()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "URL must include a host".to_string())?;
+    let lower_host = host.to_ascii_lowercase();
+    if lower_host == "localhost" || lower_host.ends_with(".localhost") || lower_host.ends_with(".local") {
+        return Err("requests to local hostnames are blocked by SSRF policy".to_string());
+    }
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        if is_disallowed_ip(ip) {
+            return Err(format!("requests to private or local IP {ip} are blocked by SSRF policy"));
+        }
+    }
+    Ok(url)
+}
+
+async fn resolve_and_check_public_host(url: &Url) -> Result<(String, SocketAddr), String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "URL must include a host".to_string())?
+        .to_string();
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "URL port could not be resolved".to_string())?;
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|err| format!("failed to resolve host '{host}': {err}"))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("host '{host}' did not resolve to any IP address"));
+    }
+    for addr in &addrs {
+        if is_disallowed_ip(addr.ip()) {
+            return Err(format!(
+                "host '{host}' resolved to disallowed private/local IP {}",
+                addr.ip()
+            ));
+        }
+    }
+    Ok((host, addrs[0]))
+}
+
+/// Returns `true` for loopback, RFC1918 private, link-local (including cloud
+/// metadata 169.254.169.254), CGNAT (100.64.0.0/10), unspecified, multicast,
+/// broadcast, documentation, and IPv6 ULA/link-local/IPv4-mapped-private IPs.
+pub(crate) fn is_disallowed_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_disallowed_v4(v4),
+        IpAddr::V6(v6) => is_disallowed_v6(v6),
+    }
+}
+
+fn is_disallowed_v4(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0xC0) == 64;
+    let is_current_network = octets[0] == 0;
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+        || is_cgnat
+        || is_current_network
+}
+
+fn is_disallowed_v6(ip: Ipv6Addr) -> bool {
+    if let Some(mapped) = ip.to_ipv4_mapped() {
+        return is_disallowed_v4(mapped);
+    }
+    let segments = ip.segments();
+    let is_unique_local = (segments[0] & 0xFE00) == 0xFC00;
+    let is_link_local = (segments[0] & 0xFFC0) == 0xFE80;
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || is_unique_local
+        || is_link_local
 }

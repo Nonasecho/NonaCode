@@ -36,6 +36,7 @@ pub(super) async fn run_stream(
     channel: StreamEmitter,
     approvals: Arc<Mutex<HashMap<String, ApprovalGate>>>,
     tool_permissions: Arc<std::collections::HashMap<String, String>>,
+    mcp_context: Arc<McpExecutionContext>,
 ) -> Result<ChatStreamingResultDto> {
     // Share the watch receiver so the provider adapter can select on cancel.
     let cancel_rx = cancel_signal.share();
@@ -595,7 +596,7 @@ pub(super) async fn run_stream(
 
                         let exec_started = Instant::now();
                         let output =
-                            execute_tool(&workspace_path, call, cancel_signal.share()).await;
+                            execute_tool_with_context(&workspace_path, call, &mcp_context, cancel_signal.share()).await;
                         let duration_ms = exec_started.elapsed().as_millis() as i64;
                         if cancel_signal.is_cancelled() {
                             let cancelled_call = PersistedToolCall {
@@ -817,7 +818,7 @@ pub(super) async fn run_stream(
                 });
 
                 let exec_started = Instant::now();
-                let output = execute_tool(&workspace_path, call, cancel_signal.share()).await;
+                let output = execute_tool_with_context(&workspace_path, call, &mcp_context, cancel_signal.share()).await;
                 let duration_ms = exec_started.elapsed().as_millis() as i64;
                 if cancel_signal.is_cancelled() {
                     let cancelled_call = PersistedToolCall {

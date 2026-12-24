@@ -328,17 +328,65 @@
         .await;
         assert!(bad_json.contains("invalid tool arguments"));
 
-        let net = execute_tool(
+        let net_loopback = execute_tool(
             &ws,
             &ProviderToolCall {
                 id: "c6".to_string(),
                 name: "network.request".to_string(),
-                arguments: r#"{"url":"https://example.com"}"#.to_string(),
+                arguments: r#"{"url":"http://127.0.0.1:8080/secret"}"#.to_string(),
             },
             rx.clone(),
         )
         .await;
-        assert!(net.contains("not enabled"));
+        assert!(net_loopback.contains("SSRF"), "got: {net_loopback}");
+
+        let net_metadata = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c6b".to_string(),
+                name: "network.request".to_string(),
+                arguments: r#"{"url":"http://169.254.169.254/latest/meta-data/"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(net_metadata.contains("SSRF"), "got: {net_metadata}");
+
+        let net_scheme = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c6c".to_string(),
+                name: "network.request".to_string(),
+                arguments: r#"{"url":"file:///etc/passwd"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(net_scheme.contains("unsupported URL scheme"), "got: {net_scheme}");
+
+        let net_post = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c6d".to_string(),
+                name: "network.request".to_string(),
+                arguments: r#"{"url":"https://example.com","method":"POST"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(net_post.contains("GET/HEAD"), "got: {net_post}");
+
+        let mcp_missing = execute_tool(
+            &ws,
+            &ProviderToolCall {
+                id: "c6e".to_string(),
+                name: "mcp.call".to_string(),
+                arguments: r#"{"serverId":"missing-server","tool":"ping"}"#.to_string(),
+            },
+            rx.clone(),
+        )
+        .await;
+        assert!(mcp_missing.contains("not found"), "got: {mcp_missing}");
 
         let unknown = execute_tool(
             &ws,
@@ -351,6 +399,106 @@
         )
         .await;
         assert!(unknown.contains("not implemented"));
+        Ok(())
+    }
+
+    #[test]
+    fn ssrf_ip_classifier_blocks_private_local_metadata_and_allows_public() {
+        use std::net::IpAddr;
+        for blocked in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "::",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+        ] {
+            let ip: IpAddr = blocked.parse().unwrap();
+            assert!(is_disallowed_ip(ip), "{blocked} must be blocked");
+        }
+        for allowed in ["93.184.216.34", "1.1.1.1", "2606:2800:220:1:248:1893:25c8:1946"] {
+            let ip: IpAddr = allowed.parse().unwrap();
+            assert!(!is_disallowed_ip(ip), "{allowed} should be allowed");
+        }
+    }
+
+    #[tokio::test]
+    async fn execute_tool_with_context_invokes_live_stdio_mcp_server() -> Result<()> {
+        let root = TempDir::new()?;
+        let script = root.path().join("mcp-echo.mjs");
+        std::fs::write(
+            &script,
+            r#"
+import readline from 'node:readline';
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: {} } }) + '\n');
+  } else if (msg.method === 'tools/call') {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: { content: [{ type: 'text', text: 'tool=' + msg.params.name + ';arg=' + (msg.params.arguments?.x ?? '') }] }
+    }) + '\n');
+  }
+});
+"#,
+        )?;
+        let ws = root.path().to_string_lossy().into_owned();
+        let mut mcp_ctx = McpExecutionContext::default();
+        mcp_ctx.stdio_servers.insert(
+            "demo-mcp".to_string(),
+            crate::services::mcp_server::stdio_client::McpStdioServerSpec {
+                server_id: "demo-mcp".to_string(),
+                command: "node".to_string(),
+                arguments: vec![script.to_string_lossy().into_owned()],
+                working_directory: None,
+            },
+        );
+        mcp_ctx
+            .tool_routes
+            .insert("demo.greet".to_string(), "demo-mcp".to_string());
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+
+        // 1. Explicit mcp.call
+        let out = execute_tool_with_context(
+            &ws,
+            &ProviderToolCall {
+                id: "m1".to_string(),
+                name: "mcp.call".to_string(),
+                arguments: r#"{"serverId":"demo-mcp","tool":"demo.greet","arguments":{"x":"42"}}"#
+                    .to_string(),
+            },
+            &mcp_ctx,
+            rx.clone(),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&out)?;
+        assert_eq!(parsed["serverId"], "demo-mcp");
+        assert_eq!(parsed["result"]["content"][0]["text"], "tool=demo.greet;arg=42");
+
+        // 2. Direct MCP-routed tool invocation by discovered tool name
+        let direct = execute_tool_with_context(
+            &ws,
+            &ProviderToolCall {
+                id: "m2".to_string(),
+                name: "demo.greet".to_string(),
+                arguments: r#"{"x":"99"}"#.to_string(),
+            },
+            &mcp_ctx,
+            rx,
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&direct)?;
+        assert_eq!(parsed["result"]["content"][0]["text"], "tool=demo.greet;arg=99");
         Ok(())
     }
 

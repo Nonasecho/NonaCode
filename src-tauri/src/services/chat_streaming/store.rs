@@ -425,6 +425,7 @@ impl ChatStreamingInner {
         // carry `ask` / `allow-always`; anything else in the request executes
         // directly. Denied tools never reach the catalog (1.1c).
         let tool_permissions = self.tool_permissions(db, &catalog)?;
+        let mcp_context = self.mcp_execution_context(db, &catalog);
         let now = Utc::now().to_rfc3339();
         let sequence = next_sequence(&conn, conversation_id)?;
         let run_id = Uuid::new_v4().to_string();
@@ -484,6 +485,7 @@ impl ChatStreamingInner {
                 emitter,
                 completion_tx,
                 tool_permissions,
+                mcp_context,
             )
             .await
         {
@@ -671,6 +673,7 @@ impl ChatStreamingInner {
         )?;
         // Permission snapshot for the approval gate (1.3).
         let tool_permissions = self.tool_permissions(db, &catalog)?;
+        let mcp_context = self.mcp_execution_context(db, &catalog);
 
         // Reset the snapshot for a fresh attempt. The model id moves to the
         // retried model so the transcript and future retries reflect what
@@ -713,6 +716,7 @@ impl ChatStreamingInner {
                 emitter,
                 completion_tx,
                 tool_permissions,
+                mcp_context,
             )
             .await
         {
@@ -1012,6 +1016,7 @@ impl ChatStreamingInner {
         emitter: StreamEmitter,
         completion: watch::Sender<Option<ChatStreamingResultDto>>,
         tool_permissions: Arc<std::collections::HashMap<String, String>>,
+        mcp_context: Arc<McpExecutionContext>,
     ) -> Result<Uuid> {
         let supervisor = self.supervisor.clone();
         let runs = Arc::clone(&self.runs);
@@ -1032,6 +1037,7 @@ impl ChatStreamingInner {
                     };
                     let route = route.clone();
                     let request = request.clone();
+                    let mcp_context = Arc::clone(&mcp_context);
                     async move {
                         let _cleanup = cleanup;
                         let result = run_stream(
@@ -1045,6 +1051,7 @@ impl ChatStreamingInner {
                             emitter,
                             approvals,
                             tool_permissions,
+                            mcp_context,
                         )
                         .await;
                         // Publish the terminal result (or None when the run
@@ -1180,6 +1187,49 @@ impl ChatStreamingInner {
             .find(|template| template.id == snapshot.default_orchestrator_id && template.enabled)?;
         let trimmed = template.instructions.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    /// Snapshot running stdio MCP server definitions and tool-to-server routes
+    /// for this run so `mcp.call` and MCP-sourced tools execute live over stdio.
+    fn mcp_execution_context(
+        &self,
+        db: &AppDatabase,
+        catalog: &crate::services::tool_catalog::ToolCatalog,
+    ) -> Arc<McpExecutionContext> {
+        let mut ctx = McpExecutionContext::default();
+        for tool in &catalog.catalog_tools {
+            if let crate::services::tool_catalog::ToolSource::Mcp { server_id } = &tool.source {
+                ctx.tool_routes
+                    .insert(tool.definition.name.clone(), server_id.clone());
+            }
+        }
+        let mcp_store = crate::services::mcp_server::store::McpServerStore::new();
+        if let Ok(snapshot) = mcp_store.load(db) {
+            for server in snapshot
+                .servers
+                .into_iter()
+                .filter(|server| server.lifecycle_status == "running")
+            {
+                if let crate::services::mcp_server::store::McpServerTransportDto::Stdio {
+                    command,
+                    arguments,
+                    working_directory,
+                    ..
+                } = server.transport
+                {
+                    ctx.stdio_servers.insert(
+                        server.id.clone(),
+                        crate::services::mcp_server::stdio_client::McpStdioServerSpec {
+                            server_id: server.id,
+                            command,
+                            arguments,
+                            working_directory,
+                        },
+                    );
+                }
+            }
+        }
+        Arc::new(ctx)
     }
 }
 

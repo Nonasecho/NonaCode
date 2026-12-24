@@ -10,7 +10,11 @@ pub(crate) use self::tail_ops::*;
 
 #[path = "tool_executor.rs"]
 mod tool_executor;
-pub(crate) use self::tool_executor::execute_tool;
+pub(crate) use self::tool_executor::{
+    execute_tool_with_context, McpExecutionContext,
+};
+#[cfg(test)]
+pub(crate) use self::tool_executor::{execute_tool, is_disallowed_ip};
 
 use anyhow::anyhow;
 
