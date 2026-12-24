@@ -217,7 +217,23 @@ pub(super) async fn complete(
         .and_then(|choice| choice.message.content.clone())
         .unwrap_or_default();
     let stop_reason = choice.and_then(|choice| choice.finish_reason.clone());
-    Ok(CompletionOutcome { text, stop_reason })
+    let usage = payload.usage.map(|u| {
+        let total_tokens = if u.total_tokens > 0 {
+            u.total_tokens
+        } else {
+            u.prompt_tokens + u.completion_tokens
+        };
+        super::CompletionUsage {
+            input_tokens: u.prompt_tokens,
+            output_tokens: u.completion_tokens,
+            total_tokens,
+        }
+    });
+    Ok(CompletionOutcome {
+        text,
+        stop_reason,
+        usage,
+    })
 }
 
 fn prepend_system_message(
@@ -486,6 +502,8 @@ struct Usage {
 struct Completion {
     #[serde(default)]
     choices: Vec<CompletionChoice>,
+    #[serde(default)]
+    usage: Option<Usage>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -17,6 +17,15 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('resources/model-protocol-catalog/')) {
+            return 'catalog-data';
+          }
+          if (id.includes('/src/i18n/messages/')) {
+            return 'i18n-data';
+          }
+          if (id.includes('/src/mocks/')) {
+            return 'mocks-runtime';
+          }
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {
             return 'react-vendor';
@@ -32,7 +41,9 @@ export default defineConfig({
             id.includes('unified') ||
             id.includes('mdast') ||
             id.includes('hast') ||
-            id.includes('micromark')
+            id.includes('micromark') ||
+            id.includes('unist') ||
+            id.includes('vfile')
           ) {
             return 'markdown-vendor';
           }

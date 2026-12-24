@@ -77,12 +77,21 @@ export function useFilesScreenState({
   const selectedFilePathRef = useRef<string | null>(null);
   const fileTreeMutationTokenRef = useRef<symbol | null>(null);
   const workspaceDocumentSaveTokenRef = useRef<symbol | null>(null);
+  const isMountedRef = useRef(true);
   const fileTreeController = useMemo(() => new FileTreeController(services.fileTree), [services.fileTree]);
   const fileTreeCapabilities = useMemo(() => fileTreeController.getCapabilities(), [fileTreeController]);
   const workspaceDocumentController = useMemo(
     () => new WorkspaceDocumentController(services.workspaceDocument),
     [services.workspaceDocument],
   );
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      fileTreeController.setActiveWorkspacePath(null);
+      workspaceDocumentController.setActiveSelection(null, null);
+    };
+  }, [fileTreeController, workspaceDocumentController]);
   const selectedFileNode = useMemo(
     () => fileTreeSnapshot && selectedFilePath
       ? findFileTreeNode(fileTreeSnapshot.root, selectedFilePath)
@@ -114,7 +123,7 @@ export function useFilesScreenState({
       const snapshot = refresh
         ? await fileTreeController.refresh({ workspacePath })
         : await fileTreeController.load({ workspacePath });
-      if (snapshot === null) return;
+      if (snapshot === null || !isMountedRef.current) return;
       completedCurrentRequest = true;
       const currentSelection = selectedFilePathRef.current;
       const nextSelection = currentSelection && findFileTreeNode(snapshot.root, currentSelection)
@@ -126,12 +135,13 @@ export function useFilesScreenState({
       setFileTreeError(null);
       pruneDrafts(snapshot);
     } catch (cause) {
+      if (!isMountedRef.current) return;
       completedCurrentRequest = true;
       if (fileTreeController.getActiveWorkspacePath() === workspacePath) {
         setFileTreeError(t('shell.error.fileTreeLoad'));
       }
     } finally {
-      if (completedCurrentRequest && fileTreeController.getActiveWorkspacePath() === workspacePath) {
+      if (isMountedRef.current && completedCurrentRequest && fileTreeController.getActiveWorkspacePath() === workspacePath) {
         setFileTreeLoading(false);
       }
     }
@@ -165,18 +175,20 @@ export function useFilesScreenState({
       const document = await workspaceDocumentController.load(
         workspaceDocumentScopeInput(workspacePath, nodeId, path),
       );
-      if (document === null) return;
+      if (document === null || !isMountedRef.current) return;
       completedCurrentRequest = true;
       setWorkspaceDocument(document);
       reconcileLoadedDocument(document);
     } catch (cause) {
+      if (!isMountedRef.current) return;
       completedCurrentRequest = true;
       if (workspaceDocumentController.isActiveSelection(workspacePath, nodeId, path)) {
         setWorkspaceDocumentLoadError(t('shell.error.documentLoad'));
       }
     } finally {
       if (
-        completedCurrentRequest
+        isMountedRef.current
+        && completedCurrentRequest
         && workspaceDocumentController.isActiveSelection(workspacePath, nodeId, path)
       ) {
         setWorkspaceDocumentLoading(false);

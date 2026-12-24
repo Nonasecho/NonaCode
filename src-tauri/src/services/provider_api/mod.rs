@@ -160,6 +160,14 @@ impl From<anyhow::Error> for StreamFailure {
     }
 }
 
+/// Normalized token usage reported by a non-streaming completion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompletionUsage {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub total_tokens: i64,
+}
+
 /// Outcome of a non-streaming completion (item 2.4).
 ///
 /// `stop_reason` mirrors the streaming `StopReason` chunk: a code-owned label
@@ -172,6 +180,7 @@ impl From<anyhow::Error> for StreamFailure {
 pub(crate) struct CompletionOutcome {
     pub text: String,
     pub stop_reason: Option<String>,
+    pub usage: Option<CompletionUsage>,
 }
 
 /// Whether a provider stop reason marks a truncated (length-limited) turn or
@@ -558,6 +567,50 @@ mod dispatch_tests {
                 is_truncation_reason(expected_label),
                 "the label must classify as a truncation reason ({protocol:?})"
             );
+            let _ = rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("request recorded");
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_reports_usage_per_protocol() {
+        for (protocol, payload, expected) in [
+            (
+                ModelProtocol::OpenAiCompletions,
+                r#"{"choices":[{"message":{"content":"summary"}}],"usage":{"prompt_tokens":120,"completion_tokens":45,"total_tokens":165}}"#,
+                super::CompletionUsage {
+                    input_tokens: 120,
+                    output_tokens: 45,
+                    total_tokens: 165,
+                },
+            ),
+            (
+                ModelProtocol::OpenAiResponses,
+                r#"{"status":"completed","output":[{"content":[{"text":"summary"}]}],"usage":{"input_tokens":80,"output_tokens":30}}"#,
+                super::CompletionUsage {
+                    input_tokens: 80,
+                    output_tokens: 30,
+                    total_tokens: 110,
+                },
+            ),
+            (
+                ModelProtocol::AnthropicMessages,
+                r#"{"content":[{"type":"text","text":"summary"}],"stop_reason":"end_turn","usage":{"input_tokens":200,"output_tokens":50}}"#,
+                super::CompletionUsage {
+                    input_tokens: 200,
+                    output_tokens: 50,
+                    total_tokens: 250,
+                },
+            ),
+        ] {
+            let response: &'static str = Box::leak(payload.to_owned().into_boxed_str());
+            let (base, rx) = spawn_fake_server(response);
+            let outcome = ProviderApis::complete(&route(&base, protocol), "summarize me", None)
+                .await
+                .expect("complete succeeds");
+            assert_eq!(outcome.text, "summary", "text for {protocol:?}");
+            assert_eq!(outcome.usage, Some(expected), "usage for {protocol:?}");
             let _ = rx
                 .recv_timeout(std::time::Duration::from_secs(5))
                 .expect("request recorded");

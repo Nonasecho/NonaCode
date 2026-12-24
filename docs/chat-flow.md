@@ -678,7 +678,8 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 - ✅ **Responses 识别 `reasoning_text.delta`**：与 `reasoning_summary_text.delta` 一并映射为 `ThinkingDelta`。
 - ✅ **跨 chunk 增量 UTF-8 SSE 解码**：`sse::Utf8StreamDecoder` 已接入全部三个流式适配器，避免多字节字符被分片截断乱码。
 - ✅ **触发消息图片附件解析**：`build_request_messages` 已对 trigger 用户消息执行 `resolve_image_blocks`。
-- **待后续**：非流式 `complete` 尚未返回 usage；idle 超时按 chunk 间隔而非逐字节计量。
+- ✅ **非流式 `complete` 返回 `CompletionUsage`**：三协议适配器均提取 `input_tokens`/`output_tokens`/`total_tokens`，`chat_context::summarize_history` 优先采用真实 `output_tokens` 并在缺省时回退字节估算。
+- **待后续**：idle 超时按 chunk 间隔而非逐字节计量。
 
 ### 13.14 [架构待演进] 单会话单段的全量 JSON 写放大
 

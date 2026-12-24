@@ -476,7 +476,21 @@ impl ChatContextStore {
                 outcome.stop_reason.as_deref().unwrap_or("unknown")
             )));
         }
-        let tokens = (outcome.text.len() / 4) as i64;
+        let tokens = if let Some(usage) = outcome.usage.as_ref() {
+            tracing::debug!(
+                input_tokens = usage.input_tokens,
+                output_tokens = usage.output_tokens,
+                total_tokens = usage.total_tokens,
+                "chat_context summarize completion usage"
+            );
+            if usage.output_tokens > 0 {
+                usage.output_tokens
+            } else {
+                (outcome.text.len() / 4) as i64
+            }
+        } else {
+            (outcome.text.len() / 4) as i64
+        };
         Ok(SummarizeOutcome {
             summary: outcome.text,
             tokens,

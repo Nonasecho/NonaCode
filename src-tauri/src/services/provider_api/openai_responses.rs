@@ -171,7 +171,16 @@ pub(super) async fn complete(
             .and_then(|details| details.reason)
             .or_else(|| Some("max_output_tokens".to_string())),
     };
-    Ok(CompletionOutcome { text, stop_reason })
+    let usage = payload.usage.map(|u| super::CompletionUsage {
+        input_tokens: u.input_tokens,
+        output_tokens: u.output_tokens,
+        total_tokens: u.input_tokens + u.output_tokens,
+    });
+    Ok(CompletionOutcome {
+        text,
+        stop_reason,
+        usage,
+    })
 }
 
 fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_json::Value {
@@ -425,6 +434,8 @@ struct Completion {
     /// status is `incomplete`.
     #[serde(default)]
     incomplete_details: Option<IncompleteDetails>,
+    #[serde(default)]
+    usage: Option<Usage>,
 }
 
 #[derive(Debug, Deserialize)]

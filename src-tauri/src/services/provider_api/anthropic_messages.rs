@@ -210,9 +210,19 @@ pub(super) async fn complete(
         .filter_map(|block| block.text.clone())
         .collect::<Vec<_>>()
         .join("");
+    let usage = payload.usage.map(|u| {
+        let input_tokens = u.input_tokens.unwrap_or(0);
+        let output_tokens = u.output_tokens.unwrap_or(0);
+        super::CompletionUsage {
+            input_tokens,
+            output_tokens,
+            total_tokens: input_tokens + output_tokens,
+        }
+    });
     Ok(CompletionOutcome {
         text,
         stop_reason: payload.stop_reason,
+        usage,
     })
 }
 
@@ -563,6 +573,8 @@ struct Completion {
     /// `stop_sequence`), used by the compaction summarize step (item 2.4).
     #[serde(default)]
     stop_reason: Option<String>,
+    #[serde(default)]
+    usage: Option<Usage>,
 }
 
 #[derive(Debug, Default, Deserialize)]

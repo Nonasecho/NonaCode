@@ -92,8 +92,17 @@ export function usePipelineState({
   const selectedPipelineIdRef = useRef<string | null>(null);
   const pipelineCreationRef = useRef(false);
   const pipelineLifecycleMutationTokenRef = useRef<symbol | null>(null);
+  const isMountedRef = useRef(true);
   const pipelineController = useMemo(() => new PipelineController(services.pipeline), [services.pipeline]);
   const pipelineCapabilities = useMemo(() => pipelineController.getCapabilities(), [pipelineController]);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      pipelineController.setActiveWorkspacePath(null);
+      pipelineController.clearDetailSelection();
+    };
+  }, [pipelineController]);
   const clearPipelineLifecycleProjection = useCallback(() => {
     pipelineLifecycleMutationTokenRef.current = null;
     setPipelineLifecycle(null);
@@ -124,17 +133,19 @@ export function usePipelineState({
       const lifecycle = await pipelineController.loadLifecycle(
         pipelineLifecycleScopeInput(workspacePath, pipelineId),
       );
-      if (lifecycle === null) return;
+      if (lifecycle === null || !isMountedRef.current) return;
       completedCurrentRequest = true;
       setPipelineLifecycle(lifecycle);
       setPipelineLifecycleError(null);
     } catch (err) {
+      if (!isMountedRef.current) return;
       completedCurrentRequest = true;
       setPipelineLifecycle(null);
       setPipelineLifecycleError(t('shell.error.pipelineLifecycleLoad'));
     } finally {
       if (
-        completedCurrentRequest
+        isMountedRef.current
+        && completedCurrentRequest
         && activeWorkspacePathRef.current === workspacePath
         && selectedPipelineIdRef.current === pipelineId
       ) {
@@ -158,16 +169,17 @@ export function usePipelineState({
     let completedCurrentRequest = false;
     try {
       const detail = await pipelineController.loadDetail(pipelineId);
-      if (detail === null) return;
+      if (detail === null || !isMountedRef.current) return;
       completedCurrentRequest = true;
       setPipelineDetail(detail);
       setPipelineDetailError(null);
     } catch (err) {
+      if (!isMountedRef.current) return;
       completedCurrentRequest = true;
       setPipelineDetail(null);
       setPipelineDetailError(t('shell.error.pipelineDetailLoad'));
     } finally {
-      if (completedCurrentRequest && selectedPipelineIdRef.current === pipelineId) {
+      if (isMountedRef.current && completedCurrentRequest && selectedPipelineIdRef.current === pipelineId) {
         setPipelineDetailLoading(false);
       }
     }
@@ -296,7 +308,7 @@ export function usePipelineState({
     setPipelinesLoading(true);
     try {
       const result = await pipelineController.refresh(cwd);
-      if (result === null) {
+      if (result === null || !isMountedRef.current) {
         return;
       }
       completedCurrentRequest = true;
@@ -307,12 +319,15 @@ export function usePipelineState({
         clearPipelineSelection();
       }
     } catch (err) {
+      if (!isMountedRef.current) {
+        return;
+      }
       completedCurrentRequest = true;
       setPipelines([]);
       setPipelineError(t('shell.error.pipelineLoad'));
       clearPipelineSelection();
     } finally {
-      if (completedCurrentRequest && activeWorkspacePathRef.current === cwd) {
+      if (isMountedRef.current && completedCurrentRequest && activeWorkspacePathRef.current === cwd) {
         setPipelinesLoading(false);
       }
     }
