@@ -8,3 +8,12 @@ allowBuilds:
   '@google/genai': false
   esbuild: true
   protobufjs: false
+
+# Security floors. katex: mermaid 11.17.2 still declares katex ^0.16.47,
+# which the audit endpoint flags (prototype pollution bypassing trust
+# restrictions, fixed in 0.18.2); the override lifts both chains onto the
+# top-level 0.19 line. Rendering guards: ChatMessageContent asserts real
+# KaTeX DOM output.
+overrides:
+  katex: ^0.19.0
+  postcss-selector-parser: ^7.1.6
