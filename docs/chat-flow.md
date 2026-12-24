@@ -374,24 +374,22 @@ loop {
 
 **审批门的失败语义**：`decide_tool_call` 在 sender 已无接收者（run 已结束）时报 `NOT_FOUND "Pending tool approval is no longer active"`（`store.rs:722-740`）。`stop_response` 在 run 条目还没有 `operation_id`（刚 start 还没 spawn 完）时报 `CONFLICT "Assistant response is still starting"`（`store.rs:479-481`）。
 
-**每个工具调用的完整生命周期**（`store_writeback.rs:447-630`）：
+**每个工具调用的完整生命周期**（`store_writeback.rs`）：
 
 | 权限 | 事件序列 | 落盘序列 |
 |---|---|---|
-| `ask` → 批准 | `toolRequested` → （用户决策）→ `toolApproved` → `toolSucceeded`（**不发 `toolStarted`**） | `awaitingApproval` → `running` → `succeeded`(+result) |
-| `ask` → 拒绝 | `toolRequested` → `toolRejected` | `awaitingApproval` → `rejected`(+decidedAt)；同时把 `{"error":"tool call rejected by the user","denied":true}` 作为 tool_result 回灌给模型 |
-| `allow-always` | `toolStarted` → `toolSucceeded` | `running` → `succeeded`(+result) |
-| 等待中取消/停止 | 门被丢弃 → 整个 run 收敛为 `stopped` | 工具调用**停留在 `awaitingApproval`**（不写终态） |
+| `ask` → 批准 | `toolRequested` → （用户决策）→ `toolApproved` → `toolStarted` → `toolSucceeded`/`toolFailed` | `awaitingApproval` → `approved` → `running` → `succeeded`/`failed`(+result) |
+| `ask` → 拒绝 | `toolRequested` → `toolRejected` | `awaitingApproval` → `rejected`(+decidedAt/+endedAt/+`result.kind=denied`)；同时把 `{"error":"tool call rejected by the user","denied":true}` 作为 tool_result 回灌给模型 |
+| `allow-always` | `toolStarted` → `toolSucceeded`/`toolFailed` | `running` → `succeeded`/`failed`(+result) |
+| 等待中或执行中取消/停止 | `toolCancelled` → 整个 run 收敛为 `stopped` | `cancelled`(+endedAt/+`result.kind=cancelled`)，并保留 `live_cell` 中已流出的正文 |
 
-两条路径的事件序列**不一致**（`ask` 路径不发 `toolStarted`），这是后端实现的选择，不是前端契约要求的。
+所有工具状态转换均采用**先落库、同步 `live_cell`、再发事件**的顺序，并在 `decide_tool_call` 中通过结构化门闩校验 `workspace_path`/`conversation_id`/`run_id`/`attempt`/`call_id` 及去重后回传精确的 `approved`/`rejected` 快照。
 
-审批门实现：`approvals: HashMap<assistant_message_id, watch::Sender<Option<bool>>>`（`store.rs:113-124`）。流在门处 `loop` 等待，同时检查 `cancel_signal.is_cancelled()`（`store_writeback.rs:486-499`）。用户决策经 `chat_tool_approval_decide` → `decide_tool_call`（`store.rs:701`）写入 `Some(true/false)`。
+**截断保护**（item 2，`store_writeback.rs`）：如果 provider 的 `stop_reason` 属于截断类（`max_tokens` / `length` / `max_output_tokens` / `content_filter`，`provider_api/mod.rs`），**本轮所有工具调用一律作废**（落盘为 `failed` 并补齐完整归属与时间戳，不执行、不回灌），轮次以 `completed` 结束。
 
-**截断保护**（item 2，`store_writeback.rs:412-433`）：如果 provider 的 `stop_reason` 属于截断类（`max_tokens` / `length` / `max_output_tokens` / `content_filter`，`provider_api/mod.rs:181`），**本轮所有工具调用一律作废**（落盘为 `failed`，不执行、不回灌），轮次以 `completed` 结束。注释给出的理由是：流式工具参数可能在**语法完整但语义不完整**的情况下解析通过，执行它是危险的；且不自动重试，因为输出上限没变、重试只会再次截断。
+**结果解析**（`parse_tool_result`，`store_writeback_ops.rs`）：输出 JSON 里若有 `error` 键 → `kind = Error`，否则 `Success`，并记录真实 `duration_ms`。
 
-**结果解析**（`parse_tool_result`，`store_writeback_ops.rs:131`）：输出 JSON 里若有 `error` 键 → `kind = Error`，否则 `Success`。
-
-> ⚠️ **重要现状**：`execute_tool`（`store_writeback_ops.rs:66-125`）目前是**模拟执行器** —— 对 `workspace.inspect` / `filesystem.read` / `filesystem.write` / `terminal.exec` / `network.request` / `mcp.call` / `repository.inspect` / `schema.compare` 返回**确定性 fixture 文本**，注释写明「The real backends (filesystem store, terminal process, MCP client, network) are outside item 1's scope」。也就是说 agent loop 端到端可跑通，但**工具不产生真实副作用**。
+> **当前执行器现状**（`chat_streaming/tool_executor.rs`）：已接入真实的工作区作用域执行器，支持 `workspace.inspect`、`filesystem.read`、`filesystem.write`（基于 `WorkspacePathScope` + `fs_util` 原子写与符号链接/越界防护）、`repository.inspect`（基于 `gix`）与支持超时/输出限流/`CancelSignal` 协作取消的 `terminal.exec`；`network.request` 与 `mcp.call` 当前返回明确未启用错误，不再伪造成功响应。
 
 ### B.7 终态收敛（`store_writeback.rs:644-693`）
 
@@ -524,21 +522,17 @@ Token 估算策略（`chat_context/store.rs:49-56`）：**优先用最后一条�
 - 终态：`completed / stopped / failed`（`domain/chatStreaming.ts:184`）
 - 可重试：`stopped / failed`（`domain/chatStreaming.ts:192`）
 
-> ⚠️ **契约与实现的差距**：上面是**前端 domain 契约**（8 态）。但后端 `PersistedAssistantStatus` 在生产路径里**只写入 5 个值**：`pending`（`store.rs:357`/`597`）、`thinking`（`store_writeback.rs:158`）、`streaming`（`store_writeback.rs:219`/`278` + 每个窗口写 `store_writeback_ops.rs:590`）、以及终态的 `completed/stopped/failed`。**`awaitingApproval` 与 `toolRunning` 从未被写入助手快照** —— 它们只出现在启动恢复的过滤条件（`store.rs:236-241`）与「是否活跃」判定（`chat_context/store.rs:139-150`、`store_writeback_ops_tail.rs:191-200`）里。审批挂起期间助手状态仍是 `streaming`，挂起事实只体现在 `assistant.toolCalls[].status`。详见 13.1。
+后端在工具审批与执行路径中已通过 `upsert_tool_call` 原子更新助手快照的 `awaitingApproval` / `toolRunning` / `streaming` / `stopped` 状态，与前端 8 态契约保持一致。
 
-### 工具调用状态（7 态声明，5 态实际使用）
+### 工具调用状态（7 态，全部实际使用）
 
-声明：`awaitingApproval | approved | rejected | running | succeeded | failed | cancelled`（`transcript/store.rs:50-58`）
+`awaitingApproval | approved | rejected | running | succeeded | failed | cancelled`（`transcript/store.rs`）
 
-实际写入：`awaitingApproval`（`store_writeback.rs:482`）→ `running`（`:516`/`:599`）→ `succeeded`（`:526`/`:609`）或 `rejected`（`:566`）；截断作废路径写 `failed`（`store_writeback_ops_tail.rs:334-365`）。**`approved` 与 `cancelled` 两个枚举值从未被写入**。
-
-### 流式事件（15 种声明，13 种实际发出）
+### 流式事件（15 种，全部实际发出）
 
 `started` `retryStarted` `thinkingDelta` `contentDelta` `usage` `toolRequested` `toolApproved` `toolRejected` `toolStarted` `toolSucceeded` `toolFailed` `toolCancelled` `completed` `stopped` `failed`
 
-**实际发出 13 种**：`toolFailed` 与 `toolCancelled` **只存在于枚举声明，后端从未发出**（`store_writeback.rs` 全文无这两个 kind 的构造点）。
-
-每个事件都携带**整条消息快照**（`StreamEventDto { kind, message }`，`chat_streaming/mod.rs:71-76`），不是增量。快照由 `message_dto_for_scope` 从数据库**现读**（`store_writeback.rs:696-721`），例外是 delta 类事件 —— 它们从内存 live 镜像组装，绝不回读数据库（`store_writeback_ops.rs:211-223`）。
+每个事件都携带**整条消息快照**（`StreamEventDto { kind, message }`，`chat_streaming/mod.rs`）。流式 delta 事件从内存 `live_cell` 组装；工具状态事件在 `upsert_tool_call` 落库并同步 `live_cell` **之后**发出，确保快照始终与最新持久化状态一致。
 
 **kind ↔ status 的绑定**由 `chatStreamingUpdateMatchesStatus`（`domain/chatStreaming.ts:200-214`）在前端强制校验：
 
@@ -552,8 +546,6 @@ Token 估算策略（`chat_context/store.rs:49-56`）：**优先用最后一条�
 | `toolRejected` / `toolSucceeded` / `toolFailed` | `streaming` |
 | `toolCancelled` | `stopped` |
 | `completed` / `stopped` / `failed` | 同名终态 |
-
-**事件发出与落库的先后顺序**（容易踩坑的一点）：`toolRequested`（`store_writeback.rs:467-475`）与 `toolStarted`（`:586-594`）都是**先发事件、后 `upsert_tool_call`**（`:478`/`:595`）。由于事件快照是现读数据库，这两个事件携带的消息里**还不包含该次工具调用的状态** —— `toolRequested` 那一刻 toolCalls 甚至是空的。
 
 ---
 
@@ -610,111 +602,83 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 
 ## 13. 现状与风险清单
 
-以下按「影响 × 确定性」排序。⚠️ 表示静态走读得出、**建议实机验证**的结论；其余为代码层面的确定性事实。
+以下记录各问题项的当前解决状态与仍待推进的架构事项。
 
-### 13.1 ⚠️ 工具调用链路在 Tauri 运行时会整条被前端拒绝（最高优先级）
+### 13.1 ✅ [已修复] 工具调用链路在 Tauri 运行时的前后端契约对齐
 
-这不是「字段缺失」的小问题，而是**三个独立契约同时不成立**。
+已通过以下修复完整打通：
+- **（a）助手状态同步**：`upsert_tool_call` 原子更新 `snapshot.status` 与 `updated_at`，正确落盘 `awaitingApproval` / `toolRunning` / `streaming` / `stopped`。
+- **（b）完整归属与元数据**：`ToolCallOwner` + `persisted_tool_call` 填充非空的 `assistant_message_id`、`run_id`、`attempt`、`tool.description`、`approval_reason`，并过滤空白 `input_fields` 键名。
+- **（c）完整状态与迁移序列**：覆盖 `awaitingApproval → approved → running → succeeded/failed`、`rejected`（含 `ended_at` 与 `result.kind = Denied`）与 `cancelled`（含 `ended_at` 与 `result.kind = Cancelled`）；前端 `chatToolCallsFollow` 允许新增条目从 `awaitingApproval` / `running`（`allow-always`）/ `failed`（截断作废）起步。
+- **（d）先落库后发事件**：所有工具状态事件均在 `upsert_tool_call` 落库并同步 `live_cell` 后发出，同时 `decide_tool_call` 通过 ack 通道返回精确快照。
 
-**（a）助手状态从未进入 `awaitingApproval` / `toolRunning`。**
-前端 `chatStreamingUpdateMatchesStatus` 要求 `toolRequested → awaitingApproval`、`toolApproved|toolStarted → toolRunning`（`domain/chatStreaming.ts:207-208`）。但后端在生产路径里**从不写这两个状态**（见 §10 的说明），审批期间助手状态一直是 `streaming`。因此这两个事件一发出就违反契约。
+### 13.2 ✅ [已修复] 真实工作区/Git/终端工具执行器与系统工具 JSON Schema
 
-**（b）工具调用的归属字段全为空。**
-`persisted_tool_call`（`chat_streaming/store_writeback_ops.rs:17-56`）硬编码 `assistant_message_id: String::new()`、`attempt: 1`、`description: String::new()`、`approval_reason: String::new()`，而 `run_id` 由调用点传入 —— 四个调用点（`store_writeback.rs:482`、`516`、`569`、`531`/`612`）**全部传 `""`**。前端 `chatToolCallIsValid`（`chatTools.ts:201-216`）要求 `runId`、`tool.description`、`approvalReason`、`assistantMessageId` 均非空。
+- `tool_catalog.rs` 为 6 个系统工具补齐了规范的对象 JSON Schema（`type`/`properties`/`required`/`additionalProperties`）。
+- `chat_streaming/tool_executor.rs` 实现了基于 `WorkspacePathScope` + `fs_util` 的 `workspace.inspect`、`filesystem.read`、`filesystem.write`，基于 `gix` 的 `repository.inspect`，以及支持超时/输出限流/`CancelSignal` 取消的 `terminal.exec`；未启用的 `network.request` / `mcp.call` 返回明确错误。
 
-**（c）状态与时间戳不匹配，且迁移序列不合法。**
+### 13.3 ✅ [已修复] 审批挂起或执行中断时保留已流出的正文
 
-| 状态 | 后端实际写入 | 前端 `chatToolCallIsValid` 要求 | |
-|---|---|---|---|
-| `awaitingApproval` | 三个时间戳 null、result null | 相同 | 时间戳 OK，但 (b) 不通过 |
-| `running` | `decidedAt=null, startedAt=null` | 两者都必须非 null | ✗ |
-| `succeeded` | `decidedAt=null, startedAt=null` | 两者都必须非 null | ✗ |
-| `rejected` | `endedAt=null, result=null` | `endedAt` 非 null 且 `result.kind='denied'` | ✗ |
+`run_stream` 在终态、截断与 `gate_dropped` 分支均从单调追加的 `live_cell.content` 读取最终正文，并在工具执行期取消时将工具标为 `Cancelled`、助手标为 `Stopped`，不再清空正文。
 
-迁移序列同样不合法：后端批准路径是 `awaitingApproval → running`（**从不写 `approved`**），而前端 `chatToolCallFollows`（`chatTools.ts:251-264`）规定 `awaitingApproval` 只能转到 `approved`/`rejected`/`cancelled`。
+### 13.4 ✅ [已修复] 启动期恢复所有活跃态崩溃残留
 
-**（d）事件发出早于落库。** `toolRequested` 在 `upsert_tool_call` **之前**发出（`store_writeback.rs:467-475` vs `478-483`），事件快照从数据库现读，所以那一刻 `toolCalls` 里**根本没有这条调用**。
+`recover_orphaned_approvals` 已覆盖 `Pending`/`Thinking`/`Streaming`/`AwaitingApproval`/`ToolRunning` 五种非终态，降级为 `Stopped` 并将未完成的活跃工具调用标记为 `Cancelled`，避免永久阻塞上下文压缩。
 
-**后果推演**：`validateChatStreamingUpdate`（`ChatStreamingController.ts:134-168`）会抛 `AppError('IPC_ERROR')`。抛出点在 Tauri Channel 的 `onmessage` 回调里（`TauriChatStreamingService.ts:103-105`），因此该帧被丢弃、错误不会走正常的 Promise 拒绝路径。
+### 13.5 ✅ [已修复] 200ms 写回窗口语义对齐
 
-**为什么没被测出来**：Mock 的 fixture（`src/mocks/fixtures/chatStreamingFixtures.ts:415-421`）把 `assistantMessageId` / `runId` / `approvalReason` / `description` 全部填好，且剧本显式经过 `awaitingApproval → running → succeeded` 的合法迁移。**Mock 通过、Tauri 失败** —— 典型的双实现漂移，而契约测试（`MockServices.contract.test.ts`）只覆盖 Mock 侧。
+`PendingWindow::record_delta` 仅在空闲窗口首次收到 delta 时记录 `started`，避免慢速流不断重置计时器；`flush_window` 统一采用 `live_cell` → `window_cell` 锁序。
 
-### 13.2 工具执行器是模拟实现
+### 13.6 [待后续] 后端没有「队列 → 流式」的编排
 
-`execute_tool`（`store_writeback_ops.rs:58-125`）对 8 个已知工具 id 返回确定性 fixture，其余返回 `{"error":"tool not implemented by the simulated executor: …"}`。`filesystem.write` 的返回体里直接写着 `"status": "simulated (not persisted)"`。**agent loop 的编排是真实的，副作用是假的**：模型以为写成功了，磁盘上什么都没发生。
+`chat_turn_queue_claim_next` 只把队首置为 `sending` 并返回 DTO；编排目前仍在前端 `ChatTurnQueueController.consumeNext` 完成，进程崩溃时依赖启动期 `recover_in_flight` 回退到 `queued`。
 
-### 13.3 ⚠️ 审批挂起时停止，会清空该回合已流出的正文
+### 13.7 [待后续] Tauri 模式下上下文预算的队列快照源
 
-`store_writeback.rs:631` 先执行 `accumulated.clear()`，紧接着的 gate-dropped 分支（`:635-641`）却执行 `final_content = accumulated.clone()` —— 此时 `accumulated` 已经是空串。终态写 `update_assistant(..., content: Some(""))` 会把该回合已经流式显示出来的文本覆盖为空（`store_writeback_ops.rs:388-390` 对 `Some("")` 是无条件覆盖）。
+`chatTurnQueueSnapshotSource` 在 Tauri 侧仍为占位实现，后续需将后端队列快照同步接入上下文预算投影。
 
-触发条件：用户点击停止，且此时流正停在审批门上。建议实测确认。
+### 13.8 ✅ [已修复] 工具审批门清理、身份校验与重试残留
 
-### 13.4 崩溃残留的 `pending/thinking/streaming` 无人修复
+- 审批门决策完成及 `RunCleanup::drop` 时立即移除 `approvals` 条目，消除泄漏。
+- `decide_tool_call` 完整校验 `workspace_path`/`conversation_id`/`run_id`/`attempt`/`call_id` 并拒绝重复决策。
+- `retry_response` 重置 `tool_calls`、`request_payload`、`stop_reason`。
 
-启动期有三次恢复（`lib.rs:131-141`）：队列 `sending → queued`、压缩 `compacting → failed`、审批 `awaitingApproval/toolRunning → stopped`。但 **`pending` / `thinking` / `streaming` 不在任何恢复范围内**。而 `is_active_assistant`（`chat_context/store.rs:139-150`）把它们视为「活跃」，会**永久阻塞该会话的上下文压缩**（`assert_idle`，`chat_context/store_ops.rs:375-403`）。一次崩溃可能让某个会话再也压不了上下文。
+### 13.9 ✅ [已修复] 用户消息写入 FTS5 全文索引
 
-### 13.5 ⚠️ 200ms 写回窗口的语义与注释矛盾
+`chat_composer/store.rs` 在追加用户消息的同一事务内写入 `chatHistoryMessageFts`，使历史搜索可直接命中新发送的用户消息（助手消息与历史分段重建仍可按需扩展）。
 
-代码在**每个 delta 之后**都重置 `window.started = Some(now)`（`store_writeback.rs:229-233`），所以时间条件是「与**上一个 delta** 的间隔 ≥ 200ms」。而注释写的是「窗口打开后最多保持 200ms」（`store_writeback.rs:225-228`）与 "open for at most"（`store_writeback_ops.rs:476-479`）。持续高产的流（delta 间隔始终 < 200ms）在两种语义下行为相同（靠 64 KiB 触发），但**低速流**下二者差别明显：按实现，一个每 150ms 才产一个 delta 的慢流可能长时间不落盘。测试用的是同一份数学且**没有真实 sleep 验证时间触发**（`store_tests.rs:1174-1201`），因此无法从测试判断设计意图。
-
-### 13.6 后端没有「队列 → 流式」的编排
-
-`chat_turn_queue_claim_next` 只把队首置为 `sending` 并返回 DTO；Rust 侧**没有任何代码**在 claim 之后调用 `start_response`。编排完全在前端 `ChatTurnQueueController.consumeNext` 里（`chat-queue/ChatTurnQueueController.ts:97-146`）。这本身是一种分工，但意味着：**队列的持久化状态与流式运行之间没有后端不变量保护** —— 前端崩溃/退出时，已 claim 的项只能靠下次启动的 `recover_in_flight` 兜回 `queued`。
-
-### 13.7 Tauri 模式下上下文预算静默少算排队 token
-
-`chatTurnQueueSnapshotSource` 在 Tauri 侧恒返回空快照（`createAppServices.ts:245-254`，注释承认「权威队列状态仍在 Rust 后端」）。后果：`projectedQueuedTokens` 恒为 0，且「存在 `sending` 项」恒为 false —— **上下文预算卡片少算排队 token，压缩的空闲判定也看不到队列正在发送**。UI 的队列面板走异步 `queueSnapshot` 所以显示正常，因此这是**静默**不一致。这也是 §11.2 里 `isChatRuntimeAvailable` 要求 7 个 key 同源的原因之一。
-
-### 13.8 工具审批的次要缺陷
-
-- **门闩 map 泄漏**：`approvals` 条目在用户决定之后**不移除**，run 结束也不清理（`RunCleanup` 只删 `runs`，`store.rs:176-189`）。同一助手消息上的多个 `ask` 调用会互相覆盖同一格（当前串行执行所以暂无冲突）。
-- **`decide_tool_call` 忽略 `run_id` / `attempt` / `call_id`**：只按 `assistant_message_id` + workspace 定位（`store.rs:701-757`）。DTO 里这三个字段存在但未被使用，防「过期决定」只能靠 sender 的接收者是否已 drop。前端却把 `runId`/`attempt` 当作强校验项（`ChatToolApprovalController.ts:131-149`）。
-- **重试不清空工具残留**：`retry_response`（`store.rs:593-606`）重置 content/thinking/usage/error，但**不清空 `tool_calls`、`request_payload`、`stop_reason`** —— 上一轮的残留会带进新 attempt。
-
-### 13.9 FTS 全文索引在生产路径上无人写入
-
-`chatHistoryMessageFts` / `chatHistorySegmentFts` / `chatHistoryFtsSegmentIndex` 的写入在整个 `src-tauri/src` 里**只出现在测试文件**（grep 命中全部在 `*_tests.rs`）。因此 `history_search` 的检索面在当前 chat 流程下不会被填充。是有意留给后续任务还是遗漏，无法从代码判断。
-
-### 13.10 未接线的能力（功能存在但没有入口）
+### 13.10 未接线能力状态更新
 
 | 能力 | 状态 |
 |---|---|
-| **用户可编辑的 system prompt** | `AgentTemplate.instructions`（`agent_settings/store.rs:63-74`）**没有接入 provider 请求**；实际 system prompt 是硬编码的 `build_system_prompt`（`store_writeback_ops_tail.rs:522-549`）。目前不存在注入路径 |
-| **temperature / top_p / max_tokens 配置** | 请求构造里**完全没有采样参数映射**。`max_tokens` 只有 Anthropic 硬编码（流式 4096 / 非流式 1024）；模型配置里的 `max_tokens` 字段从未进入任何请求体；`context_window` 只被上下文预算消费 |
-| **Execution Policy** | `execution_policy/enforcement.rs` 被标 `#[allow(dead_code)]`，**没有任何 chat/流路径调用它**。今天的工具审批门与 Execution Policy 无关，是两套互不相通的机制 |
-| **Auto Work 多阶段路由** | `build_pipeline_snapshot` 注释自称 dormant；`PhaseRunner` 是测试用同步 trait。生产仍只解析单条 legacy route |
-| **`mode`（agent/plan/ask）** | `ProviderRequest.mode` 固定 `"agent"` 且自述 reserved，不改变请求 |
-| **`chat_tool_approval_follow`** | 只是 `get_scope_state` 的别名，`on_event` 被 `let _ =` 丢弃（`commands/chat_streaming.rs:131`）。前端 `followScope` 因此拿不到增量更新 |
+| **用户可编辑的 system prompt** | ✅ 已接入：`start_response`/`retry_response` 读取 `AgentSettingsStore` 默认编排器的 `instructions` 并注入 `build_system_prompt` |
+| **`max_tokens` / 采样参数配置** | 部分完成：✅ `ResolvedModelRoute.max_tokens` 已全协议转发（OpenAI `max_tokens` / Responses `max_output_tokens` / Anthropic `max_tokens`）；`temperature`/`top_p` 尚未在模型配置模型中暴露 |
+| **`mode`（agent/plan/ask）** | ✅ 已接入：透传实际模式到 `ProviderRequest.mode` 与系统提示词，且在 `plan`/`ask` 模式下自动过滤 `filesystem.write` 与 `terminal.exec` |
+| **Execution Policy** | 待后续：`execution_policy/enforcement.rs` 尚未接入聊天的工具审批门 |
+| **Auto Work 多阶段路由** | 待后续：`build_pipeline_snapshot` 与 `auto_work_orchestrator` 仍处于 dormant 阶段 |
+| **`chat_tool_approval_follow`** | 待后续：当前仍是 `get_scope_state` 的一次性读，尚未注册多订阅者实时转发 |
 
-### 13.11 文档注释过期 / 死代码
+### 13.11 [低优先级] 文档注释与少量内部死代码
 
-- `chat_streaming/mod.rs:11-16`、`chat_streaming/store.rs:18-20`、`commands/chat_streaming.rs:115-120` 都还写着「工具审批门 stub 成 idle 状态、provider 流只发文本 delta、没有会阻塞流的 tool gate」——**代码已实现完整的停车/决定/执行循环**，以代码为准。
-- `chat_streaming/store.rs:426-430` 构造 `ActiveRun` 后立刻丢弃；`ActiveRun`（`mod.rs:192-198`）标 `#[allow(dead_code)]`，真正使用的是私有 `ActiveRunEntry`。
-- `ChatAssistantResponseStatusDto`（`mod.rs:55-67`）标 `#[allow(dead_code)]` 且不上线。
-- `ChatContextStore.supervisor`、`ActiveFlight.generation`、`ChatTranscriptStore/ConversationCatalogStore.database_path` 均为未使用字段。
+`ActiveRun`、`ChatAssistantResponseStatusDto`、`ChatContextStore.supervisor` 等少量预留字段仍保留 `#[allow(dead_code)]`；已对主要流程注释进行同步。
 
 ### 13.12 前端性能与一致性
 
-- **流式无节流，且没有 memo 边界**：每个 delta → 一次 `setLiveAssistantMessage`（`useChatRuntimeState.ts:197`）→ 转录面板整表重渲染，**所有**消息都重跑 `ReactMarkdown`（无 `React.memo`，`projectChatContextTranscriptEntries` 未 memo 且直接在 render 中调用，`ChatTranscriptPanel.tsx:263`、`284-292`）。唯一的 rAF 节流只用在滚动上。长会话 + 高频 delta 是明确的性能风险。
-- **每个 delta 都全量序列化整条消息**：事件 DTO 携带完整消息，而 live 镜像跨轮只追加，因此第 n 个 delta 的 IPC 载荷是 O(n)，整轮累计 **O(n²)** 的序列化与传输量。这是「前端前缀校验」换来的代价。
-- **`ChatTurnQueueController.consumeNext` 在方法内自建 controller**（`ChatTurnQueueController.ts:120-121`、`134-135`）：这些实例有自己的 epoch，**不受** `useChatRuntimeState.setScope` / `cancelPending` 管理。
-- **Mock 与 Tauri 的失败可观测路径不同**：Mock 把异常转成 failed 的 assistant 消息并正常返回（`MockChatStreamingService.ts:298-310`），因此 controller 的 catch 分支与 `shell.error.chatResponseStart` 在 Mock 下几乎不触发。
-- **`ChatTranscriptPanel` 加载失败会卡住 loading**：`loadLatest` 在 `page === null` 时直接 `return`，未复位 `loading`（`ChatTranscriptPanel.tsx:74-76`）；`loadOlder` 同理（`:171-173`）。
-- **mapper 逻辑重复**：`mapChatComposerContext` + `legacyTaskConstraint` 在 `chatComposerMapper.ts:105-156` 与 `chatTurnQueueMapper.ts:130-181` 各有一份完全相同的实现。
-- **Mock 的 `reset()` 在生产代码中无调用者**：Mock 内存态在一次会话内跨工作空间切换持续存在（数据按 workspace+conversation 分键不会串号，但「切换工作空间清空 Mock 数据」并不成立）。
+- ✅ **转录面板 memo 边界**：`ChatTranscriptPanel` 已用 `useMemo` 缓存 `projectChatContextTranscriptEntries`，并将消息行抽出为 `React.memo(TranscriptMessageRow)`，流式 delta 不再重渲染历史 Markdown 消息。
+- ✅ **分页加载状态复位**：`loadLatest` 启动时重置 `loadingOlder(false)`，避免切换会话时卡住翻页按钮；修复 `useChatRuntimeState` effect 依赖数组。
+- **待后续**：每个 delta 仍传输全量消息快照（受限于前缀单调校验契约）；`ChatTurnQueueController.consumeNext` 内自建 controller、mapper 去重与 Mock/Tauri 错误观测对齐可继续整理。
 
-### 13.13 协议适配层的细节缺口
+### 13.13 协议适配层的细节
 
-- **Anthropic 分支丢弃 assistant 轮的文本**：`anthropic_messages.rs:277-291` 只输出 `tool_use` 块，同一轮产生的可见文本不会进入后续请求（Completions/Responses 分支保留了 content）。
-- **Responses 的 thinking 只识别 `reasoning_summary_text.delta`**：模块文档声称还支持 `reasoning_text.delta`，但实现里它落入 `_ => None` 被静默丢弃（`openai_responses.rs:297`、`:344`）。
-- **Responses 在带 usage 的正常结束时不发 `Done`**（`openai_responses.rs:320-332` 的 if/else）：流靠 `Ok(None)` 结束，行为正确，但 `ProviderChunk::Done` 对 Responses 不是契约保证。
-- **SSE 用 `String::from_utf8_lossy` 逐 chunk 追加**（`openai_completions.rs:82` 等），不是增量 UTF-8 解码器：跨 chunk 被切断的多字节字符会被替换为 U+FFFD。
-- **idle 超时的粒度是 chunk 间隔而非字节间隔**（`provider_api/mod_ops.rs:280` 包住整个 `stream.next()`），与 `mod.rs:44-50` 的措辞有出入。
-- **非流式 `complete` 不返回 usage**（`CompletionOutcome` 只有 `text` + `stop_reason`），压缩路径的 token 数用 `text.len()/4` 估算（`chat_context/store_ops.rs:479`）。
+- ✅ **Anthropic 保留 `tool_use` 前的助手文本**：`anthropic_messages::project_messages` 已在 `tool_use` 块之前保留非空 `text` 块。
+- ✅ **Responses 识别 `reasoning_text.delta`**：与 `reasoning_summary_text.delta` 一并映射为 `ThinkingDelta`。
+- ✅ **跨 chunk 增量 UTF-8 SSE 解码**：`sse::Utf8StreamDecoder` 已接入全部三个流式适配器，避免多字节字符被分片截断乱码。
+- ✅ **触发消息图片附件解析**：`build_request_messages` 已对 trigger 用户消息执行 `resolve_image_blocks`。
+- **待后续**：非流式 `complete` 尚未返回 usage；idle 超时按 chunk 间隔而非逐字节计量。
 
-### 13.14 单会话单段的全量 JSON 写放大
+### 13.14 [架构待演进] 单会话单段的全量 JSON 写放大
 
-所有消息共用一个 `chatHistorySegment` 行。每一次「追加用户消息」「每 200ms 的流式窗口」「每次工具状态变更」「请求面落盘」「stop_reason 补丁」都要反序列化 + 序列化**整个会话的消息数组**，且所有写都在同一把写连接互斥锁上串行。会话越长单次写越贵。这与 §B.5 的 write-behind 优化是同一件事的两面（正因如此才需要批量窗口），但仍是架构级的写放大。
+所有消息仍共用一个 `chatHistorySegment` 行；借助 200ms/64 KiB write-behind 窗口已缓解流式写放大，超长会话分段写回留待后续架构演进。
 
 ---
 
