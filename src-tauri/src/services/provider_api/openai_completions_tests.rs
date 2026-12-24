@@ -183,7 +183,35 @@
             api_key: "secret".to_string(),
             proxy: crate::services::provider_http::ProviderProxy::default(),
             max_tokens: None,
+            temperature: None,
+            top_p: None,
         }
+    }
+
+    /// The model's configured sampling defaults map onto Chat Completions'
+    /// top-level `temperature` / `top_p` keys; `None` never emits the key
+    /// (§14.10 sampling-parameter wiring).
+    #[test]
+    fn model_sampling_overrides_the_request_body() {
+        let mut route = test_route();
+        let request = ProviderRequest {
+            messages: vec![user_message()],
+            system: None,
+            mode: "agent".to_string(),
+            tools: Vec::new(),
+        };
+
+        route.temperature = Some(0.2);
+        route.top_p = Some(0.9);
+        let body = stream_body(&route, &request);
+        assert_eq!(body["temperature"], 0.2);
+        assert_eq!(body["top_p"], 0.9);
+
+        route.temperature = None;
+        route.top_p = None;
+        let body = stream_body(&route, &request);
+        assert!(body.get("temperature").is_none());
+        assert!(body.get("top_p").is_none());
     }
 
     #[test]

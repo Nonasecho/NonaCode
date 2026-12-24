@@ -219,6 +219,7 @@ pub fn config_migrations() -> Migrations<'static> {
             backfill_model_protocols_from_catalog,
         ),
         M::up(include_str!("config/029_auto_model_routing.sql")),
+        M::up(include_str!("config/030_model_sampling.sql")),
     ])
 }
 

@@ -27,6 +27,9 @@ export interface ModelDraft {
   description: string;
   contextWindow: string;
   maxTokens: string;
+  /** Raw form text for the optional sampling defaults; '' = not configured. */
+  temperature: string;
+  topP: string;
   enabled: boolean;
   /**
    * The form-state protocol slot. `''` means "not chosen yet": the empty
@@ -71,7 +74,17 @@ export function deriveProviderId(displayName: string, taken: readonly string[] =
 export function createEmptyModelDraft(): ModelDraft {
   // The protocol starts empty: it is a required, user-visible choice, and
   // preselecting Completions would silently misroute unknown models.
-  return { id: '', label: '', description: '', contextWindow: '', maxTokens: '', enabled: true, protocol: '' };
+  return {
+    id: '',
+    label: '',
+    description: '',
+    contextWindow: '',
+    maxTokens: '',
+    temperature: '',
+    topP: '',
+    enabled: true,
+    protocol: '',
+  };
 }
 
 export function providerDraftFromDefinition(provider: ProviderDefinition): ProviderDraft {
@@ -88,6 +101,8 @@ export function modelDraftFromDefinition(model: ProviderModelDefinition): ModelD
     description: model.description,
     contextWindow: formatModelCapacity(model.contextWindow),
     maxTokens: formatModelCapacity(model.maxTokens),
+    temperature: formatModelSampling(model.temperature),
+    topP: formatModelSampling(model.topP),
     enabled: model.enabled,
     protocol: model.protocol,
   };
@@ -142,6 +157,8 @@ export function upsertModelMutation(
       description: draft.description.trim(),
       contextWindow: parseModelCapacity(draft.contextWindow),
       maxTokens: parseModelCapacity(draft.maxTokens),
+      temperature: parseModelSampling(draft.temperature),
+      topP: parseModelSampling(draft.topP),
       enabled: draft.enabled,
       // The empty form value rides along so callers can validate the built
       // mutation (domain validation rejects it before any dispatch); the
@@ -201,6 +218,8 @@ export function modelDraftFromDiscoveryCandidate(candidate: ProviderModelDiscove
     description: '',
     contextWindow: formatModelCapacity(candidate.contextWindow),
     maxTokens: formatModelCapacity(candidate.maxTokens),
+    temperature: '',
+    topP: '',
     enabled: true,
     // Catalog prefill: present and overridable, not a silent default. Models
     // without a suggestion keep the empty value so adoption is blocked until
@@ -223,5 +242,22 @@ export function formatModelCapacity(value: number | null | undefined): string {
   if (value === null || value === undefined) return '';
   if (value % 1_000_000 === 0) return `${value / 1_000_000}M`;
   if (value % 1_000 === 0) return `${value / 1_000}K`;
+  return String(value);
+}
+
+/** Decimal sampling text → number. `''` → null (never send); anything not a
+ * plain finite decimal → NaN so the domain validator rejects the mutation. */
+export function parseModelSampling(value: string): number | null {
+  const normalized = value.trim();
+  if (!normalized) return null;
+  if (!/^\d+(?:\.\d+)?$/.test(normalized)) return Number.NaN;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+/** Sampling number → editable decimal text. Trimmed so `0.70` round-trips as
+ * `0.7`; null/undefined (never send) back to the empty form value. */
+export function formatModelSampling(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '';
   return String(value);
 }

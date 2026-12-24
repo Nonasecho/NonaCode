@@ -78,6 +78,8 @@ pub(crate) fn validate_snapshot(snapshot: &ProviderModelSettingsSnapshot) -> Res
             validate_model_description(&model.description)?;
             validate_model_capacity(model.context_window)?;
             validate_model_capacity(model.max_tokens)?;
+            validate_model_sampling(model.temperature, MAX_MODEL_TEMPERATURE)?;
+            validate_model_sampling(model.top_p, MAX_MODEL_TOP_P)?;
             // `protocol` is the typed `ModelProtocol` enum: representation
             // guarantees it is one of the supported protocols. There is
             // intentionally no default or inheritance to validate against.
@@ -326,12 +328,24 @@ pub(crate) fn validate_model_draft(model: &ModelDraft) -> Result<()> {
     validate_model_label(&model.label)?;
     validate_model_description(&model.description)?;
     validate_model_capacity(model.context_window)?;
-    validate_model_capacity(model.max_tokens)
+    validate_model_capacity(model.max_tokens)?;
+    validate_model_sampling(model.temperature, MAX_MODEL_TEMPERATURE)?;
+    validate_model_sampling(model.top_p, MAX_MODEL_TOP_P)
 }
 
 pub(crate) fn validate_model_capacity(value: Option<i64>) -> Result<()> {
     if value.is_some_and(|capacity| capacity <= 0 || capacity > MAX_MODEL_CAPACITY) {
         return validation("modelCapacity");
+    }
+    Ok(())
+}
+
+/// Sampling values are plain positive decimals bounded by the API contract:
+/// temperature (0, 2] and top_p (0, 1]. Zero is rejected as the de-facto
+/// "deterministic" request it never reliably was; NULL is "field not sent".
+pub(crate) fn validate_model_sampling(value: Option<f64>, max: f64) -> Result<()> {
+    if value.is_some_and(|sampling| !(sampling > 0.0 && sampling <= max)) {
+        return validation("modelSampling");
     }
     Ok(())
 }
@@ -502,6 +516,22 @@ pub(crate) fn import_capacity(value: Option<&Value>) -> Result<Option<i64>> {
     })?;
     validate_model_capacity(Some(capacity))?;
     Ok(Some(capacity))
+}
+
+/// Optional decimal for `temperature` / `topP`: absent stays `None`, present
+/// must be a JSON number inside the sampling bounds (`validate_model_sampling`
+/// reuses the store-wide validator). `null` is rejected — omitted is the way to
+/// say "not configured" — so typos cannot silently disable a limit.
+pub(crate) fn import_sampling(
+    value: Option<&Value>,
+    max: f64,
+) -> Result<Option<f64>> {
+    let Some(value) = value else { return Ok(None) };
+    let sampling = value.as_f64().ok_or_else(|| {
+        ServiceError::validation("sourceText", "provider model sampling value is invalid")
+    })?;
+    validate_model_sampling(Some(sampling), max)?;
+    Ok(Some(sampling))
 }
 
 pub(crate) fn discovery_endpoint(base_url: &str) -> Result<Url> {

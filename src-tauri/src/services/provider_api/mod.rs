@@ -406,6 +406,8 @@ mod dispatch_tests {
             // Direct: the fake server lives on loopback, no proxy hop.
             proxy: ProviderProxy::Direct,
             max_tokens: None,
+            temperature: None,
+            top_p: None,
         }
     }
 

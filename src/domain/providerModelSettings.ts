@@ -100,6 +100,9 @@ export interface ProviderModelDefinition {
   description: string;
   contextWindow?: number | null;
   maxTokens?: number | null;
+  /** Optional sampling default; `null`/`undefined` never sends the key. */
+  temperature?: number | null;
+  topP?: number | null;
   enabled: boolean;
   /** Required: the wire protocol this Model speaks. */
   protocol: ModelProtocol;
@@ -180,6 +183,8 @@ export interface UpsertModelMutationInput {
     description: string;
     contextWindow?: number | null;
     maxTokens?: number | null;
+    temperature?: number | null;
+    topP?: number | null;
     enabled: boolean;
     protocol: ModelProtocol;
   };
@@ -478,6 +483,9 @@ export function providerModelSettingsSnapshotValidationError(value: unknown): st
       const capacityError = modelCapacityValidationError(modelValue.contextWindow)
         ?? modelCapacityValidationError(modelValue.maxTokens);
       if (capacityError) return capacityError;
+      const samplingError = modelSamplingValidationError(modelValue.temperature, MAX_PROVIDER_MODEL_TEMPERATURE)
+        ?? modelSamplingValidationError(modelValue.topP, MAX_PROVIDER_MODEL_TOP_P);
+      if (samplingError) return samplingError;
       if (typeof modelValue.enabled !== 'boolean') return 'Model enabled state must be boolean';
       // Every persisted Model must carry an explicit, supported protocol:
       // there is no provider default to inherit and no runtime fallback.
@@ -605,6 +613,8 @@ function modelDraftValidationError(value: {
   description: string;
   contextWindow?: number | null;
   maxTokens?: number | null;
+  temperature?: number | null;
+  topP?: number | null;
   protocol: ModelProtocol;
 }): string | null {
   return modelIdValidationError(value.id)
@@ -612,6 +622,8 @@ function modelDraftValidationError(value: {
     ?? modelDescriptionValidationError(value.description)
     ?? modelCapacityValidationError(value.contextWindow)
     ?? modelCapacityValidationError(value.maxTokens)
+    ?? modelSamplingValidationError(value.temperature, MAX_PROVIDER_MODEL_TEMPERATURE)
+    ?? modelSamplingValidationError(value.topP, MAX_PROVIDER_MODEL_TOP_P)
     ?? modelProtocolValidationError(value.protocol);
 }
 
@@ -690,6 +702,23 @@ function modelCapacityValidationError(value: unknown): string | null {
     && (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > MAX_PROVIDER_MODEL_CAPACITY)
   ) {
     return 'Model capacity must be a positive safe integer';
+  }
+  return null;
+}
+
+/** Sampling bounds shared with the backend validator: temperature (0, 2] and
+ * top_p (0, 1]. `null`/`undefined` mean "field never sent". Zero is rejected
+ * like the Rust side. */
+export const MAX_PROVIDER_MODEL_TEMPERATURE = 2;
+export const MAX_PROVIDER_MODEL_TOP_P = 1;
+
+function modelSamplingValidationError(value: unknown, max: number): string | null {
+  if (
+    value !== null
+    && value !== undefined
+    && (typeof value !== 'number' || !Number.isFinite(value) || (value as number) <= 0 || (value as number) > max)
+  ) {
+    return 'Model sampling value must be a positive decimal within its range';
   }
   return null;
 }

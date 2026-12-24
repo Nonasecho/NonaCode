@@ -286,6 +286,8 @@
                     description: "Window-less fixture model".to_owned(),
                     context_window: None,
                     max_tokens: Some(4_096),
+                    temperature: None,
+                    top_p: None,
                     enabled: true,
                     protocol: crate::model_protocol_catalog::ModelProtocol::AnthropicMessages,
                 },

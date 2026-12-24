@@ -159,6 +159,14 @@ export function ProviderModelListPanel({ state, actions }: ProviderModelListPane
               <Field label={t('settings.providers.models.maxTokens')}>
                 <input className="settings-input" inputMode="decimal" value={modelDraft.maxTokens} placeholder="16K" onChange={(event) => onModelDraftChange((current) => ({ ...current, maxTokens: event.target.value }))} disabled={busy} />
               </Field>
+              {/* Optional sampling defaults (§14.10): empty = the key is never
+                  sent and the provider's own default applies. */}
+              <Field label={t('settings.providers.models.temperature')}>
+                <input className="settings-input" inputMode="decimal" value={modelDraft.temperature} placeholder="0.7" onChange={(event) => onModelDraftChange((current) => ({ ...current, temperature: event.target.value }))} disabled={busy} />
+              </Field>
+              <Field label={t('settings.providers.models.topP')}>
+                <input className="settings-input" inputMode="decimal" value={modelDraft.topP} placeholder="0.95" onChange={(event) => onModelDraftChange((current) => ({ ...current, topP: event.target.value }))} disabled={busy} />
+              </Field>
             </div>
           </details>
           <label className="flex items-center gap-2 text-[12px] text-ink-muted-600">

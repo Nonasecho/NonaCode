@@ -26,6 +26,10 @@ const MAX_MODEL_ID_LENGTH: usize = 96;
 const MAX_MODEL_LABEL_LENGTH: usize = 80;
 const MAX_MODEL_DESCRIPTION_LENGTH: usize = 240;
 const MAX_MODEL_CAPACITY: i64 = 10_000_000_000;
+/// Sampling bounds shared with `validate_model_sampling`: temperature is the
+/// inclusive API maximum 2.0, top_p the inclusive 1.0.
+const MAX_MODEL_TEMPERATURE: f64 = 2.0;
+const MAX_MODEL_TOP_P: f64 = 1.0;
 const MIN_CREDENTIAL_LENGTH: usize = 8;
 const MAX_CREDENTIAL_LENGTH: usize = 4_096;
 const MAX_IMPORT_LENGTH: usize = 100_000;
@@ -41,7 +45,9 @@ pub struct ProviderModelSettingsStore {
     previews: Mutex<HashMap<String, StoredImportPreview>>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+// PartialEq only: the snapshot embeds ProviderModelDefinition, whose optional
+// sampling fields are f64, which has no Eq.
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderModelSettingsSnapshot {
     pub revision: i64,
@@ -70,7 +76,8 @@ pub struct ProviderModelSettingsCapabilities {
     pub import: &'static str,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+// PartialEq only: the optional sampling fields are f64, which has no Eq.
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderDefinition {
     pub id: String,
@@ -89,7 +96,8 @@ pub struct ProviderCredentialState {
     pub updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+// PartialEq only: the optional sampling fields are f64, which has no Eq.
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderModelDefinition {
     pub id: String,
@@ -98,6 +106,12 @@ pub struct ProviderModelDefinition {
     pub description: String,
     pub context_window: Option<i64>,
     pub max_tokens: Option<i64>,
+    /// Sampling default sent as the request's top-level `temperature` key.
+    /// `None` never emits the field, so the adapter default applies.
+    pub temperature: Option<f64>,
+    /// Sampling default sent as the request's top-level `top_p` key. `None`
+    /// never emits the field, so the adapter default applies.
+    pub top_p: Option<f64>,
     pub enabled: bool,
     /// The wire protocol this Model speaks. Every saved Model has one; the
     /// owning Provider only shares the connection (root address + credential).
@@ -194,6 +208,8 @@ pub struct ModelDraft {
     pub description: String,
     pub context_window: Option<i64>,
     pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
     pub enabled: bool,
     pub protocol: ModelProtocol,
 }
@@ -250,7 +266,9 @@ pub struct ProviderModelImportPreview {
     pub cleared_roles: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+// PartialEq only: the embedded snapshot no longer implements Eq (f64
+// sampling fields).
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyProviderModelImportResult {
     pub snapshot: ProviderModelSettingsSnapshot,
@@ -315,6 +333,8 @@ struct ImportedModel {
     description: String,
     context_window: Option<i64>,
     max_tokens: Option<i64>,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
     enabled: bool,
     /// Explicit protocol from the import document. Missing values are
     /// materialized from the catalog before staging; unresolvable ones

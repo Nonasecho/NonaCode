@@ -654,7 +654,7 @@ React 侧**唯一的高频写入点**是 `liveAssistantMessage`（`useChatRuntim
 | 能力 | 状态 |
 |---|---|
 | **用户可编辑的 system prompt 与工作区指令** | ✅ 已接入：`start_response`/`retry_response` 注入 `AgentSettingsStore` 默认编排器 `instructions`，并自动发现工作区 `AGENTS.md` / `.nonacode/AGENTS.md` / `CLAUDE.md`（不跟随符号链接，上限 8 KiB） |
-| **`max_tokens` / 采样参数配置** | 部分完成：✅ `ResolvedModelRoute.max_tokens` 已全协议转发（OpenAI `max_tokens` / Responses `max_output_tokens` / Anthropic `max_tokens`）；`temperature`/`top_p` 尚未在模型配置模型中暴露 |
+| **`max_tokens` / 采样参数配置** | ✅ 已接入：`ResolvedModelRoute` 的 `max_tokens`、`temperature`、`top_p`（迁移 `030_model_sampling.sql`）已全协议转发至流式与非流式请求 |
 | **`mode`（agent/plan/ask）** | ✅ 已接入：透传实际模式到 `ProviderRequest.mode` 与系统提示词，且在 `plan`/`ask` 模式下自动过滤 `filesystem.write` 与 `terminal.exec` |
 | **`chat_tool_approval_follow`** | ✅ 已接入：`ActiveRunEntry.events` 增加 `tokio::sync::broadcast` 通道，`StreamEmitter` 实时扇出，`follow_scope` 对齐前端 `Option<ChatStreamingResultDto>` 契约 |
 | **Execution Policy** | 待后续：`execution_policy/enforcement.rs` 尚未接入聊天的工具审批门 |

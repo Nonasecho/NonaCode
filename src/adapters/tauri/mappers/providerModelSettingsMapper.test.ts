@@ -21,6 +21,31 @@ describe('providerModelSettingsMapper', () => {
     expect(snapshot.providers[0].models[0]).not.toBe(payload.providers[0].models[0]);
   });
 
+  it('maps model sampling fields verbatim, including the never-send nulls', () => {
+    const payload = createProviderModelSettingsFixture();
+    const snapshot = mapProviderModelSettingsSnapshotIpc(payload);
+
+    // claude-sonnet carries configured values; claude-opus carries the
+    // never-send nulls. Both must survive the IPC boundary unchanged.
+    const sonnet = snapshot.providers[0].models[0];
+    expect(sonnet.temperature).toBe(0.7);
+    expect(sonnet.topP).toBe(0.95);
+    const opus = snapshot.providers[0].models[1];
+    expect(opus.temperature).toBeNull();
+    expect(opus.topP).toBeNull();
+
+    expectIpcMapperError(
+      () => mapProviderModelSettingsSnapshotIpc({
+        ...payload,
+        providers: [{
+          ...payload.providers[0],
+          models: [{ ...payload.providers[0].models[0], temperature: 'warm' }],
+        }],
+      }),
+      { context: { context: 'provider settings provider 0 model 0', field: 'temperature' } },
+    );
+  });
+
   it('maps valid import previews into detached domain values', () => {
     const payload = createImportPreviewPayload();
     const preview = mapProviderModelImportPreviewIpc(payload);

@@ -183,10 +183,21 @@ pub(super) async fn complete(
 ) -> Result<CompletionOutcome> {
     let client = crate::services::provider_http::provider_client(&route.proxy, timeout)?;
     let url = chat_completions_url(&route.base_url);
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "model": route.model_id,
         "messages": [{ "role": "user", "content": prompt }],
     });
+    if let Some(max_tokens) = route.max_tokens.filter(|&value| value > 0) {
+        body["max_tokens"] = serde_json::json!(max_tokens);
+    }
+    // Model-level sampling defaults: None never emits the key, so the
+    // provider's own default applies.
+    if let Some(temperature) = route.temperature {
+        body["temperature"] = serde_json::json!(temperature);
+    }
+    if let Some(top_p) = route.top_p {
+        body["top_p"] = serde_json::json!(top_p);
+    }
     let response = client
         .post(&url)
         .header("Authorization", format!("Bearer {}", route.api_key))
@@ -326,6 +337,14 @@ fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_j
     });
     if let Some(max_tokens) = route.max_tokens.filter(|&value| value > 0) {
         body["max_tokens"] = serde_json::json!(max_tokens);
+    }
+    // Model-level sampling defaults (§14.10): None never emits the key, so
+    // the provider's own default applies.
+    if let Some(temperature) = route.temperature {
+        body["temperature"] = serde_json::json!(temperature);
+    }
+    if let Some(top_p) = route.top_p {
+        body["top_p"] = serde_json::json!(top_p);
     }
     if !request.tools.is_empty() {
         body["tools"] = serde_json::json!(request.tools.iter().map(|tool| {

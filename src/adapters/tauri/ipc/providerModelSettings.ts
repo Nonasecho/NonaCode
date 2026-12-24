@@ -11,6 +11,8 @@ export interface ProviderModelDefinitionIpcDto {
   description: string;
   contextWindow: number | null;
   maxTokens: number | null;
+  temperature: number | null;
+  topP: number | null;
   enabled: boolean;
   protocol: string;
 }

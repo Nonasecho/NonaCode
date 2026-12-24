@@ -156,6 +156,8 @@ pub(crate) fn apply_mutation(
                 existing.description = model.description;
                 existing.context_window = model.context_window;
                 existing.max_tokens = model.max_tokens;
+                existing.temperature = model.temperature;
+                existing.top_p = model.top_p;
                 existing.enabled = model.enabled;
                 // Editing the protocol only affects future requests: in-flight
                 // streams keep the route snapshot they were started with.
@@ -168,6 +170,8 @@ pub(crate) fn apply_mutation(
                     description: model.description,
                     context_window: model.context_window,
                     max_tokens: model.max_tokens,
+                    temperature: model.temperature,
+                    top_p: model.top_p,
                     enabled: model.enabled,
                     protocol: model.protocol,
                 });
@@ -332,6 +336,9 @@ pub(crate) fn stage_import(
                     assign_if_changed(&mut model.context_window, imported_model.context_window);
                 model_changed |=
                     assign_if_changed(&mut model.max_tokens, imported_model.max_tokens);
+                model_changed |=
+                    assign_if_changed(&mut model.temperature, imported_model.temperature);
+                model_changed |= assign_if_changed(&mut model.top_p, imported_model.top_p);
                 model_changed |= assign_if_changed(&mut model.enabled, imported_model.enabled);
                 model_changed |= assign_if_changed(&mut model.protocol, protocol);
                 if model_changed {
@@ -348,6 +355,8 @@ pub(crate) fn stage_import(
                     description: imported_model.description,
                     context_window: imported_model.context_window,
                     max_tokens: imported_model.max_tokens,
+                    temperature: imported_model.temperature,
+                    top_p: imported_model.top_p,
                     enabled: imported_model.enabled,
                     protocol,
                 });
@@ -503,6 +512,8 @@ pub(crate) fn parse_import_document(source_text: &str) -> Result<ImportedDocumen
                 })?;
             let context_window = import_capacity(model.get("contextWindow"))?;
             let max_tokens = import_capacity(model.get("maxTokens"))?;
+            let temperature = import_sampling(model.get("temperature"), MAX_MODEL_TEMPERATURE)?;
+            let top_p = import_sampling(model.get("topP"), MAX_MODEL_TOP_P)?;
             // Optional but, when present, must be one of the supported
             // protocols — an unknown value rejects the import rather than
             // falling back to a default.
@@ -529,6 +540,8 @@ pub(crate) fn parse_import_document(source_text: &str) -> Result<ImportedDocumen
                 description,
                 context_window,
                 max_tokens,
+                temperature,
+                top_p,
                 enabled: model_enabled,
                 protocol,
             });
@@ -605,7 +618,7 @@ pub(crate) fn load_snapshot(connection: &Connection) -> Result<ProviderModelSett
     let mut model_statement = connection
         .prepare(
             "SELECT id, provider_id, label, description, context_window, max_tokens, enabled,
-                    protocol
+                    protocol, temperature, top_p
              FROM provider_model_model ORDER BY provider_id ASC, sort_order ASC",
         )
         .context("prepare provider model query")?;
@@ -668,6 +681,10 @@ pub(crate) fn read_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Provid
                 format!("unknown model protocol: {protocol_text}").into(),
             )
         })?,
+        // Appended columns: keep protocol at index 7 so the fail-closed parse
+        // above stays untouched.
+        temperature: row.get(8)?,
+        top_p: row.get(9)?,
     })
 }
 
@@ -728,8 +745,9 @@ pub(crate) fn persist_snapshot(
                 .execute(
                     "INSERT INTO provider_model_model (
                         id, provider_id, sort_order, label, description,
-                        context_window, max_tokens, enabled, protocol
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        context_window, max_tokens, enabled, protocol,
+                        temperature, top_p
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                     params![
                         model.id,
                         provider.id,
@@ -740,6 +758,8 @@ pub(crate) fn persist_snapshot(
                         model.max_tokens,
                         i64::from(model.enabled),
                         model.protocol.as_str(),
+                        model.temperature,
+                        model.top_p,
                     ],
                 )
                 .context("insert provider model row")?;

@@ -15,7 +15,7 @@ import {
   projectProviderModelComposerCatalog,
   MAX_PROVIDER_ID_LENGTH,
 } from './providerModelSettings';
-import { deriveProviderId, formatModelCapacity, parseModelCapacity } from './providerModelSettingsForm';
+import { deriveProviderId, formatModelCapacity, formatModelSampling, parseModelCapacity, parseModelSampling } from './providerModelSettingsForm';
 import {
   createEmptyProviderModelSettingsFixture,
   createProviderModelSettingsFixture,
@@ -156,6 +156,40 @@ describe('providerModelSettings domain', () => {
     expect(parseModelCapacity('12GB')).toBeNaN();
     expect(formatModelCapacity(1_000_000)).toBe('1M');
     expect(formatModelCapacity(128_000)).toBe('128K');
+  });
+
+  it('parses decimal sampling text and validates sampling bounds', () => {
+    expect(parseModelSampling('0.7')).toBe(0.7);
+    expect(parseModelSampling(' 1 ')).toBe(1);
+    expect(parseModelSampling('')).toBeNull();
+    expect(parseModelSampling('abc')).toBeNaN();
+    expect(parseModelSampling('-0.5')).toBeNaN();
+    expect(formatModelSampling(0.7)).toBe('0.7');
+    expect(formatModelSampling(null)).toBe('');
+
+    const upsert = (model: Record<string, unknown>) => providerModelMutationValidationError({
+      action: 'upsert-model',
+      expectedRevision: 1,
+      providerId: 'anthropic',
+      model: {
+        id: 'model-new',
+        label: 'New model',
+        description: '',
+        enabled: true,
+        protocol: 'openai-completions',
+        ...model,
+      },
+    } as Parameters<typeof providerModelMutationValidationError>[0]);
+
+    // Omitted = never send; valid decimals in range pass.
+    expect(upsert({})).toBeNull();
+    expect(upsert({ temperature: 0.7, topP: 0.95 })).toBeNull();
+    expect(upsert({ temperature: 2, topP: 1 })).toBeNull();
+    // Zero and out-of-range are rejected, mirroring the Rust validator.
+    expect(upsert({ temperature: 0 })).toContain('sampling');
+    expect(upsert({ temperature: 2.1 })).toContain('sampling');
+    expect(upsert({ topP: 0 })).toContain('sampling');
+    expect(upsert({ topP: 1.01 })).toContain('sampling');
   });
 
   it('derives a legal, unique Provider id from a display name', () => {

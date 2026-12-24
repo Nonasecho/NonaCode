@@ -207,6 +207,8 @@ function mapModel(
     description: expectString(dto, 'description', context),
     contextWindow: expectNullableNumber(dto, 'contextWindow', context),
     maxTokens: expectNullableNumber(dto, 'maxTokens', context),
+    temperature: expectNullableNumber(dto, 'temperature', context),
+    topP: expectNullableNumber(dto, 'topP', context),
     enabled: expectBoolean(dto, 'enabled', context),
     // Fail closed: a missing/unknown model protocol is a corrupted payload,
     // never a signal to fall back to OpenAI Completions.

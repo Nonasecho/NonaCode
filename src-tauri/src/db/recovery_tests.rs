@@ -20,7 +20,7 @@
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
         chat_history: 18,
-        config: 29,
+        config: 30,
         memory_index: 4,
     };
 
@@ -164,7 +164,7 @@
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
                 chat_history: 18,
-                config: 29,
+                config: 30,
                 memory_index: 5,
             }
         );

@@ -41,6 +41,8 @@ interface ImportedModel {
   description: string;
   contextWindow: number | null;
   maxTokens: number | null;
+  temperature: number | null;
+  topP: number | null;
   enabled: boolean;
   /** Optional in the document; missing values are materialized from the catalog. */
   protocol: ModelProtocol | null;
@@ -254,6 +256,8 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
         modelChanged = assignIfChanged(existingModel, 'description', importedModel.description) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'contextWindow', importedModel.contextWindow) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'maxTokens', importedModel.maxTokens) || modelChanged;
+        modelChanged = assignIfChanged(existingModel, 'temperature', importedModel.temperature) || modelChanged;
+        modelChanged = assignIfChanged(existingModel, 'topP', importedModel.topP) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'enabled', importedModel.enabled) || modelChanged;
         modelChanged = assignIfChanged(existingModel, 'protocol', protocol) || modelChanged;
         if (modelChanged) {
@@ -400,11 +404,18 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
       model.description = input.description;
       model.contextWindow = input.contextWindow;
       model.maxTokens = input.maxTokens;
+      model.temperature = input.temperature ?? null;
+      model.topP = input.topP ?? null;
       model.enabled = input.enabled;
       model.protocol = input.protocol;
       return;
     }
-    provider.models.push({ ...input, providerId });
+    provider.models.push({
+      ...input,
+      temperature: input.temperature ?? null,
+      topP: input.topP ?? null,
+      providerId,
+    });
   }
 
   private removeModel(snapshot: ProviderModelSettingsSnapshot, providerId: string, modelId: string): void {
@@ -581,6 +592,8 @@ function parseImportDocument(sourceText: string): ImportedDocument {
       }
       const contextWindow = optionalCapacity(modelValue.contextWindow, 'Imported Model context window');
       const maxTokens = optionalCapacity(modelValue.maxTokens, 'Imported Model max tokens');
+      const temperature = optionalSampling(modelValue.temperature, 'Imported Model temperature', 2);
+      const topP = optionalSampling(modelValue.topP, 'Imported Model top_p', 1);
       // Optional but must be supported when present; missing values are
       // resolved against the catalog during staging.
       const protocol = modelValue.protocol === undefined
@@ -592,6 +605,8 @@ function parseImportDocument(sourceText: string): ImportedDocument {
         description: modelValue.description,
         contextWindow,
         maxTokens,
+        temperature,
+        topP,
         enabled: modelValue.enabled,
         protocol,
       };
@@ -691,6 +706,16 @@ function requireCanonicalString(value: unknown, field: string): string {
 function optionalCapacity(value: unknown, field: string): number | null {
   if (value === undefined || value === null) return null;
   if (!Number.isSafeInteger(value) || (value as number) <= 0) {
+    throw new AppError('VALIDATION_ERROR', `${field} is invalid`);
+  }
+  return value as number;
+}
+
+/** Import-side sampling: optional plain decimal in (0, max]. Mirrors the Rust
+ * `import_sampling`: a present `null` is rejected (omit the key instead). */
+function optionalSampling(value: unknown, field: string, max: number): number | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || (value as number) <= 0 || (value as number) > max) {
     throw new AppError('VALIDATION_ERROR', `${field} is invalid`);
   }
   return value as number;

@@ -54,6 +54,11 @@ pub(crate) struct ResolvedModelRoute {
     pub proxy: ProviderProxy,
     /// Optional per-model output token cap configured in Provider & Model Settings.
     pub max_tokens: Option<i64>,
+    /// The model's configured sampling defaults (`None` = field never sent,
+    /// adapter default applies). Both ride the route so every adapter can map
+    /// them onto its protocol's top-level keys (§14.10).
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
 }
 
 impl ResolvedModelRoute {
@@ -126,6 +131,8 @@ impl ResolvedModelRoute {
             api_key,
             proxy,
             max_tokens: model.max_tokens,
+            temperature: model.temperature,
+            top_p: model.top_p,
         })
     }
 }

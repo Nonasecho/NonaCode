@@ -413,12 +413,16 @@ describe('MockProviderModelStore', () => {
         kind: anthropic.kind,
         displayName: anthropic.displayName,
         baseUrl: anthropic.baseUrl,
-        models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, enabled, protocol }) => ({
+        models: anthropic.models.map(({ id, label, description, contextWindow, maxTokens, temperature, topP, enabled, protocol }) => ({
           id,
           label,
           description,
           contextWindow,
           maxTokens,
+          // Unconfigured sampling serializes as null in snapshots, but import
+          // documents must OMIT the key (explicit null is rejected).
+          temperature: temperature ?? undefined,
+          topP: topP ?? undefined,
           enabled,
           protocol,
         })),

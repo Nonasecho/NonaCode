@@ -173,11 +173,19 @@ pub(super) async fn complete(
 ) -> Result<CompletionOutcome> {
     let client = crate::services::provider_http::provider_client(&route.proxy, timeout)?;
     let url = messages_url(&route.base_url);
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "model": route.model_id,
         "max_tokens": 1024,
         "messages": [{ "role": "user", "content": prompt }],
     });
+    // Model-level sampling defaults (§14.10): None never emits the key, so
+    // the provider's own default applies.
+    if let Some(temperature) = route.temperature {
+        body["temperature"] = serde_json::json!(temperature);
+    }
+    if let Some(top_p) = route.top_p {
+        body["top_p"] = serde_json::json!(top_p);
+    }
     let response = client
         .post(&url)
         .header("x-api-key", &route.api_key)
@@ -234,6 +242,14 @@ fn stream_body(route: &ResolvedModelRoute, request: &ProviderRequest) -> serde_j
         "messages": project_messages(&request.messages),
         "stream": true,
     });
+    // Model-level sampling defaults (§14.10): None never emits the key, so
+    // the provider's own default applies.
+    if let Some(temperature) = route.temperature {
+        body["temperature"] = serde_json::json!(temperature);
+    }
+    if let Some(top_p) = route.top_p {
+        body["top_p"] = serde_json::json!(top_p);
+    }
     if let Some(system) = request
         .system
         .as_deref()
