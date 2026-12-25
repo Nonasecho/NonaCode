@@ -49,7 +49,7 @@ describe('AppShell · MCP', () => {
       vi.spyOn(services.platform.directory, 'pickDirectory'),
       vi.spyOn(services.platform.confirm, 'confirm'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('MCP')[0]);
     expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('AppShell · MCP', () => {
       platform: 'tauri',
     }, runtime);
     const createServer = vi.spyOn(services.mcpServer, 'create');
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('MCP')[0]);
     fireEvent.click(await screen.findByRole('button', { name: '配置 Schema Lens Server' }));
@@ -96,7 +96,7 @@ describe('AppShell · MCP', () => {
     fireEvent.click(screen.getAllByText('MCP')[0]);
     expect(await screen.findByRole('textbox', { name: /^名称/ })).toHaveValue('Navigation Draft');
 
-    rerender(<AppShell services={{ ...services, mcpServer: replacement.mcpServer }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, mcpServer: replacement.mcpServer }} />);
     await waitFor(() => {
       expect(screen.queryByDisplayValue('Navigation Draft')).not.toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: '新建 MCP Server' })).not.toBeInTheDocument();
@@ -127,7 +127,7 @@ describe('AppShell · MCP', () => {
     const testConnection = vi.spyOn(services.mcpServer, 'testConnection');
     const diagnose = vi.spyOn(services.mcpServer, 'diagnose');
     const listTools = vi.spyOn(services.mcpServer, 'listTools');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('MCP')[0]);
     fireEvent.click(await screen.findByRole('tab', { name: 'Servers' }));
@@ -190,7 +190,7 @@ describe('AppShell · MCP', () => {
       features: { health: 'tauri', workspace: 'tauri', pipeline: 'tauri', conversationCatalog: 'tauri', chatTranscript: 'tauri', historySearch: 'tauri', providerModelSettings: 'tauri', agentCatalog: 'tauri', delegation: 'tauri', skillLibrary: 'tauri', memoryBrowser: 'tauri', memoryMutation: 'tauri', memoryOrganizer: 'tauri' as const, cronTasks: 'tauri' as const, cronRuns: 'tauri' as const, fileTree: 'tauri' as const, workspaceDocument: 'tauri' as const, scm: 'tauri' as const, chatComposer: 'tauri' as const, chatTurnQueue: 'tauri' as const, chatStreaming: 'tauri' as const, chatContext: 'tauri' as const, stageWorkflow: 'tauri' as const, executionPolicy: 'tauri' as const, messageBus: 'tauri' as const, mcpHub: 'tauri' as const, mcpServer: 'tauri' as const, clawHub: 'tauri' as const, terminal: 'tauri' as const, backgroundJobs: 'tauri' as const, tunnel: 'tauri' as const, todo: 'tauri' as const, appSettings: 'tauri' as const, appUpdates: 'tauri' as const, systemToolSettings: 'tauri' as const, hooks: 'tauri' as const},
       platform: 'tauri',
     }, runtime);
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('MCP')[0]);
     const installButton = await screen.findByRole('button', { name: '安装 Repo Navigator' });
@@ -212,7 +212,7 @@ describe('AppShell · MCP', () => {
     expect(within(document.querySelector('[data-mcp-entry-id="repo-navigator"]') as HTMLElement)
       .getByText('已安装')).toBeInTheDocument();
 
-    rerender(<AppShell services={{ ...services, mcpHub: replacement.mcpHub }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, mcpHub: replacement.mcpHub }} />);
     await waitFor(() => {
       expect(screen.getByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveValue('');
       expect(screen.getByRole('button', { name: '安装 Repo Navigator' })).toBeEnabled();
@@ -242,7 +242,7 @@ describe('AppShell · MCP', () => {
       vi.spyOn(services.terminal, 'createSession'),
       vi.spyOn(services.tunnel, 'create'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('MCP')[0]);
     fireEvent.click(await screen.findByRole('tab', { name: 'Servers' }));

@@ -47,7 +47,7 @@ describe('AppShell · Skills', () => {
       vi.spyOn(services.terminal, 'createSession'),
       vi.spyOn(services.tunnel, 'create'),
     ];
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('Skills')[0]);
     expect(await screen.findByRole('button', { name: '查看 Planning Compass' })).toBeInTheDocument();
@@ -73,7 +73,7 @@ describe('AppShell · Skills', () => {
     expect(await screen.findByRole('button', { name: '停用' })).toBeEnabled();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
 
-    rerender(<AppShell services={{ ...services, skillLibrary: replacement.skillLibrary }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, skillLibrary: replacement.skillLibrary }} />);
     await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索 Skill' })).toHaveValue(''));
     fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
     expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled();
@@ -92,7 +92,7 @@ describe('AppShell · Skills', () => {
     const packageSkill = vi.spyOn(services.skillLibrary, 'packageSkill');
     const loadWorkflow = vi.spyOn(services.stageWorkflow, 'loadWorkflow');
     const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('Skills')[0]);
     await screen.findByRole('button', { name: '查看 Planning Compass' });
@@ -184,7 +184,7 @@ describe('AppShell · Skills', () => {
     const confirm = vi.spyOn(services.platform.confirm, 'confirm');
     const deleteSkill = vi.spyOn(services.skillLibrary, 'deleteSkill');
     const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('Skills')[0]);
     fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
@@ -241,7 +241,7 @@ describe('AppShell · Skills', () => {
       vi.spyOn(services.chatComposer, 'sendMessage'),
       vi.spyOn(services.workspaceDocument, 'save'),
     ];
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getAllByText('Skills')[0]);
     fireEvent.click(await screen.findByRole('tab', { name: 'ClawHub' }));
@@ -274,7 +274,7 @@ describe('AppShell · Skills', () => {
     fireEvent.click(screen.getAllByText('Skills')[0]);
     expect(await screen.findByRole('searchbox', { name: '搜索 ClawHub' })).toHaveValue('context');
 
-    rerender(<AppShell services={{ ...services, clawHub: replacement.clawHub }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, clawHub: replacement.clawHub }} />);
     await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索 ClawHub' })).toHaveValue(''));
     const replacedContext = document.querySelector<HTMLElement>(
       '[data-clawhub-entry-id="clawhub.context-lens"]',

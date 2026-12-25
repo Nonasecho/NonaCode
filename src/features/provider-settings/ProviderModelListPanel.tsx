@@ -145,7 +145,11 @@ export function ProviderModelListPanel({ state, actions }: ProviderModelListPane
               <option value="" disabled={Boolean(editingModelId)}>
                 {t('settings.providers.field.protocolPlaceholder')}
               </option>
-              {MODEL_PROTOCOLS.map((protocol) => <option key={protocol} value={protocol}>{protocol}</option>)}
+              {MODEL_PROTOCOLS.map((protocol) => (
+                <option key={protocol} value={protocol}>
+                  {t(`settings.providers.protocolLabel.${protocol}`)}
+                </option>
+              ))}
             </select>
           </Field>
           {/* The description is no longer edited here, but an imported Model may

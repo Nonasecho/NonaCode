@@ -57,35 +57,59 @@ export function EmptyState({ onRefresh }: { onRefresh: () => void }) {
   return <div className="flex min-h-0 flex-1 items-center justify-center p-6"><div className="max-w-[360px] rounded-2xl border border-dashed border-line-300 bg-surface px-6 py-8 text-center"><ServerCog size={28} className="mx-auto text-ink-faint" /><h2 className="mt-3 text-[14px] font-semibold text-ink-800">{t('settings.providers.empty.title')}</h2><p className="mt-2 text-[11px] leading-5 text-ink-muted-500">{t('settings.providers.empty.description')}</p><button type="button" className="settings-primary-button mx-auto mt-4" onClick={onRefresh}>{t('settings.providers.empty.reload')}</button></div></div>;
 }
 
+import { PROVIDER_QUICK_PRESETS, type ProviderQuickPreset } from '../../domain/providerQuickPresets';
+
 /**
  * Legitimate empty configuration (snapshot loaded, zero Providers): guide the
- * user into adding one instead of implying a failed load like `EmptyState`.
+ * user into adding one with 1-click presets instead of implying a failed load.
  */
 export function NoProvidersState({
   busy,
   onAddProvider,
   onImport,
+  onSelectPreset,
   children,
 }: {
   busy: boolean;
   onAddProvider: () => void;
   onImport: () => void;
+  onSelectPreset?: (preset: ProviderQuickPreset) => void;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
-      <div className="mx-auto max-w-[520px] rounded-2xl border border-dashed border-line-300 bg-surface px-6 py-8 text-center">
-        <ServerCog size={28} className="mx-auto text-ink-faint" />
-        <h2 className="mt-3 text-[14px] font-semibold text-ink-800">{t('settings.providers.noProviders.title')}</h2>
-        <p className="mt-2 text-[11px] leading-5 text-ink-muted-500">{t('settings.providers.noProviders.description')}</p>
-        <div className="mt-4 flex items-center justify-center gap-2">
+      <div className="mx-auto max-w-[600px] rounded-2xl border border-line-200 bg-surface px-6 py-7 text-center shadow-xs">
+        <ServerCog size={28} className="mx-auto text-blue-600" />
+        <h2 className="mt-3 text-[15px] font-semibold text-ink-900">{t('settings.providers.noProviders.title')}</h2>
+        <p className="mt-1.5 text-[12px] leading-5 text-ink-muted-500">{t('settings.providers.noProviders.description')}</p>
+
+        {onSelectPreset ? (
+          <div className="mt-5 text-left">
+            <p className="mb-2 text-[11px] font-semibold text-ink-muted-600">{t('settings.providers.presets.title')}</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PROVIDER_QUICK_PRESETS.map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onSelectPreset(preset)}
+                  className="flex h-10 items-center justify-center rounded-xl border border-line-200 bg-surface-base px-2.5 text-center text-[11.5px] font-medium text-ink-800 transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="truncate">{t(preset.labelKey)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-5 flex items-center justify-center gap-3">
           <button type="button" className="settings-primary-button" onClick={onAddProvider} disabled={busy}>
             {t('settings.providers.noProviders.action')}
           </button>
           <button
             type="button"
-            className="text-[11px] font-semibold text-ink-muted-500 underline hover:text-ink-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="text-[11.5px] font-semibold text-ink-muted-500 underline hover:text-ink-700 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onImport}
             disabled={busy}
           >
@@ -97,4 +121,5 @@ export function NoProvidersState({
     </div>
   );
 }
+
 

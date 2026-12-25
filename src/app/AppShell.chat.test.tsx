@@ -61,7 +61,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
       platform: 'mock',
     }, new ScaledScenarioRuntime());
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
     const compact = vi.spyOn(services.chatContext, 'compact');
     const claimNext = vi.spyOn(services.chatTurnQueue, 'claimNext');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
@@ -171,7 +171,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     const compact = vi.spyOn(services.chatContext, 'compact');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
     runtime.injectError('chatContext.compact', new Error('Injected context compaction failure'));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
@@ -287,7 +287,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
       platform: 'mock',
     }, new ScaledScenarioRuntime());
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
     const compact = vi.spyOn(services.chatContext, 'compact');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
@@ -331,7 +331,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     const compact = vi.spyOn(contextService, 'compact');
     const claimNext = vi.spyOn(services.chatTurnQueue, 'claimNext');
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());

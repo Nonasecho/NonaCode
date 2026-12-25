@@ -109,7 +109,7 @@ describe('AppShell · Files', () => {
       }
       return Promise.resolve(cloneFileTreeSnapshot(posixSnapshot));
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await waitFor(() => expect(services.fileTree.load).toHaveBeenCalledWith({ workspacePath: '/mock/workspace' }));
@@ -236,7 +236,7 @@ describe('AppShell · Files', () => {
       }
       return originalLoad(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });
@@ -278,7 +278,7 @@ describe('AppShell · Files', () => {
       }
       return originalLoad(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });

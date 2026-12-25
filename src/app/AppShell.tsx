@@ -61,9 +61,15 @@ import { usePipelineCreationState } from './screens/usePipelineCreationState';
 export function AppShell({
   services,
   chatRuntimeAvailable = true,
+  initialRightDrawerOpen = false,
 }: {
   services: AppServices;
   chatRuntimeAvailable?: boolean;
+  /**
+   * The right Tool Dock drawer is closed by default so the chat stays the
+   * focus; suites that exercise the dock itself start with it open.
+   */
+  initialRightDrawerOpen?: boolean;
 }) {
   const { t, setLocale } = useI18n();
   const [activeView, setActiveView] = useState<AppView>('workbench');
@@ -83,6 +89,7 @@ export function AppShell({
   const toolDock = useToolDockState(toolDockCatalog);
   const [pendingNewConversationPath, setPendingNewConversationPath] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(initialRightDrawerOpen);
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -545,8 +552,28 @@ export function AppShell({
     setError,
   });
 
+  function handleToggleRightDrawer() {
+    const next = !rightDrawerOpen;
+    if (next && toolDock.snapshot.collapsed) {
+      toolDock.dispatch({ type: 'set-collapsed', collapsed: false });
+    }
+    setRightDrawerOpen(next);
+  }
+
+  const handleRightDockAction = useCallback((action: Parameters<typeof toolDock.dispatch>[0]) => {
+    if (action.type === 'set-collapsed' && action.collapsed) {
+      setRightDrawerOpen(false);
+      return;
+    }
+    toolDock.dispatch(action);
+  }, [toolDock.dispatch]);
+
   const rightSidebarState = useMemo<RightSidebarState>(() => ({
-    dock: { catalog: toolDockCatalog, snapshot: toolDock.snapshot, onAction: toolDock.dispatch },
+    dock: {
+      catalog: toolDockCatalog,
+      snapshot: toolDock.snapshot,
+      onAction: handleRightDockAction,
+    },
     pipeline: {
       ...pipelineScreen.sidebarState,
       creationDisabled: pipelineCreationDisabled,
@@ -561,52 +588,67 @@ export function AppShell({
   }), [
     activeWorkspace,
     createPipelineFromPrompt,
+    handleRightDockAction,
     pipelineCreationDisabled,
     pipelineScreen.quickPrompt,
     pipelineScreen.sidebarState,
     terminalJobsState,
-    toolDock.dispatch,
     toolDock.snapshot,
     toolDockCatalog,
     tunnelState,
   ]);
 
+  const workspaceItems = useMemo(() => workspaceCatalog?.projects ?? [], [workspaceCatalog?.projects]);
+  const conversationHasMore = conversationCatalog.state.conversationNextCursor !== null;
+  const conversationStatusMessage = conversationCatalog.state.conversationMutation
+    ? t('shell.conversation.updating')
+    : (conversationCatalog.state.conversationError || undefined) ?? t('shell.conversation.updating').slice(0, 0);
+
   return (
     <main className="h-screen overflow-hidden bg-surface-canvas text-ink-900">
       <div className="flex h-full">
         <Sidebar
-          collapsed={leftCollapsed}
-          onToggle={() => setLeftCollapsed((value) => !value)}
-          activeView={activeView}
-          onNavigate={navigateToView}
-          health={health}
-          workspaces={workspaceCatalog?.projects ?? []}
-          activeWorkspace={activeWorkspace}
-          loading={workspaceLoading}
-          mutation={workspaceMutation}
-          interactionDisabled={workspaceInteractionDisabled}
-          error={workspaceError}
-          onWorkspaceAdd={() => void addWorkspace()}
-          onWorkspaceRefresh={() => void refreshWorkspaces()}
-          onWorkspaceSelect={(workspace) => void selectWorkspace(workspace)}
-          onWorkspaceRemove={(workspace) => void removeWorkspace(workspace)}
-          conversations={conversationCatalog.state.conversations}
-          conversationTotal={conversationCatalog.state.conversationTotal}
-          activeConversationId={conversationCatalog.state.activeConversationId}
-          conversationLoading={conversationCatalog.state.conversationLoading}
-          conversationLoadingMore={conversationCatalog.state.conversationLoadingMore}
-          conversationMutation={conversationCatalog.state.conversationMutation}
-          conversationError={conversationCatalog.state.conversationError}
-          conversationHasMore={conversationCatalog.state.conversationNextCursor !== null}
-          conversationStatusMessage={conversationCatalog.state.conversationMutation ? t('shell.conversation.updating') : conversationCatalog.state.conversationError ?? ''}
-          onConversationCreate={startPendingConversation}
-          onConversationRefresh={() => activeWorkspace && void conversationCatalog.refresh(activeWorkspace.path)}
-          onConversationLoadMore={conversationCatalog.loadMore}
-          onConversationSelect={conversationCatalog.select}
-          onConversationRename={conversationCatalog.rename}
-          onConversationDelete={conversationCatalog.remove}
-          onConversationTogglePinned={conversationCatalog.togglePinned}
-          onConversationToggleShared={conversationCatalog.toggleShared}
+          navigation={{
+            collapsed: leftCollapsed,
+            onToggle: () => setLeftCollapsed((value) => !value),
+            activeView,
+            onNavigate: navigateToView,
+          }}
+          workspaces={{
+            items: workspaceItems,
+            activeWorkspace,
+            loading: workspaceLoading,
+            mutation: workspaceMutation,
+            interactionDisabled: workspaceInteractionDisabled,
+            error: workspaceError,
+            onAdd: () => void addWorkspace(),
+            onRefresh: () => void refreshWorkspaces(),
+            onSelect: (workspace) => void selectWorkspace(workspace),
+            onRemove: (workspace) => void removeWorkspace(workspace),
+          }}
+          conversations={{
+            state: {
+              conversations: conversationCatalog.state.conversations,
+              total: conversationCatalog.state.conversationTotal,
+              activeConversationId: conversationCatalog.state.activeConversationId,
+              loading: conversationCatalog.state.conversationLoading,
+              loadingMore: conversationCatalog.state.conversationLoadingMore,
+              mutation: conversationCatalog.state.conversationMutation,
+              error: conversationCatalog.state.conversationError,
+              hasMore: conversationHasMore,
+              statusMessage: conversationStatusMessage,
+            },
+            actions: {
+              onCreate: startPendingConversation,
+              onRefresh: () => activeWorkspace && void conversationCatalog.refresh(activeWorkspace.path),
+              onLoadMore: conversationCatalog.loadMore,
+              onSelect: conversationCatalog.select,
+              onRename: conversationCatalog.rename,
+              onDelete: conversationCatalog.remove,
+              onTogglePinned: conversationCatalog.togglePinned,
+              onToggleShared: conversationCatalog.toggleShared,
+            },
+          }}
         />
 
         <section className="relative flex min-w-0 flex-1 flex-col bg-surface">
@@ -618,6 +660,15 @@ export function AppShell({
             effectiveTheme={effectiveTheme ?? 'light'}
             searchOpen={conversationCatalog.state.historySearchOpen}
             settingsOpen={activeView === 'settings'}
+            rightDockToggle={
+              activeView === 'workbench'
+                ? {
+                    open: rightDrawerOpen,
+                    label: rightDrawerOpen ? t('dock.hide') : t('dock.expand'),
+                    onToggle: handleToggleRightDrawer,
+                  }
+                : null
+            }
             onSearch={toggleHeaderSearch}
             onToggleTheme={handleToggleTheme}
             onSettings={() => navigateToView('settings')}
@@ -652,20 +703,33 @@ export function AppShell({
           />
 
           {activeView === 'mcp' || activeView === 'skills' || activeView === 'memory' ? null : activeView === 'workbench' ? (
-          <WorkbenchScreen
-            runtime={chatRuntime}
-            catalog={conversationCatalog}
-            context={chatContextScreen}
-            shell={{
-              activeView, activeWorkspace, activeConversation,
-              quickActions, composerDraft, updateComposerDraft,
-              composerFocusVersion, composerConfigurationVersion, setComposerFocusVersion,
-              workspaceLoading, workspaceMutation, chatRuntimeAvailable,
-              compactChatContext, openProviderSettings, submitPendingConversation,
-              pendingConversationEnabled, contextBlocksChat, assistantResponseActive,
-              isActiveChatAssistantStatus, toolDock,
-            }}
-          />
+            <WorkbenchScreen
+              runtime={chatRuntime}
+              catalog={conversationCatalog}
+              context={chatContextScreen}
+              shell={{
+                activeView,
+                activeWorkspace,
+                activeConversation,
+                quickActions,
+                composerDraft,
+                updateComposerDraft,
+                composerFocusVersion,
+                composerConfigurationVersion,
+                setComposerFocusVersion,
+                workspaceLoading,
+                workspaceMutation,
+                chatRuntimeAvailable,
+                compactChatContext,
+                openProviderSettings,
+                submitPendingConversation,
+                pendingConversationEnabled,
+                contextBlocksChat,
+                assistantResponseActive,
+                isActiveChatAssistantStatus,
+                rightCollapsed: !rightDrawerOpen || toolDock.snapshot.collapsed,
+              }}
+            />
           ) : activeView === 'settings' ? (
             <SettingsScreens
               section={settingsSection}
@@ -683,12 +747,10 @@ export function AppShell({
             <WorkspaceFilesView {...filesScreen.viewProps} />
           ) : activeView === 'git' ? (
             <WorkspaceGitView state={gitScreen.viewState} />
-          ) : (
-            null
-          )}
+          ) : null}
         </section>
 
-        {activeView === 'workbench' ? (
+        {activeView === 'workbench' && rightDrawerOpen ? (
           <RightSidebar state={rightSidebarState} />
         ) : null}
       </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Download, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, LoaderCircle, PlugZap, RefreshCw, ShieldCheck } from 'lucide-react';
 import type {
   ModelProtocol,
   ModelProtocolSuggestion,
@@ -19,6 +19,7 @@ import {
   createEmptyModelDraft,
   createEmptyProviderDraft,
   createProviderMutation,
+  createQuickModelDraft,
   modelDraftFromDefinition,
   providerDraftFromDefinition,
   removeModelMutation,
@@ -33,14 +34,16 @@ import {
   type ProviderDraft,
   modelDraftFromDiscoveryCandidate,
 } from '../../domain/providerModelSettingsForm';
+import { describeProviderError } from '../chat-streaming/providerErrorPresentation';
 import { useI18n } from '../../i18n';
 import { ProviderListPanel } from './ProviderListPanel';
-import { CustomProviderForm } from './CustomProviderForm';
+import { CustomProviderForm, type QuickModelSetupBinding } from './CustomProviderForm';
 import { ProviderEditorForm } from './ProviderEditorForm';
 import { ProviderModelListPanel } from './ProviderModelListPanel';
 import { ModelRoutingSettingsPanel } from './ModelRoutingSettingsPanel';
 import { ModelDiscoveryDialog } from './ModelDiscoveryDialog';
 import { ImportConfigDialog } from './ImportConfigDialog';
+import { type PresetSuggestedModel, type ProviderQuickPreset } from '../../domain/providerQuickPresets';
 import { EmptyState, LoadingState, NoProvidersState } from './ProviderSettingsShared';
 
 export interface ProviderModelSettingsViewState {
@@ -105,6 +108,12 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
   const [newProviderError, setNewProviderError] = useState<string | null>(null);
   const [newProviderCredential, setNewProviderCredential] = useState('');
   const [newProviderCredentialError, setNewProviderCredentialError] = useState<string | null>(null);
+  const [quickPresetKey, setQuickPresetKey] = useState<string | null>(null);
+  const [quickModelId, setQuickModelId] = useState('');
+  const [quickModelProtocol, setQuickModelProtocol] = useState<ModelProtocol>('openai-completions');
+  const [connectionProbePending, setConnectionProbePending] = useState(false);
+  const [connectionProbeTone, setConnectionProbeTone] = useState<'success' | 'info' | 'error' | null>(null);
+  const [connectionProbeMessage, setConnectionProbeMessage] = useState<string | null>(null);
   const [confirmProviderDelete, setConfirmProviderDelete] = useState(false);
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [modelDraft, setModelDraft] = useState<ModelDraft>(createEmptyModelDraft);
@@ -117,7 +126,7 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [discoveryCandidates, setDiscoveryCandidates] = useState<ProviderModelDiscoveryCandidate[] | null>(null);
   const [discoveryPicked, setDiscoveryPicked] = useState<Set<string>>(new Set());
-  const [catalogCandidates, setCatalogCandidates] = useState<ProviderModelDiscoveryCandidate[] | null>(null);
+  const [, setCatalogCandidates] = useState<ProviderModelDiscoveryCandidate[] | null>(null);
   const [discoveryProtocolChoices, setDiscoveryProtocolChoices] = useState<Record<string, ModelProtocol | ''>>({});
   const [modelProtocolSuggestion, setModelProtocolSuggestion] = useState<ModelProtocolSuggestion | null>(null);
   const discoveryEpochRef = useRef(0);
@@ -143,6 +152,9 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
   useEffect(() => {
     discoveryEpochRef.current += 1;
     setDiscoveryPending(false);
+    setConnectionProbePending(false);
+    setConnectionProbeTone(null);
+    setConnectionProbeMessage(null);
     setEditingModelId(null);
     setModelDraft(createEmptyModelDraft());
     setModelFormError(null);
@@ -156,7 +168,73 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
     setModelProtocolSuggestion(null);
   }, [selectedProvider?.id]);
 
-  const busy = mutationPending || importPending !== null || discoveryPending;
+  const busy = mutationPending || importPending !== null || discoveryPending || connectionProbePending;
+
+  function resetNewProviderForm() {
+    setNewProvider(createEmptyProviderDraft());
+    setNewProviderError(null);
+    setNewProviderCredential('');
+    setNewProviderCredentialError(null);
+    setQuickPresetKey(null);
+    setQuickModelId('');
+    setQuickModelProtocol('openai-completions');
+  }
+
+  function handleSelectPreset(preset: ProviderQuickPreset) {
+    setAddingProvider(true);
+    setQuickPresetKey(preset.key);
+    setNewProvider({
+      displayName: preset.displayName,
+      baseUrl: preset.baseUrl,
+    });
+    setQuickModelId(preset.defaultModelId);
+    setQuickModelProtocol(preset.defaultProtocol);
+    setNewProviderError(null);
+    setNewProviderCredentialError(null);
+  }
+
+  function handlePickSuggestedModel(model: PresetSuggestedModel) {
+    setQuickModelId(model.id);
+    setQuickModelProtocol(model.protocol);
+  }
+
+  async function handleTestConnection() {
+    if (!selectedProvider || !onDiscoverModels) return;
+    const epoch = ++discoveryEpochRef.current;
+    const targetUrl = providerDraft?.baseUrl.trim() || selectedProvider.baseUrl;
+    setConnectionProbePending(true);
+    setConnectionProbeTone(null);
+    setConnectionProbeMessage(null);
+    try {
+      const result = await onDiscoverModels({
+        providerId: selectedProvider.id,
+        baseUrl: targetUrl,
+        ...(credential.trim() ? { credential: credential.trim() } : {}),
+      });
+      if (epoch !== discoveryEpochRef.current) return;
+      setConnectionProbeTone('success');
+      setConnectionProbeMessage(t('settings.providers.testConnection.success', { count: result.models.length }));
+    } catch (cause) {
+      if (epoch !== discoveryEpochRef.current) return;
+      const raw = cause instanceof Error ? cause.message : String(cause);
+      if (targetUrl.includes('api.anthropic.com') && raw.includes('404')) {
+        setConnectionProbeTone('info');
+        setConnectionProbeMessage(t('settings.providers.testConnection.anthropicHint'));
+      } else {
+        const diag = describeProviderError(raw.toLowerCase().replace('http ', 'http status '), t);
+        setConnectionProbeTone('error');
+        setConnectionProbeMessage(
+          diag && diag.detail !== null
+            ? diag.summary
+            : t('settings.providers.testConnection.failed', { reason: raw }),
+        );
+      }
+    } finally {
+      if (epoch === discoveryEpochRef.current) {
+        setConnectionProbePending(false);
+      }
+    }
+  }
 
   async function submitMutation(input: ProviderModelMutationInput): Promise<boolean> {
     const validationError = providerModelMutationValidationError(input);
@@ -180,11 +258,6 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
     setCredentialError(credentialValidationError ? t('settings.providers.validation.credential') : null);
     if (validationError || credentialValidationError) return;
 
-    // The card commits as one edit, but the two facts travel as separate
-    // mutations. The profile write always goes out — a semantically unchanged
-    // one is a no-op the backend answers with the same revision — so the
-    // credential's expected revision is stepped only when the profile actually
-    // differs from what is stored.
     const profileDirty = providerDraft.displayName.trim() !== selectedProvider.displayName
       || providerDraft.baseUrl.trim() !== selectedProvider.baseUrl;
     if (!(await onMutate(input))) return;
@@ -203,6 +276,7 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
     const takenIds = snapshot.providers.map((provider) => provider.id);
     const input = createProviderMutation(snapshot.revision, newProvider, takenIds);
     const secret = newProviderCredential.trim();
+    const initialModel = quickModelId.trim();
     const validationError = providerModelMutationValidationError(input);
     setNewProviderError(validationError ? t('settings.providers.validation.provider') : null);
     const createdId = input.action === 'create-provider' ? input.provider.id : null;
@@ -210,15 +284,34 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
       ? providerModelMutationValidationError(setCredentialMutation(snapshot.revision + 1, createdId, secret))
       : null;
     setNewProviderCredentialError(credentialValidationError ? t('settings.providers.validation.credential') : null);
-    if (validationError || credentialValidationError) return;
+    const initialModelMutation = initialModel && createdId
+      ? upsertModelMutation(
+          snapshot.revision + (secret ? 2 : 1),
+          createdId,
+          createQuickModelDraft(initialModel, quickModelProtocol),
+        )
+      : null;
+    const initialModelValidationError = initialModelMutation
+      ? providerModelMutationValidationError(initialModelMutation)
+      : null;
+    if (initialModelValidationError) {
+      setNewProviderError(t('settings.providers.validation.model'));
+    }
+    if (validationError || credentialValidationError || initialModelValidationError) return;
     if (!(await onMutate(input))) return;
+    let nextRevision = snapshot.revision + 1;
     if (createdId) setSelectedProviderId(createdId);
     if (secret && createdId) {
-      await onMutate(setCredentialMutation(snapshot.revision + 1, createdId, secret));
+      if (await onMutate(setCredentialMutation(nextRevision, createdId, secret))) {
+        nextRevision += 1;
+      }
     }
-    setNewProvider(createEmptyProviderDraft());
-    setNewProviderCredential('');
-    setNewProviderCredentialError(null);
+    if (initialModel && createdId) {
+      await onMutate(
+        upsertModelMutation(nextRevision, createdId, createQuickModelDraft(initialModel, quickModelProtocol)),
+      );
+    }
+    resetNewProviderForm();
     setAddingProvider(false);
   }
 
@@ -410,6 +503,37 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
     setEditingModelId(null);
   }
 
+  function handleToggleAddProvider() {
+    setAddingProvider((current) => !current);
+    resetNewProviderForm();
+  }
+
+  function handleCancelAddProvider() {
+    setAddingProvider(false);
+    resetNewProviderForm();
+  }
+
+  function handleSelectProvider(providerId: string) {
+    setSelectedProviderId(providerId);
+    setAddingProvider(false);
+  }
+
+  const quickModelBinding: QuickModelSetupBinding = {
+    activePresetKey: quickPresetKey,
+    modelId: quickModelId,
+    protocol: quickModelProtocol,
+    onSelectPreset: handleSelectPreset,
+    onPickSuggestedModel: handlePickSuggestedModel,
+    onModelIdChange: setQuickModelId,
+    onProtocolChange: setQuickModelProtocol,
+  };
+
+  const connectionProbeToneClass = connectionProbeTone === 'success'
+    ? 'text-emerald-700'
+    : connectionProbeTone === 'error'
+      ? 'text-rose-700'
+      : 'text-ink-muted-600';
+
   return (
     <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-block-50" aria-label={t('settings.providers.aria')}>
       <div className="flex shrink-0 items-center justify-between border-b border-line-200 bg-surface px-5 py-3">
@@ -452,49 +576,14 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
       {!loading && !snapshot && !error ? <EmptyState onRefresh={onRefresh} /> : null}
       {snapshot ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
-          {/*
-            #10 route 1: the master-key gap on non-Windows targets is a known
-            boundary, not a defect to hide — so it is disclosed where the API key
-            is configured instead of leaving the strength of the protection
-            implied. The copy is static rather than platform-gated because the
-            frontend has no OS signal (PlatformPort exposes only directory and
-            confirm); it names the affected platforms so a macOS/Linux user can
-            tell the statement applies to them, and a Windows user can tell it
-            does not. Because the notice is static it also renders on Windows,
-            where the limitation does not apply, so the owner ruled it must read
-            as neutral information rather than a warning: an amber alert for a
-            machine that is unaffected would train users to ignore the amber
-            alerts that do matter. Hence the token-based surface and the muted
-            ShieldCheck below, matching StatusRow in AppSettingsView.
-          */}
-          <div
-            className="mb-4 flex min-w-0 items-start gap-2 border border-line-200 bg-surface px-3 py-3 text-[11px] leading-5 text-ink-muted-600"
-            role="status"
-            data-testid="provider-credential-protection-disclosure"
-          >
-            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-ink-muted-500" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">
-              <span className="font-semibold text-ink-700">{t('settings.providers.credentialProtection.title')}</span>{' '}
-              {t('settings.providers.credentialProtection.message')}
-            </span>
-          </div>
-          <ModelRoutingSettingsPanel snapshot={snapshot} busy={busy} onMutate={onMutate} />
           <div className="flex min-h-[420px] flex-col overflow-hidden md:flex-row">
             <ProviderListPanel
               providers={snapshot.providers}
               selectedProviderId={selectedProvider?.id ?? null}
               busy={busy}
               addingProvider={addingProvider}
-              onSelectProvider={(providerId) => {
-                setSelectedProviderId(providerId);
-                setAddingProvider(false);
-              }}
-              onToggleAdd={() => {
-                setAddingProvider((current) => !current);
-                setNewProviderError(null);
-                setNewProviderCredential('');
-                setNewProviderCredentialError(null);
-              }}
+              onSelectProvider={handleSelectProvider}
+              onToggleAdd={handleToggleAddProvider}
             />
             <div className="min-w-0 flex-1 overflow-y-auto rounded-b-[8px] border border-line-200 bg-surface md:rounded-bl-none md:rounded-r-[8px]">
             {addingProvider ? (
@@ -510,12 +599,8 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
                     onChange={setNewProvider}
                     onCredentialChange={setNewProviderCredential}
                     onSubmit={handleCreateProvider}
-                    onCancel={() => {
-                      setAddingProvider(false);
-                      setNewProviderError(null);
-                      setNewProviderCredential('');
-                      setNewProviderCredentialError(null);
-                    }}
+                    onCancel={handleCancelAddProvider}
+                    quickModel={quickModelBinding}
                   />
                 </div>
               </div>
@@ -539,6 +624,35 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
                   onSubmit={handleProviderSave}
                   onRemove={handleRemoveProvider}
                 />
+                {onDiscoverModels ? (
+                  <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-line-200 bg-surface-block-50 px-3 py-2.5">
+                    <button
+                      type="button"
+                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line-200 bg-surface px-3 text-[11.5px] font-semibold text-ink-800 hover:bg-surface-block-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => void handleTestConnection()}
+                      disabled={busy}
+                    >
+                      {connectionProbePending
+                        ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                        : <PlugZap size={14} aria-hidden="true" />}
+                      {connectionProbePending
+                        ? t('settings.providers.testConnection.testing')
+                        : t('settings.providers.testConnection.action')}
+                    </button>
+                    {connectionProbeMessage ? (
+                      <span
+                        className={`flex min-w-0 flex-1 items-start gap-1.5 break-words text-[11.5px] leading-5 ${connectionProbeToneClass}`}
+                        role="status"
+                        data-testid="provider-connection-probe-status"
+                      >
+                        {connectionProbeTone === 'success'
+                          ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                          : null}
+                        <span className="min-w-0">{connectionProbeMessage}</span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="mt-5">
                   <ProviderModelListPanel
                     state={{
@@ -572,9 +686,45 @@ export function ProviderModelSettingsView({ state, actions }: ProviderModelSetti
                 busy={busy}
                 onAddProvider={() => setAddingProvider(true)}
                 onImport={() => setImportOpen(true)}
+                onSelectPreset={handleSelectPreset}
               />
             )}
             </div>
+          </div>
+          <details className="group mt-4 rounded-xl border border-line-200 bg-surface">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-[12px] font-semibold text-ink-800">
+              <span>{t('settings.providers.advancedRouting.title')}</span>
+              <ChevronDown size={15} className="shrink-0 text-ink-muted-500 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="border-t border-line-100 px-4 pb-4 pt-3">
+              <ModelRoutingSettingsPanel snapshot={snapshot} busy={busy} onMutate={onMutate} />
+            </div>
+          </details>
+          {/*
+            #10 route 1: the master-key gap on non-Windows targets is a known
+            boundary, not a defect to hide — so it is disclosed where the API key
+            is configured instead of leaving the strength of the protection
+            implied. The copy is static rather than platform-gated because the
+            frontend has no OS signal (PlatformPort exposes only directory and
+            confirm); it names the affected platforms so a macOS/Linux user can
+            tell the statement applies to them, and a Windows user can tell it
+            does not. Because the notice is static it also renders on Windows,
+            where the limitation does not apply, so the owner ruled it must read
+            as neutral information rather than a warning: an amber alert for a
+            machine that is unaffected would train users to ignore the amber
+            alerts that do matter. Hence the token-based surface and the muted
+            ShieldCheck below, matching StatusRow in AppSettingsView.
+          */}
+          <div
+            className="mt-4 flex min-w-0 items-start gap-2 rounded-xl px-1 py-2 text-[11px] leading-5 text-ink-muted-600"
+            role="status"
+            data-testid="provider-credential-protection-disclosure"
+          >
+            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-ink-muted-500" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">
+              <span className="font-semibold text-ink-700">{t('settings.providers.credentialProtection.title')}</span>{' '}
+              {t('settings.providers.credentialProtection.message')}
+            </span>
           </div>
         </div>
       ) : null}

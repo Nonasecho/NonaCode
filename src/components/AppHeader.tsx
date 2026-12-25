@@ -56,7 +56,9 @@ export function AppHeader({
             <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
             {statusText}
           </div>
-        ) : null}
+        ) : (
+          <span className="sr-only" role="status">{statusText}</span>
+        )}
         <button
           className={['icon-button', searchOpen ? 'bg-blue-50 text-blue-600' : ''].join(' ')}
           aria-label={t('components.header.searchHistory')}

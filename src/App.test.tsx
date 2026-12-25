@@ -20,8 +20,10 @@ describe('App smoke test', () => {
     // 验证品牌名称存在
     expect(screen.getAllByText('NonaCode').length).toBeGreaterThan(0);
 
-    // 验证 Pipeline 面板标题
-    expect(screen.getByText('任务流水线')).toBeInTheDocument();
+    // 默认优先对话主画布，右侧工具栏默认收起并可通过顶栏按需展开
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '展开右侧栏' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新建对话' })).toBeInTheDocument();
 
     // 验证主容器渲染
     expect(document.querySelector('main')).toBeTruthy();

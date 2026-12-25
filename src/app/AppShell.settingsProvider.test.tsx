@@ -48,7 +48,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     services.providerModelSettings.loadSettings = vi.fn()
       .mockRejectedValueOnce(new AppError('VALIDATION_ERROR', privateFailure))
       .mockImplementation(loadSettings);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     const settings = await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -73,7 +73,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     services.providerModelSettings.mutateSettings = vi.fn()
       .mockRejectedValueOnce(new AppError('VALIDATION_ERROR', privateFailure))
       .mockImplementation(mutateSettings);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     fireEvent.click(await screen.findByRole('button', { name: /Anthropic/ }));
@@ -107,7 +107,7 @@ describe('AppShell · Settings: provider, health and import', () => {
       }
       return mutateSettings(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
     const secret = 'credential-secret-local-to-the-input';
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
@@ -143,9 +143,9 @@ describe('AppShell · Settings: provider, health and import', () => {
       memoryIndexUserVersion: 3,
     };
     const replacementHealth = { check: vi.fn(async () => replacementStatus) };
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    rerender(<AppShell services={{ ...services, health: replacementHealth }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, health: replacementHealth }} />);
     expect(await screen.findByText('Record v14 · Config v2 · Memory v3')).toBeInTheDocument();
 
     await act(async () => {
@@ -165,7 +165,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     const privateFailure = 'health failed with token and C:\\private\\data';
     services.health.check = vi.fn().mockRejectedValue(new Error(privateFailure));
 
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     expect(await screen.findByText('无法检查本地服务')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(privateFailure);
@@ -182,7 +182,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     const loadContext = vi.spyOn(services.chatContext, 'getScopeState');
     const loadToolState = vi.spyOn(services.chatToolApproval, 'getScopeState');
 
-    render(<AppShell services={services} chatRuntimeAvailable={false} />);
+    render(<AppShell initialRightDrawerOpen services={services} chatRuntimeAvailable={false} />);
 
     expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('当前后端暂不支持发送消息')).toBeDisabled();
@@ -202,7 +202,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     const secret = 'preview-secret-local-to-the-input';
     const privateFailure = 'preview failed with private-provider-token';
     services.providerModelSettings.previewImport = vi.fn().mockRejectedValue(new Error(`${privateFailure}: ${secret}`));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -233,7 +233,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     const secret = 'apply-secret-must-not-reach-the-shell';
     const privateFailure = 'apply failed with private-provider-token';
     services.providerModelSettings.applyImport = vi.fn().mockRejectedValue(new Error(`${privateFailure}: ${secret}`));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -300,7 +300,7 @@ describe('AppShell · Settings: provider, health and import', () => {
       snapshot: appliedSnapshot,
       clearedRoles: ['review'],
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -326,7 +326,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     });
     const mutateSettings = services.providerModelSettings.mutateSettings.bind(services.providerModelSettings);
     services.providerModelSettings.mutateSettings = vi.fn(mutateSettings);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     const importButton = await screen.findByRole('button', { name: '导入配置' });
@@ -415,7 +415,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     services.providerModelSettings.loadSettings = vi.fn()
       .mockImplementationOnce(() => first)
       .mockImplementationOnce(() => second);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(await screen.findByText('正在读取 Provider 设置')).toBeInTheDocument();

@@ -45,7 +45,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     const mutateAppSettings = vi.spyOn(services.appSettings, 'mutateSettings');
     const checkAppUpdate = vi.spyOn(services.appUpdates, 'checkForUpdates');
     const downloadAppUpdate = vi.spyOn(services.appUpdates, 'downloadUpdate');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     const draft = 'draft survives Agent settings navigation';
     const composer = await screen.findByRole('textbox', { name: '消息内容' });
@@ -159,7 +159,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     const loadHooks = vi.spyOn(services.hooks, 'load');
     const setPermission = vi.spyOn(services.systemToolSettings, 'setPermission');
     const confirm = vi.spyOn(services.platform.confirm, 'confirm');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     const draft = 'draft survives System Tools settings navigation';
     const composer = await screen.findByRole('textbox', { name: '消息内容' });
@@ -217,7 +217,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       .mockRejectedValueOnce(new Error('private system-tool read payload'))
       .mockImplementation(originalSystemToolsLoad);
     const hooksLoad = vi.spyOn(services.hooks, 'load');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -266,7 +266,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     const replacement = createAppServices(config, runtime);
     const replacementToolsLoad = vi.spyOn(replacement.systemToolSettings, 'load');
     const replacementHooksLoad = vi.spyOn(replacement.hooks, 'load');
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -291,7 +291,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     fireEvent.click(within(systemToolsView).getByRole('tab', { name: 'Hooks' }));
     fireEvent.click(within(systemToolsView).getByRole('button', { name: '刷新 Hooks 配置' }));
 
-    rerender(<AppShell services={{
+    rerender(<AppShell initialRightDrawerOpen services={{
       ...services,
       systemToolSettings: replacement.systemToolSettings,
       hooks: replacement.hooks,
@@ -405,7 +405,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.cronTasks.load = vi.fn()
       .mockImplementationOnce(() => first)
       .mockImplementationOnce(() => second);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -441,7 +441,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     const services = createAppServices(config, runtime);
     const replacement = createAppServices(config, runtime);
     const replacementLoad = vi.spyOn(replacement.cronTasks, 'load');
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -457,7 +457,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     expect(within(screen.getByRole('tabpanel', { name: 'Cron 任务' })).getByDisplayValue('Draft survives tab switch'))
       .toBeInTheDocument();
 
-    rerender(<AppShell services={{ ...services, cronTasks: replacement.cronTasks }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, cronTasks: replacement.cronTasks }} />);
     await waitFor(() => expect(replacementLoad).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole('form', { name: '新建 Cron 任务' })).not.toBeInTheDocument());
     expect(screen.getByText('Workspace health check')).toBeInTheDocument();
@@ -487,7 +487,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       vi.spyOn(services.mcpHub, 'install'),
       vi.spyOn(services.skillLibrary, 'setEnablement'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -540,7 +540,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     const handoff = vi.spyOn(services.cronRuns, 'handoff');
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -571,7 +571,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.agentCatalog.loadCatalog = vi.fn()
       .mockRejectedValueOnce(new Error(privateFailure))
       .mockImplementation(loadCatalog);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -604,7 +604,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.agentCatalog.loadCatalog = vi.fn()
       .mockImplementationOnce(() => first)
       .mockImplementationOnce(() => second);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -640,7 +640,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.agentCatalog.mutateCatalog = vi.fn()
       .mockRejectedValueOnce(new Error(privateFailure))
       .mockImplementation(mutateCatalog);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -671,7 +671,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.delegation.testDelegation = vi.fn()
       .mockRejectedValueOnce(new Error(`delegation test failed with taskSummary=${summary}`))
       .mockImplementation(testDelegation);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -701,7 +701,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
       platform: 'mock',
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -742,7 +742,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.stageWorkflow.loadWorkflow = vi.fn()
       .mockRejectedValueOnce(new Error('stage workflow unavailable'))
       .mockImplementation(loadWorkflow);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -784,7 +784,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       }
       return mutateWorkflow(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -824,7 +824,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.stageWorkflow.restoreDefaults = vi.fn()
       .mockRejectedValueOnce(new Error('stage restore failed'))
       .mockImplementation(restoreDefaults);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -919,7 +919,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       providerId: 'google',
       model: { ...geminiModel!, enabled: false },
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -960,7 +960,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.stageWorkflow.loadWorkflow = vi.fn()
       .mockImplementationOnce(() => first)
       .mockImplementationOnce(() => second);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -1007,7 +1007,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       }
       return loadWorkflow(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -1053,7 +1053,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       .mockImplementation(loadPolicy);
     const loadMessages = vi.spyOn(services.messageBus, 'loadMessages');
     const loadTodos = vi.spyOn(services.todo, 'loadTodos');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -1114,7 +1114,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       }
       return mutateTodo(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -1210,7 +1210,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
     services.executionPolicy.loadPolicy = vi.fn()
       .mockImplementationOnce(() => first)
       .mockImplementationOnce(() => second);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -1269,7 +1269,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       .mockImplementationOnce(() => oldTodosRead)
       .mockImplementationOnce(() => currentTodosRead)
       .mockImplementation(loadTodos);
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });
@@ -1339,7 +1339,7 @@ describe('AppShell · Settings: system tools, cron, agent, stage and A07', () =>
       }
       return loadPolicy(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByRole('region', { name: 'Provider 与 Model 设置' });

@@ -15,6 +15,11 @@ import {
 import { ChatContextCheckpointMarker } from '../chat-context/ChatContextCheckpointMarker';
 import { useI18n } from '../../i18n';
 
+export interface ChatTranscriptAssistantCallbacks {
+  onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
+  onOpenModelSettings?: () => void;
+}
+
 export interface ChatTranscriptPanelProps {
   controller: ChatTranscriptController;
   workspacePath: string;
@@ -27,14 +32,14 @@ export interface ChatTranscriptPanelProps {
   queueVisible?: boolean;
   checkpoints?: ChatContextCheckpoint[];
   onRetryAssistant?: (message: ChatMessage) => void;
-  onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
+  assistantCallbacks?: ChatTranscriptAssistantCallbacks;
 }
 
 export function ChatTranscriptPanel({
   controller,
   workspacePath,
   conversationId,
-  conversationTitle,
+  conversationTitle: _conversationTitle,
   refreshVersion = 0,
   liveMessage = null,
   assistantActionMessageId = null,
@@ -42,7 +47,7 @@ export function ChatTranscriptPanel({
   queueVisible = false,
   checkpoints = [],
   onRetryAssistant,
-  onToolDecision,
+  assistantCallbacks,
 }: ChatTranscriptPanelProps) {
   const { t, locale } = useI18n();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -194,103 +199,101 @@ export function ChatTranscriptPanel({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('chat.transcript.aria')}>
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line-100 px-6">
-        <div className="min-w-0">
-          <h2 className="truncate text-[13px] font-semibold text-ink-900" title={conversationTitle}>
-            {conversationTitle}
-          </h2>
-          <p className="mt-0.5 text-[10px] text-ink-muted-400">
-            {loading ? t('chat.transcript.loadingCount') : t('chat.transcript.count', { visible: displayMessages.length, total: displayTotal })}
-          </p>
-        </div>
-        <button
-          className="icon-button shrink-0"
-          onClick={() => void loadLatest()}
-          disabled={loading || loadingOlder}
-          aria-label={t('chat.transcript.refreshAria')}
-          title={t('chat.transcript.refresh')}
-        >
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-        </button>
-      </header>
-
       <div
         ref={scrollRef}
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 ${queueVisible ? 'pb-[356px]' : 'pb-[232px]'}`}
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 ${queueVisible ? 'pb-[340px]' : 'pb-[216px]'}`}
         onWheel={updateLiveFollowIntent}
         onScroll={handleLiveScroll}
         onPointerDown={() => { pointerScrollingRef.current = true; }}
         onPointerUp={() => { pointerScrollingRef.current = false; }}
         onPointerCancel={() => { pointerScrollingRef.current = false; }}
       >
-        <div ref={contentRef}>
-        {loading ? <TranscriptLoading /> : null}
-
-        {!loading && error ? (
-          <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center" role="alert">
-            <p className="text-[13px] font-medium text-rose-700">{t('chat.transcript.loadFailed')}</p>
-            <p className="mt-1 max-w-lg break-words text-[11px] text-ink-muted-500">{error}</p>
-            <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base" onClick={() => void loadLatest()}>
-              <RefreshCw size={13} />
-              {t('chat.transcript.retry')}
+        <div ref={contentRef} className="mx-auto w-full max-w-[800px]">
+          <div className="mb-2 flex h-7 items-center justify-between text-[11px] text-ink-muted-400">
+            <span>
+              {loading
+                ? t('chat.transcript.loadingCount')
+                : t('chat.transcript.count', { visible: displayMessages.length, total: displayTotal })}
+            </span>
+            <button
+              className="flex h-6 w-6 items-center justify-center rounded-md text-ink-muted-400 transition hover:bg-surface-raised hover:text-ink-700 disabled:opacity-40"
+              onClick={() => void loadLatest()}
+              disabled={loading || loadingOlder}
+              aria-label={t('chat.transcript.refreshAria')}
+              title={t('chat.transcript.refresh')}
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
-        ) : null}
 
-        {!loading && !error && displayMessages.length === 0 ? (
-          <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center">
-            <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-surface-raised text-ink-muted-500">
-              <MessageSquareText size={18} />
-            </span>
-            <p className="mt-3 text-[13px] font-medium text-ink-700">{t('chat.transcript.empty')}</p>
-            <p className="mt-1 text-[11px] text-ink-muted-400">{t('chat.transcript.emptyDescription')}</p>
-          </div>
-        ) : null}
+          {loading ? <TranscriptLoading /> : null}
 
-        {!loading && !error && displayMessages.length > 0 ? (
-          <div className="mx-auto w-full max-w-[820px]">
-            <div className="mb-4 flex min-h-9 flex-col items-center justify-center">
-              {olderCursor ? (
-                <button
-                  className="inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
-                  onClick={() => void loadOlder()}
-                  disabled={loadingOlder}
-                >
-                  {loadingOlder ? <LoaderCircle size={13} className="animate-spin" /> : <ChevronUp size={13} />}
-                  {loadingOlder ? t('chat.transcript.loadingEarlier') : olderError ? t('chat.transcript.retryEarlier') : t('chat.transcript.loadEarlier')}
-                </button>
-              ) : (
-                <span className="text-[10px] text-ink-muted-400">{t('chat.transcript.startReached')}</span>
-              )}
-              {olderError ? <p className="mt-2 max-w-lg break-words text-center text-[10px] text-rose-600" role="alert">{olderError}</p> : null}
+          {!loading && error ? (
+            <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center" role="alert">
+              <p className="text-[13px] font-medium text-rose-700">{t('chat.transcript.loadFailed')}</p>
+              <p className="mt-1 max-w-lg break-words text-[11px] text-ink-muted-500">{error}</p>
+              <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base" onClick={() => void loadLatest()}>
+                <RefreshCw size={13} />
+                {t('chat.transcript.retry')}
+              </button>
             </div>
+          ) : null}
 
-            <div className="divide-y divide-divide-line-subtle border-y border-line-100">
-              {transcriptEntries.map((entry) => {
-                if (entry.kind === 'checkpoint') {
-                  return <ChatContextCheckpointMarker key={`checkpoint:${entry.checkpoint.id}`} checkpoint={entry.checkpoint} />;
-                }
-                const message = entry.message;
-                const activeToolActionCallId = toolActionCallId &&
-                  message.assistant?.toolCalls?.some((call) => call.id === toolActionCallId)
-                  ? toolActionCallId
-                  : null;
-                return (
-                  <TranscriptMessageRow
-                    key={message.id}
-                    message={message}
-                    roleLabel={message.role === 'user' ? t('chat.role.user') : t('chat.transcript.product')}
-                    locale={locale}
-                    actionPending={assistantActionMessageId === message.id}
-                    toolActionCallId={activeToolActionCallId}
-                    onRetry={onRetryAssistant}
-                    onToolDecision={onToolDecision}
-                  />
-                );
-              })}
+          {!loading && !error && displayMessages.length === 0 ? (
+            <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-surface-raised text-ink-muted-500">
+                <MessageSquareText size={18} />
+              </span>
+              <p className="mt-3 text-[13px] font-medium text-ink-700">{t('chat.transcript.empty')}</p>
+              <p className="mt-1 text-[11px] text-ink-muted-400">{t('chat.transcript.emptyDescription')}</p>
             </div>
-          </div>
-        ) : null}
+          ) : null}
+
+          {!loading && !error && displayMessages.length > 0 ? (
+            <div>
+              {olderCursor || olderError ? (
+                <div className="mb-3 flex min-h-8 flex-col items-center justify-center">
+                  {olderCursor ? (
+                    <button
+                      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
+                      onClick={() => void loadOlder()}
+                      disabled={loadingOlder}
+                    >
+                      {loadingOlder ? <LoaderCircle size={12} className="animate-spin" /> : <ChevronUp size={12} />}
+                      {loadingOlder ? t('chat.transcript.loadingEarlier') : olderError ? t('chat.transcript.retryEarlier') : t('chat.transcript.loadEarlier')}
+                    </button>
+                  ) : null}
+                  {olderError ? <p className="mt-2 max-w-lg break-words text-center text-[10px] text-rose-600" role="alert">{olderError}</p> : null}
+                </div>
+              ) : null}
+
+              <div className="space-y-4">
+                {transcriptEntries.map((entry) => {
+                  if (entry.kind === 'checkpoint') {
+                    return <ChatContextCheckpointMarker key={`checkpoint:${entry.checkpoint.id}`} checkpoint={entry.checkpoint} />;
+                  }
+                  const message = entry.message;
+                  const activeToolActionCallId = toolActionCallId &&
+                    message.assistant?.toolCalls?.some((call) => call.id === toolActionCallId)
+                    ? toolActionCallId
+                    : null;
+                  return (
+                    <TranscriptMessageRow
+                      key={message.id}
+                      message={message}
+                      roleLabel={message.role === 'user' ? t('chat.role.user') : t('chat.transcript.product')}
+                      locale={locale}
+                      actionPending={assistantActionMessageId === message.id}
+                      toolActionCallId={activeToolActionCallId}
+                      onRetry={onRetryAssistant}
+                      onToolDecision={assistantCallbacks?.onToolDecision}
+                      onOpenModelSettings={assistantCallbacks?.onOpenModelSettings}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </section>
@@ -305,6 +308,7 @@ interface TranscriptMessageRowProps {
   toolActionCallId: string | null;
   onRetry?: (message: ChatMessage) => void;
   onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
+  onOpenModelSettings?: () => void;
 }
 
 const TranscriptMessageRow = memo(function TranscriptMessageRow({
@@ -315,15 +319,20 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   toolActionCallId,
   onRetry,
   onToolDecision,
+  onOpenModelSettings,
 }: TranscriptMessageRowProps) {
   const user = message.role === 'user';
   return (
     <article
-      className={`flex min-w-0 gap-3 px-3 py-3.5 transition-colors ${user ? 'bg-blue-50/30' : 'bg-surface'}`}
+      className={
+        user
+          ? 'flex min-w-0 gap-3 rounded-2xl border border-line-200/80 bg-surface-muted/65 px-4 py-3'
+          : 'flex min-w-0 gap-3 px-1 py-2'
+      }
       data-message-id={message.id}
     >
       {user ? (
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-blue-100 text-blue-700">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-blue-100 text-blue-700">
           <UserRound size={14} />
         </span>
       ) : (
@@ -331,8 +340,8 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
       )}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center justify-between gap-3">
-          <span className="text-[11px] font-semibold text-ink-700">{roleLabel}</span>
-          <time className="shrink-0 text-[10px] text-ink-muted-400 font-mono">{formatChatMessageTime(message.createdAt, locale)}</time>
+          <span className="text-[11.5px] font-semibold text-ink-800">{roleLabel}</span>
+          <time className="shrink-0 font-mono text-[10px] text-ink-muted-400">{formatChatMessageTime(message.createdAt, locale)}</time>
         </div>
         <ChatAssistantResponsePanel
           message={message}
@@ -340,6 +349,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
           toolActionCallId={toolActionCallId}
           onRetry={onRetry}
           onToolDecision={onToolDecision}
+          onOpenModelSettings={onOpenModelSettings}
         >
           <ChatMessageContent content={message.content} />
         </ChatAssistantResponsePanel>

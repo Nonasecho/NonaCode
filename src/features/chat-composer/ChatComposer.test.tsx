@@ -118,25 +118,33 @@ function ComposerHarness({
   const [draft, setDraft] = useState('');
   return (
     <ChatComposer
-      controller={controller}
-      queueController={queueController}
-      rightCollapsed
-      workspacePath={activeWorkspacePath}
-      conversationId={conversationId}
-      draft={draft}
-      runtimeAvailable={runtimeAvailable}
-      disabled={false}
-      responseActive={responseActive}
-      responseStopping={responseStopping}
-      canStopResponse={canStopResponse}
-      configurationVersion={configurationVersion}
-      onDraftChange={setDraft}
-      onSent={onSent}
-      onQueued={onQueued}
-      onStopResponse={onStopResponse}
-      onConfigureModels={onConfigureModels}
-      onPendingSubmit={onPendingSubmit}
-      focusVersion={focusVersion}
+      controllers={{
+        composer: controller,
+        queue: queueController,
+      }}
+      scope={{
+        rightCollapsed: true,
+        workspacePath: activeWorkspacePath,
+        conversationId,
+        draft,
+        configurationVersion,
+        focusVersion,
+      }}
+      runtime={{
+        runtimeAvailable,
+        disabled: false,
+        responseActive,
+        responseStopping,
+        canStopResponse,
+      }}
+      actions={{
+        onDraftChange: setDraft,
+        onSent,
+        onQueued,
+        onStopResponse,
+        onConfigureModels,
+        onPendingSubmit,
+      }}
     />
   );
 }

@@ -39,7 +39,7 @@ describe('AppShell · Memory', () => {
       vi.spyOn(services.mcpHub, 'install'),
       vi.spyOn(services.skillLibrary, 'setEnablement'),
     ];
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
     const memoryWorkspace = screen.getByTestId('memory-workspace-view');
@@ -111,7 +111,7 @@ describe('AppShell · Memory', () => {
     fireEvent.change(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' }), {
       target: { value: 'project memory' },
     });
-    rerender(<AppShell services={{
+    rerender(<AppShell initialRightDrawerOpen services={{
       ...services,
       memoryBrowser: replacement.memoryBrowser,
       memoryMutation: replacement.memoryMutation,
@@ -148,7 +148,7 @@ describe('AppShell · Memory', () => {
     const accept = vi.spyOn(services.memoryMutation, 'accept');
     const remove = vi.spyOn(services.memoryMutation, 'delete');
     const confirm = vi.spyOn(services.platform.confirm, 'confirm');
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
     const memoryView = screen.getByTestId('memory-browser-view');
@@ -198,7 +198,7 @@ describe('AppShell · Memory', () => {
       vi.spyOn(services.workspaceDocument, 'save'),
       vi.spyOn(services.skillLibrary, 'setEnablement'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
     await within(screen.getByTestId('memory-browser-view')).findByRole('option', {
@@ -242,7 +242,7 @@ describe('AppShell · Memory', () => {
     const clearHistory = vi.spyOn(replacement.memoryOrganizer, 'clearHistory');
     const clearMemory = vi.spyOn(replacement.memoryOrganizer, 'clearMemory');
     const unrelatedMutation = vi.spyOn(services.pipeline, 'create');
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
@@ -261,7 +261,7 @@ describe('AppShell · Memory', () => {
     expect(within(organizer).getByLabelText('积极')).toBeChecked();
     expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed');
 
-    rerender(<AppShell services={{
+    rerender(<AppShell initialRightDrawerOpen services={{
       ...services,
       memoryBrowser: replacement.memoryBrowser,
       memoryMutation: replacement.memoryMutation,

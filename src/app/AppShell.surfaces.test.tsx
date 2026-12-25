@@ -44,10 +44,10 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
     expect(await screen.findByRole('tree', { name: 'posix-project 文件树' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    // Collapsing hides the whole drawer; reopening restores the same dock state.
+    expect(screen.queryByLabelText('工具 Dock')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
     const dock = await screen.findByLabelText('工具 Dock');
-    const terminalRail = within(dock).getByRole('button', { name: 'Terminal' });
-    expect(terminalRail).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(terminalRail);
 
     expect(within(dock).getAllByRole('tab').map((tab) => tab.id)).toEqual([
       'tool-dock-tab-terminal',
@@ -86,10 +86,10 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
       })),
     });
 
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
     expect(await screen.findByRole('tab', { name: /流水线 v4/ })).toBeInTheDocument();
 
-    rerender(<AppShell services={{ ...services, capability: staleServices.capability }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, capability: staleServices.capability }} />);
     await waitFor(() => {
       expect(staleServices.capability.getToolDockSurfaceCatalog).toHaveBeenCalledTimes(1);
     });
@@ -139,14 +139,14 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
       stop: vi.fn().mockResolvedValue(replacementSnapshot),
     };
 
-    const { rerender } = render(<AppShell services={{ ...services, tunnel: oldTunnel }} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={{ ...services, tunnel: oldTunnel }} />);
     await screen.findByRole('tab', { name: /流水线/ });
     await waitFor(() => expect(oldTunnel.load).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Local Tunnel' }));
     expect(await screen.findByText('正在加载 Local Tunnel…')).toBeInTheDocument();
 
-    rerender(<AppShell services={{ ...services, tunnel: newTunnel }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, tunnel: newTunnel }} />);
     expect(await screen.findByText('https://local-tunnel.preview.invalid/replacement-tunnel')).toBeInTheDocument();
     act(() => resolveOld(oldSnapshot));
     await waitFor(() => expect(screen.getByText('https://local-tunnel.preview.invalid/replacement-tunnel')).toBeInTheDocument());
@@ -177,7 +177,7 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
       vi.spyOn(services.messageBus, 'sendMessage'),
       vi.spyOn(services.todo, 'mutateTodo'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
     await screen.findByRole('tab', { name: /流水线/ });
 
     fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
@@ -230,7 +230,7 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
       vi.spyOn(services.platform.directory, 'pickDirectory'),
       vi.spyOn(services.platform.confirm, 'confirm'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
     await screen.findByRole('tab', { name: /流水线/ });
 
     fireEvent.click(screen.getByRole('button', { name: '打开工具标签' }));
@@ -307,7 +307,7 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
       vi.spyOn(services.tunnel, 'create'),
       vi.spyOn(services.tunnel, 'stop'),
     ];
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
     await screen.findByRole('tab', { name: /流水线/ });
     mutationSpies.forEach((spy) => spy.mockClear());
 
@@ -323,7 +323,8 @@ describe('AppShell · Tool dock, tunnel and terminal', () => {
       key: 'ArrowLeft',
     });
     fireEvent.click(screen.getByRole('button', { name: '收起右侧栏' }));
-    fireEvent.click(within(screen.getByLabelText('工具 Dock')).getByRole('button', {
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
+    fireEvent.click(within(screen.getByLabelText('工具 Dock')).getByRole('tab', {
       name: 'Terminal',
     }));
     fireEvent.click(screen.getByRole('button', { name: '关闭流水线标签' }));

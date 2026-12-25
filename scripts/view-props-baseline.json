@@ -1,19 +1,4 @@
 {
   "$comment": "Exported view components that were already above the 12-prop threshold when the guard landed (commit a837250). The ratchet only tightens: a new component above 12 props fails the guard, an entry whose count grows fails, and an entry that no longer exists or is now small enough fails as stale. Whenever one of these views is touched, converge it on the four-part `state` shape (data + loading + errors + actions) the way WorkspaceGitView and RightSidebar were.",
-  "entries": [
-    {
-      "path": "src/components/Sidebar.tsx",
-      "component": "Sidebar",
-      "props": 32,
-      "owner": "arch-review-2026-09",
-      "reason": "左栏同时收 workspace 列表与会话列表两组 props；两组各自的 hook 尚未抽出（与 #1① 剩余工作同批处理）"
-    },
-    {
-      "path": "src/features/chat-composer/ChatComposer.tsx",
-      "component": "ChatComposer",
-      "props": 28,
-      "owner": "arch-review-2026-09",
-      "reason": "输入区聚合 message/queue/context 三个域；三个域的状态对象已存在于 hook，视图侧合并为单一 composer state 即可"
-    }
-  ]
+  "entries": []
 }

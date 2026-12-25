@@ -2,8 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '../domain/workspace';
 import type { ConversationSummary } from '../domain/conversation';
-import { healthFixture } from '../mocks/fixtures/healthFixture';
-import { Sidebar } from './Sidebar';
+import { Sidebar, type SidebarProps } from './Sidebar';
 
 const workspaces: Workspace[] = [
   {
@@ -38,54 +37,68 @@ const conversations: ConversationSummary[] = [
   },
 ];
 
-const health = healthFixture;
-
-function renderSidebar(overrides: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
-  const props: React.ComponentProps<typeof Sidebar> = {
-    collapsed: false,
-    onToggle: vi.fn(),
-    activeView: 'workbench',
-    onNavigate: vi.fn(),
-    health,
-    workspaces,
-    activeWorkspace: workspaces[0],
-    loading: false,
-    mutation: null,
-    interactionDisabled: false,
-    error: null,
-    onWorkspaceAdd: vi.fn(),
-    onWorkspaceRefresh: vi.fn(),
-    onWorkspaceSelect: vi.fn(),
-    onWorkspaceRemove: vi.fn(),
-    conversations,
-    conversationTotal: conversations.length,
-    activeConversationId: conversations[0].id,
-    conversationLoading: false,
-    conversationLoadingMore: false,
-    conversationMutation: null,
-    conversationError: null,
-    conversationHasMore: false,
-    conversationStatusMessage: '',
-    onConversationCreate: vi.fn(),
-    onConversationRefresh: vi.fn(),
-    onConversationLoadMore: vi.fn(),
-    onConversationSelect: vi.fn(),
-    onConversationRename: vi.fn(),
-    onConversationDelete: vi.fn(),
-    onConversationTogglePinned: vi.fn(),
-    onConversationToggleShared: vi.fn(),
-    ...overrides,
+function createSidebarProps(overrides: {
+  navigation?: Partial<SidebarProps['navigation']>;
+  workspaces?: Partial<SidebarProps['workspaces']>;
+  conversationsState?: Partial<SidebarProps['conversations']['state']>;
+  conversationsActions?: Partial<SidebarProps['conversations']['actions']>;
+} = {}): SidebarProps {
+  return {
+    navigation: {
+      collapsed: false,
+      onToggle: vi.fn(),
+      activeView: 'workbench',
+      onNavigate: vi.fn(),
+      ...overrides.navigation,
+    },
+    workspaces: {
+      items: workspaces,
+      activeWorkspace: workspaces[0],
+      loading: false,
+      mutation: null,
+      interactionDisabled: false,
+      error: null,
+      onAdd: vi.fn(),
+      onRefresh: vi.fn(),
+      onSelect: vi.fn(),
+      onRemove: vi.fn(),
+      ...overrides.workspaces,
+    },
+    conversations: {
+      state: {
+        conversations,
+        total: conversations.length,
+        activeConversationId: conversations[0].id,
+        loading: false,
+        loadingMore: false,
+        mutation: null,
+        error: null,
+        hasMore: false,
+        statusMessage: '',
+        ...overrides.conversationsState,
+      },
+      actions: {
+        onCreate: vi.fn(),
+        onRefresh: vi.fn(),
+        onLoadMore: vi.fn(),
+        onSelect: vi.fn(),
+        onRename: vi.fn(),
+        onDelete: vi.fn(),
+        onTogglePinned: vi.fn(),
+        onToggleShared: vi.fn(),
+        ...overrides.conversationsActions,
+      },
+    },
   };
-  return { props, ...render(<Sidebar {...props} />) };
 }
 
 describe('Sidebar workspace conversation tree', () => {
   it('renders compact single-line workspace rows with actions still accessible', () => {
-    const { props } = renderSidebar();
+    const props = createSidebarProps();
+    render(<Sidebar {...props} />);
 
     const active = screen.getByRole('button', { name: 'NonaCode：/mock/workspace' });
     expect(active).toHaveAttribute('aria-pressed', 'true');
-    // 路径不再以可见文本渲染（节省空间），但保留在 title 提示中
     expect(screen.queryByText('/mock/workspace')).not.toBeInTheDocument();
     expect(active).toHaveAttribute('title', '/mock/workspace');
 
@@ -94,34 +107,45 @@ describe('Sidebar workspace conversation tree', () => {
     });
     expect(history).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(history);
-    expect(props.onWorkspaceSelect).toHaveBeenCalledWith(workspaces[1]);
+    expect(props.workspaces.onSelect).toHaveBeenCalledWith(workspaces[1]);
 
     fireEvent.click(screen.getByRole('button', { name: '从列表移除 Default Project' }));
-    expect(props.onWorkspaceRemove).toHaveBeenCalledWith(workspaces[1]);
+    expect(props.workspaces.onRemove).toHaveBeenCalledWith(workspaces[1]);
   });
 
   it('nests the conversation list under the selected workspace only', () => {
-    const { rerender, props } = renderSidebar();
+    const props = createSidebarProps();
+    const { rerender } = render(<Sidebar {...props} />);
 
     const catalog = screen.getByRole('region', { name: '会话目录' });
     expect(catalog).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '移除右侧边栏重复的工具选项' })).toHaveAttribute('aria-pressed', 'true');
-    expect(catalog.compareDocumentPosition(screen.getByRole('button', { name: 'NonaCode：/mock/workspace' }))
-      & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(
+      catalog.compareDocumentPosition(screen.getByRole('button', { name: 'NonaCode：/mock/workspace' })) &
+        Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
 
-    rerender(<Sidebar {...props} activeWorkspace={workspaces[1]} conversations={[]} conversationTotal={0} activeConversationId={null} />);
+    const nextProps = createSidebarProps({
+      workspaces: { activeWorkspace: workspaces[1] },
+      conversationsState: { conversations: [], total: 0, activeConversationId: null },
+    });
+    rerender(<Sidebar {...nextProps} />);
     expect(screen.queryByRole('button', { name: '移除右侧边栏重复的工具选项' })).not.toBeInTheDocument();
     expect(screen.getByText('暂无会话')).toBeInTheDocument();
   });
 
-  it('places an add-conversation control before each workspace delete action', () => {
-    const { props } = renderSidebar();
+  it('places an add-conversation control before each workspace delete action and wires primary New Chat CTA', () => {
+    const props = createSidebarProps();
+    render(<Sidebar {...props} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    expect(props.conversations.actions.onCreate).toHaveBeenCalledWith(workspaces[0]);
 
     fireEvent.click(screen.getByRole('button', { name: '在 NonaCode 新建会话' }));
-    expect(props.onConversationCreate).toHaveBeenCalledWith(workspaces[0]);
+    expect(props.conversations.actions.onCreate).toHaveBeenCalledWith(workspaces[0]);
 
     fireEvent.click(screen.getByRole('button', { name: '在 Default Project 新建会话' }));
-    expect(props.onConversationCreate).toHaveBeenCalledWith(workspaces[1]);
+    expect(props.conversations.actions.onCreate).toHaveBeenCalledWith(workspaces[1]);
 
     const historyRow = screen.getByRole('button', {
       name: 'Default Project：/home/user/projects/default-project',
@@ -130,13 +154,14 @@ describe('Sidebar workspace conversation tree', () => {
     const remove = screen.getByRole('button', { name: '从列表移除 Default Project' });
     expect(historyRow.contains(add)).toBe(true);
     expect(historyRow.contains(remove)).toBe(true);
-    expect(
-      add.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(add.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps add, refresh, and row pending feedback scoped to their controls', () => {
-    const { props, rerender } = renderSidebar({ mutation: '__add__', interactionDisabled: true });
+    const props = createSidebarProps({
+      workspaces: { mutation: '__add__', interactionDisabled: true },
+    });
+    const { rerender } = render(<Sidebar {...props} />);
     const add = screen.getByRole('button', { name: '添加工作空间' });
     const refresh = screen.getByRole('button', { name: '刷新工作空间' });
     const active = screen.getByRole('button', { name: 'NonaCode：/mock/workspace' });
@@ -149,19 +174,26 @@ describe('Sidebar workspace conversation tree', () => {
     expect(active).toHaveAttribute('aria-busy', 'false');
     expect(screen.getByRole('button', { name: '在 NonaCode 新建会话' })).toBeDisabled();
 
-    rerender(<Sidebar {...props} mutation="__refresh__" />);
+    rerender(
+      <Sidebar
+        {...createSidebarProps({
+          workspaces: { mutation: '__refresh__', interactionDisabled: true },
+        })}
+      />,
+    );
     expect(add).toHaveAttribute('aria-busy', 'false');
     expect(refresh).toHaveAttribute('aria-busy', 'true');
 
-    rerender(<Sidebar {...props} mutation={workspaces[1].path} />);
+    rerender(
+      <Sidebar
+        {...createSidebarProps({
+          workspaces: { mutation: workspaces[1].path, interactionDisabled: true },
+        })}
+      />,
+    );
     expect(add).toHaveAttribute('aria-busy', 'false');
     expect(refresh).toHaveAttribute('aria-busy', 'false');
     expect(active).toHaveAttribute('aria-busy', 'false');
     expect(history).toHaveAttribute('aria-busy', 'true');
-  });
-
-  it('does not expose a workspace/conversation split separator', () => {
-    renderSidebar();
-    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   });
 });

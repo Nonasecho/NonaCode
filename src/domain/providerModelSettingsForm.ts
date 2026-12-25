@@ -261,3 +261,13 @@ export function formatModelSampling(value: number | null | undefined): string {
   if (value === null || value === undefined) return '';
   return String(value);
 }
+
+/** Draft for the optional one-step initial model created with a new Provider. */
+export function createQuickModelDraft(modelId: string, protocol: ModelProtocol): ModelDraft {
+  return {
+    ...createEmptyModelDraft(),
+    id: modelId,
+    label: modelId,
+    protocol,
+  };
+}

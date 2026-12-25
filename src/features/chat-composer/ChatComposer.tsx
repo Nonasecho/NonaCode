@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowUp,
   Check,
   ChevronDown,
   Cpu,
   FileText,
   FolderOpen,
-  Loader2,
   ListPlus,
+  Loader2,
   Paperclip,
   RefreshCw,
-  Send,
+  SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react';
@@ -36,14 +37,28 @@ import { ChatTurnQueuePanel } from '../chat-queue/ChatTurnQueuePanel';
 import { chatContextStateIsCompacting, type ChatContextScopeState } from '../../domain/chatContext';
 import { ChatContextBudget } from '../chat-context/ChatContextBudget';
 import { useI18n } from '../../i18n';
+import {
+  COMPOSER_TASK_MODES,
+  resolveComposerTaskModeId,
+  taskConstraintForComposerMode,
+  type ComposerTaskModeId,
+} from './composerTaskModePresentation';
 
-export interface ChatComposerProps {
-  controller: ChatComposerController;
-  queueController?: ChatTurnQueueController;
-  rightCollapsed: boolean;
+export interface ChatComposerControllersProps {
+  composer: ChatComposerController;
+  queue?: ChatTurnQueueController;
+}
+
+export interface ChatComposerScopeProps {
   workspacePath: string | null;
   conversationId: string | null;
   draft: string;
+  rightCollapsed: boolean;
+  configurationVersion?: number;
+  focusVersion?: number;
+}
+
+export interface ChatComposerRuntimeProps {
   runtimeAvailable?: boolean;
   disabled: boolean;
   responseActive?: boolean;
@@ -55,7 +70,9 @@ export interface ChatComposerProps {
   contextState?: ChatContextScopeState | null;
   contextActionPending?: boolean;
   contextActionDisabled?: boolean;
-  configurationVersion?: number;
+}
+
+export interface ChatComposerActionsProps {
   onDraftChange: (value: string) => void;
   onSent: (result: SendChatMessageResult) => void;
   onQueued?: (result: ChatTurnQueueEnqueueResult) => void;
@@ -64,47 +81,60 @@ export interface ChatComposerProps {
   onResumeQueue?: () => void;
   onCompactContext?: () => void;
   onConfigureModels?: () => void;
-  /**
-   * 待发模式提交（工作空间就绪但尚无会话）：由宿主调用原子创建并发送接口，
-   * 返回发送结果；返回 null 表示失败（草稿保留）。
-   */
+  onUsableModelsChange?: (hasUsableModel: boolean) => void;
   onPendingSubmit?: (content: string, context: ChatComposerContext) => Promise<SendChatMessageResult | null>;
-  /** 变化时聚焦输入框（快捷卡片填充后使用）。 */
-  focusVersion?: number;
 }
 
-type ComposerMenu = 'model' | 'workingDirectory' | 'attachment' | null;
+export interface ChatComposerProps {
+  controllers: ChatComposerControllersProps;
+  scope: ChatComposerScopeProps;
+  runtime: ChatComposerRuntimeProps;
+  actions: ChatComposerActionsProps;
+}
+
+type ComposerMenu = 'model' | 'taskMode' | 'workingDirectory' | 'attachment' | null;
 
 export function ChatComposer({
-  controller,
-  queueController,
-  rightCollapsed,
-  workspacePath,
-  conversationId,
-  draft,
-  runtimeAvailable = true,
-  disabled,
-  responseActive = false,
-  responseStopping = false,
-  canStopResponse = false,
-  queueSnapshot = null,
-  queueActionItemId = null,
-  queueResumePending = false,
-  contextState = null,
-  contextActionPending = false,
-  contextActionDisabled = false,
-  configurationVersion = 0,
-  onDraftChange,
-  onSent,
-  onQueued,
-  onStopResponse,
-  onRemoveQueued,
-  onResumeQueue,
-  onCompactContext,
-  onConfigureModels,
-  onPendingSubmit,
-  focusVersion = 0,
+  controllers,
+  scope,
+  runtime,
+  actions,
 }: ChatComposerProps) {
+  const { composer: controller, queue: queueController } = controllers;
+  const {
+    workspacePath,
+    conversationId,
+    draft,
+    rightCollapsed,
+    configurationVersion = 0,
+    focusVersion = 0,
+  } = scope;
+  const {
+    runtimeAvailable = true,
+    disabled,
+    responseActive = false,
+    responseStopping = false,
+    canStopResponse = false,
+    queueSnapshot = null,
+    queueActionItemId = null,
+    queueResumePending = false,
+    contextState = null,
+    contextActionPending = false,
+    contextActionDisabled = false,
+  } = runtime;
+  const {
+    onDraftChange,
+    onSent,
+    onQueued,
+    onStopResponse,
+    onRemoveQueued,
+    onResumeQueue,
+    onCompactContext,
+    onConfigureModels,
+    onUsableModelsChange,
+    onPendingSubmit,
+  } = actions;
+
   const { t } = useI18n();
   const [configuration, setConfiguration] = useState<ChatComposerConfiguration | null>(null);
   const [context, setContext] = useState<ChatComposerContext | null>(null);
@@ -122,7 +152,7 @@ export function ChatComposer({
   const sendRequestRef = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const focusVersionRef = useRef(focusVersion);
-  // 待发模式：无会话但宿主提供 onPendingSubmit 时，用合成会话 id 维护编辑器 scope。
+
   const effectiveConversationId = conversationId
     ?? (workspacePath && onPendingSubmit ? PENDING_CONVERSATION_ID : null);
   const currentScopeKey = workspacePath && effectiveConversationId
@@ -200,6 +230,13 @@ export function ChatComposer({
     void loadConfiguration(workspacePath, effectiveConversationId, currentScopeKey);
   }, [configurationVersion, currentScopeKey, effectiveConversationId, loadConfiguration, runtimeAvailable, workspacePath]);
 
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 60), 192)}px`;
+  }, [draft]);
+
   const selectedModel = useMemo(
     () => configuration?.models.find((option) => option.id === context?.modelId) ?? null,
     [configuration, context?.modelId],
@@ -208,6 +245,14 @@ export function ChatComposer({
     () => configuration?.models.some((option) => option.credentialReady) ?? false,
     [configuration],
   );
+
+  useEffect(() => {
+    if (!configuration || configurationLoading) return;
+    onUsableModelsChange?.(hasUsableModel);
+  }, [configuration, configurationLoading, hasUsableModel, onUsableModelsChange]);
+
+  const activeTaskModeId = resolveComposerTaskModeId(context?.taskConstraint);
+  const activeTaskMode = COMPOSER_TASK_MODES.find((item) => item.id === activeTaskModeId) ?? COMPOSER_TASK_MODES[0];
 
   const openNoModelDialog = useCallback(() => {
     setOpenMenu(null);
@@ -224,6 +269,14 @@ export function ChatComposer({
     setContextError(null);
     setSendError(null);
   }, [currentScopeKey]);
+
+  const selectTaskMode = useCallback((modeId: ComposerTaskModeId) => {
+    if (!context) return;
+    const nextConstraint = taskConstraintForComposerMode(modeId);
+    const { taskConstraint: _prev, ...rest } = context;
+    updateContext(nextConstraint ? { ...rest, taskConstraint: nextConstraint } : rest);
+    setOpenMenu(null);
+  }, [context, updateContext]);
 
   const addAttachment = useCallback((candidate: ChatComposerAttachment) => {
     if (!context) {
@@ -271,8 +324,6 @@ export function ChatComposer({
     if (!canSend || !workspacePath || !currentScopeKey || !context) {
       return;
     }
-    // Sending requires a model whose provider credential is available; guide
-    // the user to provider settings instead of failing the request.
     if (!selectedModel?.credentialReady) {
       openNoModelDialog();
       return;
@@ -282,8 +333,6 @@ export function ChatComposer({
     setSending(true);
     setSendError(null);
 
-    // 待发模式：宿主执行原子创建与首条消息写入。失败时保留草稿，
-    // workspace 已切走时忽略旧请求的结果。
     if (!conversationId) {
       if (!onPendingSubmit) {
         setSending(false);
@@ -385,8 +434,8 @@ export function ChatComposer({
   return (
     <div
       className={[
-        'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-6 pb-5',
-        rightCollapsed ? '' : 'xl:pr-10',
+        'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 bg-gradient-to-t from-surface via-surface/95 to-transparent px-5 pb-4 pt-6',
+        rightCollapsed ? '' : 'xl:pr-8',
       ].join(' ')}
     >
       {runtimeAvailable && queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused) ? (
@@ -400,17 +449,17 @@ export function ChatComposer({
       ) : null}
 
       <section
-        className="pointer-events-auto relative h-[184px] w-full max-w-[820px] rounded-xl border border-line-200 bg-surface shadow-card transition-shadow hover:shadow-md"
+        className="pointer-events-auto relative w-full max-w-[800px] rounded-2xl border border-line-200 bg-surface shadow-card transition-all focus-within:border-blue-300 focus-within:shadow-md"
         aria-label={t('chat.composer.editorAria')}
       >
         {openMenu === 'model' && configuration ? (
-          <ComposerMenuPanel label={t('chat.composer.modelOptionsAria')} className="bottom-[198px] right-3">
+          <ComposerMenuPanel label={t('chat.composer.modelOptionsAria')} className="bottom-[calc(100%+8px)] left-12">
             {configuration.models.map((option) => (
               <button
                 key={option.id}
                 role="menuitem"
                 className={[
-                  'flex w-full min-w-0 items-start gap-2 rounded-[5px] px-2.5 py-2 text-left',
+                  'flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left',
                   option.credentialReady ? 'hover:bg-surface-raised' : 'cursor-not-allowed',
                 ].join(' ')}
                 onClick={() => {
@@ -423,21 +472,41 @@ export function ChatComposer({
                 <Cpu size={13} className="mt-0.5 shrink-0 text-ink-muted-400" />
                 <span className="min-w-0 flex-1">
                   <span className={[
-                    'block truncate text-[11px] font-medium',
-                    option.credentialReady ? 'text-ink-700' : 'text-ink-muted-400',
+                    'block truncate text-[12px] font-medium',
+                    option.credentialReady ? 'text-ink-800' : 'text-ink-muted-400',
                   ].join(' ')}>{option.label}</span>
-                  <span className="block truncate text-[10px] text-ink-muted-400">
+                  <span className="block truncate text-[10.5px] text-ink-muted-400">
                     {option.credentialReady ? option.description : t('chat.composer.modelCredentialMissing')}
                   </span>
                 </span>
-                {option.id === context?.modelId ? <Check size={13} className="mt-0.5 shrink-0 text-emerald-600" /> : null}
+                {option.id === context?.modelId ? <Check size={13} className="mt-0.5 shrink-0 text-blue-600" /> : null}
+              </button>
+            ))}
+          </ComposerMenuPanel>
+        ) : null}
+
+        {openMenu === 'taskMode' ? (
+          <ComposerMenuPanel label={t('chat.composer.taskMode.menuAria')} className="bottom-[calc(100%+8px)] left-3">
+            {COMPOSER_TASK_MODES.map((item) => (
+              <button
+                key={item.id}
+                role="menuitem"
+                className="flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-surface-raised"
+                onClick={() => selectTaskMode(item.id)}
+              >
+                <SlidersHorizontal size={13} className="mt-0.5 shrink-0 text-ink-muted-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-medium text-ink-800">{t(item.labelKey)}</span>
+                  <span className="block truncate text-[10.5px] text-ink-muted-400">{t(item.descriptionKey)}</span>
+                </span>
+                {item.id === activeTaskModeId ? <Check size={13} className="mt-0.5 shrink-0 text-blue-600" /> : null}
               </button>
             ))}
           </ComposerMenuPanel>
         ) : null}
 
         {openMenu === 'attachment' && configuration ? (
-          <ComposerMenuPanel label={t('chat.composer.attachmentOptionsAria')} className="bottom-[198px] left-3 max-h-64 overflow-y-auto">
+          <ComposerMenuPanel label={t('chat.composer.attachmentOptionsAria')} className="bottom-[calc(100%+8px)] left-3 max-h-64 overflow-y-auto">
             {configuration.attachmentCandidates.length === 0 ? (
               <p className="px-2.5 py-3 text-[11px] text-ink-muted-400">{t('chat.composer.noAttachments')}</p>
             ) : configuration.attachmentCandidates.map((candidate) => {
@@ -446,17 +515,17 @@ export function ChatComposer({
                 <button
                   key={candidate.id}
                   role="menuitem"
-                  className="flex w-full min-w-0 items-center gap-2 rounded-[5px] px-2.5 py-2 text-left hover:bg-surface-raised"
+                  className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-surface-raised"
                   onClick={() => addAttachment(candidate)}
                   aria-label={t('chat.composer.addAttachmentAria', { name: candidate.name })}
                   title={candidate.path}
                 >
                   <FileText size={13} className="shrink-0 text-ink-muted-400" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] font-medium text-ink-700">{candidate.name}</span>
+                    <span className="block truncate text-[11.5px] font-medium text-ink-800">{candidate.name}</span>
                     <span className="block truncate text-[10px] text-ink-muted-400">{formatBytes(candidate.sizeBytes)}</span>
                   </span>
-                  {selected ? <Check size={13} className="shrink-0 text-emerald-600" /> : null}
+                  {selected ? <Check size={13} className="shrink-0 text-blue-600" /> : null}
                 </button>
               );
             })}
@@ -464,12 +533,12 @@ export function ChatComposer({
         ) : null}
 
         {openMenu === 'workingDirectory' && configuration ? (
-          <ComposerMenuPanel label={t('chat.composer.workingDirectoryOptionsAria')} className="bottom-[198px] left-3">
+          <ComposerMenuPanel label={t('chat.composer.workingDirectoryOptionsAria')} className="bottom-[calc(100%+8px)] left-24">
             {configuration.workingDirectories.map((directory) => (
               <button
                 key={directory.path}
                 role="menuitem"
-                className="flex w-full min-w-0 items-center gap-2 rounded-[5px] px-2.5 py-2 text-left hover:bg-surface-raised"
+                className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-surface-raised"
                 onClick={() => {
                   if (context) updateContext({ ...context, workingDirectory: directory.path });
                   setOpenMenu(null);
@@ -477,81 +546,17 @@ export function ChatComposer({
                 title={directory.path}
               >
                 <FolderOpen size={13} className="shrink-0 text-ink-muted-400" />
-                <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink-700">{directory.label}</span>
-                {directory.path === context?.workingDirectory ? <Check size={13} className="shrink-0 text-emerald-600" /> : null}
+                <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink-800">{directory.label}</span>
+                {directory.path === context?.workingDirectory ? <Check size={13} className="shrink-0 text-blue-600" /> : null}
               </button>
             ))}
           </ComposerMenuPanel>
         ) : null}
 
-        <div className="flex h-11 min-w-0 items-center gap-2 border-b border-line-100 px-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:thin]">
-          <button
-            className="flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-[6px] border border-line-200 bg-surface-base px-2.5 text-[10px] font-medium text-ink-muted-600 hover:bg-surface-raised disabled:cursor-not-allowed disabled:text-ink-faint"
-            onClick={() => {
-              if (!hasUsableModel) {
-                openNoModelDialog();
-                return;
-              }
-              setOpenMenu((current) => current === 'model' ? null : 'model');
-            }}
-            disabled={editingDisabled}
-            aria-label={hasUsableModel
-              ? selectedModel
-                ? t('chat.composer.selectModelAria', { name: selectedModel.label })
-                : t('chat.composer.model')
-              : t('chat.composer.noModel.label')}
-            aria-haspopup="menu"
-            aria-expanded={openMenu === 'model'}
-          >
-            <Cpu size={12} className="shrink-0" />
-            <span className="truncate">{hasUsableModel ? selectedModel?.label ?? t('chat.composer.model') : t('chat.composer.noModel.label')}</span>
-            <ChevronDown size={11} className="shrink-0" />
-          </button>
-
-          <button
-            className="flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-[6px] border border-line-200 bg-surface-base px-2.5 text-[10px] font-medium text-ink-muted-600 hover:bg-surface-raised disabled:cursor-not-allowed disabled:text-ink-faint"
-            onClick={() => setOpenMenu((current) => current === 'workingDirectory' ? null : 'workingDirectory')}
-            disabled={editingDisabled || !configuration?.workingDirectories.length}
-            aria-label={t('chat.composer.selectWorkingDirectoryAria', { name: configuration?.workingDirectories.find((directory) => directory.path === context?.workingDirectory)?.label ?? context?.workingDirectory ?? '' })}
-            aria-haspopup="menu"
-            aria-expanded={openMenu === 'workingDirectory'}
-            title={context?.workingDirectory}
-          >
-            <FolderOpen size={12} className="shrink-0" />
-            <span className="truncate">{configuration?.workingDirectories.find((directory) => directory.path === context?.workingDirectory)?.label ?? t('chat.composer.workingDirectory')}</span>
-            <ChevronDown size={11} className="shrink-0" />
-          </button>
-
-          {context?.attachments.map((attachment) => (
-            <span key={attachment.id} className="flex h-7 max-w-44 shrink-0 items-center gap-1 rounded-[6px] border border-sky-200 bg-sky-50 pl-2 pr-1 text-[10px] text-sky-700" title={attachment.path}>
-              <Paperclip size={11} className="shrink-0" />
-              <span className="truncate">{attachment.name}</span>
-              <button
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] hover:bg-sky-100"
-                onClick={() => removeAttachment(attachment.id)}
-                aria-label={t('chat.composer.removeAttachmentAria', { name: attachment.name })}
-                disabled={sending}
-              >
-                <X size={11} />
-              </button>
-            </span>
-          ))}
-          </div>
-
-          {runtimeAvailable ? (
-            <ChatContextBudget
-              state={contextState}
-              actionPending={contextActionPending}
-              actionDisabled={contextActionDisabled}
-              onCompact={onCompactContext}
-            />
-          ) : null}
-        </div>
-
         <textarea
           ref={textareaRef}
-          className="h-[88px] w-full resize-none border-0 bg-transparent px-4 py-3 text-[13px] leading-5 text-ink-800 outline-none placeholder:text-ink-muted-400 disabled:cursor-not-allowed disabled:bg-surface-block-50"
+          rows={2}
+          className="min-h-[60px] max-h-[192px] w-full resize-none rounded-t-2xl border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[13.5px] leading-5 text-ink-900 outline-none placeholder:text-ink-muted-400 disabled:cursor-not-allowed disabled:opacity-60"
           placeholder={placeholder}
           value={draft}
           onChange={(event) => {
@@ -563,89 +568,174 @@ export function ChatComposer({
           aria-label={t('chat.composer.message')}
         />
 
-        <div className="flex h-14 items-center justify-between gap-3 border-t border-line-100 px-3">
-          <div className="flex min-w-0 items-center gap-2">
+        {context && context.attachments.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 px-3.5 pb-1.5">
+            {context.attachments.map((attachment) => (
+              <span
+                key={attachment.id}
+                className="flex h-6 max-w-48 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 pl-2 pr-1 text-[10.5px] text-blue-700"
+                title={attachment.path}
+              >
+                <Paperclip size={10} className="shrink-0" />
+                <span className="truncate">{attachment.name}</span>
+                <button
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-blue-100"
+                  onClick={() => removeAttachment(attachment.id)}
+                  aria-label={t('chat.composer.removeAttachmentAria', { name: attachment.name })}
+                  disabled={sending}
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="flex min-h-11 items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
             <button
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-500 hover:bg-surface-raised disabled:cursor-not-allowed disabled:text-ink-faint"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted-500 transition hover:bg-surface-raised hover:text-ink-800 disabled:cursor-not-allowed disabled:text-ink-faint"
               onClick={() => setOpenMenu((current) => current === 'attachment' ? null : 'attachment')}
               disabled={editingDisabled || sending}
               aria-label={t('chat.composer.addAttachment')}
+              title={t('chat.composer.addAttachment')}
               aria-haspopup="menu"
               aria-expanded={openMenu === 'attachment'}
             >
-              <Paperclip size={15} />
+              <Paperclip size={14} />
+            </button>
+
+            <button
+              className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-line-200/80 bg-surface-base px-2 text-[11px] font-medium text-ink-700 transition hover:bg-surface-raised disabled:cursor-not-allowed disabled:text-ink-faint"
+              onClick={() => setOpenMenu((current) => current === 'taskMode' ? null : 'taskMode')}
+              disabled={editingDisabled}
+              aria-label={t('chat.composer.taskMode.aria', { name: t(activeTaskMode.labelKey) })}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'taskMode'}
+            >
+              <SlidersHorizontal size={11} className="shrink-0 text-blue-600" />
+              <span>{t(activeTaskMode.labelKey)}</span>
+              <ChevronDown size={10} className="shrink-0 text-ink-muted-400" />
+            </button>
+
+            <button
+              className={[
+                'flex h-7 max-w-44 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:text-ink-faint',
+                hasUsableModel
+                  ? 'border-line-200/80 bg-surface-base text-ink-700 hover:bg-surface-raised'
+                  : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100/70',
+              ].join(' ')}
+              onClick={() => {
+                if (!hasUsableModel) {
+                  openNoModelDialog();
+                  return;
+                }
+                setOpenMenu((current) => current === 'model' ? null : 'model');
+              }}
+              disabled={editingDisabled}
+              aria-label={hasUsableModel
+                ? selectedModel
+                  ? t('chat.composer.selectModelAria', { name: selectedModel.label })
+                  : t('chat.composer.model')
+                : t('chat.composer.noModel.label')}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'model'}
+            >
+              {hasUsableModel ? <Cpu size={11} className="shrink-0 text-ink-muted-500" /> : <AlertTriangle size={11} className="shrink-0 text-amber-600" />}
+              <span className="truncate">{hasUsableModel ? selectedModel?.label ?? t('chat.composer.model') : t('chat.composer.noModel.label')}</span>
+              <ChevronDown size={10} className="shrink-0 text-ink-muted-400" />
+            </button>
+
+            <button
+              className="flex h-7 max-w-36 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] text-ink-muted-500 transition hover:bg-surface-raised hover:text-ink-700 disabled:cursor-not-allowed disabled:text-ink-faint"
+              onClick={() => setOpenMenu((current) => current === 'workingDirectory' ? null : 'workingDirectory')}
+              disabled={editingDisabled || !configuration?.workingDirectories.length}
+              aria-label={t('chat.composer.selectWorkingDirectoryAria', {
+                name: configuration?.workingDirectories.find((directory) => directory.path === context?.workingDirectory)?.label ?? context?.workingDirectory ?? '',
+              })}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'workingDirectory'}
+              title={context?.workingDirectory}
+            >
+              <FolderOpen size={11} className="shrink-0" />
+              <span className="truncate">{configuration?.workingDirectories.find((directory) => directory.path === context?.workingDirectory)?.label ?? t('chat.composer.workingDirectory')}</span>
+              <ChevronDown size={10} className="shrink-0 opacity-70" />
             </button>
 
             {!runtimeAvailable ? (
-              <span className="truncate text-[10px] text-ink-muted-500" role="status">
+              <span className="truncate pl-1 text-[10.5px] text-ink-muted-500" role="status">
                 {t('chat.composer.unavailable')}
               </span>
             ) : configurationLoading ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-ink-muted-400">
-                <Loader2 size={12} className="shrink-0 animate-spin" />
+              <span className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] text-ink-muted-400">
+                <Loader2 size={11} className="shrink-0 animate-spin" />
                 <span className="truncate">{t('chat.composer.loadingContext')}</span>
               </span>
             ) : configurationError ? (
               <button
-                className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium text-rose-600 hover:text-rose-700"
+                className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] font-medium text-rose-600 hover:text-rose-700"
                 onClick={() => workspacePath && effectiveConversationId && currentScopeKey && void loadConfiguration(workspacePath, effectiveConversationId, currentScopeKey)}
                 aria-label={t('chat.composer.retryLoadAria')}
               >
-                <RefreshCw size={12} className="shrink-0" />
+                <RefreshCw size={11} className="shrink-0" />
                 <span className="truncate">{t('chat.composer.retryLoad')}</span>
               </button>
             ) : feedback ? (
-              <span className="truncate text-[10px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
+              <span className="truncate pl-1 text-[10.5px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
             ) : contextActionPending || (contextState && chatContextStateIsCompacting(contextState)) ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-violet-600">
-                <Loader2 size={12} className="shrink-0 animate-spin" />
+              <span className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] text-violet-600">
+                <Loader2 size={11} className="shrink-0 animate-spin" />
                 <span className="truncate">{t('chat.composer.compacting')}</span>
               </span>
             ) : effectiveResponseActive ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-emerald-600">
-                <Loader2 size={12} className="shrink-0 animate-spin" />
+              <span className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] text-blue-600">
+                <Loader2 size={11} className="shrink-0 animate-spin" />
                 <span className="truncate">{t('chat.composer.responding')}</span>
               </span>
-            ) : !hasUsableModel ? (
+            ) : !hasUsableModel && configuration ? (
               <button
-                className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium text-amber-600 hover:text-amber-700"
+                className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] font-medium text-amber-600 hover:text-amber-700"
                 onClick={openNoModelDialog}
               >
-                <AlertTriangle size={12} className="shrink-0" />
                 <span className="truncate">{t('chat.composer.noModel.hint')}</span>
               </button>
-            ) : context ? (
-              <span className="truncate text-[10px] text-ink-muted-400">
-                {t('chat.composer.attachmentCount', { count: context.attachments.length, max: MAX_COMPOSER_ATTACHMENTS })}
-              </span>
-            ) : (
-              <span className="truncate text-[10px] text-ink-muted-400">{t('chat.composer.selectConversation')}</span>
-            )}
+            ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {runtimeAvailable ? (
+              <ChatContextBudget
+                state={contextState}
+                actionPending={contextActionPending}
+                actionDisabled={contextActionDisabled}
+                onCompact={onCompactContext}
+              />
+            ) : null}
+
             {!effectiveResponseActive || queueMode ? (
               <button
                 className={[
                   'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
-                  canSend ? 'bg-emerald-500 text-white hover:bg-emerald-600' : 'cursor-not-allowed bg-surface-raised text-ink-muted-400',
+                  canSend
+                    ? 'bg-blue-600 text-white shadow-xs hover:bg-blue-700'
+                    : 'cursor-not-allowed bg-surface-raised text-ink-muted-400',
                 ].join(' ')}
                 onClick={() => void submit()}
                 disabled={!canSend}
                 aria-label={queueMode ? t('chat.composer.enqueue') : t('chat.composer.send')}
               >
-                {sending ? <Loader2 className="animate-spin" size={15} /> : queueMode ? <ListPlus size={15} /> : <Send size={15} />}
+                {sending ? <Loader2 className="animate-spin" size={15} /> : queueMode ? <ListPlus size={15} /> : <ArrowUp size={16} strokeWidth={2.3} />}
               </button>
             ) : null}
             {effectiveResponseActive ? (
               <button
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-rose-200"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-xs transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-rose-200"
                 onClick={onStopResponse}
                 disabled={!canStopResponse || responseStopping}
                 aria-label={t('chat.composer.stop')}
                 aria-busy={responseStopping}
               >
-                {responseStopping ? <Loader2 className="animate-spin" size={15} /> : <Square size={13} fill="currentColor" />}
+                {responseStopping ? <Loader2 className="animate-spin" size={15} /> : <Square size={12} fill="currentColor" />}
               </button>
             ) : null}
           </div>
@@ -677,7 +767,7 @@ export function ChatComposer({
                 {t('chat.composer.noModel.cancel')}
               </button>
               <button
-                className="flex h-8 items-center rounded-[8px] bg-accent px-3.5 text-[12px] font-medium text-white transition hover:bg-accent-hover"
+                className="flex h-8 items-center rounded-[8px] bg-blue-600 px-3.5 text-[12px] font-medium text-white transition hover:bg-blue-700"
                 onClick={() => {
                   setNoModelDialogOpen(false);
                   onConfigureModels?.();
@@ -704,7 +794,7 @@ function ComposerMenuPanel({
 }) {
   return (
     <div
-      className={`absolute z-30 w-[min(320px,calc(100%-24px))] rounded-[8px] border border-line-200 bg-surface p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.16)] ${className}`}
+      className={`absolute z-30 w-[min(320px,calc(100%-24px))] rounded-xl border border-line-200 bg-surface p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.16)] ${className}`}
       role="menu"
       aria-label={label}
     >

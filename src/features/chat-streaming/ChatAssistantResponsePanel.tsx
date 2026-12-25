@@ -7,7 +7,7 @@ import {
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
 import { ChatToolCallPanel } from '../chat-tools/ChatToolCallPanel';
-import { useI18n, type Translate } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { describeProviderError } from './providerErrorPresentation';
 
 export function ChatAssistantResponsePanel({
@@ -107,7 +107,7 @@ export function ChatAssistantResponsePanel({
         </div>
       ) : null}
 
-      <footer className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-100 pt-2 text-[10px] text-ink-muted-400">
+      <footer className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 text-[10.5px] text-ink-muted-400">
         <span role="status" aria-live="polite" className="font-medium text-ink-muted-500">
           {t(`chat.assistant.status.${assistant.status}`)}
         </span>
@@ -119,15 +119,6 @@ export function ChatAssistantResponsePanel({
               output: assistant.usage.outputTokens,
               total: assistant.usage.totalTokens,
               duration: formatDuration(assistant.usage.elapsedMs),
-            })}
-          </span>
-        ) : null}
-        {assistant.requestPayload ? (
-          <span aria-label={t('chat.assistant.requestSummaryAria')}>
-            {t('chat.assistant.requestSummary', {
-              tools: assistant.requestPayload.tools.length,
-              messages: assistant.requestPayload.messages.length,
-              mode: formatModeLabel(assistant.requestPayload.mode, t),
             })}
           </span>
         ) : null}
@@ -143,7 +134,7 @@ export function ChatAssistantResponsePanel({
         ) : null}
         {retryable && onRetry ? (
           <button
-            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line-200 bg-surface px-2.5 font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-2.5 font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
             onClick={() => onRetry(message)}
             disabled={actionPending}
             aria-label={t('chat.assistant.retryAria')}
@@ -162,17 +153,6 @@ function formatDuration(elapsedMs: number): string {
     return `${elapsedMs} ms`;
   }
   return `${(elapsedMs / 1_000).toFixed(1)} s`;
-}
-
-function formatModeLabel(mode: string, t: Translate): string {
-  const key = `chat.assistant.requestMode.${mode}`;
-  const known = t(key);
-  // `t` falls back to the key itself when the key is missing; a known mode
-  // returns its label (agent / plan / ask).
-  if (known !== key) {
-    return known;
-  }
-  return t('chat.assistant.requestMode.unknown', { mode });
 }
 
 /** Whether a provider stop reason marks a truncated (length-limited) turn

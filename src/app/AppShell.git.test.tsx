@@ -161,7 +161,7 @@ describe('AppShell · Git', () => {
       }
       return originalDiff(input);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Git' }));
     const binaryButton = await screen.findByRole('button', {
@@ -203,7 +203,7 @@ describe('AppShell · Git', () => {
       }
       return Promise.resolve(posixRepository);
     });
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Git' }));
     await waitFor(() => expect(services.scm.load).toHaveBeenCalledWith({

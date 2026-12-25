@@ -151,6 +151,43 @@ describe('ProviderModelSettingsView', () => {
     expect(screen.queryByDisplayValue('team-provider-secret')).not.toBeInTheDocument();
   });
 
+  it('prefills a quick preset and creates Provider, API key and initial model in one step', async () => {
+    const onMutate = vi.fn().mockResolvedValue(true);
+    render(<ProviderModelSettingsView {...props({ onMutate })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '添加自定义 Provider' }));
+    const addProvider = screen.getByRole('form', { name: '添加自定义 Provider 表单' });
+    fireEvent.click(within(addProvider).getByRole('button', { name: /DeepSeek 官方/ }));
+    expect(within(addProvider).getByLabelText('显示名称')).toHaveValue('DeepSeek');
+    expect(within(addProvider).getByLabelText('API 根地址')).toHaveValue('https://api.deepseek.com/v1');
+    expect(within(addProvider).getByLabelText('初始默认模型 ID')).toHaveValue('deepseek-chat');
+    fireEvent.change(within(addProvider).getByLabelText('API密钥'), { target: { value: 'deepseek-secret' } });
+    fireEvent.submit(addProvider);
+
+    await waitFor(() => expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'upsert-model',
+      providerId: 'deepseek',
+      model: expect.objectContaining({ id: 'deepseek-chat', protocol: 'openai-completions' }),
+    })));
+    expect(onMutate.mock.calls.map(([input]) => input.action)).toEqual([
+      'create-provider',
+      'set-credential',
+      'upsert-model',
+    ]);
+  });
+
+  it('tests the selected Provider connection and reports the result inline', async () => {
+    const onDiscoverModels = vi.fn().mockResolvedValue({
+      models: [{ id: 'gpt-a', label: 'gpt-a' }, { id: 'gpt-b', label: 'gpt-b' }],
+    });
+    render(<ProviderModelSettingsView {...props({ onDiscoverModels })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+    await waitFor(() => expect(screen.getByTestId('provider-connection-probe-status'))
+      .toHaveTextContent('连接正常（检测到 2 个模型）'));
+    expect(onDiscoverModels).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'anthropic' }));
+  });
+
   it('keeps provider payloads protocol-free and puts the protocol on each model', async () => {
     const onMutate = vi.fn().mockResolvedValue(true);
     render(<ProviderModelSettingsView {...props({ onMutate })} />);

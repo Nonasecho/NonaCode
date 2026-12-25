@@ -47,6 +47,20 @@ describe('AppShell', () => {
     expect(await screen.findByText('边界清单')).toBeInTheDocument();
   }, 20_000);
 
+  it('keeps the right Tool Dock drawer closed by default and toggles it from the header', async () => {
+    renderAppShell({ rightDrawerOpen: false });
+
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
+    expect(await screen.findByText('任务流水线')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '隐藏右侧栏' }));
+    await waitFor(() => expect(screen.queryByText('任务流水线')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '展开右侧栏' })).toBeInTheDocument();
+  });
+
   it('navigates to the real Skills library view', async () => {
     renderAppShell();
 
@@ -175,10 +189,10 @@ describe('AppShell', () => {
     const replacementConfirm = vi.spyOn(replacementPlatform.confirm, 'confirm');
     const add = vi.spyOn(services.workspace, 'add');
     const remove = vi.spyOn(services.workspace, 'remove');
-    const { rerender } = render(<AppShell services={services} />);
+    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
     await screen.findByRole('button', { name: 'Mock Project：/mock/workspace' });
 
-    rerender(<AppShell services={{ ...services, platform: replacementPlatform }} />);
+    rerender(<AppShell initialRightDrawerOpen services={{ ...services, platform: replacementPlatform }} />);
     fireEvent.click(screen.getByRole('button', { name: '添加工作空间' }));
     await waitFor(() => expect(add).toHaveBeenCalledWith('/tmp/nonacode-workspace'));
     await waitFor(() => expect(screen.getByRole('button', { name: '添加工作空间' })).toBeEnabled());

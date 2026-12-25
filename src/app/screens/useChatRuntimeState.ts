@@ -208,6 +208,9 @@ export function useChatRuntimeState({
       });
     }
     return () => {
+      if (activeScopeKey) {
+        localStreamScopesRef.current.delete(activeScopeKey);
+      }
       liveMessageCoalescer.cancel();
     };
   }, [activeConversation?.id, activeWorkspace?.path, activeWorkspace?.status, activeConversationIdRef, chatRuntimeAvailable, chatStreamingController, chatToolApprovalController, chatTurnQueueController, context.activate, context.ensureReady, context.loadScope, context.reset, context.syncScope, isCurrentChatScope, liveMessageCoalescer, setError, t]);

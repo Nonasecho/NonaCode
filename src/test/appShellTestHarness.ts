@@ -24,22 +24,31 @@ import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtu
 // shared test utilities, and without JSX so it stays a plain .ts module: the
 // hardcoding guard audits src/**/*.tsx as UI source, and this is test scaffolding.
 
-export function renderAppShell() {
-  const services = createAppServices({
-    dataSource: 'mock',
-    features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
-    platform: 'mock',
-  });
-  return render(createElement(AppShell, { services }));
+/**
+ * Most AppShell suites exercise the Tool Dock (Pipelines, Terminal, Tunnel…),
+ * so the harness starts with the right drawer open. The product default is a
+ * closed drawer; pass `{ rightDrawerOpen: false }` to render that default.
+ */
+export interface RenderAppShellOptions {
+  rightDrawerOpen?: boolean;
 }
 
-export function renderAppShellWithServices() {
+export function renderAppShell(options: RenderAppShellOptions = {}) {
   const services = createAppServices({
     dataSource: 'mock',
     features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
     platform: 'mock',
   });
-  return { services, ...render(createElement(AppShell, { services })) };
+  return render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? true }));
+}
+
+export function renderAppShellWithServices(options: RenderAppShellOptions = {}) {
+  const services = createAppServices({
+    dataSource: 'mock',
+    features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
+    platform: 'mock',
+  });
+  return { services, ...render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? true })) };
 }
 
 export type AppShellMermaidMocks = {

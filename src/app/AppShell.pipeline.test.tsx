@@ -106,7 +106,7 @@ describe('AppShell · Pipeline', () => {
     vi.spyOn(services.pipeline, 'queryDetail')
       .mockImplementationOnce(() => new Promise((resolve) => { resolveReview = resolve; }))
       .mockImplementation((pipelineId) => originalQueryDetail(pipelineId));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
@@ -144,7 +144,7 @@ describe('AppShell · Pipeline', () => {
     vi.spyOn(services.pipeline, 'queryLifecycle')
       .mockImplementationOnce(() => new Promise((resolve) => { resolveReview = resolve; }))
       .mockImplementation((input) => originalQueryLifecycle(input));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
@@ -175,7 +175,7 @@ describe('AppShell · Pipeline', () => {
     vi.spyOn(services.pipeline, 'queryDetail')
       .mockRejectedValueOnce(new Error('Injected Pipeline detail failure'))
       .mockImplementation((pipelineId) => originalQueryDetail(pipelineId));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
@@ -198,7 +198,7 @@ describe('AppShell · Pipeline', () => {
     vi.spyOn(services.pipeline, 'queryLifecycle')
       .mockRejectedValueOnce(new Error('Injected lifecycle read failure'))
       .mockImplementation((input) => originalQueryLifecycle(input));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
@@ -225,7 +225,7 @@ describe('AppShell · Pipeline', () => {
     vi.spyOn(services.pipeline, 'queryActive')
       .mockResolvedValueOnce(summaries)
       .mockResolvedValueOnce(summaries.filter((item) => item.pipelineId !== 'pipeline-mock-review'));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
@@ -301,7 +301,7 @@ describe('AppShell · Pipeline', () => {
     vi.spyOn(services.pipeline, 'mutateLifecycle')
       .mockRejectedValueOnce(new Error('Injected lifecycle mutation failure'))
       .mockImplementation((input) => originalMutateLifecycle(input));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
@@ -365,7 +365,7 @@ describe('AppShell · Pipeline', () => {
         }
       };
     }));
-    render(<AppShell services={services} />);
+    render(<AppShell initialRightDrawerOpen services={services} />);
 
     fireEvent.click(await screen.findByRole('button', {
       name: '查看任务流水线 完善 Pipeline Ledger 只读详情',
