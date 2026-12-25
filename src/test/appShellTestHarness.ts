@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { AppShell } from '../app/AppShell';
 import { createAppServices } from '../app/createAppServices';
+import { componentsMessages } from '../i18n/messages/components';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import type { ChatContextService } from '../contracts/ChatContextService';
 import { CHAT_CONTEXT_SOURCE_ORDER, createChatContextBudget, type ChatContextCheckpoint, type ChatContextScopeState } from '../domain/chatContext';
@@ -49,6 +50,25 @@ export function renderAppShellWithServices(options: RenderAppShellOptions = {}) 
     platform: 'mock',
   });
   return { services, ...render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? true })) };
+}
+
+/** Navigates into the unified Extensions Hub (Skills / MCP / Memory) from any screen. */
+export function openExtensionsSection(target: 'skills' | 'mcp' | 'memory'): void {
+  const zh = componentsMessages['zh-CN'];
+  const tabLabel = target === 'skills'
+    ? zh['components.sidebar.skills']
+    : target === 'mcp'
+      ? 'MCP'
+      : zh['components.sidebar.memory'];
+  const existingTab = screen.queryByRole('button', { name: tabLabel });
+  if (existingTab) {
+    fireEvent.click(existingTab);
+    return;
+  }
+  fireEvent.click(screen.getByRole('button', { name: zh['components.sidebar.extensionsHub'] }));
+  if (target !== 'skills') {
+    fireEvent.click(screen.getByRole('button', { name: tabLabel }));
+  }
 }
 
 export type AppShellMermaidMocks = {

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
-import { installAppShellTestEnvironment, renderAppShell } from '../test/appShellTestHarness';
+import { installAppShellTestEnvironment, openExtensionsSection, renderAppShell } from '../test/appShellTestHarness';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -51,7 +51,7 @@ describe('AppShell · MCP', () => {
     ];
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
     const installButton = await screen.findByRole('button', { name: '安装 Repo Navigator' });
     await waitFor(() => expect(installButton).toBeEnabled());
@@ -81,7 +81,7 @@ describe('AppShell · MCP', () => {
     const createServer = vi.spyOn(services.mcpServer, 'create');
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     fireEvent.click(await screen.findByRole('button', { name: '配置 Schema Lens Server' }));
 
     expect(await screen.findByRole('heading', { name: '新建 MCP Server' })).toBeInTheDocument();
@@ -91,9 +91,9 @@ describe('AppShell · MCP', () => {
       target: { value: 'Navigation Draft' },
     });
 
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     expect(await screen.findByRole('textbox', { name: /^名称/ })).toHaveValue('Navigation Draft');
 
     rerender(<AppShell initialRightDrawerOpen services={{ ...services, mcpServer: replacement.mcpServer }} />);
@@ -108,7 +108,7 @@ describe('AppShell · MCP', () => {
     renderAppShell();
 
     fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
-    fireEvent.click(screen.getByRole('button', { name: 'MCP' }));
+    openExtensionsSection('mcp');
 
     expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Servers' }));
@@ -129,7 +129,7 @@ describe('AppShell · MCP', () => {
     const listTools = vi.spyOn(services.mcpServer, 'listTools');
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     fireEvent.click(await screen.findByRole('tab', { name: 'Servers' }));
     expect(await screen.findByRole('heading', { name: 'Local Fixture Server' })).toBeInTheDocument();
 
@@ -192,7 +192,7 @@ describe('AppShell · MCP', () => {
     }, runtime);
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     const installButton = await screen.findByRole('button', { name: '安装 Repo Navigator' });
     await waitFor(() => expect(installButton).toBeEnabled());
     fireEvent.click(installButton);
@@ -205,9 +205,9 @@ describe('AppShell · MCP', () => {
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(screen.getByText('显示 1 个连接器')).toBeInTheDocument());
 
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     expect(await screen.findByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveValue('repo');
     expect(within(document.querySelector('[data-mcp-entry-id="repo-navigator"]') as HTMLElement)
       .getByText('已安装')).toBeInTheDocument();
@@ -244,7 +244,7 @@ describe('AppShell · MCP', () => {
     ];
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('MCP')[0]);
+    openExtensionsSection('mcp');
     fireEvent.click(await screen.findByRole('tab', { name: 'Servers' }));
     const deleteButton = await screen.findByRole('button', { name: '删除' });
     await waitFor(() => expect(deleteButton).toBeEnabled());

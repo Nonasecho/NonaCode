@@ -10,33 +10,33 @@
   --app-text: #44403c;
   --app-text-muted: #a8a29e;
   --app-border: #d6d3d1;
-  --app-surface-sunken: #fbfcfe;
+  --app-surface-sunken: #f5f7fa;
   --app-border-strong: #cbd5e1;
   --app-surface: #ffffff;
-  --app-border-subtle: #e2e8f0;
+  --app-border-subtle: #dfe5ee;
   --app-text-form: #334155;
   --app-text-secondary: #475569;
   --app-text-subtle: #64748b;
-  --app-surface-muted: rgba(226, 232, 240, 0.8);   /* slate-200 @ 80% = Tailwind bg-slate-200/80 */
-  --app-surface-raised: #f1f5f9;
+  --app-surface-muted: #e6ecf2;
+  --app-surface-raised: #eef2f6;
   /* Shade tokens for the remaining raw utility classes (#9 cleanup).
      Light values are the Tailwind palette entries these classes already
      render; dark values mirror what the dark override list applied. */
   --app-surface-base: #f8fafc;          /* slate-50 */
   --app-surface-base-warm: #fafaf9;     /* stone-50 */
-  --app-surface-canvas: #f7f8fb;       /* arbitrary bg-[#f7f8fb] */
+  --app-surface-canvas: #f5f7fa;        /* sidebar & secondary surface */
   --app-surface-block: #e2e8f0;         /* slate-200 */
   --app-surface-block-70: rgba(226, 232, 240, 0.7);  /* slate-200 @ 70% */
-  --app-line-100: #f1f5f9;              /* slate-100 */
-  --app-line-200: #e2e8f0;              /* slate-200 */
+  --app-line-100: #ebeef3;              /* subtle hairline */
+  --app-line-200: #dfe5ee;              /* crisp divider */
   --app-line-300: #cbd5e1;              /* slate-300 */
   --app-line-warm-200: #e7e5e4;         /* stone-200 */
   --app-ink-950: #020617;               /* slate-950 */
   --app-ink-900: #0f172a;               /* slate-900 */
   --app-ink-800: #1e293b;               /* slate-800 */
   --app-ink-700: #334155;               /* slate-700 */
-  --app-ink-warm-900: #1c1917;         /* stone-900 */
-  --app-ink-warm-800: #292524;         /* stone-800 */
+  --app-ink-warm-900: #1c1917;          /* stone-900 */
+  --app-ink-warm-800: #292524;          /* stone-800 */
   --app-ink-muted-600: #475569;         /* slate-600 */
   --app-ink-muted-500: #64748b;         /* slate-500 */
   --app-ink-muted-400: #94a3b8;         /* slate-400 */
@@ -47,9 +47,9 @@
      dark override list verbatim so the migration is value-neutral. */
   --app-surface-block-50: rgba(226, 232, 240, 0.6);   /* bg-slate-50/60 band (50-70) */
   --app-surface-block-100: rgba(241, 245, 249, 0.7);  /* bg-slate-100/70 */
-  --app-surface-panel: rgba(255, 255, 255, 0.8);      /* bg-white/80 band (60-95) */
-  --app-divide-line: #e2e8f0;           /* divide-slate-200 */
-  --app-divide-line-subtle: #f1f5f9;    /* divide-slate-100 */
+  --app-surface-panel: rgba(255, 255, 255, 0.85);     /* elevated card translucency */
+  --app-divide-line: #dfe5ee;
+  --app-divide-line-subtle: #ebeef3;
   --app-ink-faint: #cbd5e1;             /* text-slate-300 decorative */
   --app-ink-on-dark-100: #f1f5f9;       /* text-slate-100 on code surfaces */
   --app-ink-on-dark-200: #e2e8f0;       /* text-slate-200 on code surfaces */
@@ -57,67 +57,67 @@
   --app-accent-hover: #334155;          /* hover:bg-slate-700/800 */
   --app-accent-strong: #020617;         /* bg-slate-950 emphasis */
   --app-accent-muted: #334155;          /* slate-700 as a background */
-  --app-code-bg: #020617;               /* bg-slate-950 code/terminal surfaces */
-  --app-code-border: #1e293b;           /* border-slate-800 code chrome */
-  --app-overlay: rgba(2, 6, 23, 0.3);   /* bg-slate-950/25|35 dialog scrims */
-  --app-dot-idle: #94a3b8;              /* bg-slate-400 idle status dot */
+  --app-code-bg: #0f131a;               /* code/terminal surfaces */
+  --app-code-border: #232d3d;           /* code chrome */
+  --app-overlay: rgba(15, 23, 42, 0.42); /* dialog scrims */
+  --app-dot-idle: #94a3b8;              /* idle status dot */
   color-scheme: light;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, ui-sans-serif, system-ui, sans-serif;
+  background: #f5f7fa;
 }
 
 :root[data-app-theme="dark"] {
-  --app-bg: #090d16;
-  --app-surface: #0f172a;
-  --app-surface-sunken: #0b1120;
-  --app-surface-raised: #1e293b;
-  --app-surface-muted: #24324d;
-  --app-border: #22304a;
+  --app-bg: #0a0e14;
+  --app-surface: #0f131a;
+  --app-surface-sunken: #0a0e14;
+  --app-surface-raised: #1c2432;
+  --app-surface-muted: #242f41;
+  --app-border: #232d3d;
   --app-border-strong: #334155;
-  --app-text: #f8fafc;
-  --app-text-muted: #94a3b8;
-  --app-border-subtle: #22304a;
-  --app-text-form: #f8fafc;
-  --app-text-secondary: #f8fafc;
-  --app-text-subtle: #f8fafc;
-  /* Shade tokens: dark values mirror the dark override list verbatim. */
-  --app-surface-base: #0b1120;
-  --app-surface-base-warm: #0b1120;
-  --app-surface-canvas: #0b1120;
-  --app-surface-block: #24324d;
-  --app-surface-block-70: #24324d;
-  --app-line-100: #22304a;
-  --app-line-200: #22304a;
-  --app-line-300: #22304a;
-  --app-line-warm-200: #22304a;
+  --app-text: #f1f5f9;
+  --app-text-muted: #8b9bb0;
+  --app-border-subtle: #232d3d;
+  --app-text-form: #f1f5f9;
+  --app-text-secondary: #cbd5e1;
+  --app-text-subtle: #8b9bb0;
+  /* Shade tokens: dark values tuned to crisp charcoal-slate surfaces. */
+  --app-surface-base: #121720;
+  --app-surface-base-warm: #121720;
+  --app-surface-canvas: #0a0e14;
+  --app-surface-block: #1c2432;
+  --app-surface-block-70: rgba(28, 36, 50, 0.8);
+  --app-line-100: #1b2330;
+  --app-line-200: #232d3d;
+  --app-line-300: #334155;
+  --app-line-warm-200: #232d3d;
   --app-ink-950: #f8fafc;
-  --app-ink-900: #f8fafc;
-  --app-ink-800: #f8fafc;
-  --app-ink-700: #f8fafc;
-  --app-ink-warm-900: #f8fafc;
-  --app-ink-warm-800: #f8fafc;
+  --app-ink-900: #f1f5f9;
+  --app-ink-800: #e2e8f0;
+  --app-ink-700: #cbd5e1;
+  --app-ink-warm-900: #f1f5f9;
+  --app-ink-warm-800: #e2e8f0;
   --app-ink-muted-600: #94a3b8;
-  --app-ink-muted-500: #94a3b8;
-  --app-ink-muted-400: #94a3b8;
+  --app-ink-muted-500: #8b9bb0;
+  --app-ink-muted-400: #64748b;
   --app-ink-warm-600: #94a3b8;
-  --app-ink-warm-500: #94a3b8;
-  /* Finalization tokens: dark values mirror the override list being retired. */
-  --app-surface-block-50: rgba(36, 50, 77, 0.6);
-  --app-surface-block-100: rgba(36, 50, 77, 0.7);
-  --app-surface-panel: rgba(30, 41, 59, 0.8);
-  --app-divide-line: #22304a;
-  --app-divide-line-subtle: #22304a;
-  --app-ink-faint: #64748b;
+  --app-ink-warm-500: #8b9bb0;
+  /* Finalization tokens */
+  --app-surface-block-50: rgba(28, 36, 50, 0.65);
+  --app-surface-block-100: rgba(28, 36, 50, 0.8);
+  --app-surface-panel: rgba(21, 27, 37, 0.88);
+  --app-divide-line: #232d3d;
+  --app-divide-line-subtle: #1b2330;
+  --app-ink-faint: #5f7087;
   --app-ink-on-dark-100: #f8fafc;
-  --app-ink-on-dark-200: #f8fafc;
-  --app-accent: #f8fafc;
+  --app-ink-on-dark-200: #e2e8f0;
+  --app-accent: #f1f5f9;
   --app-accent-hover: #cbd5e1;
   --app-accent-strong: #f8fafc;
   --app-accent-muted: #cbd5e1;
-  --app-code-bg: #020617;
-  --app-code-border: #1e293b;
-  --app-overlay: rgba(2, 6, 23, 0.3);
-  --app-dot-idle: #94a3b8;
+  --app-code-bg: #0a0e14;
+  --app-code-border: #232d3d;
+  --app-overlay: rgba(2, 6, 14, 0.65);
+  --app-dot-idle: #64748b;
   color-scheme: dark;
   background: var(--app-bg);
 }

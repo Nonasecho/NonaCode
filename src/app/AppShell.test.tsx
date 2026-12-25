@@ -5,7 +5,7 @@ import { createAppServices } from './createAppServices';
 import { MockPlatformPort } from '../services/MockPlatformPort';
 import { quickActionFixture } from '../mocks/fixtures/capabilityFixtures';
 import { AppError } from '../shared/types';
-import { installAppShellTestEnvironment, renderAppShell, renderAppShellWithServices } from '../test/appShellTestHarness';
+import { installAppShellTestEnvironment, openExtensionsSection, renderAppShell, renderAppShellWithServices } from '../test/appShellTestHarness';
 import { shellMessages } from '../i18n/messages/shell';
 import { componentsMessages } from '../i18n/messages/components';
 import { managedPosixWorkspaceFixture } from '../mocks/fixtures/workspaceFixture';
@@ -61,15 +61,34 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: '展开右侧栏' })).toBeInTheDocument();
   });
 
-  it('navigates to the real Skills library view', async () => {
+  it('opens the Command Palette with Ctrl+K and routes to Git or closes with Escape', async () => {
+    renderAppShell({ rightDrawerOpen: false });
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: '全局命令面板' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开 Git 变更审查' }));
+    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '全局命令面板' })).not.toBeInTheDocument();
+  });
+
+  it('opens Terminal directly from the header contextual pill', async () => {
+    renderAppShell({ rightDrawerOpen: false });
+    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '终端' }));
+    expect(await screen.findByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('navigates to the real Skills library view via the unified Extensions Hub', async () => {
     renderAppShell();
 
     // 初始为工作台，有任务流水线
     expect(screen.getByText('任务流水线')).toBeInTheDocument();
 
-    // 点击 Skills 导航按钮（SidebarButton 内的文本）
-    const skillsButtons = screen.getAllByText('Skills');
-    fireEvent.click(skillsButtons[0]);
+    // 点击侧栏底部「能力扩展与记忆」进入统一扩展中心（默认打开 Skills）
+    openExtensionsSection('skills');
 
     expect(await screen.findByRole('heading', { name: 'Skills' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '查看 Planning Compass' })).toBeInTheDocument();

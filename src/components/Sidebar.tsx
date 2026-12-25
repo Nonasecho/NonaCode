@@ -1,14 +1,14 @@
-import type { LucideIcon } from 'lucide-react';
 import {
   Brain,
   Folder,
-  GitBranch,
+  FolderPlus,
   Loader2,
   MessageSquarePlus,
-  MessageSquareText,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search,
+  Settings,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -30,6 +30,7 @@ export interface SidebarNavigationProps {
   onToggle: () => void;
   activeView: AppView;
   onNavigate: (view: AppView) => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export interface SidebarWorkspacesProps {
@@ -58,38 +59,9 @@ export interface SidebarProps {
   conversations: SidebarConversationsProps;
 }
 
-function CompactNavPill({
-  icon: Icon,
-  label,
-  active,
-  onClick,
-}: {
-  icon: LucideIcon;
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={[
-        'flex h-7 items-center justify-center gap-1.5 rounded-[7px] px-2 text-[11px] font-medium transition',
-        active
-          ? 'bg-blue-50 font-semibold text-blue-600 shadow-xs'
-          : 'text-ink-muted-500 hover:bg-surface-raised hover:text-ink-900',
-      ].join(' ')}
-    >
-      <Icon size={13} className={active ? 'shrink-0 text-blue-600' : 'shrink-0 text-ink-muted-400'} />
-      <span className="truncate">{label}</span>
-    </button>
-  );
-}
-
 export function Sidebar({ navigation, workspaces, conversations }: SidebarProps) {
   const { t } = useI18n();
-  const { collapsed, onToggle, activeView, onNavigate } = navigation;
+  const { collapsed, onToggle, activeView, onNavigate, onOpenCommandPalette } = navigation;
   const {
     items: workspaceItems,
     activeWorkspace,
@@ -106,6 +78,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
   const canStartPrimaryChat = Boolean(
     activeWorkspace && activeWorkspace.status === 'available' && !interactionDisabled,
   );
+  const inExtensionsHub = activeView === 'skills' || activeView === 'mcp' || activeView === 'memory';
 
   const handlePrimaryNewChat = () => {
     onNavigate('workbench');
@@ -123,7 +96,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
 
   if (collapsed) {
     return (
-      <aside className="flex h-full w-[60px] shrink-0 flex-col items-center border-r border-line-200 bg-surface py-3">
+      <aside className="flex h-full w-[60px] shrink-0 flex-col items-center border-r border-line-200 bg-surface-canvas py-3">
         <div className="brand-mark">
           <BrandLogo size="sm" />
         </div>
@@ -140,45 +113,60 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
         >
           <Plus size={16} />
         </button>
-        <nav className="mt-4 flex flex-col gap-1">
-          <RailButton icon={MessageSquareText} label={t('components.sidebar.workbench')} active={activeView === 'workbench'} onClick={() => onNavigate('workbench')} />
-          <RailButton icon={Folder} label={t('components.sidebar.files')} active={activeView === 'files'} onClick={() => onNavigate('files')} />
-          <RailButton icon={GitBranch} label="Git" active={activeView === 'git'} onClick={() => onNavigate('git')} />
+        <nav className="mt-4 flex flex-1 flex-col gap-1">
           <RailButton icon={Sparkles} label={t('components.sidebar.skills')} active={activeView === 'skills'} onClick={() => onNavigate('skills')} />
           <RailButton icon={Zap} label="MCP" active={activeView === 'mcp'} onClick={() => onNavigate('mcp')} />
           <RailButton icon={Brain} label={t('components.sidebar.memory')} active={activeView === 'memory'} onClick={() => onNavigate('memory')} />
         </nav>
+        <div className="mt-auto pt-2">
+          <RailButton icon={Settings} label={t('components.header.settings')} active={activeView === 'settings'} onClick={() => onNavigate('settings')} />
+        </div>
       </aside>
     );
   }
 
   return (
-    <aside className="flex h-full w-[252px] shrink-0 flex-col border-r border-line-200 bg-surface">
+    <aside className="flex h-full w-[252px] shrink-0 flex-col border-r border-line-200 bg-surface-canvas">
       <div className="flex h-[48px] shrink-0 items-center justify-between border-b border-line-100 px-3.5">
-        <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('workbench')}
+          className="flex min-w-0 items-center gap-2.5 text-left"
+        >
           <div className="brand-mark">
             <BrandLogo size="sm" />
           </div>
-          <span className="text-[14px] font-bold tracking-tight text-ink-900">NonaCode</span>
-        </div>
+          <span className="truncate text-[14px] font-bold tracking-tight text-ink-900">NonaCode</span>
+        </button>
         <button className="panel-toggle" onClick={onToggle} aria-label={t('components.sidebar.collapse')}>
           <PanelLeftClose size={16} />
         </button>
       </div>
 
-      <div className="shrink-0 px-3 pt-2.5 pb-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 px-2.5 pt-2.5 pb-1.5">
         <button
           type="button"
           onClick={handlePrimaryNewChat}
           disabled={!canStartPrimaryChat}
-          className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-blue-600 px-3 text-[12.5px] font-medium text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+          className="flex h-[33px] flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-blue-600 px-3 text-[12.5px] font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
         >
           <MessageSquarePlus size={14} />
           <span>{t('components.sidebar.newChatPrimary')}</span>
         </button>
+        {onOpenCommandPalette ? (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            title={`${t('components.header.commandPalette')} (Ctrl+K)`}
+            aria-label={t('components.sidebar.quickCommandAria')}
+            className="flex h-[33px] w-[33px] shrink-0 items-center justify-center rounded-[8px] border border-line-200 bg-surface text-ink-muted-500 shadow-xs transition hover:border-line-300 hover:text-ink-900"
+          >
+            <Search size={14} />
+          </button>
+        ) : null}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col pt-1.5">
+      <div className="flex min-h-0 flex-1 flex-col pt-1">
         <SectionTitle
           label={t('components.sidebar.workspace')}
           count={workspaceItems.length}
@@ -193,7 +181,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
             {error}
           </div>
         ) : null}
-        <div className="mt-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+        <div className="mt-1 min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
           {loading ? (
             <div className="flex h-16 items-center justify-center text-ink-muted-400">
               <Loader2 className="animate-spin" size={17} />
@@ -211,12 +199,12 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                 <div key={workspace.id} className="rounded-[8px]">
                   <div
                     className={[
-                      'group flex items-center pr-1 transition focus-within:bg-surface-panel',
-                      isActive ? 'rounded-[8px] bg-surface-muted' : 'rounded-[8px] hover:bg-surface-panel',
+                      'group flex items-center pr-1 transition focus-within:bg-surface-raised',
+                      isActive ? 'rounded-[8px] bg-surface-raised/80' : 'rounded-[8px] hover:bg-surface-raised/70',
                     ].join(' ')}
                   >
                     <button
-                      className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left disabled:cursor-not-allowed"
+                      className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left disabled:cursor-not-allowed"
                       onClick={() => onWorkspaceSelect(workspace)}
                       disabled={isMissing || interactionDisabled}
                       aria-pressed={isActive}
@@ -229,12 +217,12 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                       title={isMissing ? t('components.sidebar.missingDirectory', { path: workspace.path }) : workspace.path}
                     >
                       {isMutating ? (
-                        <Loader2 className="shrink-0 animate-spin text-ink-muted-500" size={15} />
+                        <Loader2 className="shrink-0 animate-spin text-ink-muted-500" size={14} />
                       ) : isMissing ? (
-                        <TriangleAlert className="shrink-0 text-amber-500" size={15} />
+                        <TriangleAlert className="shrink-0 text-amber-500" size={14} />
                       ) : (
                         <Folder
-                          size={15}
+                          size={14}
                           className={[
                             'shrink-0',
                             isActive ? 'text-blue-600' : 'text-ink-muted-500 group-hover:text-ink-700',
@@ -242,7 +230,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                         />
                       )}
                       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span className="truncate text-[12.5px] font-medium text-ink-800">{workspace.name}</span>
+                        <span className="truncate text-[12px] font-semibold text-ink-800">{workspace.name}</span>
                         {isMissing ? (
                           <span className="shrink-0 text-[10px] font-medium text-amber-600">{t('components.sidebar.missing')}</span>
                         ) : null}
@@ -295,45 +283,51 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
 
       <nav
         aria-label={t('components.sidebar.toolsSection')}
-        className="shrink-0 border-t border-line-100 bg-surface-base/40 px-2 py-2"
+        className="shrink-0 space-y-1 border-t border-line-200 p-2"
       >
-        <div className="grid grid-cols-3 gap-1">
-          <CompactNavPill
-            icon={MessageSquareText}
-            label={t('components.sidebar.workbench')}
-            active={activeView === 'workbench'}
-            onClick={() => onNavigate('workbench')}
-          />
-          <CompactNavPill
-            icon={Folder}
-            label={t('components.sidebar.files')}
-            active={activeView === 'files'}
-            onClick={() => onNavigate('files')}
-          />
-          <CompactNavPill
-            icon={GitBranch}
-            label="Git"
-            active={activeView === 'git'}
-            onClick={() => onNavigate('git')}
-          />
-          <CompactNavPill
-            icon={Sparkles}
-            label={t('components.sidebar.skills')}
-            active={activeView === 'skills'}
-            onClick={() => onNavigate('skills')}
-          />
-          <CompactNavPill
-            icon={Zap}
-            label="MCP"
-            active={activeView === 'mcp'}
-            onClick={() => onNavigate('mcp')}
-          />
-          <CompactNavPill
-            icon={Brain}
-            label={t('components.sidebar.memory')}
-            active={activeView === 'memory'}
-            onClick={() => onNavigate('memory')}
-          />
+        <button
+          type="button"
+          onClick={() => onNavigate(inExtensionsHub ? 'workbench' : 'skills')}
+          aria-pressed={inExtensionsHub}
+          className={[
+            'flex h-8 w-full items-center justify-between rounded-[8px] px-2.5 text-[12.5px] font-medium transition',
+            inExtensionsHub
+              ? 'bg-blue-50 font-semibold text-blue-600 shadow-xs'
+              : 'text-ink-700 hover:bg-surface-raised hover:text-ink-900',
+          ].join(' ')}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Sparkles size={14} className={inExtensionsHub ? 'shrink-0 text-blue-600' : 'shrink-0 text-ink-muted-400'} />
+            <span className="truncate">{t('components.sidebar.extensionsHub')}</span>
+          </span>
+        </button>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            aria-pressed={activeView === 'settings'}
+            className={[
+              'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[8px] px-2.5 text-[12.5px] font-medium transition',
+              activeView === 'settings'
+                ? 'bg-blue-50 font-semibold text-blue-600 shadow-xs'
+                : 'text-ink-700 hover:bg-surface-raised hover:text-ink-900',
+            ].join(' ')}
+          >
+            <Settings size={14} className={activeView === 'settings' ? 'shrink-0 text-blue-600' : 'shrink-0 text-ink-muted-400'} />
+            <span className="truncate">{t('components.header.settings')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onWorkspaceAdd}
+            disabled={interactionDisabled}
+            title={t('shell.workspace.addTitle')}
+            className="flex h-8 shrink-0 items-center gap-1 rounded-[8px] px-2.5 text-[12px] font-medium text-ink-muted-500 transition hover:bg-surface-raised hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <FolderPlus size={13} className="shrink-0" />
+            <span>{t('components.sidebar.projectShort')}</span>
+          </button>
         </div>
       </nav>
     </aside>

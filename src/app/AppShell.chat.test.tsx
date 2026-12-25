@@ -276,9 +276,11 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     });
     await waitFor(() => {
       expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
-      expect(screen.getByText(/0 blocking issues/)).toBeInTheDocument();
       expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
     }, { timeout: 3_000 });
+    const expandButton = await screen.findByRole('button', { name: '展开明细' }, { timeout: 3_000 });
+    fireEvent.click(expandButton);
+    expect(screen.getByText(/0 blocking issues/)).toBeInTheDocument();
   });
 
   it('pauses queued turns on explicit stop and drains them only after resume', async () => {

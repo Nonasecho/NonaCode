@@ -322,27 +322,37 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   onOpenModelSettings,
 }: TranscriptMessageRowProps) {
   const user = message.role === 'user';
-  return (
-    <article
-      className={
-        user
-          ? 'flex min-w-0 gap-3 rounded-2xl border border-line-200/80 bg-surface-muted/65 px-4 py-3'
-          : 'flex min-w-0 gap-3 px-1 py-2'
-      }
-      data-message-id={message.id}
-    >
-      {user ? (
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-blue-100 text-blue-700">
-          <UserRound size={14} />
-        </span>
-      ) : (
-        <BrandLogo size="xs" />
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="mb-1 flex items-center justify-between gap-3">
-          <span className="text-[11.5px] font-semibold text-ink-800">{roleLabel}</span>
-          <time className="shrink-0 font-mono text-[10px] text-ink-muted-400">{formatChatMessageTime(message.createdAt, locale)}</time>
+  if (user) {
+    return (
+      <article className="flex justify-end" data-message-id={message.id}>
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-line-200 bg-surface-raised px-4 py-2.5 text-ink-900">
+          <div className="mb-1 flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted-600">
+              <UserRound size={12} className="text-blue-600" />
+              {roleLabel}
+            </span>
+            <time className="shrink-0 font-mono text-[10px] text-ink-muted-400">
+              {formatChatMessageTime(message.createdAt, locale)}
+            </time>
+          </div>
+          <ChatMessageContent content={message.content} />
         </div>
+      </article>
+    );
+  }
+
+  return (
+    <article className="min-w-0 py-1" data-message-id={message.id}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2">
+          <BrandLogo size="xs" />
+          <span className="text-[12px] font-semibold text-ink-900">{roleLabel}</span>
+        </span>
+        <time className="shrink-0 font-mono text-[10.5px] text-ink-muted-400">
+          {formatChatMessageTime(message.createdAt, locale)}
+        </time>
+      </div>
+      <div className="min-w-0">
         <ChatAssistantResponsePanel
           message={message}
           actionPending={actionPending}

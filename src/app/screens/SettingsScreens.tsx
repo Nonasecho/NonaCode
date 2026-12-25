@@ -20,6 +20,7 @@ import { SystemToolsView } from '../../features/system-tools/SystemToolsView';
 export function SettingsScreens({
   section,
   onChangeSection,
+  onBackToChat,
   providerProps,
   agentProps,
   stageProps,
@@ -31,6 +32,7 @@ export function SettingsScreens({
 }: {
   section: ComponentProps<typeof SettingsSectionTabs>['activeSection'];
   onChangeSection: ComponentProps<typeof SettingsSectionTabs>['onChange'];
+  onBackToChat?: () => void;
   providerProps: ComponentProps<typeof ProviderModelSettingsView>;
   agentProps: ComponentProps<typeof AgentSettingsView>;
   stageProps: ComponentProps<typeof StageWorkflowView>;
@@ -41,8 +43,13 @@ export function SettingsScreens({
   systemToolsState: Parameters<typeof SystemToolsView>[0]['state'];
 }) {
   return (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <SettingsSectionTabs activeSection={section} onChange={onChangeSection} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+          <SettingsSectionTabs
+            activeSection={section}
+            onChange={onChangeSection}
+            onBackToChat={onBackToChat}
+          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {section === 'providers' ? (
             <div
               id="settings-panel-providers"
@@ -112,6 +119,7 @@ export function SettingsScreens({
             hidden={section !== 'tools'}
           >
             <SystemToolsView state={systemToolsState} />
+          </div>
           </div>
         </div>
   );

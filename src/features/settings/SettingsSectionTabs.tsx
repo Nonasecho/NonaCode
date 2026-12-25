@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Bot, CalendarClock, ListChecks, ServerCog, Settings2, Workflow, Wrench } from 'lucide-react';
+import { ArrowLeft, Bot, CalendarClock, ListChecks, ServerCog, Settings2, Workflow, Wrench } from 'lucide-react';
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
@@ -9,9 +9,11 @@ import { useI18n } from '../../i18n';
 export function SettingsSectionTabs({
   activeSection,
   onChange,
+  onBackToChat,
 }: {
   activeSection: SettingsSection;
   onChange: (section: SettingsSection) => void;
+  onBackToChat?: () => void;
 }) {
   const { t } = useI18n();
   const providerTabRef = useRef<HTMLButtonElement>(null);
@@ -24,9 +26,14 @@ export function SettingsSectionTabs({
 
   function selectFromKeyboard(event: KeyboardEvent<HTMLButtonElement>, section: SettingsSection) {
     let nextSection: SettingsSection | null = null;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (
+      event.key === 'ArrowLeft'
+      || event.key === 'ArrowRight'
+      || event.key === 'ArrowUp'
+      || event.key === 'ArrowDown'
+    ) {
       const currentIndex = SETTINGS_SECTION_ORDER.indexOf(section);
-      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      const offset = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
       nextSection = SETTINGS_SECTION_ORDER[
         (currentIndex + offset + SETTINGS_SECTION_ORDER.length) % SETTINGS_SECTION_ORDER.length
       ];
@@ -55,12 +62,16 @@ export function SettingsSectionTabs({
   }
 
   return (
-    <div className="flex h-12 shrink-0 items-center overflow-x-auto border-b border-line-200 bg-surface px-5">
+    <aside className="flex shrink-0 flex-col justify-between border-b border-line-200 bg-surface-canvas p-3 md:w-[224px] md:border-r md:border-b-0">
       <div
-        className="flex min-w-max items-center gap-1"
+        className="flex flex-wrap gap-1 md:flex-col"
         role="tablist"
         aria-label={t('settings.tabs.aria')}
       >
+        <p className="hidden px-2.5 pb-1 pt-0.5 text-[11px] font-semibold text-ink-muted-400 md:block">
+          {t('settings.tabs.commonGroup')}
+        </p>
+
         <button
           type="button"
           role="tab"
@@ -73,16 +84,48 @@ export function SettingsSectionTabs({
           onClick={() => onChange('providers')}
           onKeyDown={(event) => selectFromKeyboard(event, 'providers')}
         >
-          <ServerCog size={13} />
-          {t('settings.tabs.providers')}
+          <ServerCog size={14} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.providers')}</span>
         </button>
 
-        <span
+        <button
+          type="button"
+          role="tab"
+          ref={appTabRef}
+          id="settings-tab-app"
+          aria-selected={activeSection === 'app'}
+          aria-controls="settings-panel-app"
+          tabIndex={activeSection === 'app' ? 0 : -1}
+          className={`${primaryTabClass(activeSection === 'app')} order-1`}
+          onClick={() => onChange('app')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'app')}
+        >
+          <Settings2 size={14} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.app')}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          ref={toolsTabRef}
+          id="settings-tab-tools"
+          aria-selected={activeSection === 'tools'}
+          aria-controls="settings-panel-tools"
+          tabIndex={activeSection === 'tools' ? 0 : -1}
+          className={`${primaryTabClass(activeSection === 'tools')} order-1`}
+          onClick={() => onChange('tools')}
+          onKeyDown={(event) => selectFromKeyboard(event, 'tools')}
+        >
+          <Wrench size={14} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.tools')}</span>
+        </button>
+
+        <div
           aria-hidden="true"
-          className="order-2 mx-2 inline-flex items-center gap-1.5 border-l border-line-200 pl-3 text-[10.5px] font-medium text-ink-muted-400"
+          className="order-2 mx-1 flex items-center text-[11px] font-semibold text-ink-muted-400 md:mx-0 md:mt-4 md:border-t md:border-line-200 md:px-2.5 md:pb-1 md:pt-3"
         >
           {t('settings.tabs.advancedBadge')}
-        </span>
+        </div>
 
         <button
           type="button"
@@ -96,9 +139,10 @@ export function SettingsSectionTabs({
           onClick={() => onChange('agents')}
           onKeyDown={(event) => selectFromKeyboard(event, 'agents')}
         >
-          <Bot size={12} />
-          {t('settings.tabs.agents')}
+          <Bot size={13} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.agents')}</span>
         </button>
+
         <button
           type="button"
           role="tab"
@@ -111,9 +155,10 @@ export function SettingsSectionTabs({
           onClick={() => onChange('stages')}
           onKeyDown={(event) => selectFromKeyboard(event, 'stages')}
         >
-          <Workflow size={12} />
-          {t('settings.tabs.workflow')}
+          <Workflow size={13} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.workflow')}</span>
         </button>
+
         <button
           type="button"
           role="tab"
@@ -126,9 +171,10 @@ export function SettingsSectionTabs({
           onClick={() => onChange('execution')}
           onKeyDown={(event) => selectFromKeyboard(event, 'execution')}
         >
-          <ListChecks size={12} />
-          {t('settings.tabs.execution')}
+          <ListChecks size={13} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.execution')}</span>
         </button>
+
         <button
           type="button"
           role="tab"
@@ -141,58 +187,39 @@ export function SettingsSectionTabs({
           onClick={() => onChange('cron')}
           onKeyDown={(event) => selectFromKeyboard(event, 'cron')}
         >
-          <CalendarClock size={12} />
-          {t('settings.tabs.cron')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          ref={appTabRef}
-          id="settings-tab-app"
-          aria-selected={activeSection === 'app'}
-          aria-controls="settings-panel-app"
-          tabIndex={activeSection === 'app' ? 0 : -1}
-          className={`${primaryTabClass(activeSection === 'app')} order-1`}
-          onClick={() => onChange('app')}
-          onKeyDown={(event) => selectFromKeyboard(event, 'app')}
-        >
-          <Settings2 size={13} />
-          {t('settings.tabs.app')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          ref={toolsTabRef}
-          id="settings-tab-tools"
-          aria-selected={activeSection === 'tools'}
-          aria-controls="settings-panel-tools"
-          tabIndex={activeSection === 'tools' ? 0 : -1}
-          className={`${primaryTabClass(activeSection === 'tools')} order-1`}
-          onClick={() => onChange('tools')}
-          onKeyDown={(event) => selectFromKeyboard(event, 'tools')}
-        >
-          <Wrench size={13} />
-          {t('settings.tabs.tools')}
+          <CalendarClock size={13} className="shrink-0" />
+          <span className="truncate">{t('settings.tabs.cron')}</span>
         </button>
       </div>
-    </div>
+
+      {onBackToChat ? (
+        <button
+          type="button"
+          onClick={onBackToChat}
+          className="mt-4 hidden h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 transition hover:bg-surface-raised hover:text-ink-900 md:inline-flex"
+        >
+          <ArrowLeft size={13} />
+          <span>{t('settings.tabs.backToChat')}</span>
+        </button>
+      ) : null}
+    </aside>
   );
 }
 
 function primaryTabClass(active: boolean): string {
   return [
-    'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-blue-400',
+    'inline-flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12.5px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-blue-400 md:w-full',
     active
-      ? 'bg-blue-50 text-blue-700 font-semibold shadow-xs'
+      ? 'bg-blue-50 font-semibold text-blue-600 shadow-xs'
       : 'text-ink-700 hover:bg-surface-raised hover:text-ink-900',
   ].join(' ');
 }
 
 function secondaryTabClass(active: boolean): string {
   return [
-    'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-blue-400',
+    'inline-flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-blue-400 md:w-full',
     active
-      ? 'bg-surface-muted text-ink-900 font-semibold shadow-xs'
-      : 'text-ink-muted-400 hover:bg-surface-raised hover:text-ink-700',
+      ? 'bg-surface font-semibold text-ink-900 shadow-xs'
+      : 'text-ink-muted-500 hover:bg-surface-raised hover:text-ink-800',
   ].join(' ');
 }

@@ -4,7 +4,7 @@ import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockPlatformPort } from '../services/MockPlatformPort';
-import { installAppShellTestEnvironment } from '../test/appShellTestHarness';
+import { installAppShellTestEnvironment, openExtensionsSection } from '../test/appShellTestHarness';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -41,7 +41,7 @@ describe('AppShell · Memory', () => {
     ];
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     const memoryWorkspace = screen.getByTestId('memory-workspace-view');
     const browseTab = within(memoryWorkspace).getByRole('tab', { name: '浏览' });
     const organizerTab = within(memoryWorkspace).getByRole('tab', { name: 'Organizer' });
@@ -78,7 +78,7 @@ describe('AppShell · Memory', () => {
     expect(memoryView.parentElement).toHaveAttribute('hidden');
     dialog = screen.getByRole('dialog', { name: '新建 Memory', hidden: true });
     expect(within(dialog).getByRole('textbox', { name: '标识', hidden: true })).toHaveValue('app-shell-memory-draft');
-    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     dialog = screen.getByRole('dialog', { name: '新建 Memory' });
     expect(within(dialog).getByRole('textbox', { name: '标识' })).toHaveValue('app-shell-memory-draft');
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
@@ -93,7 +93,7 @@ describe('AppShell · Memory', () => {
     fireEvent.click(screen.getAllByText('工作台')[0]);
     expect(await screen.findByText('任务流水线')).toBeInTheDocument();
     expect(memoryView.parentElement).toHaveAttribute('hidden');
-    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' })).toHaveValue('检索边界');
     expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe('AppShell · Memory', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
     fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     expect(await screen.findByTestId('memory-browser-view')).toBeInTheDocument();
   });
 
@@ -150,7 +150,7 @@ describe('AppShell · Memory', () => {
     const confirm = vi.spyOn(services.platform.confirm, 'confirm');
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     const memoryView = screen.getByTestId('memory-browser-view');
     await within(memoryView).findByRole('option', { name: /mock-first-memory-browser/ });
     fireEvent.click(within(memoryView).getByRole('button', { name: '打开关系 untyped-memory-draft' }));
@@ -200,7 +200,7 @@ describe('AppShell · Memory', () => {
     ];
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     await within(screen.getByTestId('memory-browser-view')).findByRole('option', {
       name: /untyped-memory-draft/,
     });
@@ -244,7 +244,7 @@ describe('AppShell · Memory', () => {
     const unrelatedMutation = vi.spyOn(services.pipeline, 'create');
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
     let organizer = await screen.findByTestId('memory-organizer-view');
     await within(organizer).findByLabelText('积极');
@@ -256,7 +256,7 @@ describe('AppShell · Memory', () => {
 
     fireEvent.click(screen.getAllByText('工作台')[0]);
     expect(organizer.parentElement).toHaveAttribute('hidden');
-    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    openExtensionsSection('memory');
     organizer = screen.getByTestId('memory-organizer-view');
     expect(within(organizer).getByLabelText('积极')).toBeChecked();
     expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed');

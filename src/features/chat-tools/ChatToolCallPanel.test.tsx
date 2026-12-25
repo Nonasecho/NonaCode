@@ -59,4 +59,29 @@ describe('ChatToolCallPanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Mock tool execution failed');
     expect(screen.queryByRole('button', { name: /批准工具调用/ })).not.toBeInTheDocument();
   });
+
+  it('supports Y / N keyboard shortcuts for awaiting approval and collapses succeeded traces by default', () => {
+    const onDecision = vi.fn();
+    const view = render(<ChatToolCallPanel call={call()} actionPending={false} onDecision={onDecision} />);
+    fireEvent.keyDown(window, { key: 'y' });
+    fireEvent.keyDown(window, { key: 'n' });
+    expect(onDecision).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'call-1' }), 'approve');
+    expect(onDecision).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'call-1' }), 'reject');
+
+    view.rerender(<ChatToolCallPanel call={call({
+      status: 'succeeded',
+      result: {
+        kind: 'success',
+        summary: '检查通过',
+        output: 'clean tree',
+        error: null,
+        durationMs: 24,
+      },
+    })} actionPending={false} />);
+    expect(screen.getByText('检查通过')).toBeInTheDocument();
+    expect(screen.queryByText('clean tree')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '展开明细' }));
+    expect(screen.getByText('clean tree')).toBeInTheDocument();
+  });
 });

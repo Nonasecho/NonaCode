@@ -4,7 +4,6 @@ import {
   Globe2,
   Loader2,
   LockKeyhole,
-  MessageSquareText,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -130,15 +129,17 @@ export function ConversationCatalogPanel({ state, actions }: ConversationCatalog
                 <div
                   key={conversation.id}
                   className={[
-                    'group relative flex items-center rounded-[8px] pr-1 transition focus-within:bg-surface-panel',
-                    active ? 'bg-surface-muted' : 'hover:bg-surface-panel',
+                    'group relative flex items-center rounded-[8px] border pr-1 transition focus-within:bg-surface-raised',
+                    active
+                      ? 'border-line-200 bg-surface shadow-xs'
+                      : 'border-transparent hover:bg-surface-raised',
                   ].join(' ')}
                   role="listitem"
                   onMouseEnter={() => setHoveredConversationId(conversation.id)}
                   onMouseLeave={() => setHoveredConversationId((current) => current === conversation.id ? null : current)}
                 >
                   {editing ? (
-                    <div className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-7 pr-1">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-6 pr-1">
                       <input
                         className="min-w-0 flex-1 rounded-[5px] border border-sky-300 bg-surface px-2 py-1 text-[13px] text-ink-800 outline-none ring-2 ring-sky-100"
                         value={editingTitle}
@@ -171,13 +172,23 @@ export function ConversationCatalogPanel({ state, actions }: ConversationCatalog
                   ) : (
                     <>
                       <button
-                        className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-7 pr-1 text-left disabled:cursor-not-allowed"
+                        className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-5 pr-1 text-left disabled:cursor-not-allowed"
                         onClick={() => onSelect(conversation)}
                         disabled={busy}
                         aria-pressed={active}
                         aria-label={`${conversation.title}${conversation.unreadCount ? t('chat.conversations.unread', { count: conversation.unreadCount }) : ''}`}
                       >
-                        <MessageSquareText className={['shrink-0', active ? 'text-sky-600' : 'text-ink-muted-400'].join(' ')} size={15} />
+                        <span
+                          aria-hidden="true"
+                          className={[
+                            'h-[7px] w-[7px] shrink-0 rounded-full',
+                            conversation.unreadCount
+                              ? 'bg-amber-500'
+                              : active
+                                ? 'bg-blue-600'
+                                : 'bg-ink-muted-400/50',
+                          ].join(' ')}
+                        />
                         <span className="min-w-0 flex-1">
                           <span className="flex min-w-0 items-center gap-1.5">
                             <ConversationTitleMarquee
@@ -188,7 +199,7 @@ export function ConversationCatalogPanel({ state, actions }: ConversationCatalog
                             {conversation.pinned ? <Pin className="shrink-0 text-amber-500" size={12} /> : null}
                             {conversation.shareState === 'shared' ? <Globe2 className="shrink-0 text-emerald-600" size={12} /> : null}
                             {conversation.unreadCount ? (
-                              <span className="shrink-0 rounded-full bg-sky-100 px-1.5 text-[10px] text-sky-700">
+                              <span className="shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-700">
                                 {conversation.unreadCount}
                               </span>
                             ) : null}

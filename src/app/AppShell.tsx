@@ -3,7 +3,7 @@ import type { AppServices } from './createAppServices';
 import type { AppView } from '../domain/appView';
 import type { HealthStatus } from '../domain/health';
 import type { QuickAction } from '../domain/capability';
-import type { ToolDockSurfaceCatalog } from '../domain/toolDock';
+import type { ToolDockSurfaceCatalog, ToolDockSurfaceId } from '../domain/toolDock';
 import {
   PENDING_CONVERSATION_ID,
   chatComposerScopeKey,
@@ -20,7 +20,10 @@ import type { SettingsSection } from '../domain/settingsNavigation';
 import { safeErrorMessage } from '../shared/safeErrorMessage';
 import { resolveSystemLocale, useI18n } from '../i18n';
 import { Sidebar } from '../components/Sidebar';
-import { AppHeader } from '../components/AppHeader';
+import { AppHeader, type AppHeaderDockState } from '../components/AppHeader';
+import { CommandPaletteModal } from '../components/CommandPaletteModal';
+import type { CommandPaletteActionId } from '../components/commandPalettePresentation';
+import { ExtensionsHubHeader } from '../components/ExtensionsHubHeader';
 import { RightSidebar } from '../components/RightSidebar';
 import type { RightSidebarState } from '../components/rightSidebarState';
 import { HistorySearchPanel } from '../features/history-search/HistorySearchPanel';
@@ -90,6 +93,7 @@ export function AppShell({
   const [pendingNewConversationPath, setPendingNewConversationPath] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(initialRightDrawerOpen);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -560,6 +564,26 @@ export function AppShell({
     setRightDrawerOpen(next);
   }
 
+  const handleOpenDockSurface = useCallback((surfaceId: ToolDockSurfaceId) => {
+    if (
+      activeView === 'workbench'
+      && rightDrawerOpen
+      && !toolDock.snapshot.collapsed
+      && toolDock.snapshot.activeSurfaceId === surfaceId
+    ) {
+      setRightDrawerOpen(false);
+      return;
+    }
+    if (activeView !== 'workbench') {
+      navigateToView('workbench');
+    }
+    if (toolDock.snapshot.collapsed) {
+      toolDock.dispatch({ type: 'set-collapsed', collapsed: false });
+    }
+    toolDock.dispatch({ type: 'open', surfaceId });
+    setRightDrawerOpen(true);
+  }, [activeView, navigateToView, rightDrawerOpen, toolDock]);
+
   const handleRightDockAction = useCallback((action: Parameters<typeof toolDock.dispatch>[0]) => {
     if (action.type === 'set-collapsed' && action.collapsed) {
       setRightDrawerOpen(false);
@@ -567,6 +591,66 @@ export function AppShell({
     }
     toolDock.dispatch(action);
   }, [toolDock.dispatch]);
+
+  const handleCommandPaletteAction = useCallback((actionId: CommandPaletteActionId) => {
+    switch (actionId) {
+      case 'newChat':
+        navigateToView('workbench');
+        if (activeWorkspace && activeWorkspace.status === 'available' && !workspaceInteractionDisabled) {
+          startPendingConversation(activeWorkspace);
+        }
+        return;
+      case 'searchHistory':
+        toggleHeaderSearch();
+        return;
+      case 'openGit':
+        navigateToView('git');
+        return;
+      case 'openFiles':
+        navigateToView('files');
+        return;
+      case 'openTerminal':
+        handleOpenDockSurface('terminal');
+        return;
+      case 'openTasks':
+        handleOpenDockSurface('pipelines');
+        return;
+      case 'openSkills':
+        navigateToView('skills');
+        return;
+      case 'openMcp':
+        navigateToView('mcp');
+        return;
+      case 'openMemory':
+        navigateToView('memory');
+        return;
+      case 'openSettings':
+        navigateToView('settings');
+        return;
+      case 'toggleTheme':
+        handleToggleTheme();
+        return;
+    }
+  }, [
+    activeWorkspace,
+    handleOpenDockSurface,
+    handleToggleTheme,
+    navigateToView,
+    startPendingConversation,
+    toggleHeaderSearch,
+    workspaceInteractionDisabled,
+  ]);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
 
   const rightSidebarState = useMemo<RightSidebarState>(() => ({
     dock: {
@@ -603,6 +687,43 @@ export function AppShell({
   const conversationStatusMessage = conversationCatalog.state.conversationMutation
     ? t('shell.conversation.updating')
     : (conversationCatalog.state.conversationError || undefined) ?? t('shell.conversation.updating').slice(0, 0);
+  const inExtensionsHub = activeView === 'skills' || activeView === 'mcp' || activeView === 'memory';
+  const rightDockToggleLabel = rightDrawerOpen ? t('dock.hide') : t('dock.expand');
+  const rightDockActiveSurfaceId = toolDock.snapshot.activeSurfaceId;
+  const rightDockPipelineCount = pipelineScreen.sidebarState.pipelines.length;
+  const rightDockRunningJobs = terminalJobsState.runningJobCount;
+  const headerDockState: AppHeaderDockState | null = activeView === 'workbench'
+    ? {
+        open: rightDrawerOpen,
+        activeSurfaceId: rightDockActiveSurfaceId,
+        label: rightDockToggleLabel,
+        pipelineCount: rightDockPipelineCount,
+        runningJobCount: rightDockRunningJobs,
+        onToggle: handleToggleRightDrawer,
+        onOpenSurface: handleOpenDockSurface,
+      }
+    : null;
+  const closeCommandPalette = useCallback(() => {
+    setCommandPaletteOpen(false);
+  }, []);
+  const selectCommandPaletteConversation = useCallback((
+    conversation: (typeof conversationCatalog.state.conversations)[number],
+  ) => {
+    if (activeView !== 'workbench') {
+      navigateToView('workbench');
+    }
+    conversationCatalog.select(conversation);
+  }, [activeView, conversationCatalog, navigateToView]);
+  const commandPaletteConversations = conversationCatalog.state.conversations;
+  const commandPaletteState = {
+    open: commandPaletteOpen,
+    conversations: commandPaletteConversations,
+  };
+  const commandPaletteActions = {
+    onClose: closeCommandPalette,
+    onExecuteAction: handleCommandPaletteAction,
+    onSelectConversation: selectCommandPaletteConversation,
+  };
 
   return (
     <main className="h-screen overflow-hidden bg-surface-canvas text-ink-900">
@@ -613,6 +734,7 @@ export function AppShell({
             onToggle: () => setLeftCollapsed((value) => !value),
             activeView,
             onNavigate: navigateToView,
+            onOpenCommandPalette: () => setCommandPaletteOpen(true),
           }}
           workspaces={{
             items: workspaceItems,
@@ -655,26 +777,26 @@ export function AppShell({
           <AppHeader
             statusText={statusText}
             hasError={Boolean(notification)}
+            activeView={activeView}
             activeWorkspace={activeWorkspace}
             activeTitle={activeView === 'workbench' ? activeConversation?.title ?? null : null}
             effectiveTheme={effectiveTheme ?? 'light'}
             searchOpen={conversationCatalog.state.historySearchOpen}
-            settingsOpen={activeView === 'settings'}
-            rightDockToggle={
-              activeView === 'workbench'
-                ? {
-                    open: rightDrawerOpen,
-                    label: rightDrawerOpen ? t('dock.hide') : t('dock.expand'),
-                    onToggle: handleToggleRightDrawer,
-                  }
-                : null
-            }
+            rightDock={headerDockState}
+            onNavigate={navigateToView}
             onSearch={toggleHeaderSearch}
             onToggleTheme={handleToggleTheme}
-            onSettings={() => navigateToView('settings')}
           />
 
           <ShellNotificationBanner message={notification} onDismiss={onDismissNotification} />
+
+          {inExtensionsHub ? (
+            <ExtensionsHubHeader
+              activeView={activeView}
+              onSelectView={navigateToView}
+              onBackToWorkbench={() => navigateToView('workbench')}
+            />
+          ) : null}
 
           {activeView === 'workbench' && conversationCatalog.state.historySearchOpen && activeWorkspace?.status === 'available' ? (
             <HistorySearchPanel
@@ -734,6 +856,7 @@ export function AppShell({
             <SettingsScreens
               section={settingsSection}
               onChangeSection={changeSettingsSection}
+              onBackToChat={() => navigateToView('workbench')}
               providerProps={providerScreen.viewProps}
               agentProps={agentScreen.viewProps}
               stageProps={stageScreen.viewProps}
@@ -755,6 +878,7 @@ export function AppShell({
         ) : null}
       </div>
 
+      <CommandPaletteModal state={commandPaletteState} actions={commandPaletteActions} />
       <GitConfirmDialog confirm={gitScreen.remoteConfirm} onResolve={gitScreen.resolveRemoteConfirm} />
     </main>
   );

@@ -12,7 +12,6 @@ import {
   Loader2,
   Paperclip,
   RefreshCw,
-  SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react';
@@ -92,7 +91,7 @@ export interface ChatComposerProps {
   actions: ChatComposerActionsProps;
 }
 
-type ComposerMenu = 'model' | 'taskMode' | 'workingDirectory' | 'attachment' | null;
+type ComposerMenu = 'model' | 'workingDirectory' | 'attachment' | null;
 
 export function ChatComposer({
   controllers,
@@ -252,7 +251,6 @@ export function ChatComposer({
   }, [configuration, configurationLoading, hasUsableModel, onUsableModelsChange]);
 
   const activeTaskModeId = resolveComposerTaskModeId(context?.taskConstraint);
-  const activeTaskMode = COMPOSER_TASK_MODES.find((item) => item.id === activeTaskModeId) ?? COMPOSER_TASK_MODES[0];
 
   const openNoModelDialog = useCallback(() => {
     setOpenMenu(null);
@@ -485,26 +483,6 @@ export function ChatComposer({
           </ComposerMenuPanel>
         ) : null}
 
-        {openMenu === 'taskMode' ? (
-          <ComposerMenuPanel label={t('chat.composer.taskMode.menuAria')} className="bottom-[calc(100%+8px)] left-3">
-            {COMPOSER_TASK_MODES.map((item) => (
-              <button
-                key={item.id}
-                role="menuitem"
-                className="flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-surface-raised"
-                onClick={() => selectTaskMode(item.id)}
-              >
-                <SlidersHorizontal size={13} className="mt-0.5 shrink-0 text-ink-muted-400" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-medium text-ink-800">{t(item.labelKey)}</span>
-                  <span className="block truncate text-[10.5px] text-ink-muted-400">{t(item.descriptionKey)}</span>
-                </span>
-                {item.id === activeTaskModeId ? <Check size={13} className="mt-0.5 shrink-0 text-blue-600" /> : null}
-              </button>
-            ))}
-          </ComposerMenuPanel>
-        ) : null}
-
         {openMenu === 'attachment' && configuration ? (
           <ComposerMenuPanel label={t('chat.composer.attachmentOptionsAria')} className="bottom-[calc(100%+8px)] left-3 max-h-64 overflow-y-auto">
             {configuration.attachmentCandidates.length === 0 ? (
@@ -594,7 +572,7 @@ export function ChatComposer({
         <div className="flex min-h-11 items-center justify-between gap-2 px-3 pb-2.5 pt-1">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
             <button
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted-500 transition hover:bg-surface-raised hover:text-ink-800 disabled:cursor-not-allowed disabled:text-ink-faint"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line-200 bg-surface-raised text-ink-muted-500 transition hover:bg-surface-muted hover:text-ink-900 disabled:cursor-not-allowed disabled:text-ink-faint"
               onClick={() => setOpenMenu((current) => current === 'attachment' ? null : 'attachment')}
               disabled={editingDisabled || sending}
               aria-label={t('chat.composer.addAttachment')}
@@ -602,21 +580,36 @@ export function ChatComposer({
               aria-haspopup="menu"
               aria-expanded={openMenu === 'attachment'}
             >
-              <Paperclip size={14} />
+              <Paperclip size={13} />
             </button>
 
-            <button
-              className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-line-200/80 bg-surface-base px-2 text-[11px] font-medium text-ink-700 transition hover:bg-surface-raised disabled:cursor-not-allowed disabled:text-ink-faint"
-              onClick={() => setOpenMenu((current) => current === 'taskMode' ? null : 'taskMode')}
-              disabled={editingDisabled}
-              aria-label={t('chat.composer.taskMode.aria', { name: t(activeTaskMode.labelKey) })}
-              aria-haspopup="menu"
-              aria-expanded={openMenu === 'taskMode'}
+            <div
+              role="group"
+              aria-label={t('chat.composer.taskMode.menuAria')}
+              className="inline-flex shrink-0 items-center rounded-lg border border-line-200 bg-surface-raised p-0.5"
             >
-              <SlidersHorizontal size={11} className="shrink-0 text-blue-600" />
-              <span>{t(activeTaskMode.labelKey)}</span>
-              <ChevronDown size={10} className="shrink-0 text-ink-muted-400" />
-            </button>
+              {COMPOSER_TASK_MODES.map((item) => {
+                const selected = item.id === activeTaskModeId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={editingDisabled}
+                    aria-pressed={selected}
+                    title={t(item.descriptionKey)}
+                    onClick={() => selectTaskMode(item.id)}
+                    className={[
+                      'h-6 rounded-[6px] px-2 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
+                      selected
+                        ? 'bg-surface font-semibold text-ink-900 shadow-xs'
+                        : 'text-ink-muted-500 hover:text-ink-900',
+                    ].join(' ')}
+                  >
+                    {t(item.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
 
             <button
               className={[

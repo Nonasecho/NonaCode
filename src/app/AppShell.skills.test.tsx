@@ -4,7 +4,7 @@ import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
 import { MockPlatformPort } from '../services/MockPlatformPort';
-import { installAppShellTestEnvironment } from '../test/appShellTestHarness';
+import { installAppShellTestEnvironment, openExtensionsSection } from '../test/appShellTestHarness';
 
 const appShellMermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -49,7 +49,7 @@ describe('AppShell · Skills', () => {
     ];
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     expect(await screen.findByRole('button', { name: '查看 Planning Compass' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '从目录导入' }));
     await waitFor(() => expect(importSkill).toHaveBeenCalledOnce());
@@ -68,7 +68,7 @@ describe('AppShell · Skills', () => {
 
     fireEvent.click(screen.getAllByText('工作台')[0]);
     expect(await screen.findByText('任务流水线')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     expect(await screen.findByRole('searchbox', { name: '搜索 Skill' })).toHaveValue('release');
     expect(await screen.findByRole('button', { name: '停用' })).toBeEnabled();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
@@ -94,7 +94,7 @@ describe('AppShell · Skills', () => {
     const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     await screen.findByRole('button', { name: '查看 Planning Compass' });
     await waitFor(() => expect(loadWorkflow).toHaveBeenCalled());
     const initialStageReads = loadWorkflow.mock.calls.length;
@@ -186,7 +186,7 @@ describe('AppShell · Skills', () => {
     const mutateWorkflow = vi.spyOn(services.stageWorkflow, 'mutateWorkflow');
     render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     fireEvent.click(await screen.findByRole('button', { name: '查看 Release Notes' }));
     const deleteButton = await screen.findByRole('button', { name: '删除 Skill' });
     await waitFor(() => expect(deleteButton).toBeEnabled());
@@ -243,7 +243,7 @@ describe('AppShell · Skills', () => {
     ];
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     fireEvent.click(await screen.findByRole('tab', { name: 'ClawHub' }));
     expect(await screen.findByRole('heading', { name: 'ClawHub' })).toBeInTheDocument();
     const contextEntry = document.querySelector<HTMLButtonElement>(
@@ -271,7 +271,7 @@ describe('AppShell · Skills', () => {
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(screen.getByText('2 项')).toBeInTheDocument());
     fireEvent.click(screen.getAllByText('工作台')[0]);
-    fireEvent.click(screen.getAllByText('Skills')[0]);
+    openExtensionsSection('skills');
     expect(await screen.findByRole('searchbox', { name: '搜索 ClawHub' })).toHaveValue('context');
 
     rerender(<AppShell initialRightDrawerOpen services={{ ...services, clawHub: replacement.clawHub }} />);
