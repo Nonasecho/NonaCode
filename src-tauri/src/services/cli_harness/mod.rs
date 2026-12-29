@@ -220,8 +220,8 @@ fn configure_command_platform(cmd: &mut Command) {
 }
 
 /// Locate the executable path for `kind`, honoring any explicit override first
-/// and then scanning `PATH` plus common user-level CLI install directories that
-/// desktop GUI launches often omit from `PATH`.
+/// and then scanning `PATH`, login-shell hydrated paths, and common user-level
+/// version-manager directories (`nvm`, `volta`, `pnpm`, `fnm`, `mise`, `bun`, `cargo`).
 pub fn resolve_cli_executable(kind: CliHarnessKind, custom_override: Option<&str>) -> Option<PathBuf> {
     if let Some(raw) = custom_override.map(str::trim).filter(|s| !s.is_empty()) {
         let candidate = PathBuf::from(raw);
@@ -239,30 +239,229 @@ pub fn resolve_cli_executable(kind: CliHarnessKind, custom_override: Option<&str
     search_in_directories(kind.binary_stem(), &candidate_search_dirs())
 }
 
+/// Unwrap Windows npm / pnpm / yarn `.cmd` or `.bat` shim scripts into either:
+/// - a direct native `.exe` binary (`claude-code` 2.x native launcher), or
+/// - `(node_executable, vec![js_entrypoint])` (classic npm JS shim).
+///
+/// Launching the unwrapped target directly via `CreateProcessW` avoids both
+/// Windows `ERROR_BAD_EXE_FORMAT` (`os error 193`) and `cmd.exe` `%*` batch
+/// truncation on multiline `--append-system-prompt` / user prompts.
+pub fn unwrap_windows_cmd_shim(shim_path: &Path) -> Option<(PathBuf, Vec<String>)> {
+    let ext = shim_path.extension().and_then(|e| e.to_str())?;
+    if !ext.eq_ignore_ascii_case("cmd") && !ext.eq_ignore_ascii_case("bat") {
+        return None;
+    }
+    let shim_dir = shim_path.parent()?;
+    let meta = std::fs::metadata(shim_path).ok()?;
+    if !meta.is_file() || meta.len() > 65_536 {
+        return None;
+    }
+    let content = std::fs::read_to_string(shim_path).ok()?;
+
+    let mut native_exe: Option<PathBuf> = None;
+    let mut js_script: Option<PathBuf> = None;
+
+    for token in extract_double_quoted_tokens(&content) {
+        let Some(rel) = strip_batch_dp0_prefix(token) else {
+            continue;
+        };
+        let Some(resolved) = join_normalized_relative_path(shim_dir, rel) else {
+            continue;
+        };
+        let file_name_lower = resolved
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+
+        if file_name_lower.ends_with(".exe") && file_name_lower != "node.exe" {
+            if resolved.is_file() {
+                native_exe = Some(resolved);
+                break;
+            }
+        } else if (file_name_lower.ends_with(".js")
+            || file_name_lower.ends_with(".mjs")
+            || file_name_lower.ends_with(".cjs"))
+            && resolved.is_file()
+        {
+            js_script = Some(resolved);
+        }
+    }
+
+    if let Some(exe) = native_exe {
+        return Some((exe, Vec::new()));
+    }
+
+    if let Some(script) = js_script {
+        let local_node_exe = shim_dir.join("node.exe");
+        let local_node = shim_dir.join("node");
+        let node_bin = if local_node_exe.is_file() {
+            Some(local_node_exe)
+        } else if local_node.is_file() {
+            Some(local_node)
+        } else {
+            search_in_directories("node", &candidate_search_dirs())
+        }?;
+        return Some((node_bin, vec![script.to_string_lossy().into_owned()]));
+    }
+
+    None
+}
+
+fn extract_double_quoted_tokens(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len() && bytes[end] != b'"' && bytes[end] != b'\n' && bytes[end] != b'\r' {
+                end += 1;
+            }
+            if end < bytes.len() && bytes[end] == b'"' {
+                out.push(&text[start..end]);
+                i = end + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn strip_batch_dp0_prefix(token: &str) -> Option<&str> {
+    let trimmed = token.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for prefix in ["%~dp0", "%dp0%"] {
+        if lower.starts_with(prefix) {
+            let rest = &trimmed[prefix.len()..];
+            let stripped = rest.trim_start_matches(['\\', '/']);
+            if !stripped.is_empty() {
+                return Some(stripped);
+            }
+        }
+    }
+    None
+}
+
+fn join_normalized_relative_path(base: &Path, raw_rel: &str) -> Option<PathBuf> {
+    let mut acc = base.to_path_buf();
+    for part in raw_rel.split(['\\', '/']) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            if !acc.pop() {
+                return None;
+            }
+            continue;
+        }
+        acc.push(part);
+    }
+    Some(acc)
+}
+
+#[cfg(all(unix, not(test)))]
+fn hydrated_login_shell_dirs() -> &'static Vec<PathBuf> {
+    use std::sync::{mpsc, OnceLock};
+
+    static CACHE: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let shell = env::var("SHELL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "/bin/sh".to_string());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let out = std::process::Command::new(shell)
+                .args([
+                    "-ilc",
+                    "printf '__NONACODE_PATH__%s__NONACODE_END__' \"$PATH\"",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output();
+            let _ = tx.send(out);
+        });
+        let Ok(Ok(output)) = rx.recv_timeout(Duration::from_millis(1500)) else {
+            return Vec::new();
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let Some(start) = stdout.find("__NONACODE_PATH__") else {
+            return Vec::new();
+        };
+        let after = &stdout[start + "__NONACODE_PATH__".len()..];
+        let Some(end) = after.find("__NONACODE_END__") else {
+            return Vec::new();
+        };
+        env::split_paths(&after[..end])
+            .filter(|p| !p.as_os_str().is_empty())
+            .collect()
+    })
+}
+
 fn candidate_search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let mut seen = HashSet::new();
     let mut push_dir = |dir: PathBuf| {
-        if seen.insert(dir.clone()) {
+        if !dir.as_os_str().is_empty() && seen.insert(dir.clone()) {
             dirs.push(dir);
         }
     };
 
     if let Some(path_os) = env::var_os("PATH") {
         for entry in env::split_paths(&path_os) {
-            if !entry.as_os_str().is_empty() {
-                push_dir(entry);
-            }
+            push_dir(entry);
+        }
+    }
+
+    #[cfg(all(unix, not(test)))]
+    {
+        for entry in hydrated_login_shell_dirs() {
+            push_dir(entry.clone());
         }
     }
 
     if let Some(home) = dirs::home_dir() {
         push_dir(home.join(".local").join("bin"));
+        push_dir(home.join(".volta").join("bin"));
+        push_dir(home.join(".fnm").join("aliases").join("default").join("bin"));
+        push_dir(home.join(".local").join("share").join("pnpm"));
+        push_dir(home.join("Library").join("pnpm"));
+        push_dir(home.join(".local").join("share").join("mise").join("shims"));
+        push_dir(home.join(".asdf").join("shims"));
         push_dir(home.join(".npm-global").join("bin"));
         push_dir(home.join(".bun").join("bin"));
         push_dir(home.join(".cargo").join("bin"));
+        push_dir(home.join("scoop").join("shims"));
         push_dir(home.join("AppData").join("Roaming").join("npm"));
+        push_dir(home.join("AppData").join("Local").join("pnpm"));
         push_dir(home.join("AppData").join("Local").join("Programs").join("claude"));
+
+        // Scan nvm node installations (newest version sorted first).
+        let nvm_versions = home.join(".nvm").join("versions").join("node");
+        if let Ok(entries) = std::fs::read_dir(nvm_versions) {
+            let mut version_bins: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.path().join("bin"))
+                .filter(|p| p.is_dir())
+                .collect();
+            version_bins.sort_by(|a, b| b.cmp(a));
+            for bin_dir in version_bins {
+                push_dir(bin_dir);
+            }
+        }
+    }
+
+    for env_key in ["NVM_SYMLINK", "PNPM_HOME", "FNM_MULTISHELL_PATH"] {
+        if let Some(val) = env::var_os(env_key) {
+            push_dir(PathBuf::from(val));
+        }
+    }
+    if let Some(volta) = env::var_os("VOLTA_HOME") {
+        push_dir(PathBuf::from(volta).join("bin"));
     }
 
     #[cfg(windows)]
@@ -272,6 +471,7 @@ fn candidate_search_dirs() -> Vec<PathBuf> {
         }
         if let Some(local_appdata) = env::var_os("LOCALAPPDATA") {
             let base = PathBuf::from(local_appdata);
+            push_dir(base.join("pnpm"));
             push_dir(base.join("Programs").join("claude"));
             push_dir(base.join("Microsoft").join("WinGet").join("Links"));
         }
@@ -285,6 +485,54 @@ fn candidate_search_dirs() -> Vec<PathBuf> {
     }
 
     dirs
+}
+
+fn build_enriched_path_env(effective_exe: &Path) -> Option<std::ffi::OsString> {
+    let mut ordered = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(parent) = effective_exe.parent() {
+        if !parent.as_os_str().is_empty() && seen.insert(parent.to_path_buf()) {
+            ordered.push(parent.to_path_buf());
+        }
+    }
+    for dir in candidate_search_dirs() {
+        if seen.insert(dir.clone()) {
+            ordered.push(dir);
+        }
+    }
+    env::join_paths(ordered).ok()
+}
+
+/// Resolve how to spawn `executable`, unwrapping `.cmd` / `.bat` npm shims into
+/// direct binary invocations and falling back to `cmd.exe /d /s /c` on Windows
+/// only for custom batch scripts. Returns `(program, prefix_args, uses_cmd_shell)`.
+fn prepare_executable_invocation(executable: &Path) -> (PathBuf, Vec<String>, bool) {
+    if let Some((unwrapped_exe, prefix_args)) = unwrap_windows_cmd_shim(executable) {
+        return (unwrapped_exe, prefix_args, false);
+    }
+
+    #[cfg(windows)]
+    {
+        if let Some(ext) = executable.extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat") {
+                let comspec = env::var_os("COMSPEC")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("cmd.exe"));
+                return (
+                    comspec,
+                    vec![
+                        "/d".to_string(),
+                        "/s".to_string(),
+                        "/c".to_string(),
+                        executable.to_string_lossy().into_owned(),
+                    ],
+                    true,
+                );
+            }
+        }
+    }
+
+    (executable.to_path_buf(), Vec::new(), false)
 }
 
 fn search_in_directories(stem: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -355,12 +603,17 @@ async fn detect_single_cli(
 }
 
 async fn probe_cli_version(executable: &Path) -> Option<String> {
-    let mut cmd = Command::new(executable);
-    cmd.arg("--version")
+    let (program, prefix_args, _) = prepare_executable_invocation(executable);
+    let mut cmd = Command::new(&program);
+    cmd.args(&prefix_args)
+        .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if let Some(enriched_path) = build_enriched_path_env(&program) {
+        cmd.env("PATH", enriched_path);
+    }
     configure_command_platform(&mut cmd);
 
     let output = tokio::time::timeout(DETECT_PROBE_TIMEOUT, cmd.output())
@@ -385,6 +638,7 @@ async fn probe_cli_version(executable: &Path) -> Option<String> {
 pub struct StoredCliSession {
     pub external_session_id: String,
     pub last_sequence: i64,
+    pub working_directory: String,
 }
 
 pub fn load_cli_session(
@@ -393,7 +647,7 @@ pub fn load_cli_session(
     kind: CliHarnessKind,
 ) -> Result<Option<StoredCliSession>> {
     conn.query_row(
-        "SELECT external_session_id, last_sequence
+        "SELECT external_session_id, last_sequence, working_directory
          FROM cli_conversation_session
          WHERE conversation_id = ?1 AND cli_kind = ?2",
         params![conversation_id, kind.protocol().as_str()],
@@ -401,6 +655,7 @@ pub fn load_cli_session(
             Ok(StoredCliSession {
                 external_session_id: row.get(0)?,
                 last_sequence: row.get(1)?,
+                working_directory: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
             })
         },
     )
@@ -414,6 +669,7 @@ pub fn save_cli_session(
     kind: CliHarnessKind,
     external_session_id: &str,
     last_sequence: i64,
+    working_directory: &str,
 ) -> Result<()> {
     let session_id = external_session_id.trim();
     if session_id.is_empty() {
@@ -421,17 +677,19 @@ pub fn save_cli_session(
     }
     conn.execute(
         "INSERT INTO cli_conversation_session (
-             conversation_id, cli_kind, external_session_id, last_sequence, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5)
+             conversation_id, cli_kind, external_session_id, last_sequence, working_directory, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(conversation_id, cli_kind) DO UPDATE SET
              external_session_id = excluded.external_session_id,
              last_sequence = excluded.last_sequence,
+             working_directory = excluded.working_directory,
              updated_at = excluded.updated_at",
         params![
             conversation_id,
             kind.protocol().as_str(),
             session_id,
             last_sequence.max(0),
+            working_directory.trim(),
             Utc::now().to_rfc3339(),
         ],
     )
@@ -471,9 +729,15 @@ pub fn run_cli_turn<'a>(
     })
 }
 
+struct LocalAttemptFailure {
+    message: String,
+    cancelled: bool,
+    emitted_any_content: bool,
+}
+
 async fn run_local_cli_turn(
     launch: &CliTurnLaunch,
-    mut cancel_rx: watch::Receiver<bool>,
+    cancel_rx: watch::Receiver<bool>,
     mut on_event: impl FnMut(CliStreamEvent) + Send,
 ) -> Result<CliTurnOutcome> {
     if *cancel_rx.borrow() {
@@ -496,11 +760,61 @@ async fn run_local_cli_turn(
         }
     })?;
 
-    let use_stdin_prompt = launch.prompt.len() > ARGV_PROMPT_MAX_BYTES;
-    let args = build_cli_arguments(launch, use_stdin_prompt);
+    match execute_local_cli_attempt(&executable, launch, cancel_rx.clone(), &mut on_event).await {
+        Ok(outcome) => Ok(outcome),
+        Err(failure) => {
+            // Stale `--resume` auto-healing: if a resumed session ID was deleted
+            // or belongs to another checkout and the CLI failed immediately before
+            // emitting any output (and is not rate-limited or user-cancelled),
+            // transparently retry once as a fresh session.
+            let can_retry_fresh = launch
+                .resume_session_id
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+                && !failure.cancelled
+                && !failure.emitted_any_content
+                && parse_rate_limit_retry_secs(&failure.message).is_none();
 
-    let mut cmd = Command::new(&executable);
-    cmd.args(&args)
+            if can_retry_fresh {
+                let mut fresh_launch = launch.clone();
+                fresh_launch.resume_session_id = None;
+                execute_local_cli_attempt(&executable, &fresh_launch, cancel_rx, &mut on_event)
+                    .await
+                    .map_err(|retry_err| anyhow!(retry_err.message))
+            } else {
+                Err(anyhow!(failure.message))
+            }
+        }
+    }
+}
+
+async fn execute_local_cli_attempt(
+    executable: &Path,
+    launch: &CliTurnLaunch,
+    mut cancel_rx: watch::Receiver<bool>,
+    on_event: &mut (impl FnMut(CliStreamEvent) + Send),
+) -> std::result::Result<CliTurnOutcome, LocalAttemptFailure> {
+    let (program, prefix_args, uses_cmd_shell) = prepare_executable_invocation(executable);
+    let prompt_needs_stdin_for_cmd = uses_cmd_shell
+        && (launch.prompt.contains('\n')
+            || launch.prompt.contains('\r')
+            || launch.prompt.contains(['&', '|', '^', '<', '>', '%']));
+    let use_stdin_prompt = launch.prompt.len() > ARGV_PROMPT_MAX_BYTES || prompt_needs_stdin_for_cmd;
+
+    let mut effective_launch = launch.clone();
+    if uses_cmd_shell {
+        // Flatten newlines in `--append-system-prompt` when falling back to cmd.exe
+        // so batch `%*` never truncates arguments at `\n`.
+        if let Some(sys) = effective_launch.system_append.as_mut() {
+            *sys = sys.replace("\r\n", " | ").replace('\n', " | ");
+        }
+    }
+    let cli_args = build_cli_arguments(&effective_launch, use_stdin_prompt);
+
+    let mut cmd = Command::new(&program);
+    cmd.args(&prefix_args)
+        .args(&cli_args)
         .current_dir(&launch.workspace_path)
         .stdin(if use_stdin_prompt {
             Stdio::piped()
@@ -512,6 +826,9 @@ async fn run_local_cli_turn(
         .kill_on_drop(true);
     configure_command_platform(&mut cmd);
 
+    if let Some(enriched_path) = build_enriched_path_env(&program) {
+        cmd.env("PATH", enriched_path);
+    }
     if !launch.api_key.trim().is_empty() {
         cmd.env(launch.kind.api_key_env_var(), launch.api_key.trim());
     }
@@ -519,17 +836,34 @@ async fn run_local_cli_turn(
         cmd.env("NONACODE_COLLAB_DEPTH", "1");
     }
 
-    let mut child = cmd.spawn().with_context(|| {
-        format!(
-            "failed to launch {} at '{}'",
+    let mut child = cmd.spawn().map_err(|err| LocalAttemptFailure {
+        message: format!(
+            "failed to launch {} at '{}': {err}",
             launch.kind.display_name(),
-            executable.display()
-        )
+            program.display()
+        ),
+        cancelled: false,
+        emitted_any_content: false,
     })?;
 
     if use_stdin_prompt {
         if let Some(mut stdin) = child.stdin.take() {
-            let prompt_bytes = launch.prompt.clone().into_bytes();
+            let stdin_payload = if launch.kind == CliHarnessKind::Codex
+                && launch.resume_session_id.is_none()
+            {
+                match launch
+                    .system_append
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(sys) => format!("[Workspace Context]\n{sys}\n\n{}", launch.prompt),
+                    None => launch.prompt.clone(),
+                }
+            } else {
+                launch.prompt.clone()
+            };
+            let prompt_bytes = stdin_payload.into_bytes();
             tokio::spawn(async move {
                 let _ = stdin.write_all(&prompt_bytes).await;
                 let _ = stdin.shutdown().await;
@@ -537,14 +871,16 @@ async fn run_local_cli_turn(
         }
     }
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow!("CLI stdout pipe unavailable"))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| anyhow!("CLI stderr pipe unavailable"))?;
+    let stdout = child.stdout.take().ok_or_else(|| LocalAttemptFailure {
+        message: "CLI stdout pipe unavailable".to_string(),
+        cancelled: false,
+        emitted_any_content: false,
+    })?;
+    let stderr = child.stderr.take().ok_or_else(|| LocalAttemptFailure {
+        message: "CLI stderr pipe unavailable".to_string(),
+        cancelled: false,
+        emitted_any_content: false,
+    })?;
 
     let stderr_task = tokio::spawn(async move {
         let mut reader = BufReader::new(stderr).lines();
@@ -566,7 +902,11 @@ async fn run_local_cli_turn(
             changed = cancel_rx.changed() => {
                 if changed.is_ok() && *cancel_rx.borrow() {
                     let _ = child.kill().await;
-                    return Err(anyhow!("cancelled"));
+                    return Err(LocalAttemptFailure {
+                        message: "cancelled".to_string(),
+                        cancelled: true,
+                        emitted_any_content: parser.emitted_any_content,
+                    });
                 }
             }
             next = lines.next_line() => {
@@ -579,7 +919,11 @@ async fn run_local_cli_turn(
                     Ok(None) => break,
                     Err(err) => {
                         let _ = child.kill().await;
-                        return Err(anyhow!("failed reading {} output: {err}", launch.kind.display_name()));
+                        return Err(LocalAttemptFailure {
+                            message: format!("failed reading {} output: {err}", launch.kind.display_name()),
+                            cancelled: false,
+                            emitted_any_content: parser.emitted_any_content,
+                        });
                     }
                 }
             }
@@ -591,21 +935,41 @@ async fn run_local_cli_turn(
         changed = cancel_rx.changed() => {
             if changed.is_ok() && *cancel_rx.borrow() {
                 let _ = child.kill().await;
-                return Err(anyhow!("cancelled"));
+                return Err(LocalAttemptFailure {
+                    message: "cancelled".to_string(),
+                    cancelled: true,
+                    emitted_any_content: parser.emitted_any_content,
+                });
             }
-            child.wait().await.context("wait for CLI exit")?
+            child.wait().await.map_err(|err| LocalAttemptFailure {
+                message: format!("wait for CLI exit: {err}"),
+                cancelled: false,
+                emitted_any_content: parser.emitted_any_content,
+            })?
         }
-        waited = child.wait() => waited.context("wait for CLI exit")?,
+        waited = child.wait() => waited.map_err(|err| LocalAttemptFailure {
+            message: format!("wait for CLI exit: {err}"),
+            cancelled: false,
+            emitted_any_content: parser.emitted_any_content,
+        })?,
     };
 
     let stderr_text = stderr_task.await.unwrap_or_default();
     if let Some(err_msg) = parser.terminal_error.take() {
-        return Err(anyhow!(err_msg));
+        return Err(LocalAttemptFailure {
+            message: err_msg,
+            cancelled: false,
+            emitted_any_content: parser.emitted_any_content,
+        });
     }
     if !status.success() && !parser.emitted_any_content {
         let detail = first_meaningful_error(&stderr_text)
             .unwrap_or_else(|| format!("{} exited with status {status}", launch.kind.display_name()));
-        return Err(anyhow!(detail));
+        return Err(LocalAttemptFailure {
+            message: detail,
+            cancelled: false,
+            emitted_any_content: false,
+        });
     }
 
     let retry_after_secs = parse_rate_limit_retry_secs(&stderr_text);

@@ -76,18 +76,6 @@ pub(super) async fn run_cli_stream(
             );
         (session, worktree)
     };
-    let handoff_cursor = stored_session
-        .as_ref()
-        .map(|session| session.last_sequence)
-        .unwrap_or(0);
-
-    let prompt = build_turn_prompt_with_handoff(
-        &conn,
-        &conversation_id,
-        assistant_sequence,
-        handoff_cursor,
-        &request,
-    );
 
     let (effective_cwd, system_append) = match bound_worktree {
         Some((wt_path, branch)) => {
@@ -104,6 +92,32 @@ pub(super) async fn run_cli_stream(
         None => (workspace_path.clone(), request.system.clone()),
     };
 
+    let session_scope_key = match crate::services::cli_harness::remote_daemon::extract_remote_target_from_base_url(&route.base_url) {
+        Some(remote) => format!(
+            "remote:{}:{}",
+            remote.endpoint_url,
+            remote.remote_workspace.as_deref().unwrap_or(&effective_cwd)
+        ),
+        None => effective_cwd.clone(),
+    };
+
+    let valid_stored_session = stored_session.filter(|session| {
+        session.working_directory.is_empty() || session.working_directory == session_scope_key
+    });
+
+    let handoff_cursor = valid_stored_session
+        .as_ref()
+        .map(|session| session.last_sequence)
+        .unwrap_or(0);
+
+    let prompt = build_turn_prompt_with_handoff(
+        &conn,
+        &conversation_id,
+        assistant_sequence,
+        handoff_cursor,
+        &request,
+    );
+
     let launch = CliTurnLaunch {
         kind: cli_kind,
         base_url: route.base_url.clone(),
@@ -113,7 +127,7 @@ pub(super) async fn run_cli_stream(
         mode: request.mode.clone(),
         prompt,
         system_append,
-        resume_session_id: stored_session.map(|s| s.external_session_id),
+        resume_session_id: valid_stored_session.map(|s| s.external_session_id),
         is_delegated_subturn: false,
     };
 
@@ -134,6 +148,7 @@ pub(super) async fn run_cli_stream(
                     cli_kind,
                     &external_session_id,
                     handoff_cursor,
+                    &session_scope_key,
                 );
             }
         }
@@ -437,6 +452,7 @@ pub(super) async fn run_cli_stream(
                             cli_kind,
                             &session_id,
                             assistant_sequence,
+                            &session_scope_key,
                         );
                     }
                 }

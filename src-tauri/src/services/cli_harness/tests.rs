@@ -370,4 +370,121 @@ async fn remote_daemon_enforces_bearer_auth_serves_health_and_streams_cli_turns(
     let _ = server.await;
 }
 
+#[test]
+fn unwraps_windows_cmd_shims_for_both_native_exe_and_node_js_entrypoints() {
+    use std::fs;
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let npm_dir = tmp.path().join("npm");
+
+    // Case 1: claude-code 2.x native `.exe` shim (`%~dp0\node_modules\@anthropic-ai\claude-code\bin\claude.exe`).
+    let native_bin_dir = npm_dir
+        .join("node_modules")
+        .join("@anthropic-ai")
+        .join("claude-code")
+        .join("bin");
+    fs::create_dir_all(&native_bin_dir).expect("mkdir native");
+    let claude_exe = native_bin_dir.join("claude.exe");
+    fs::write(&claude_exe, b"MZ-fake-native").expect("write claude.exe");
+
+    let claude_cmd = npm_dir.join("claude.cmd");
+    fs::write(
+        &claude_cmd,
+        "@ECHO off\r\n\"%~dp0\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\" %*\r\n",
+    )
+    .expect("write claude.cmd");
+
+    let (unwrapped_exe, args) =
+        unwrap_windows_cmd_shim(&claude_cmd).expect("unwrap native .exe shim");
+    assert_eq!(unwrapped_exe, claude_exe);
+    assert!(args.is_empty());
+
+    // Case 2: classic npm JS shim (`"%~dp0\node.exe" "%~dp0\node_modules\@openai\codex\bin\codex.js" %*`).
+    let codex_bin_dir = npm_dir
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("bin");
+    fs::create_dir_all(&codex_bin_dir).expect("mkdir codex");
+    let node_exe = npm_dir.join("node.exe");
+    fs::write(&node_exe, b"MZ-fake-node").expect("write node.exe");
+    let codex_js = codex_bin_dir.join("codex.js");
+    fs::write(&codex_js, "console.log('codex');\n").expect("write codex.js");
+
+    let codex_cmd = npm_dir.join("codex.cmd");
+    fs::write(
+        &codex_cmd,
+        "@ECHO off\r\n\"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+    )
+    .expect("write codex.cmd");
+
+    let (unwrapped_node, js_args) =
+        unwrap_windows_cmd_shim(&codex_cmd).expect("unwrap node js shim");
+    assert_eq!(unwrapped_node, node_exe);
+    assert_eq!(js_args, vec![codex_js.to_string_lossy().into_owned()]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn auto_heals_stale_resume_session_id_by_retrying_fresh_session() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let fake_claude = tmp.path().join("fake-claude-resume");
+    // Script fails with exit 1 if `--resume` appears in argv, and succeeds otherwise.
+    fs::write(
+        &fake_claude,
+        "#!/bin/sh\n\
+         for arg in \"$@\"; do\n\
+           if [ \"$arg\" = \"--resume\" ]; then\n\
+             echo 'Error: No conversation found with session ID stale-999' >&2\n\
+             exit 1\n\
+           fi\n\
+         done\n\
+         echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-healed-02\"}'\n\
+         echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Recovered cleanly without stale resume!\"}]}}'\n",
+    )
+    .expect("write fake claude");
+    let mut perms = fs::metadata(&fake_claude).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_claude, perms).expect("chmod");
+
+    let mut base_url = url::Url::parse("cli://claude").expect("url");
+    base_url
+        .query_pairs_mut()
+        .append_pair("bin", &fake_claude.to_string_lossy());
+
+    let launch = CliTurnLaunch {
+        kind: CliHarnessKind::ClaudeCode,
+        base_url: base_url.to_string(),
+        model_id: "claude".to_string(),
+        api_key: String::new(),
+        workspace_path: tmp.path().to_string_lossy().into_owned(),
+        mode: "agent".to_string(),
+        prompt: "Continue task".to_string(),
+        system_append: None,
+        resume_session_id: Some("stale-999".to_string()),
+        is_delegated_subturn: false,
+    };
+
+    let (_cancel_tx, cancel_rx) = watch::channel(false);
+    let mut events = Vec::new();
+    let outcome = run_cli_turn(&launch, cancel_rx, |ev| events.push(ev))
+        .await
+        .expect("stale --resume should self-heal automatically");
+
+    assert_eq!(
+        outcome.external_session_id.as_deref(),
+        Some("sess-healed-02")
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        CliStreamEvent::TextDelta(t) if t.contains("Recovered cleanly without stale resume!")
+    )));
+}
+
+
 

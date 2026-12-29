@@ -89,6 +89,7 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         M::up(include_str!("chat_history/018_pipeline_lifecycle.sql")),
         M::up(include_str!("chat_history/019_cli_session_binding.sql")),
         M::up(include_str!("chat_history/020_conversation_git_binding.sql")),
+        M::up(include_str!("chat_history/021_cli_session_cwd.sql")),
     ])
 }
 
