@@ -3,8 +3,9 @@ use tauri::State;
 use super::error::{CommandError, CommandResult};
 use super::workspace_scope::authorize_active_workspace;
 use crate::{
-    services::conversation::store::{
-        ConversationDeleteResultDto, ConversationPageDto, ConversationSummaryDto,
+    services::conversation::{
+        git_binding::ConversationGitBindingDto,
+        store::{ConversationDeleteResultDto, ConversationPageDto, ConversationSummaryDto},
     },
     AppState,
 };
@@ -140,4 +141,73 @@ pub fn conversation_set_shared(
         })
         .map_err(|error| CommandError::from_anyhow("conversation_set_shared", error))
 }
+
+#[tauri::command]
+pub async fn conversation_git_binding_get(
+    workspace_path: String,
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<ConversationGitBindingDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_git_binding_get", &workspace_path, &state)?;
+    let db = state.db.clone();
+    let store = state.conversation_store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.with_chat_history_read(|conn| {
+            store.get_git_binding(conn, &workspace_path, &conversation_id)
+        })
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("conversation_git_binding_get", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("conversation_git_binding_get", error))
+}
+
+#[tauri::command]
+pub async fn conversation_worktree_provision(
+    workspace_path: String,
+    conversation_id: String,
+    branch_name: Option<String>,
+    state: State<'_, AppState>,
+) -> CommandResult<ConversationGitBindingDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_worktree_provision", &workspace_path, &state)?;
+    let db = state.db.clone();
+    let store = state.conversation_store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.with_chat_history_mut(|conn| {
+            store.provision_worktree(
+                conn,
+                &workspace_path,
+                &conversation_id,
+                branch_name.as_deref(),
+            )
+        })
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("conversation_worktree_provision", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("conversation_worktree_provision", error))
+}
+
+#[tauri::command]
+pub async fn conversation_worktree_release(
+    workspace_path: String,
+    conversation_id: String,
+    force: Option<bool>,
+    state: State<'_, AppState>,
+) -> CommandResult<ConversationGitBindingDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_worktree_release", &workspace_path, &state)?;
+    let db = state.db.clone();
+    let store = state.conversation_store.clone();
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        db.with_chat_history_mut(|conn| {
+            store.release_worktree(conn, &workspace_path, &conversation_id, force)
+        })
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("conversation_worktree_release", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("conversation_worktree_release", error))
+}
+
 

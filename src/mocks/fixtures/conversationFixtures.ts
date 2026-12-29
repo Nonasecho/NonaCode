@@ -1,4 +1,8 @@
-import type { ConversationPage, ConversationSummary } from '../../domain/conversation';
+import type {
+  ConversationGitBinding,
+  ConversationPage,
+  ConversationSummary,
+} from '../../domain/conversation';
 
 export interface ConversationWorkspaceFixture {
   workspacePath: string;
@@ -149,3 +153,45 @@ export function createConversationFixture(
     shareState: 'private',
   };
 }
+
+export function createLocalGitBindingFixture(
+  workspacePath: string,
+  conversationId: string,
+): ConversationGitBinding {
+  return {
+    conversationId,
+    workspacePath,
+    gitAvailable: true,
+    mode: 'local',
+    activePath: workspacePath,
+    worktreePath: null,
+    branchName: 'main',
+    baseBranch: null,
+    dirtyCount: 0,
+    existsOnDisk: true,
+    updatedAt: null,
+  };
+}
+
+export function createWorktreeGitBindingFixture(
+  workspacePath: string,
+  conversationId: string,
+  worktreePath: string,
+  branchName: string,
+  nowIso: string,
+): ConversationGitBinding {
+  return {
+    conversationId,
+    workspacePath,
+    gitAvailable: true,
+    mode: 'worktree',
+    activePath: worktreePath,
+    worktreePath,
+    branchName,
+    baseBranch: 'main',
+    dirtyCount: 0,
+    existsOnDisk: true,
+    updatedAt: nowIso,
+  };
+}
+

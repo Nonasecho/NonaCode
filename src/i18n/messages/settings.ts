@@ -369,6 +369,8 @@ export const settingsMessages: MessageModule = {
     'settings.v4.cliSaveBin': '保存路径',
     'settings.v4.cliApiSection': '高级：自定义 HTTP API 服务商 / JSON 配置导入（可选）',
     'settings.v4.memoryBanner': '已审核的项目记忆（Global 与当前工作区）会在启动 Claude Code / Codex CLI 会话时自动注入上下文。',
+    'settings.v4.collabToggleLabel': '开启 Claude Code → Codex 多智能体 MCP 协作委派',
+    'settings.v4.collabToggleDesc': '允许 Claude Code 通过内置 MCP 桥接自动调用本机 Codex CLI 进行二轮审查、根因分析或子任务协作。',
   },
   'en-US': {
     'settings.tabs.aria': 'Settings categories',
@@ -737,6 +739,8 @@ export const settingsMessages: MessageModule = {
     'settings.v4.cliSaveBin': 'Save Path',
     'settings.v4.cliApiSection': 'Advanced: Custom HTTP API Providers & JSON Import (optional)',
     'settings.v4.memoryBanner': 'Reviewed Global and Workspace memories are automatically injected into Claude Code and Codex CLI sessions.',
+    'settings.v4.collabToggleLabel': 'Enable Claude Code → Codex multi-agent MCP delegation',
+    'settings.v4.collabToggleDesc': 'Allow Claude Code to delegate second-opinion reviews, root-cause analysis, or sub-tasks to Codex CLI via built-in MCP bridge.',
   },
 };
 

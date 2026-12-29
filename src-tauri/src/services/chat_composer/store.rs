@@ -94,12 +94,40 @@ impl ChatComposerStore {
         let snapshot = db.with_config_read(load_provider_snapshot)?;
         let catalog = project_composer_catalog(&snapshot, db)?;
 
-        let working_directories = vec![ChatComposerWorkingDirectoryOptionDto {
+        let bound_worktree = if conversation_id != PENDING_CONVERSATION_ID {
+            db.with_chat_history_read(|conn| {
+                Ok(
+                    crate::services::conversation::git_binding::resolve_effective_conversation_cwd(
+                        conn,
+                        authorized_workspace_path,
+                        conversation_id,
+                    ),
+                )
+            })?
+        } else {
+            None
+        };
+
+        let mut working_directories = Vec::new();
+        let default_working_directory = if let Some((ref wt_path, ref branch)) = bound_worktree {
+            let label = match branch.as_deref() {
+                Some(b) if !b.is_empty() => format!("Worktree ({b})"),
+                _ => "Worktree".to_string(),
+            };
+            working_directories.push(ChatComposerWorkingDirectoryOptionDto {
+                path: wt_path.clone(),
+                label,
+            });
+            wt_path.clone()
+        } else {
+            authorized_workspace_path.to_string()
+        };
+        working_directories.push(ChatComposerWorkingDirectoryOptionDto {
             path: authorized_workspace_path.to_string(),
             label: WORKSPACE_ROOT_LABEL.to_string(),
-        }];
+        });
         let default_context = ChatComposerContextDto {
-            working_directory: authorized_workspace_path.to_string(),
+            working_directory: default_working_directory,
             model_id: catalog.default_model_id.clone(),
             mode_id: String::new(),
             task_constraint: None,
@@ -144,7 +172,22 @@ impl ChatComposerStore {
         // not hold the config writer's mutex.
         let snapshot = db.with_config_read(load_provider_snapshot)?;
         let workspace_path = authorized_workspace_path;
-        let configuration = build_validation_configuration(&snapshot, workspace_path)?;
+        let bound_worktree_path = db.with_chat_history_read(|conn| {
+            Ok(
+                crate::services::conversation::git_binding::resolve_effective_conversation_cwd(
+                    conn,
+                    workspace_path,
+                    conversation_id,
+                )
+                .map(|(p, _)| p),
+            )
+        })?;
+        let mut configuration = build_validation_configuration(&snapshot, workspace_path)?;
+        if let Some(wt_path) = bound_worktree_path {
+            if !configuration.working_directories.contains(&wt_path) {
+                configuration.working_directories.push(wt_path);
+            }
+        }
         let accepted_context = validate_context(&input.context, &configuration)?;
 
         let workspace_key = workspace_path_key(workspace_path)?;

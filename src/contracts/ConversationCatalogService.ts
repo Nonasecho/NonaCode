@@ -1,10 +1,13 @@
 import type {
   ConversationDeleteResult,
+  ConversationGitBinding,
   ConversationListInput,
   ConversationPage,
   ConversationScopedInput,
   ConversationSummary,
   CreateConversationInput,
+  ProvisionConversationWorktreeInput,
+  ReleaseConversationWorktreeInput,
   RenameConversationInput,
   SetConversationPinnedInput,
   SetConversationSharedInput,
@@ -18,4 +21,8 @@ export interface ConversationCatalogService {
   delete(input: ConversationScopedInput): Promise<ConversationDeleteResult>;
   setPinned(input: SetConversationPinnedInput): Promise<ConversationSummary>;
   setShared(input: SetConversationSharedInput): Promise<ConversationSummary>;
+  getGitBinding?(input: ConversationScopedInput): Promise<ConversationGitBinding>;
+  provisionWorktree?(input: ProvisionConversationWorktreeInput): Promise<ConversationGitBinding>;
+  releaseWorktree?(input: ReleaseConversationWorktreeInput): Promise<ConversationGitBinding>;
 }
+

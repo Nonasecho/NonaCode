@@ -1,5 +1,7 @@
 import type {
   ConversationDeleteResult,
+  ConversationGitBinding,
+  ConversationGitBindingMode,
   ConversationPage,
   ConversationShareState,
   ConversationSummary,
@@ -15,6 +17,7 @@ import {
 } from './validation';
 
 const CONVERSATION_SHARE_STATES = ['private', 'shared'] as const satisfies readonly ConversationShareState[];
+const CONVERSATION_GIT_MODES = ['local', 'worktree'] as const satisfies readonly ConversationGitBindingMode[];
 
 export function mapConversationSummaryIpc(value: unknown, index?: number): ConversationSummary {
   const context = index === undefined ? 'conversation summary' : `conversation page item ${index}`;
@@ -52,3 +55,22 @@ export function mapConversationDeleteResultIpc(value: unknown): ConversationDele
     activeConversationId: expectNullableString(dto, 'activeConversationId', context),
   };
 }
+
+export function mapConversationGitBindingIpc(value: unknown): ConversationGitBinding {
+  const context = 'conversation git binding';
+  const dto = expectRecord(value, context);
+  return {
+    conversationId: expectString(dto, 'conversationId', context),
+    workspacePath: expectString(dto, 'workspacePath', context),
+    gitAvailable: expectBoolean(dto, 'gitAvailable', context),
+    mode: expectEnum(dto, 'mode', CONVERSATION_GIT_MODES, context),
+    activePath: expectString(dto, 'activePath', context),
+    worktreePath: expectNullableString(dto, 'worktreePath', context),
+    branchName: expectNullableString(dto, 'branchName', context),
+    baseBranch: expectNullableString(dto, 'baseBranch', context),
+    dirtyCount: expectNumber(dto, 'dirtyCount', context),
+    existsOnDisk: expectBoolean(dto, 'existsOnDisk', context),
+    updatedAt: expectNullableString(dto, 'updatedAt', context),
+  };
+}
+

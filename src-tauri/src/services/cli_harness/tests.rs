@@ -151,3 +151,129 @@ fn extracts_custom_executable_from_cli_base_url() {
         None
     );
 }
+
+#[test]
+fn parses_collab_flag_and_injects_mcp_config_unless_delegated_subturn() {
+    assert!(!extract_collab_enabled_from_base_url("cli://claude"));
+    assert!(extract_collab_enabled_from_base_url("cli://claude?collab=1"));
+    assert!(extract_collab_enabled_from_base_url(
+        "cli://claude?bin=/usr/local/bin/claude&collab=1"
+    ));
+
+    let top_launch = CliTurnLaunch {
+        kind: CliHarnessKind::ClaudeCode,
+        base_url: "cli://claude?collab=1".to_string(),
+        model_id: "claude".to_string(),
+        api_key: String::new(),
+        workspace_path: "/tmp/ws".to_string(),
+        mode: "agent".to_string(),
+        prompt: "Review parser".to_string(),
+        system_append: None,
+        resume_session_id: None,
+        is_delegated_subturn: false,
+    };
+    let top_args = build_cli_arguments(&top_launch, false);
+    assert!(top_args.iter().any(|a| a == "--mcp-config"));
+    assert!(top_args
+        .iter()
+        .any(|a| a == "mcp__nonacode_collab__delegate_to_codex"));
+
+    // Delegated subturn must NOT recursively inject `--mcp-config`.
+    let sub_launch = CliTurnLaunch {
+        is_delegated_subturn: true,
+        ..top_launch
+    };
+    let sub_args = build_cli_arguments(&sub_launch, false);
+    assert!(!sub_args.iter().any(|a| a == "--mcp-config"));
+}
+
+#[test]
+fn parses_rate_limit_retry_durations_from_cli_errors() {
+    assert_eq!(parse_rate_limit_retry_secs("syntax error in main.rs"), None);
+    assert_eq!(
+        parse_rate_limit_retry_secs("Claude AI usage limit reached. Please try again in 15 minutes."),
+        Some(900)
+    );
+    assert_eq!(
+        parse_rate_limit_retry_secs("HTTP 429 Too Many Requests | Retry-After: 45"),
+        Some(45)
+    );
+    assert_eq!(
+        parse_rate_limit_retry_secs("OpenAI Codex quota exceeded, wait 2 hours"),
+        Some(7200)
+    );
+    assert_eq!(
+        parse_rate_limit_retry_secs("Error: rate limit exceeded"),
+        Some(300)
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn collab_mcp_stdio_round_trips_delegate_to_codex_against_mock_binary() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use tempfile::TempDir;
+    use tokio::io::BufReader;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let fake_codex = tmp.path().join("fake-codex");
+    fs::write(
+        &fake_codex,
+        "#!/bin/sh\n\
+         echo '{\"type\":\"thread.started\",\"thread_id\":\"thr-sub-1\"}'\n\
+         echo '{\"type\":\"item.started\",\"item\":{\"id\":\"it1\",\"type\":\"command_execution\",\"command\":\"cargo check\"}}'\n\
+         echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"it2\",\"type\":\"agent_message\",\"text\":\"Codex verified race condition fix.\"}}'\n",
+    )
+    .expect("write fake codex");
+    let mut perms = fs::metadata(&fake_codex).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_codex, perms).expect("chmod");
+
+    let config = collab_mcp::CollabMcpConfig {
+        workspace_path: tmp.path().to_string_lossy().into_owned(),
+        force_readonly: false,
+        codex_bin: Some(fake_codex.to_string_lossy().into_owned()),
+        claude_bin: None,
+    };
+
+    let requests = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"delegate_to_codex","arguments":{"task":"Check race condition","mode":"review"}}}"#,
+        "\n"
+    );
+
+    let reader = BufReader::new(requests.as_bytes());
+    let mut output = Vec::new();
+    collab_mcp::serve_collab_mcp_stdio(config, reader, &mut output)
+        .await
+        .expect("serve mcp stdio");
+
+    let lines: Vec<Value> = String::from_utf8(output)
+        .expect("utf8")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("valid json-rpc line"))
+        .collect();
+
+    assert_eq!(lines.len(), 3, "notification produces no response");
+    assert_eq!(lines[0]["id"], 1);
+    assert_eq!(lines[0]["result"]["serverInfo"]["name"], "nonacode-collab");
+
+    assert_eq!(lines[1]["id"], 2);
+    let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
+    assert!(tools.iter().any(|t| t["name"] == "delegate_to_codex"));
+
+    assert_eq!(lines[2]["id"], 3);
+    assert_eq!(lines[2]["result"]["isError"], false);
+    let text = lines[2]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("result text");
+    assert!(text.contains("Codex verified race condition fix."));
+    assert!(text.contains("Bash"));
+}
+

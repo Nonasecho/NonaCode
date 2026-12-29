@@ -35,10 +35,21 @@ export const CLI_AGENT_CARDS: readonly CliAgentCardSpec[] = [
   },
 ];
 
-export function buildCliBaseUrl(defaultBaseUrl: string, customExecutablePath: string): string {
+export function buildCliBaseUrl(
+  defaultBaseUrl: string,
+  customExecutablePath: string,
+  collabEnabled = false,
+): string {
+  const params = new URLSearchParams();
   const trimmed = customExecutablePath.trim();
-  if (!trimmed) return defaultBaseUrl;
-  return `${defaultBaseUrl}?bin=${encodeURIComponent(trimmed)}`;
+  if (trimmed) {
+    params.set('bin', trimmed);
+  }
+  if (collabEnabled) {
+    params.set('collab', '1');
+  }
+  const query = params.toString();
+  return query ? `${defaultBaseUrl}?${query}` : defaultBaseUrl;
 }
 
 export function extractCustomBinFromBaseUrl(baseUrl: string | null | undefined): string {
@@ -52,14 +63,27 @@ export function extractCustomBinFromBaseUrl(baseUrl: string | null | undefined):
   }
 }
 
+export function extractCollabFromBaseUrl(baseUrl: string | null | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== 'cli:') return false;
+    const raw = parsed.searchParams.get('collab')?.trim().toLowerCase() ?? '';
+    return raw === '1' || raw === 'true' || raw === 'yes';
+  } catch {
+    return false;
+  }
+}
+
 export async function applyCliAgentSetup(
   service: ProviderModelSettingsService,
   spec: CliAgentCardSpec,
   customBin: string,
   makeDefault: boolean,
+  collabEnabled = false,
 ): Promise<void> {
   let current = await service.loadSettings();
-  const targetBaseUrl = buildCliBaseUrl(spec.defaultBaseUrl, customBin);
+  const targetBaseUrl = buildCliBaseUrl(spec.defaultBaseUrl, customBin, collabEnabled);
 
   let provider = current.providers.find(
     (p) => p.id === spec.providerId || p.models.some((m) => m.protocol === spec.protocol),
@@ -114,3 +138,4 @@ export async function applyCliAgentSetup(
     });
   }
 }
+

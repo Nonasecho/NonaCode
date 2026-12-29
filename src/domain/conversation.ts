@@ -126,3 +126,67 @@ export function setConversationSharedInput(
 ): SetConversationSharedInput {
   return { workspacePath, conversationId, shared };
 }
+
+export type ConversationGitBindingMode = 'local' | 'worktree';
+
+export interface ConversationGitBinding {
+  conversationId: string;
+  workspacePath: string;
+  gitAvailable: boolean;
+  mode: ConversationGitBindingMode;
+  activePath: string;
+  worktreePath: string | null;
+  branchName: string | null;
+  baseBranch: string | null;
+  dirtyCount: number;
+  existsOnDisk: boolean;
+  updatedAt: string | null;
+}
+
+export interface ProvisionConversationWorktreeInput extends ConversationScopedInput {
+  branchName?: string | null;
+}
+
+export interface ReleaseConversationWorktreeInput extends ConversationScopedInput {
+  force?: boolean;
+}
+
+export function provisionConversationWorktreeInput(
+  workspacePath: string,
+  conversationId: string,
+  branchName?: string | null,
+): ProvisionConversationWorktreeInput {
+  return branchName ? { workspacePath, conversationId, branchName } : { workspacePath, conversationId };
+}
+
+export function releaseConversationWorktreeInput(
+  workspacePath: string,
+  conversationId: string,
+  force = false,
+): ReleaseConversationWorktreeInput {
+  return { workspacePath, conversationId, force };
+}
+
+export function isIsolatedWorktreeBinding(
+  binding: ConversationGitBinding | null | undefined,
+): boolean {
+  return Boolean(binding && binding.mode === 'worktree');
+}
+
+export function resolveConversationGitBranch(
+  binding: ConversationGitBinding | null | undefined,
+  fallbackBranch?: string | null,
+): string | null {
+  if (isIsolatedWorktreeBinding(binding)) {
+    return binding?.branchName ?? fallbackBranch ?? null;
+  }
+  return fallbackBranch ?? binding?.branchName ?? null;
+}
+
+export function isWorktreeDirtyConflictError(error: unknown): boolean {
+  if (!error) return false;
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes('WORKTREE_DIRTY') || text.includes('worktree_dirty');
+}
+
+

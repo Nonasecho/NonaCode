@@ -2,21 +2,24 @@ import { invoke } from '@tauri-apps/api/core';
 import type { ConversationCatalogService } from '../contracts/ConversationCatalogService';
 import type {
   ConversationDeleteResult,
+  ConversationGitBinding,
   ConversationListInput,
   ConversationPage,
   ConversationScopedInput,
   ConversationSummary,
   CreateConversationInput,
+  ProvisionConversationWorktreeInput,
+  ReleaseConversationWorktreeInput,
   RenameConversationInput,
   SetConversationPinnedInput,
   SetConversationSharedInput,
 } from '../domain/conversation';
 import {
   mapConversationDeleteResultIpc,
+  mapConversationGitBindingIpc,
   mapConversationPageIpc,
   mapConversationSummaryIpc,
 } from '../adapters/tauri/mappers/conversationMapper';
-import { AppError } from '../shared/types';
 import { toIpcError } from '../adapters/tauri/invokeAndMap';
 
 export class TauriConversationCatalogService implements ConversationCatalogService {
@@ -83,6 +86,44 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
     });
   }
 
+  async getGitBinding(input: ConversationScopedInput): Promise<ConversationGitBinding> {
+    try {
+      const response: unknown = await invoke('conversation_git_binding_get', {
+        workspacePath: input.workspacePath,
+        conversationId: input.conversationId,
+      });
+      return mapConversationGitBindingIpc(response);
+    } catch (error) {
+      throw toIpcError(error);
+    }
+  }
+
+  async provisionWorktree(input: ProvisionConversationWorktreeInput): Promise<ConversationGitBinding> {
+    try {
+      const response: unknown = await invoke('conversation_worktree_provision', {
+        workspacePath: input.workspacePath,
+        conversationId: input.conversationId,
+        branchName: input.branchName ?? null,
+      });
+      return mapConversationGitBindingIpc(response);
+    } catch (error) {
+      throw toIpcError(error);
+    }
+  }
+
+  async releaseWorktree(input: ReleaseConversationWorktreeInput): Promise<ConversationGitBinding> {
+    try {
+      const response: unknown = await invoke('conversation_worktree_release', {
+        workspacePath: input.workspacePath,
+        conversationId: input.conversationId,
+        force: input.force ?? false,
+      });
+      return mapConversationGitBindingIpc(response);
+    } catch (error) {
+      throw toIpcError(error);
+    }
+  }
+
   private async readSummary(
     command: string,
     args: Record<string, unknown>,
@@ -95,3 +136,4 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
     }
   }
 }
+

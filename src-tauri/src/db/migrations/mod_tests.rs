@@ -17,7 +17,7 @@
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
 
         for table in [
             "chatHistory",
@@ -78,7 +78,7 @@
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded user_version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
 
         let (preview, unread_count): (String, i64) = conn
             .query_row(
@@ -149,7 +149,7 @@
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded user_version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         let pipeline_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pipeline_ledger WHERE pipeline_id = 'pipeline-v17'",
@@ -224,7 +224,7 @@
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("read upgraded user_version");
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert!(column_exists(&conn, "chatHistoryMessageFts", "cwd_key"));
         let (rowid, cwd_key, body): (i64, String, String) = conn
             .query_row(

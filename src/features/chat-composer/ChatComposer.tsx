@@ -146,6 +146,7 @@ export function ChatComposer({
   const [noModelDialogOpen, setNoModelDialogOpen] = useState(false);
   const contextByScopeRef = useRef(new Map<string, ChatComposerContext>());
   const defaultModelByScopeRef = useRef(new Map<string, string | null>());
+  const defaultWorkingDirectoryByScopeRef = useRef(new Map<string, string | null>());
   const activeScopeKeyRef = useRef<string | null>(null);
   const configurationVersionRef = useRef(configurationVersion);
   const loadRequestRef = useRef(0);
@@ -181,12 +182,15 @@ export function ChatComposer({
         return;
       }
       const previousDefaultModelId = defaultModelByScopeRef.current.get(targetScopeKey);
+      const previousDefaultWorkingDirectory = defaultWorkingDirectoryByScopeRef.current.get(targetScopeKey);
       const nextContext = reconcileContext(
         contextByScopeRef.current.get(targetScopeKey),
         loaded,
         previousDefaultModelId,
+        previousDefaultWorkingDirectory,
       );
       defaultModelByScopeRef.current.set(targetScopeKey, loaded.defaultContext.modelId);
+      defaultWorkingDirectoryByScopeRef.current.set(targetScopeKey, loaded.defaultContext.workingDirectory);
       contextByScopeRef.current.set(targetScopeKey, cloneChatComposerContext(nextContext));
       setConfiguration(loaded);
       setContext(nextContext);
@@ -807,13 +811,19 @@ function reconcileContext(
   cached: ChatComposerContext | undefined,
   configuration: ChatComposerConfiguration,
   previousDefaultModelId?: string | null,
+  previousDefaultWorkingDirectory?: string | null,
 ): ChatComposerContext {
   if (!cached) {
     return cloneChatComposerContext(configuration.defaultContext);
   }
-  const workingDirectory = configuration.workingDirectories.some(
-    (option) => option.path === cached.workingDirectory,
-  ) ? cached.workingDirectory : configuration.defaultContext.workingDirectory;
+  const defaultCwdChangedWhileFollowingDefault =
+    previousDefaultWorkingDirectory !== undefined
+    && previousDefaultWorkingDirectory !== configuration.defaultContext.workingDirectory
+    && cached.workingDirectory === previousDefaultWorkingDirectory;
+  const workingDirectory = !defaultCwdChangedWhileFollowingDefault
+    && configuration.workingDirectories.some((option) => option.path === cached.workingDirectory)
+    ? cached.workingDirectory
+    : configuration.defaultContext.workingDirectory;
   const defaultChangedWhileFollowingDefault =
     previousDefaultModelId !== undefined
     && previousDefaultModelId !== configuration.defaultContext.modelId

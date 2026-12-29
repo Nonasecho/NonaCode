@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  GitFork,
   Loader2,
   RefreshCw,
   Terminal,
@@ -10,6 +11,7 @@ import type { ProviderModelSettingsService } from '../../contracts/ProviderModel
 import {
   applyCliAgentSetup,
   CLI_AGENT_CARDS,
+  extractCollabFromBaseUrl,
   extractCustomBinFromBaseUrl,
   type CliAgentCardSpec,
 } from '../../domain/cliHarnessSettings';
@@ -35,6 +37,7 @@ export function CliAgentsQuickSetupPanel({
   const [detecting, setDetecting] = useState(false);
   const [busyCliId, setBusyCliId] = useState<string | null>(null);
   const [binDrafts, setBinDrafts] = useState<Record<string, string>>({});
+  const [claudeCollabEnabled, setClaudeCollabEnabled] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const runDetection = useCallback(async () => {
@@ -65,17 +68,28 @@ export function CliAgentsQuickSetupPanel({
         if (next[spec.cliId] === undefined) {
           next[spec.cliId] = extractCustomBinFromBaseUrl(existingProvider?.baseUrl);
         }
+        if (spec.cliId === 'claude') {
+          setClaudeCollabEnabled(extractCollabFromBaseUrl(existingProvider?.baseUrl));
+        }
       }
       return next;
     });
   }, [snapshot]);
 
-  const handleEnableOrSetDefault = async (spec: CliAgentCardSpec, makeDefault: boolean) => {
+  const handleEnableOrSetDefault = async (
+    spec: CliAgentCardSpec,
+    makeDefault: boolean,
+    nextCollab?: boolean,
+  ) => {
     setBusyCliId(spec.cliId);
     setActionError(null);
     try {
       const customBin = binDrafts[spec.cliId] ?? '';
-      await applyCliAgentSetup(service, spec, customBin, makeDefault);
+      const collab = spec.cliId === 'claude' ? (nextCollab ?? claudeCollabEnabled) : false;
+      await applyCliAgentSetup(service, spec, customBin, makeDefault, collab);
+      if (spec.cliId === 'claude' && nextCollab !== undefined) {
+        setClaudeCollabEnabled(nextCollab);
+      }
       await onSettingsChanged();
       await runDetection();
     } catch (error) {
@@ -241,6 +255,54 @@ export function CliAgentsQuickSetupPanel({
             </div>
           );
         })}
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-3 rounded-[10px] border border-line-200 bg-surface-base/60 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border border-line-200 bg-surface text-sky-600">
+            <GitFork size={12.5} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[12px] font-semibold text-ink-900">
+              {t('settings.v4.collabToggleLabel')}
+            </div>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-muted-500">
+              {t('settings.v4.collabToggleDesc')}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={claudeCollabEnabled}
+          aria-label={t('settings.v4.collabToggleLabel')}
+          disabled={busyCliId === 'claude'}
+          onClick={() => {
+            const claudeSpec = CLI_AGENT_CARDS[0];
+            const claudeProvider = snapshot?.providers.find(
+              (p) => p.id === claudeSpec.providerId || p.models.some((m) => m.protocol === claudeSpec.protocol),
+            );
+            const claudeModel = claudeProvider?.models.find(
+              (m) => m.protocol === claudeSpec.protocol && m.enabled,
+            );
+            const isClaudeDefault = Boolean(claudeModel && snapshot?.defaultModelId === claudeModel.id);
+            void handleEnableOrSetDefault(claudeSpec, isClaudeDefault || !claudeModel, !claudeCollabEnabled);
+          }}
+          className={[
+            'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50',
+            claudeCollabEnabled
+              ? 'border-sky-600 bg-sky-600'
+              : 'border-line-300 bg-surface-raised',
+          ].join(' ')}
+        >
+          <span
+            className={[
+              'inline-block h-3.5 w-3.5 rounded-full bg-surface shadow transition-transform',
+              claudeCollabEnabled ? 'translate-x-4' : 'translate-x-0.5',
+            ].join(' ')}
+          />
+        </button>
       </div>
     </section>
   );

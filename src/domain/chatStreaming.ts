@@ -262,3 +262,50 @@ export function cloneChatAssistantResponse(
         }),
   } : undefined;
 }
+
+const RATE_LIMIT_TEXT_RE = /(?:rate[_\s-]?limit|usage\s+limit|quota|too\s+many\s+requests|\b429\b)/i;
+
+/**
+ * Extract cooldown retry seconds from an assistant snapshot's `stopReason`
+ * (`rate_limited:<secs>`) or terminal `error` message. Returns `null` when
+ * the message did not stop due to rate limiting / quota exhaustion.
+ */
+export function parseRateLimitCooldownSeconds(
+  stopReason: string | null | undefined,
+  errorMessage?: string | null,
+): number | null {
+  if (stopReason && stopReason.startsWith('rate_limited')) {
+    const [, rawSecs] = stopReason.split(':');
+    const parsed = rawSecs ? Number.parseInt(rawSecs, 10) : Number.NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.min(7200, Math.max(1, parsed));
+    }
+    return 300;
+  }
+
+  if (errorMessage && RATE_LIMIT_TEXT_RE.test(errorMessage)) {
+    const match = errorMessage.match(/(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\b/i);
+    if (match) {
+      const val = Number.parseInt(match[1], 10);
+      const unit = match[2].toLowerCase();
+      if (Number.isFinite(val) && val > 0) {
+        const mult = unit.startsWith('h') ? 3600 : unit.startsWith('m') ? 60 : 1;
+        return Math.min(7200, Math.max(1, val * mult));
+      }
+    }
+    return 300;
+  }
+
+  return null;
+}
+
+export function formatCooldownClock(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(clamped / 3600);
+  const minutes = Math.floor((clamped % 3600) / 60);
+  const seconds = clamped % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+

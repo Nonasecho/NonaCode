@@ -204,6 +204,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if services::cli_harness::collab_mcp::maybe_run_from_env() {
+        return;
+    }
+
     init_tracing();
 
     let db = AppDatabase::open().unwrap_or_else(|err| {
@@ -241,6 +245,9 @@ pub fn run() {
             conversation::conversation_delete,
             conversation::conversation_set_pinned,
             conversation::conversation_set_shared,
+            conversation::conversation_git_binding_get,
+            conversation::conversation_worktree_provision,
+            conversation::conversation_worktree_release,
             transcript::chat_transcript_list_messages,
             history_search::history_search_search,
             history_search::history_search_load_segment,

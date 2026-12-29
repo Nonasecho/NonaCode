@@ -325,6 +325,8 @@ impl ConversationCatalogStore {
             .transaction()
             .context("failed to start conversation delete transaction")?;
         ensure_conversation_exists(&tx, &cwd_key, conversation_id)?;
+        let bound_worktree_path =
+            super::git_binding::query_bound_worktree_path(&tx, conversation_id);
         let was_active =
             query_active_conversation(&tx, &cwd_key)?.as_deref() == Some(conversation_id);
 
@@ -334,6 +336,8 @@ impl ConversationCatalogStore {
         // on connection configuration, and because the FTS virtual tables have
         // no foreign keys at all.
         for sql in [
+            "DELETE FROM conversation_git_binding WHERE conversation_id = ?1",
+            "DELETE FROM cli_conversation_session WHERE conversation_id = ?1",
             "DELETE FROM chatHistorySegment WHERE conversation_id = ?1",
             "DELETE FROM chatHistoryMessageFts WHERE conversation_id = ?1",
             "DELETE FROM chatHistorySegmentFts WHERE conversation_id = ?1",
@@ -363,6 +367,14 @@ impl ConversationCatalogStore {
         };
         tx.commit()
             .context("failed to commit conversation delete transaction")?;
+
+        if let Some(wt_path) = bound_worktree_path {
+            super::git_binding::cleanup_worktree_on_conversation_delete(
+                &self.worktrees_root(),
+                Path::new(workspace_path),
+                Path::new(&wt_path),
+            );
+        }
 
         Ok(ConversationDeleteResultDto {
             removed_conversation_id: conversation_id.to_string(),

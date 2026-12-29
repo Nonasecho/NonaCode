@@ -158,6 +158,8 @@ pub enum CliStreamEvent {
     },
 }
 
+pub mod collab_mcp;
+
 /// Parameters for launching one CLI turn.
 #[derive(Debug, Clone)]
 pub struct CliTurnLaunch {
@@ -170,6 +172,7 @@ pub struct CliTurnLaunch {
     pub prompt: String,
     pub system_append: Option<String>,
     pub resume_session_id: Option<String>,
+    pub is_delegated_subturn: bool,
 }
 
 /// Outcome returned when a CLI turn process exits.
@@ -177,6 +180,7 @@ pub struct CliTurnLaunch {
 pub struct CliTurnOutcome {
     pub external_session_id: Option<String>,
     pub rate_limited: bool,
+    pub retry_after_secs: Option<u64>,
 }
 
 /// Extract an optional `?bin=/custom/path` executable override from a `cli://` URL.
@@ -188,6 +192,19 @@ pub fn custom_executable_from_base_url(base_url: &str) -> Option<String> {
     parsed.query_pairs().find_map(|(key, value)| {
         let trimmed = value.trim();
         (key == "bin" && !trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+/// Extract whether multi-CLI MCP collaboration (`?collab=1`) is enabled on a `cli://` URL.
+pub fn extract_collab_enabled_from_base_url(base_url: &str) -> bool {
+    let Ok(parsed) = Url::parse(base_url) else {
+        return false;
+    };
+    if parsed.scheme() != "cli" {
+        return false;
+    }
+    parsed.query_pairs().any(|(key, value)| {
+        key == "collab" && matches!(value.trim(), "1" | "true" | "yes")
     })
 }
 
@@ -471,6 +488,9 @@ pub async fn run_cli_turn(
     if !launch.api_key.trim().is_empty() {
         cmd.env(launch.kind.api_key_env_var(), launch.api_key.trim());
     }
+    if launch.is_delegated_subturn {
+        cmd.env("NONACODE_COLLAB_DEPTH", "1");
+    }
 
     let mut child = cmd.spawn().with_context(|| {
         format!(
@@ -561,14 +581,16 @@ pub async fn run_cli_turn(
         return Err(anyhow!(detail));
     }
 
-    let rate_limited = is_rate_limit_text(&stderr_text);
+    let retry_after_secs = parse_rate_limit_retry_secs(&stderr_text);
+    let rate_limited = retry_after_secs.is_some();
     Ok(CliTurnOutcome {
         external_session_id: parser.external_session_id,
         rate_limited,
+        retry_after_secs,
     })
 }
 
-fn build_cli_arguments(launch: &CliTurnLaunch, use_stdin_prompt: bool) -> Vec<String> {
+pub(crate) fn build_cli_arguments(launch: &CliTurnLaunch, use_stdin_prompt: bool) -> Vec<String> {
     let mut args = Vec::new();
     let is_readonly = matches!(launch.mode.as_str(), "plan" | "ask" | "readonly");
 
@@ -601,14 +623,41 @@ fn build_cli_arguments(launch: &CliTurnLaunch, use_stdin_prompt: bool) -> Vec<St
                 args.push(session_id.to_string());
             }
 
-            if let Some(sys) = launch
+            let collab_enabled = !launch.is_delegated_subturn
+                && extract_collab_enabled_from_base_url(&launch.base_url)
+                && env::var("NONACODE_COLLAB_DEPTH").unwrap_or_default() != "1";
+
+            let mut effective_sys = launch
                 .system_append
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-            {
+                .map(str::to_string);
+
+            if collab_enabled {
+                if let Ok(exe_path) = env::current_exe() {
+                    let mcp_json = collab_mcp::build_claude_collab_mcp_config_json(
+                        &exe_path,
+                        &launch.workspace_path,
+                        is_readonly,
+                        None,
+                    );
+                    args.push("--mcp-config".to_string());
+                    args.push(mcp_json);
+                    args.push("--allowedTools".to_string());
+                    args.push("mcp__nonacode_collab__delegate_to_codex".to_string());
+
+                    let collab_note = "Multi-Agent Collaboration: You can call `mcp__nonacode_collab__delegate_to_codex` to delegate second-opinion code reviews, root-cause investigations, or focused sub-tasks to OpenAI Codex CLI inside the same workspace.";
+                    effective_sys = Some(match effective_sys {
+                        Some(prev) => format!("{prev}\n\n{collab_note}"),
+                        None => collab_note.to_string(),
+                    });
+                }
+            }
+
+            if let Some(sys) = effective_sys {
                 args.push("--append-system-prompt".to_string());
-                args.push(sys.to_string());
+                args.push(sys);
             }
 
             if !use_stdin_prompt {
@@ -1161,9 +1210,66 @@ fn first_meaningful_error(stderr: &str) -> Option<String> {
 fn is_rate_limit_text(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("rate limit")
+        || lower.contains("rate_limit")
         || lower.contains("usage limit")
         || lower.contains("quota")
+        || lower.contains("too many requests")
         || lower.contains("429")
+}
+
+/// Inspect CLI stderr or terminal error text for rate-limit / quota-window
+/// exhaustion and return a cooldown duration in seconds (`[5, 7200]`, default `300`).
+pub fn parse_rate_limit_retry_secs(text: &str) -> Option<u64> {
+    if !is_rate_limit_text(text) {
+        return None;
+    }
+
+    let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    for (idx, token) in tokens.iter().enumerate() {
+        // Match standalone numeric token followed by unit ("15 minutes", "45 seconds", "1 hour")
+        if let Ok(value) = token.parse::<u64>() {
+            if value > 0 {
+                if let Some(unit) = tokens.get(idx + 1).copied() {
+                    let multiplier = match unit {
+                        "s" | "sec" | "secs" | "second" | "seconds" => Some(1u64),
+                        "m" | "min" | "mins" | "minute" | "minutes" => Some(60u64),
+                        "h" | "hr" | "hrs" | "hour" | "hours" => Some(3600u64),
+                        _ => None,
+                    };
+                    if let Some(mult) = multiplier {
+                        return Some(value.saturating_mul(mult).clamp(5, 7200));
+                    }
+                }
+                // Match "retry-after: 60" / "retry after 60"
+                if idx >= 2 && tokens[idx - 2] == "retry" && tokens[idx - 1] == "after" {
+                    return Some(value.clamp(5, 7200));
+                }
+            }
+        } else if let Some(num_str) = token.strip_suffix('s') {
+            if idx >= 2 && tokens[idx - 2] == "retry" && tokens[idx - 1] == "after" {
+                if let Ok(value) = num_str.parse::<u64>() {
+                    if value > 0 {
+                        return Some(value.clamp(5, 7200));
+                    }
+                }
+            }
+        } else if let Some(num_str) = token.strip_suffix('m') {
+            if idx >= 1 && matches!(tokens[idx - 1], "in" | "after" | "wait") {
+                if let Ok(value) = num_str.parse::<u64>() {
+                    if value > 0 {
+                        return Some(value.saturating_mul(60).clamp(5, 7200));
+                    }
+                }
+            }
+        }
+    }
+
+    Some(300)
 }
 
 #[cfg(test)]

@@ -19,7 +19,7 @@
         memory_index: 2,
     };
     const LATEST: DatabaseVersions = DatabaseVersions {
-        chat_history: 19,
+        chat_history: 20,
         config: 31,
         memory_index: 4,
     };
@@ -163,7 +163,7 @@
         assert_eq!(
             assert_snapshot_integrity(&data_dir)?,
             DatabaseVersions {
-                chat_history: 19,
+                chat_history: 20,
                 config: 31,
                 memory_index: 5,
             }

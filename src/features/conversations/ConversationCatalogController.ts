@@ -1,11 +1,14 @@
 import type { ConversationCatalogService } from '../../contracts/ConversationCatalogService';
 import type {
   ConversationDeleteResult,
+  ConversationGitBinding,
   ConversationListInput,
   ConversationPage,
   ConversationScopedInput,
   ConversationSummary,
   CreateConversationInput,
+  ProvisionConversationWorktreeInput,
+  ReleaseConversationWorktreeInput,
   RenameConversationInput,
   SetConversationPinnedInput,
   SetConversationSharedInput,
@@ -56,6 +59,24 @@ export class ConversationCatalogController {
 
   setShared(input: SetConversationSharedInput): Promise<ConversationSummary | null> {
     return this.runScoped(input.workspacePath, () => this.service.setShared(input));
+  }
+
+  getGitBinding(input: ConversationScopedInput): Promise<ConversationGitBinding | null> {
+    const fn = this.service.getGitBinding;
+    if (!fn) return Promise.resolve(null);
+    return this.runScoped(input.workspacePath, () => fn.call(this.service, input));
+  }
+
+  provisionWorktree(input: ProvisionConversationWorktreeInput): Promise<ConversationGitBinding | null> {
+    const fn = this.service.provisionWorktree;
+    if (!fn) return Promise.resolve(null);
+    return this.runScoped(input.workspacePath, () => fn.call(this.service, input));
+  }
+
+  releaseWorktree(input: ReleaseConversationWorktreeInput): Promise<ConversationGitBinding | null> {
+    const fn = this.service.releaseWorktree;
+    if (!fn) return Promise.resolve(null);
+    return this.runScoped(input.workspacePath, () => fn.call(this.service, input));
   }
 
   private async runScoped<T>(workspacePath: string, operation: () => Promise<T>): Promise<T | null> {

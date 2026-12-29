@@ -1,5 +1,7 @@
 import { useState, type ComponentProps } from 'react';
-import { FileDiff, GitBranch } from 'lucide-react';
+import { FileDiff } from 'lucide-react';
+import { RateLimitCooldownBanner } from '../../components/RateLimitCooldownBanner';
+import { SessionGitModeBar } from '../../components/SessionGitModeBar';
 import { WorkspaceWelcome } from '../../components/WorkspaceWelcome';
 import { LocatedHistorySegment } from '../../features/history-search/LocatedHistorySegment';
 import { ChatTranscriptPanel } from '../../features/chat/ChatTranscriptPanel';
@@ -22,6 +24,7 @@ type Props = {
     updateComposerDraft: (value: string) => void;
     composerFocusVersion: number;
     composerConfigurationVersion: number;
+    bumpComposerConfiguration?: () => void;
     setComposerFocusVersion: (updater: (current: number) => number) => void;
     workspaceLoading: boolean;
     workspaceMutation: string | null;
@@ -72,6 +75,7 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
     isActiveChatAssistantStatus,
     rightCollapsed,
   } = shell;
+  const [worktreeConfigRevision, setWorktreeConfigRevision] = useState(0);
 
   const queueVisible = Boolean(
     chatRuntimeAvailable &&
@@ -97,6 +101,7 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
   );
   const composerPendingSubmit = pendingConversationEnabled ? submitPendingConversation : undefined;
   const transcriptToolDecision = chatRuntimeAvailable ? chatRuntime.handlers.decideToolCall : undefined;
+  const retryAssistantHandler = chatRuntimeAvailable ? chatRuntime.handlers.retryAssistantResponse : undefined;
 
   return (
     <>
@@ -119,12 +124,13 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {gitBranch ? (
-              <span className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-line-200 bg-surface-base px-2 font-mono text-[10.5px] text-ink-muted-600">
-                <GitBranch size={11} className="text-sky-600" />
-                <span>{gitBranch}</span>
-              </span>
-            ) : null}
+            <SessionGitModeBar
+              controller={conversationCatalog.conversationController}
+              workspacePath={activeWorkspace.path}
+              conversationId={activeConversation.id}
+              fallbackBranch={gitBranch}
+              onBindingChanged={() => setWorktreeConfigRevision((rev) => rev + 1)}
+            />
             {gitChangeCount > 0 && openDiffInspector ? (
               <button
                 type="button"
@@ -157,7 +163,7 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
           toolActionCallId={chatRuntime.state.toolActionCallId}
           queueVisible={queueVisible}
           checkpoints={chatRuntimeAvailable ? chatContextScreen.state?.checkpoints ?? [] : []}
-          onRetryAssistant={chatRuntimeAvailable ? chatRuntime.handlers.retryAssistantResponse : undefined}
+          onRetryAssistant={retryAssistantHandler}
           assistantCallbacks={{
             onToolDecision: transcriptToolDecision,
             onOpenModelSettings: openProviderSettings,
@@ -176,6 +182,14 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
         />
       )}
 
+      {activeWorkspace?.status === 'available' && activeConversation ? (
+        <RateLimitCooldownBanner
+          message={chatRuntime.state.liveAssistantMessage}
+          responseActive={assistantResponseActive}
+          onRetry={retryAssistantHandler}
+        />
+      ) : null}
+
       <ChatComposer
         controllers={{
           composer: chatRuntime.composerController,
@@ -186,7 +200,7 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
           conversationId: composerConversationId,
           draft: composerDraft,
           rightCollapsed,
-          configurationVersion: composerConfigurationVersion,
+          configurationVersion: composerConfigurationVersion + worktreeConfigRevision,
           focusVersion: composerFocusVersion,
         }}
         runtime={{
@@ -218,3 +232,4 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
     </>
   );
 }
+

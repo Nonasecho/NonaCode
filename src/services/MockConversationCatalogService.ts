@@ -1,11 +1,14 @@
 import type { ConversationCatalogService } from '../contracts/ConversationCatalogService';
 import type {
   ConversationDeleteResult,
+  ConversationGitBinding,
   ConversationListInput,
   ConversationPage,
   ConversationScopedInput,
   ConversationSummary,
   CreateConversationInput,
+  ProvisionConversationWorktreeInput,
+  ReleaseConversationWorktreeInput,
   RenameConversationInput,
   SetConversationPinnedInput,
   SetConversationSharedInput,
@@ -16,6 +19,8 @@ import {
   createConversationPageFixture,
   createConversationStoreFixture,
   createEmptyConversationStoreFixture,
+  createLocalGitBindingFixture,
+  createWorktreeGitBindingFixture,
   DEFAULT_CONVERSATION_TITLE,
   initialConversationCatalogFixture,
   type ConversationStoreFixture,
@@ -92,6 +97,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     await this.prepare('conversation.delete', 45);
     const { store, conversation } = this.state.findConversation(input);
     store.conversations = store.conversations.filter((item) => item.id !== conversation.id);
+    this.state.clearGitBinding(conversation.id);
     if (store.activeConversationId === conversation.id) {
       store.activeConversationId = sortConversationSummaries(store.conversations)[0]?.id ?? null;
     }
@@ -117,6 +123,30 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     return cloneConversation(conversation);
   }
 
+  async getGitBinding(input: ConversationScopedInput): Promise<ConversationGitBinding> {
+    await this.prepare('conversation.gitBinding.get', 15);
+    const { conversation } = this.state.findConversation(input);
+    return this.state.getGitBinding(conversation.workspacePath, conversation.id);
+  }
+
+  async provisionWorktree(input: ProvisionConversationWorktreeInput): Promise<ConversationGitBinding> {
+    await this.prepare('conversation.worktree.provision', 35);
+    const { conversation } = this.state.findConversation(input);
+    return this.state.provisionWorktree(
+      conversation.workspacePath,
+      conversation.id,
+      conversation.title,
+      input.branchName ?? null,
+      this.runtime.isoNow(),
+    );
+  }
+
+  async releaseWorktree(input: ReleaseConversationWorktreeInput): Promise<ConversationGitBinding> {
+    await this.prepare('conversation.worktree.release', 30);
+    const { conversation } = this.state.findConversation(input);
+    return this.state.releaseWorktree(conversation.workspacePath, conversation.id, Boolean(input.force));
+  }
+
   private async prepare(operation: string, delayMs: number): Promise<void> {
     this.runtime.logEvent(operation);
     this.runtime.maybeThrow(operation);
@@ -127,6 +157,7 @@ export class MockConversationCatalogService implements ConversationCatalogServic
 
 export class MockConversationCatalogState {
   private stores = new Map<string, ConversationStoreFixture>();
+  private gitBindings = new Map<string, ConversationGitBinding>();
 
   constructor(fixtures: readonly ConversationWorkspaceFixture[] = initialConversationCatalogFixture) {
     this.reset(fixtures);
@@ -139,6 +170,7 @@ export class MockConversationCatalogState {
         createConversationStoreFixture(fixture.activeConversationId, fixture.conversations),
       ]),
     );
+    this.gitBindings = new Map();
   }
 
   ensureStore(workspacePath: string): ConversationStoreFixture {
@@ -182,6 +214,53 @@ export class MockConversationCatalogState {
       store.activeConversationId = previousActiveConversationId;
       throw error;
     }
+  }
+
+  getGitBinding(workspacePath: string, conversationId: string): ConversationGitBinding {
+    const existing = this.gitBindings.get(conversationId);
+    if (existing) {
+      return { ...existing };
+    }
+    return createLocalGitBindingFixture(workspacePath, conversationId);
+  }
+
+  provisionWorktree(
+    workspacePath: string,
+    conversationId: string,
+    title: string,
+    requestedBranch: string | null,
+    nowIso: string,
+  ): ConversationGitBinding {
+    const slug = title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 20) || 'session';
+    const shortId = conversationId.replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase() || '000000';
+    const branchName = requestedBranch?.trim() || `nona/${slug}-${shortId}`;
+    const worktreePath = `${workspacePath}/.nonacode-worktrees/${shortId}`;
+    const binding = createWorktreeGitBindingFixture(
+      workspacePath,
+      conversationId,
+      worktreePath,
+      branchName,
+      nowIso,
+    );
+    this.gitBindings.set(conversationId, binding);
+    return { ...binding };
+  }
+
+  releaseWorktree(workspacePath: string, conversationId: string, force: boolean): ConversationGitBinding {
+    const existing = this.gitBindings.get(conversationId);
+    if (existing && existing.dirtyCount > 0 && !force) {
+      throw new AppError('CONFLICT', `WORKTREE_DIRTY: Worktree has ${existing.dirtyCount} uncommitted changes`);
+    }
+    this.gitBindings.delete(conversationId);
+    return this.getGitBinding(workspacePath, conversationId);
+  }
+
+  clearGitBinding(conversationId: string): void {
+    this.gitBindings.delete(conversationId);
   }
 }
 

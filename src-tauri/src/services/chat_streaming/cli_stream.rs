@@ -65,9 +65,16 @@ pub(super) async fn run_cli_stream(
         .unwrap_or(1)
         .max(1);
 
-    let stored_session = {
+    let (stored_session, bound_worktree) = {
         let guard = lock_conn(&conn)?;
-        load_cli_session(&guard, &conversation_id, cli_kind)?
+        let session = load_cli_session(&guard, &conversation_id, cli_kind)?;
+        let worktree =
+            crate::services::conversation::git_binding::resolve_effective_conversation_cwd(
+                &guard,
+                &workspace_path,
+                &conversation_id,
+            );
+        (session, worktree)
     };
     let handoff_cursor = stored_session
         .as_ref()
@@ -82,16 +89,32 @@ pub(super) async fn run_cli_stream(
         &request,
     );
 
+    let (effective_cwd, system_append) = match bound_worktree {
+        Some((wt_path, branch)) => {
+            let branch_label = branch.as_deref().unwrap_or("detached");
+            let wt_note = format!(
+                "Isolated Git Worktree Active: working directory is `{wt_path}` on branch `{branch_label}` (base workspace `{workspace_path}`)."
+            );
+            let merged_sys = match request.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(existing) => Some(format!("{existing}\n\n{wt_note}")),
+                None => Some(wt_note),
+            };
+            (wt_path, merged_sys)
+        }
+        None => (workspace_path.clone(), request.system.clone()),
+    };
+
     let launch = CliTurnLaunch {
         kind: cli_kind,
         base_url: route.base_url.clone(),
         model_id: route.model_id.clone(),
         api_key: route.api_key.clone(),
-        workspace_path: workspace_path.clone(),
+        workspace_path: effective_cwd,
         mode: request.mode.clone(),
         prompt,
-        system_append: request.system.clone(),
+        system_append,
         resume_session_id: stored_session.map(|s| s.external_session_id),
+        is_delegated_subturn: false,
     };
 
     let live_cell = Arc::new(Mutex::new(baseline_message));
@@ -397,19 +420,12 @@ pub(super) async fn run_cli_stream(
         .content
         .clone();
 
+    let mut rate_limit_stop_reason: Option<String> = None;
     let (terminal_status, terminal_error) = if cancel_signal.is_cancelled() {
         (PersistedAssistantStatus::Stopped, None)
     } else {
         match outcome {
             Ok(turn_outcome) => {
-                if turn_outcome.rate_limited {
-                    let _ = update_stop_reason(
-                        &conn,
-                        &conversation_id,
-                        &assistant_message_id,
-                        "rate_limited",
-                    );
-                }
                 if let Some(session_id) = turn_outcome
                     .external_session_id
                     .or(captured_session_id)
@@ -424,9 +440,33 @@ pub(super) async fn run_cli_stream(
                         );
                     }
                 }
-                (PersistedAssistantStatus::Completed, None)
+                if turn_outcome.rate_limited {
+                    let secs = turn_outcome.retry_after_secs.unwrap_or(300);
+                    rate_limit_stop_reason = Some(format!("rate_limited:{secs}"));
+                    if final_content.trim().is_empty() {
+                        (
+                            PersistedAssistantStatus::Failed,
+                            Some(format!(
+                                "{} rate limit reached (cooldown {secs}s)",
+                                cli_kind.display_name()
+                            )),
+                        )
+                    } else {
+                        (PersistedAssistantStatus::Completed, None)
+                    }
+                } else {
+                    (PersistedAssistantStatus::Completed, None)
+                }
             }
-            Err(err) => (PersistedAssistantStatus::Failed, Some(err.to_string())),
+            Err(err) => {
+                let err_str = err.to_string();
+                if let Some(secs) =
+                    crate::services::cli_harness::parse_rate_limit_retry_secs(&err_str)
+                {
+                    rate_limit_stop_reason = Some(format!("rate_limited:{secs}"));
+                }
+                (PersistedAssistantStatus::Failed, Some(err_str))
+            }
         }
     };
 
@@ -439,6 +479,9 @@ pub(super) async fn run_cli_stream(
         last_usage,
         terminal_error,
     );
+    if let Some(ref reason) = rate_limit_stop_reason {
+        let _ = update_stop_reason(&conn, &conversation_id, &assistant_message_id, reason);
+    }
     let message = read_one_message(&conn, &conversation_id, &assistant_message_id)
         .or(finalized)
         .ok_or_else(|| anyhow!("assistant CLI response could not be finalized"))?;
