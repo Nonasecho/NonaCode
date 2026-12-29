@@ -113,15 +113,18 @@ impl ResolvedModelRoute {
         provider: &crate::services::provider_model_settings::store::ProviderDefinition,
         model: &crate::services::provider_model_settings::store::ProviderModelDefinition,
     ) -> Result<Self> {
-        // The protocol is the model's own field: typed, required and validated
-        // at save time, so it cannot be missing here. No provider fallback.
-        let api_key = Keystore::load_credential(db, &provider.id)?.ok_or_else(|| {
-            anyhow!(
-                "provider credential is not configured (provider {}, model {})",
-                provider.id,
-                model.id
-            )
-        })?;
+        let stored_key = Keystore::load_credential(db, &provider.id)?;
+        let api_key = if model.protocol.is_cli() {
+            stored_key.unwrap_or_default()
+        } else {
+            stored_key.ok_or_else(|| {
+                anyhow!(
+                    "provider credential is not configured (provider {}, model {})",
+                    provider.id,
+                    model.id
+                )
+            })?
+        };
         let proxy = ProviderProxy::resolve(db);
         Ok(Self {
             provider_id: provider.id.clone(),
@@ -221,6 +224,9 @@ impl ProviderApis {
                 on_chunk,
             )
             .await,
+            ModelProtocol::ClaudeCodeCli | ModelProtocol::CodexCli => {
+                cli_adapter_stream(route, request, cancel, on_chunk).await
+            }
         }
     }
 
@@ -243,8 +249,122 @@ impl ProviderApis {
             }
             ModelProtocol::OpenAiResponses => openai_responses::complete(route, prompt, timeout).await,
             ModelProtocol::AnthropicMessages => anthropic_messages::complete(route, prompt, timeout).await,
+            ModelProtocol::ClaudeCodeCli | ModelProtocol::CodexCli => {
+                cli_adapter_complete(route, prompt, timeout).await
+            }
         }
     }
+}
+
+async fn cli_adapter_stream(
+    route: &ResolvedModelRoute,
+    request: ProviderRequest,
+    cancel: watch::Receiver<bool>,
+    on_chunk: &(dyn Fn(ProviderChunk) + Send + Sync),
+) -> Result<(), StreamFailure> {
+    use crate::services::cli_harness::{run_cli_turn, CliHarnessKind, CliStreamEvent, CliTurnLaunch};
+
+    let kind = CliHarnessKind::from_protocol(route.protocol)
+        .ok_or_else(|| anyhow!("unsupported CLI protocol"))?;
+    let prompt = request
+        .messages
+        .last()
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
+    let cwd = std::env::current_dir()
+        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+        .to_string_lossy()
+        .into_owned();
+    let launch = CliTurnLaunch {
+        kind,
+        base_url: route.base_url.clone(),
+        model_id: route.model_id.clone(),
+        api_key: route.api_key.clone(),
+        workspace_path: cwd,
+        mode: request.mode,
+        prompt,
+        system_append: request.system,
+        resume_session_id: None,
+    };
+    run_cli_turn(&launch, cancel, |event| match event {
+        CliStreamEvent::ThinkingDelta(delta) => on_chunk(ProviderChunk::ThinkingDelta(delta)),
+        CliStreamEvent::TextDelta(delta) => on_chunk(ProviderChunk::TextDelta(delta)),
+        CliStreamEvent::Usage {
+            input_tokens,
+            output_tokens,
+            total_tokens,
+        } => on_chunk(ProviderChunk::Usage {
+            input_tokens,
+            output_tokens,
+            total_tokens,
+        }),
+        CliStreamEvent::SessionStarted { .. }
+        | CliStreamEvent::ToolStarted { .. }
+        | CliStreamEvent::ToolFinished { .. } => {}
+    })
+    .await
+    .map_err(StreamFailure::from)?;
+    on_chunk(ProviderChunk::Done);
+    Ok(())
+}
+
+async fn cli_adapter_complete(
+    route: &ResolvedModelRoute,
+    prompt: &str,
+    timeout: Option<Duration>,
+) -> Result<CompletionOutcome> {
+    use crate::services::cli_harness::{run_cli_turn, CliHarnessKind, CliStreamEvent, CliTurnLaunch};
+
+    let kind = CliHarnessKind::from_protocol(route.protocol)
+        .ok_or_else(|| anyhow!("unsupported CLI protocol"))?;
+    let cwd = std::env::current_dir()
+        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+        .to_string_lossy()
+        .into_owned();
+    let launch = CliTurnLaunch {
+        kind,
+        base_url: route.base_url.clone(),
+        model_id: route.model_id.clone(),
+        api_key: route.api_key.clone(),
+        workspace_path: cwd,
+        mode: "ask".to_string(),
+        prompt: prompt.to_string(),
+        system_append: None,
+        resume_session_id: None,
+    };
+    let (_tx, rx) = watch::channel(false);
+    let mut text = String::new();
+    let mut usage: Option<CompletionUsage> = None;
+    let fut = run_cli_turn(&launch, rx, |event| match event {
+        CliStreamEvent::TextDelta(delta) => text.push_str(&delta),
+        CliStreamEvent::Usage {
+            input_tokens,
+            output_tokens,
+            total_tokens,
+        } => {
+            usage = Some(CompletionUsage {
+                input_tokens,
+                output_tokens,
+                total_tokens,
+            });
+        }
+        _ => {}
+    });
+    match timeout {
+        Some(limit) => {
+            tokio::time::timeout(limit, fut)
+                .await
+                .map_err(|_| anyhow!("CLI completion timed out"))??;
+        }
+        None => {
+            fut.await?;
+        }
+    }
+    Ok(CompletionOutcome {
+        text,
+        stop_reason: Some("stop".to_string()),
+        usage,
+    })
 }
 
 /// Trim a trailing slash from an API root address so protocol endpoints do

@@ -654,9 +654,10 @@ fn project_composer_catalog(
 ) -> Result<ChatComposerModelCatalogDto> {
     let mut models: Vec<ChatComposerModelOptionDto> = Vec::new();
     for provider in &snapshot.providers {
-        let credential_ready = Keystore::load_credential(db, &provider.id)?.is_some();
+        let has_keystore_credential = Keystore::load_credential(db, &provider.id)?.is_some();
         for model in &provider.models {
             if model.enabled {
+                let credential_ready = model.protocol.is_cli() || has_keystore_credential;
                 models.push(model_option(provider, model, credential_ready));
             }
         }

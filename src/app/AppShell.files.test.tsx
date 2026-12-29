@@ -21,25 +21,24 @@ vi.mock('mermaid', () => ({
 describe('AppShell · Files', () => {
   installAppShellTestEnvironment(appShellMermaidMocks);
 
-  it('opens Files from expanded and collapsed navigation and restores the workbench', async () => {
+  it('opens Files in the Right Inspector from expanded and collapsed navigation while keeping the workbench mounted', async () => {
     renderAppShell();
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     expect(await screen.findByRole('heading', { name: '文件' })).toBeInTheDocument();
     expect(await screen.findByRole('tree', { name: 'Mock Project 文件树' })).toBeInTheDocument();
-    expect(document.querySelector('textarea')).toBeNull();
-    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(screen.getByRole('button', { name: '隐藏右侧栏' }));
     await waitFor(() => {
+      expect(screen.queryByRole('tree', { name: 'Mock Project 文件树' })).not.toBeInTheDocument();
       expect(document.querySelector('textarea')).toBeTruthy();
-      expect(screen.getByText('任务流水线')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByLabelText('收起左侧栏'));
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     expect(await screen.findByRole('tree', { name: 'Mock Project 文件树' })).toBeInTheDocument();
-    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeTruthy();
   });
 
   it('creates and renames a workspace-scoped Mock file from the Files view', async () => {
@@ -135,8 +134,9 @@ describe('AppShell · Files', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择 README.md' }));
     expect(await screen.findByRole('heading', { name: 'NonaCode Mock Workspace' })).toBeInTheDocument();
 
+    await act(async () => { await Promise.resolve(); });
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    const readmeEditor = screen.getByRole('textbox', { name: '编辑 README.md' });
+    const readmeEditor = await screen.findByRole('textbox', { name: '编辑 README.md' });
     fireEvent.change(readmeEditor, { target: { value: '# Unsaved stable draft' } });
     expect(screen.getByText('已修改，尚未保存')).toBeInTheDocument();
 

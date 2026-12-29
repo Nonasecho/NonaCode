@@ -3,6 +3,7 @@ import type { ProviderModelSettingsService } from '../contracts/ProviderModelSet
 import type {
   ApplyProviderModelImportInput,
   ApplyProviderModelImportResult,
+  CliAgentDetection,
   ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
@@ -12,6 +13,7 @@ import type {
   ProviderModelSettingsSnapshot,
 } from '../domain/providerModelSettings';
 import {
+  mapCliAgentDetectionsIpc,
   mapProviderModelDiscoveryResultIpc,
   mapApplyProviderModelImportResultIpc,
   mapProviderModelImportPreviewIpc,
@@ -35,6 +37,15 @@ const PROVIDER_SETTINGS_ERROR_MESSAGES: Record<AppErrorCode, string> = {
 export class TauriProviderModelSettingsService implements ProviderModelSettingsService {
   async loadSettings(): Promise<ProviderModelSettingsSnapshot> {
     return this.readSnapshot('provider_model_settings_load');
+  }
+
+  async detectCliAgents(): Promise<CliAgentDetection[]> {
+    try {
+      const response: unknown = await invoke('provider_model_settings_detect_cli_agents');
+      return mapCliAgentDetectionsIpc(response);
+    } catch (error) {
+      throw normalizeProviderSettingsError(error);
+    }
   }
 
   async discoverModels(input: ProviderModelDiscoveryInput): Promise<ProviderModelDiscoveryResult> {

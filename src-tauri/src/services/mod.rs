@@ -20,6 +20,7 @@ mod chat_runtime_integration_tests;
 pub mod chat_streaming;
 pub mod chat_turn_queue;
 pub mod claw_hub;
+pub mod cli_harness;
 pub mod conversation;
 pub mod cron_run;
 pub mod cron_task;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import { ScenarioRuntime } from '../mocks/scenarioRuntime';
@@ -63,8 +63,9 @@ describe('AppShell · Memory', () => {
     expect(memoryView.parentElement).not.toHaveAttribute('hidden');
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
 
+    await act(async () => { await Promise.resolve(); });
     fireEvent.click(within(memoryView).getByRole('button', { name: '新建' }));
-    let dialog = screen.getByRole('dialog', { name: '新建 Memory' });
+    let dialog = await screen.findByRole('dialog', { name: '新建 Memory' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: '标识' }), {
       target: { value: 'app-shell-memory-draft' },
     });
@@ -74,7 +75,7 @@ describe('AppShell · Memory', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: '正文' }), {
       target: { value: 'AppShell keeps the Memory view mounted across temporary navigation.' },
     });
-    fireEvent.click(screen.getAllByText('工作台')[0]);
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     expect(memoryView.parentElement).toHaveAttribute('hidden');
     dialog = screen.getByRole('dialog', { name: '新建 Memory', hidden: true });
     expect(within(dialog).getByRole('textbox', { name: '标识', hidden: true })).toHaveValue('app-shell-memory-draft');
@@ -90,17 +91,18 @@ describe('AppShell · Memory', () => {
     fireEvent.click(within(memoryView).getByRole('button', { name: '搜索' }));
     expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByText('工作台')[0]);
-    expect(await screen.findByText('任务流水线')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     expect(memoryView.parentElement).toHaveAttribute('hidden');
     openExtensionsSection('memory');
     memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' })).toHaveValue('检索边界');
     expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     fireEvent.click(screen.getByRole('button', {
       name: 'posix-project：/home/user/projects/posix-project',
     }));
+    openExtensionsSection('memory');
     await waitFor(() => expect(
       within(screen.getByTestId('memory-browser-view')).getByRole('searchbox', { name: '搜索 Memory' }),
     ).toHaveValue(''));
@@ -130,7 +132,7 @@ describe('AppShell · Memory', () => {
     expect(read).toHaveBeenCalled();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
     openExtensionsSection('memory');
     expect(await screen.findByTestId('memory-browser-view')).toBeInTheDocument();
@@ -254,7 +256,7 @@ describe('AppShell · Memory', () => {
     });
     await waitFor(() => expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed'));
 
-    fireEvent.click(screen.getAllByText('工作台')[0]);
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     expect(organizer.parentElement).toHaveAttribute('hidden');
     openExtensionsSection('memory');
     organizer = screen.getByTestId('memory-organizer-view');

@@ -1,4 +1,5 @@
 import type {
+  CliAgentDetection,
   ModelProtocol,
   ModelProtocolSuggestion,
   ModelProtocolSuggestionSource,
@@ -256,6 +257,26 @@ function mapImportIssue(value: unknown, context: string): ProviderModelImportIss
     providerId: expectNullableString(dto, 'providerId', context),
     modelId: expectNullableString(dto, 'modelId', context),
   };
+}
+
+export function mapCliAgentDetectionsIpc(value: unknown): CliAgentDetection[] {
+  const context = 'cli agent detections';
+  if (!Array.isArray(value)) {
+    throw invalidDomain(context, 'CLI agent detections must be an array');
+  }
+  return value.map((entry, index) => {
+    const itemContext = `cli agent detection ${index}`;
+    const dto = expectRecord(entry, itemContext);
+    return {
+      id: expectString(dto, 'id', itemContext),
+      displayName: expectString(dto, 'displayName', itemContext),
+      protocol: expectEnum(dto, 'protocol', MODEL_PROTOCOL_VALUES, itemContext),
+      defaultBaseUrl: expectString(dto, 'defaultBaseUrl', itemContext),
+      installed: expectBoolean(dto, 'installed', itemContext),
+      executablePath: expectNullableString(dto, 'executablePath', itemContext),
+      version: expectNullableString(dto, 'version', itemContext),
+    };
+  });
 }
 
 function invalidDomain(context: string, detail: string): AppError {

@@ -29,24 +29,36 @@ pub enum ModelProtocol {
     OpenAiCompletions,
     OpenAiResponses,
     AnthropicMessages,
+    ClaudeCodeCli,
+    CodexCli,
 }
 
 impl ModelProtocol {
     /// Stable SQLite/wire serialization. These exact strings are also the
-    /// CHECK-constraint allow-list in migration 028.
+    /// CHECK-constraint allow-list in migration 031.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OpenAiCompletions => "openai-completions",
             Self::OpenAiResponses => "openai-responses",
             Self::AnthropicMessages => "anthropic-messages",
+            Self::ClaudeCodeCli => "claude-code-cli",
+            Self::CodexCli => "codex-cli",
         }
     }
 
+    /// True when this model executes through a local external coding CLI binary
+    /// (`claude` or `codex`) rather than an in-process HTTP API adapter.
+    pub const fn is_cli(self) -> bool {
+        matches!(self, Self::ClaudeCodeCli | Self::CodexCli)
+    }
+
     /// All supported protocols, in stable order.
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 5] = [
         Self::OpenAiCompletions,
         Self::OpenAiResponses,
         Self::AnthropicMessages,
+        Self::ClaudeCodeCli,
+        Self::CodexCli,
     ];
 
     /// Case-sensitive parse. `None` for anything unknown — callers must fail

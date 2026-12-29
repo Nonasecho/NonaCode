@@ -20,21 +20,38 @@ vi.mock('mermaid', () => ({
 describe('AppShell · Settings: provider, health and import', () => {
   installAppShellTestEnvironment(appShellMermaidMocks);
 
-  it('opens Provider settings from the header and excludes the Composer and Pipeline sidebar', async () => {
+  it('opens the Settings modal on Agents & CLI from the header while keeping the Composer mounted', async () => {
     renderAppShell();
 
     const settingsButton = screen.getByRole('button', { name: '设置' });
     fireEvent.click(settingsButton);
 
-    expect(await screen.findByRole('region', { name: 'Provider 与 Model 设置' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: '系统设置弹窗' });
+    expect(within(dialog).getByRole('heading', { name: '外部编程 CLI 引擎' })).toBeInTheDocument();
+    expect(await within(dialog).findByRole('region', { name: 'Provider 与 Model 设置' })).toBeInTheDocument();
     expect(settingsButton).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('textbox', { name: '消息内容' })).not.toBeInTheDocument();
-    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
+    expect(screen.queryByRole('dialog', { name: '系统设置弹窗' })).not.toBeInTheDocument();
     expect(await screen.findByRole('textbox', { name: '消息内容' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByText('任务流水线')).toBeInTheDocument();
+  });
+
+  it('detects local CLI harnesses and enables Claude Code CLI in one click without requiring an API key', async () => {
+    renderAppShell();
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    const dialog = await screen.findByRole('dialog', { name: '系统设置弹窗' });
+    expect(await within(dialog).findByText('Claude Code')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Codex CLI')).toBeInTheDocument();
+
+    const enableButtons = await within(dialog).findAllByRole('button', { name: '一键启用' });
+    fireEvent.click(enableButtons[0]);
+
+    expect(await within(dialog).findByText(/当前默认 CLI/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
+
+    expect(await screen.findByRole('button', { name: /选择模型，当前 Claude Code \(CLI\)/ })).toBeEnabled();
   });
 
   it('surfaces a Provider settings load failure and retries the canonical read', async () => {
@@ -393,7 +410,7 @@ describe('AppShell · Settings: provider, health and import', () => {
     fireEvent.click(screen.getByRole('button', { name: '应用导入' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '关闭导入配置' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '关闭导入配置' }));
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
 
     const restoredComposer = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(restoredComposer).toBeEnabled());
@@ -419,7 +436,7 @@ describe('AppShell · Settings: provider, health and import', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(await screen.findByText('正在读取 Provider 设置')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     await act(async () => {
       resolveFirst(createProviderModelSettingsFixture());
       await first;
@@ -429,7 +446,7 @@ describe('AppShell · Settings: provider, health and import', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(await screen.findByText('正在读取 Provider 设置')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     await act(async () => {
       rejectSecond(new Error('late Provider settings failure'));
       await second.catch(() => undefined);

@@ -47,17 +47,19 @@ describe('AppShell', () => {
     expect(await screen.findByText('边界清单')).toBeInTheDocument();
   }, 20_000);
 
-  it('keeps the right Tool Dock drawer closed by default and toggles it from the header', async () => {
+  it('keeps the Right Inspector closed by default and toggles it from the header', async () => {
     renderAppShell({ rightDrawerOpen: false });
 
     expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
-    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: '代码检视与终端面板' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
-    expect(await screen.findByText('任务流水线')).toBeInTheDocument();
+    expect(await screen.findByRole('complementary', { name: '代码检视与终端面板' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '隐藏右侧栏' }));
-    await waitFor(() => expect(screen.queryByText('任务流水线')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('complementary', { name: '代码检视与终端面板' })).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: '展开右侧栏' })).toBeInTheDocument();
   });
 
@@ -78,37 +80,35 @@ describe('AppShell', () => {
     expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '终端' }));
-    expect(await screen.findByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: '终端' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: 'Terminal' })).toBeInTheDocument();
   });
 
-  it('navigates to the real Skills library view via the unified Extensions Hub', async () => {
+  it('navigates to Project Memory and MCP from sidebar shortcuts while omitting retired views', async () => {
     renderAppShell();
 
-    // 初始为工作台，有任务流水线
-    expect(screen.getByText('任务流水线')).toBeInTheDocument();
-
-    // 点击侧栏底部「能力扩展与记忆」进入统一扩展中心（默认打开 Skills）
-    openExtensionsSection('skills');
-
-    expect(await screen.findByRole('heading', { name: 'Skills' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '查看 Planning Compass' })).toBeInTheDocument();
-    expect(screen.queryByText('即将上线')).not.toBeInTheDocument();
-
-    // 不应再显示任务流水线（那是 workbench 的右侧栏）
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Skills' })).not.toBeInTheDocument();
+
+    openExtensionsSection('memory');
+    const dialog = await screen.findByRole('dialog', { name: '系统设置弹窗' });
+    expect(await screen.findByTestId('memory-browser-view')).toBeInTheDocument();
+
+    openExtensionsSection('mcp');
+    expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
   });
 
-  it('opens Skills from collapsed navigation and toggles back to workbench', async () => {
+  it('opens Settings modal with Ctrl+, from collapsed sidebar and dismisses with Escape', async () => {
     renderAppShell();
 
     fireEvent.click(screen.getByRole('button', { name: '收起左侧栏' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
-    expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: '系统设置弹窗' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
-      expect(screen.getByTestId('skills-workspace')).not.toBeVisible();
-      expect(screen.getByText('任务流水线')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: '系统设置弹窗' })).not.toBeInTheDocument();
     });
   });
 
@@ -405,11 +405,6 @@ describe('AppShell', () => {
     }, { timeout: 3_000 }));
     expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toHaveTextContent(message);
     expect(createPipeline).not.toHaveBeenCalled();
-
-    const pipelineButton = screen.getByRole('button', { name: '创建任务流水线' });
-    await waitFor(() => expect(pipelineButton).toBeEnabled());
-    fireEvent.click(pipelineButton);
-    await waitFor(() => expect(createPipeline).toHaveBeenCalledTimes(1));
   });
 
   it('collapses and expands the left sidebar', () => {

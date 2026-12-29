@@ -19,19 +19,25 @@ vi.mock('mermaid', () => ({
 describe('AppShell · Git', () => {
   installAppShellTestEnvironment(appShellMermaidMocks);
 
-  it('opens Git from expanded and collapsed navigation while preserving a Files draft on return', async () => {
+  it('opens Git in the Right Inspector, switches Unified and Split diff views, and preserves a Files draft', async () => {
     renderAppShell();
 
     fireEvent.click(screen.getByRole('button', { name: 'Git' }));
     expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
     expect(await screen.findByLabelText('检查分支')).toHaveValue('feature/workspace-review');
-    expect(document.querySelector('textarea')).toBeNull();
-    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeTruthy();
+
+    expect(await screen.findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    expect(await screen.findByRole('table', { name: /双栏差异 .*README\.md/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
+    expect(await screen.findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     await screen.findByRole('tree', { name: 'Mock Project 文件树' });
     fireEvent.click(screen.getByRole('button', { name: '选择 README.md' }));
     expect(await screen.findByRole('heading', { name: 'NonaCode Mock Workspace' })).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
     fireEvent.change(await screen.findByRole('textbox', { name: '编辑 README.md' }, { timeout: 3_000 }), {
       target: { value: '# Draft survives Git navigation' },
@@ -40,13 +46,11 @@ describe('AppShell · Git', () => {
     fireEvent.click(screen.getByLabelText('收起左侧栏'));
     fireEvent.click(screen.getByRole('button', { name: 'Git' }));
     expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
-    expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     expect(await screen.findByRole('heading', { name: 'Draft survives Git navigation' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+    fireEvent.click(screen.getByRole('button', { name: '隐藏右侧栏' }));
     expect(await screen.findByRole('textbox', { name: '消息内容' })).toBeInTheDocument();
-    expect(screen.getByText('任务流水线')).toBeInTheDocument();
   });
 
   it('excludes an unsaved Files draft from Git diff and includes it after explicit save and refresh', async () => {
@@ -73,8 +77,9 @@ describe('AppShell · Git', () => {
       name: /查看 未跟踪 未跟踪 .*review-visible\.md/,
     });
     fireEvent.click(runtimeChange);
-    expect(await screen.findByRole('heading', { name: '没有文本行差异' })).toBeInTheDocument();
-    expect(screen.queryByText('# Saved review content')).not.toBeInTheDocument();
+    const diffDetails = screen.getByRole('region', { name: 'Git 差异详情' });
+    expect(await within(diffDetails).findByRole('heading', { name: '没有文本行差异' })).toBeInTheDocument();
+    expect(within(diffDetails).queryByText('# Saved review content')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '文件' }));
     expect(await screen.findByRole('heading', { name: 'Saved review content' })).toBeInTheDocument();
@@ -161,7 +166,7 @@ describe('AppShell · Git', () => {
       }
       return originalDiff(input);
     });
-    render(<AppShell initialRightDrawerOpen services={services} />);
+    render(<AppShell services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Git' }));
     const binaryButton = await screen.findByRole('button', {
@@ -203,7 +208,7 @@ describe('AppShell · Git', () => {
       }
       return Promise.resolve(posixRepository);
     });
-    render(<AppShell initialRightDrawerOpen services={services} />);
+    render(<AppShell services={services} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Git' }));
     await waitFor(() => expect(services.scm.load).toHaveBeenCalledWith({
@@ -216,13 +221,13 @@ describe('AppShell · Git', () => {
 
     expect(await screen.findByLabelText('检查分支')).toHaveValue('main');
     expect(screen.getAllByText('工作树干净').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('/home/user/projects/posix-project')).toBeInTheDocument();
+    expect(screen.getAllByText('/home/user/projects/posix-project').length).toBeGreaterThanOrEqual(1);
     await act(async () => {
       resolveDefault(defaultRepository);
       await Promise.resolve();
     });
     expect(screen.getByLabelText('检查分支')).toHaveValue('main');
-    expect(screen.getByText('/home/user/projects/posix-project')).toBeInTheDocument();
+    expect(screen.getAllByText('/home/user/projects/posix-project').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByRole('region', { name: '已暂存变更' })).not.toBeInTheDocument();
   });
 });

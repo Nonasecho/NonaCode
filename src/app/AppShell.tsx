@@ -1,43 +1,50 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import type { AppServices } from './createAppServices';
-import type { AppView } from '../domain/appView';
 import type { HealthStatus } from '../domain/health';
 import type { QuickAction } from '../domain/capability';
-import type { ToolDockSurfaceCatalog, ToolDockSurfaceId } from '../domain/toolDock';
 import {
   PENDING_CONVERSATION_ID,
   chatComposerScopeKey,
 } from '../domain/chatComposer';
-import {
-  isActiveChatAssistantStatus,
-} from '../domain/chatStreaming';
-import {
-  chatContextStateBlocksInteraction,
-} from '../domain/chatContext';
-import type { Workspace, WorkspaceCatalog } from '../domain/workspace';
+import { isActiveChatAssistantStatus } from '../domain/chatStreaming';
+import { chatContextStateBlocksInteraction } from '../domain/chatContext';
+import type { WorkspaceCatalog } from '../domain/workspace';
 import { createAppThemeMutation } from '../domain/appSettings';
-import type { SettingsSection } from '../domain/settingsNavigation';
 import { safeErrorMessage } from '../shared/safeErrorMessage';
 import { resolveSystemLocale, useI18n } from '../i18n';
 import { Sidebar } from '../components/Sidebar';
-import { AppHeader, type AppHeaderDockState } from '../components/AppHeader';
+import {
+  AppHeader,
+  type AppHeaderActionsProps,
+  type AppHeaderInspectorState,
+  type AppHeaderStateProps,
+  type RightInspectorTab,
+} from '../components/AppHeader';
 import { CommandPaletteModal } from '../components/CommandPaletteModal';
 import type { CommandPaletteActionId } from '../components/commandPalettePresentation';
-import { ExtensionsHubHeader } from '../components/ExtensionsHubHeader';
-import { RightSidebar } from '../components/RightSidebar';
-import type { RightSidebarState } from '../components/rightSidebarState';
+import {
+  RightInspectorPane,
+  type BottomDrawerTab,
+  type RightInspectorPaneActions,
+  type RightInspectorPaneState,
+} from '../components/RightInspectorPane';
+import {
+  SettingsModal,
+  type SettingsModalActions,
+  type SettingsModalState,
+} from '../components/SettingsModal';
 import { HistorySearchPanel } from '../features/history-search/HistorySearchPanel';
-import { WorkspaceFilesView } from '../features/files/WorkspaceFilesView';
-import { WorkspaceGitView } from '../features/git/WorkspaceGitView';
-import { useCronTaskState } from '../features/cron/useCronTaskState';
-import { useCronRunState } from '../features/cron/useCronRunState';
 import { useAppSettingsState } from '../features/app-settings/useAppSettingsState';
 import { useSystemToolsState } from '../features/system-tools/useSystemToolsState';
-import { useToolDockState } from '../features/tool-dock/useToolDockState';
 import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
-import { useTunnelState } from '../features/tunnel/useTunnelState';
-import { SkillsWorkspaceView } from '../features/skills/SkillsWorkspaceView';
-import { useSkillsScreenState } from './screens/useSkillsScreenState';
+import type { V4SettingsTabId } from '../features/settings/v4SettingsPresentation';
 import { useExecutionCoordinationState } from './screens/useExecutionCoordinationState';
 import { useProviderSettingsState } from './screens/useProviderSettingsState';
 import { useAgentSettingsState } from './screens/useAgentSettingsState';
@@ -48,18 +55,23 @@ import { useConversationCatalogState } from './screens/useConversationCatalogSta
 import { useChatRuntimeState } from './screens/useChatRuntimeState';
 import { useChatIdleWorkState } from './screens/useChatIdleWorkState';
 import { WorkbenchScreen } from './screens/WorkbenchScreen';
-import { McpScreen } from './screens/McpScreen';
 import { useFilesScreenState } from './screens/useFilesScreenState';
 import { useGitScreenState } from './screens/useGitScreenState';
-import { MemoryScreen } from './screens/MemoryScreen';
 import { GitConfirmDialog } from './screens/GitConfirmDialog';
-import { SettingsScreens } from './screens/SettingsScreens';
 import { ShellNotificationBanner } from './screens/ShellNotificationBanner';
 import { useShellNotificationState } from './screens/useShellNotificationState';
 import { useWorkspaceCatalogState } from './screens/useWorkspaceCatalogState';
 import { usePendingConversationState } from './screens/usePendingConversationState';
-import { useShellRoutingState } from './screens/useShellRoutingState';
-import { usePipelineCreationState } from './screens/usePipelineCreationState';
+
+const DEFAULT_LEFT_WIDTH = 260;
+const MIN_LEFT_WIDTH = 200;
+const MAX_LEFT_WIDTH = 420;
+
+const DEFAULT_RIGHT_WIDTH = 520;
+const MIN_RIGHT_WIDTH = 340;
+const MAX_RIGHT_WIDTH = 780;
+
+const DEFAULT_DRAWER_HEIGHT = 210;
 
 export function AppShell({
   services,
@@ -68,15 +80,9 @@ export function AppShell({
 }: {
   services: AppServices;
   chatRuntimeAvailable?: boolean;
-  /**
-   * The right Tool Dock drawer is closed by default so the chat stays the
-   * focus; suites that exercise the dock itself start with it open.
-   */
   initialRightDrawerOpen?: boolean;
 }) {
   const { t, setLocale } = useI18n();
-  const [activeView, setActiveView] = useState<AppView>('workbench');
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('providers');
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [workspaceCatalog, setWorkspaceCatalog] = useState<WorkspaceCatalog | null>(null);
@@ -88,24 +94,38 @@ export function AppShell({
   const [composerConfigurationVersion, setComposerConfigurationVersion] = useState(0);
   const [chatStreamingError, setChatStreamingError] = useState<string | null>(null);
   const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
-  const [toolDockCatalog, setToolDockCatalog] = useState<ToolDockSurfaceCatalog | null>(null);
-  const toolDock = useToolDockState(toolDockCatalog);
   const [pendingNewConversationPath, setPendingNewConversationPath] = useState<string | null>(null);
+
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT_WIDTH);
+  const [draggingLeft, setDraggingLeft] = useState(false);
+
   const [rightDrawerOpen, setRightDrawerOpen] = useState(initialRightDrawerOpen);
+  const [rightWidth, setRightWidth] = useState(DEFAULT_RIGHT_WIDTH);
+  const [draggingRight, setDraggingRight] = useState(false);
+  const [rightInspectorTab, setRightInspectorTab] = useState<RightInspectorTab>('diff');
+
+  const [terminalDrawerOpen, setTerminalDrawerOpen] = useState(false);
+  const [terminalDrawerHeight, setTerminalDrawerHeight] = useState(DEFAULT_DRAWER_HEIGHT);
+  const [terminalDrawerTab, setTerminalDrawerTab] = useState<BottomDrawerTab>('terminal');
+
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsModalTab, setSettingsModalTab] = useState<V4SettingsTabId>('cli');
+
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
   const pendingNewConversationPathRef = useRef<string | null>(null);
-  const cronHandoffProcessingRef = useRef<string | null>(null);
   const pendingConversationSubmissionsRef = useRef(new Map<string, symbol>());
+
   const activeWorkspace = useMemo(
     () => workspaceCatalog?.projects.find(
       (workspace) => workspace.path === workspaceCatalog.activePath,
     ) ?? null,
     [workspaceCatalog],
   );
+
   const conversationCatalog = useConversationCatalogState({
     services,
     t,
@@ -115,49 +135,35 @@ export function AppShell({
     setPendingNewConversationPath,
   });
 
-
   const pipelineScreen = usePipelineState({
     services,
     t,
     activeWorkspace,
     activeWorkspacePathRef,
   });
+
   const terminalJobsState = useTerminalJobsState(
     services.terminal,
     services.backgroundJobs,
     activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
   );
-  const tunnelState = useTunnelState(
-    services.tunnel,
-    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
-  );
-  const cronTaskState = useCronTaskState(
-    services.cronTasks,
-    services.platform.confirm,
-    activeView === 'settings' && settingsSection === 'cron',
-  );
-  const cronRunState = useCronRunState(
-    services.cronRuns,
-    activeView === 'settings' && settingsSection === 'cron',
-    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
-    conversationCatalog.state.activeConversationId,
-    (snapshot) => cronTaskState.reconcileSnapshot?.(snapshot),
-  );
+
+  const appSettingsActive = settingsModalOpen && settingsModalTab === 'app';
   const appSettingsState = useAppSettingsState(
     services.appSettings,
     services.appUpdates,
-    activeView === 'settings' && settingsSection === 'app',
+    appSettingsActive,
   );
   const cancelAppSettingsWork = appSettingsState.cancelVisibleWork;
+
+  const toolsSettingsActive = settingsModalOpen && settingsModalTab === 'tools';
   const systemToolsState = useSystemToolsState(
     services.systemToolSettings,
     services.hooks,
     services.platform.confirm,
-    activeView === 'settings' && settingsSection === 'tools',
+    toolsSettingsActive,
   );
   const cancelSystemToolsWork = systemToolsState.cancelVisibleWork;
-  const cronRunHandoffReceipt = cronRunState.handoffReceipt;
-  const clearCronRunHandoffReceipt = cronRunState.clearHandoffReceipt;
 
   const [quickThemeOverride, setQuickThemeOverride] = useState<'light' | 'dark' | null>(null);
   const snapshotEffectiveTheme = appSettingsState.settingsSnapshot?.effectiveTheme;
@@ -181,7 +187,6 @@ export function AppShell({
       root.style.colorScheme = '';
     }
     root.lang = language === 'system' ? resolveSystemLocale() : (language ?? 'en');
-    // 应用语言设置驱动 i18n 语言；'system' 在展示层解析为具体 Locale（AppLanguage 与 Locale 的关系见 i18n/index.tsx）。
     if (language) setLocale(language === 'system' ? resolveSystemLocale() : language);
   }, [
     effectiveTheme,
@@ -193,7 +198,7 @@ export function AppShell({
     const current = effectiveTheme ?? (document.documentElement.dataset.appTheme === 'dark' ? 'dark' : 'light');
     const next: 'light' | 'dark' = current === 'dark' ? 'light' : 'dark';
     setQuickThemeOverride(next);
-    if (activeView === 'settings' && settingsSection === 'app' && appSettingsState.settingsSnapshot) {
+    if (appSettingsActive && appSettingsState.settingsSnapshot) {
       void appSettingsState.setTheme(next);
       return;
     }
@@ -201,7 +206,7 @@ export function AppShell({
       .loadSettings()
       .then((snap) => services.appSettings.mutateSettings(createAppThemeMutation(snap.revision, next)))
       .catch(() => undefined);
-  }, [activeView, appSettingsState, effectiveTheme, services.appSettings, settingsSection]);
+  }, [appSettingsActive, appSettingsState, effectiveTheme, services.appSettings]);
 
   const providerScreen = useProviderSettingsState({
     services,
@@ -210,10 +215,8 @@ export function AppShell({
   });
 
   const agentScreen = useAgentSettingsState({ services, t });
-
   const stageScreen = useStageWorkflowState({ services, t, activeWorkspace });
-
-  const executionViewActive = activeView === 'settings' && settingsSection === 'execution';
+  const executionViewActive = Boolean(settingsModalOpen && false);
   const executionScreen = useExecutionCoordinationState({
     services,
     t,
@@ -221,58 +224,66 @@ export function AppShell({
     activeWorkspace,
   });
 
-  const {
-    changeSettingsSection,
-    openProviderSettings,
-    locateHistorySegment,
-    navigateToView,
-    toggleHeaderSearch,
-  } = useShellRoutingState({
-    activeView,
-    settingsSection,
-    setSettingsSection,
-    setActiveView,
+  useEffect(() => {
+    if (!settingsModalOpen) return;
+    if (settingsModalTab === 'cli') {
+      void providerScreen.refresh();
+    }
+  }, [providerScreen.refresh, settingsModalOpen, settingsModalTab]);
+
+  const openSettingsAtTab = useCallback((tab: V4SettingsTabId) => {
+    if (settingsModalOpen && settingsModalTab !== tab) {
+      if (settingsModalTab === 'app') cancelAppSettingsWork();
+      if (settingsModalTab === 'tools') cancelSystemToolsWork();
+      if (settingsModalTab === 'cli') providerScreen.cancelWork();
+    }
+    setSettingsModalTab(tab);
+    setSettingsModalOpen(true);
+  }, [
     cancelAppSettingsWork,
     cancelSystemToolsWork,
     providerScreen,
-    agentScreen,
-    stageScreen,
-    executionScreen,
-    conversationCatalog,
-  });
-
-  useEffect(() => {
-    if (activeView !== 'settings') return;
-    if (settingsSection === 'providers') {
-      void providerScreen.refresh();
-    } else if (settingsSection === 'agents') {
-      void agentScreen.refresh();
-    }
-  }, [activeView, agentScreen.refresh, providerScreen.refresh, settingsSection]);
-
-  const skillsViewActive = activeView === 'skills';
-  const skillsScreen = useSkillsScreenState({
-    services,
-    active: skillsViewActive,
-    stageBinding: stageScreen.binding,
-  });
-
-  useEffect(() => {
-    const stageSurfaceActive = (activeView === 'settings' && settingsSection === 'stages')
-      || (activeView === 'skills' && skillsScreen.activeSection === 'library');
-    if (!stageSurfaceActive) return;
-    stageScreen.activate(activeWorkspace);
-  }, [
-    activeView,
-    activeWorkspace?.path,
-    activeWorkspace?.status,
-    settingsSection,
-    skillsScreen.activeSection,
-    skillsScreen.libraryMutationVersion,
-    stageScreen.activate,
+    settingsModalOpen,
+    settingsModalTab,
   ]);
 
-  const filesViewActive = activeView === 'files';
+  const closeSettingsModal = useCallback(() => {
+    cancelAppSettingsWork();
+    cancelSystemToolsWork();
+    providerScreen.cancelWork();
+    setSettingsModalOpen(false);
+  }, [cancelAppSettingsWork, cancelSystemToolsWork, providerScreen]);
+
+  const openProviderSettings = useCallback(() => {
+    openSettingsAtTab('cli');
+  }, [openSettingsAtTab]);
+
+  const openMemorySettings = useCallback(() => {
+    openSettingsAtTab('memory');
+  }, [openSettingsAtTab]);
+
+  const openMcpSettings = useCallback(() => {
+    openSettingsAtTab('mcp');
+  }, [openSettingsAtTab]);
+
+  const openDefaultSettings = useCallback(() => {
+    setSettingsModalOpen(true);
+  }, []);
+
+  const toggleHeaderSearch = useCallback(() => {
+    conversationCatalog.toggleHistorySearch();
+  }, [conversationCatalog]);
+
+  const locateHistorySegment = useCallback((
+    located: Parameters<typeof conversationCatalog.showLocatedSegment>[0],
+  ) => {
+    setSettingsModalOpen(false);
+    providerScreen.cancelWork();
+    conversationCatalog.showLocatedSegment(located);
+    conversationCatalog.activateById(located.conversationId);
+  }, [conversationCatalog, providerScreen]);
+
+  const filesViewActive = rightDrawerOpen && rightInspectorTab === 'files';
   const filesScreen = useFilesScreenState({
     services,
     t,
@@ -280,16 +291,17 @@ export function AppShell({
     activeWorkspace,
     activeWorkspacePathRef,
   });
+
   const activeConversation = useMemo(
     () => conversationCatalog.state.conversations.find(
       (conversation) => conversation.id === conversationCatalog.state.activeConversationId,
     ) ?? null,
     [conversationCatalog.state.activeConversationId, conversationCatalog.state.conversations],
   );
+
   const activeComposerScopeKey = activeWorkspace && activeConversation
     ? chatComposerScopeKey(activeWorkspace.path, activeConversation.id)
     : null;
-  // 待发模式草稿按 workspace 维度暂存，会话建立后自然切换到会话 scope key。
   const pendingComposerScopeKey = activeWorkspace && chatRuntimeAvailable && (
     pendingNewConversationPath === activeWorkspace.path
     || (conversationCatalog.state.conversationCatalogReady && conversationCatalog.state.conversationTotal === 0)
@@ -299,19 +311,19 @@ export function AppShell({
   const pendingConversationEnabled = pendingComposerScopeKey !== null;
   const composerDraftScopeKey = activeComposerScopeKey ?? pendingComposerScopeKey;
   const composerDraft = composerDraftScopeKey ? composerDrafts.get(composerDraftScopeKey) ?? '' : '';
-  const workspaceReady = activeWorkspace?.status === 'available';
-  const workspaceInteractionDisabled = workspaceLoading || workspaceMutation !== null || pipelineScreen.creating || conversationCatalog.state.conversationMutation !== null || filesScreen.documentSaving;
-  const pipelineCreationDisabled = workspaceLoading || !workspaceReady || workspaceMutation !== null || conversationCatalog.state.conversationMutation !== null;
+  const workspaceInteractionDisabled =
+    workspaceLoading
+    || workspaceMutation !== null
+    || pipelineScreen.creating
+    || conversationCatalog.state.conversationMutation !== null
+    || filesScreen.documentSaving;
 
-  const gitViewActive = activeView === 'git';
-  // Declared before the Git hook because the hook's view state carries it: the view now takes a
-  // single `state` object (#7), and this cross-screen jump is one of its actions.
+  const gitViewActive = rightDrawerOpen && rightInspectorTab === 'diff';
   const openGitChangeInFiles = useCallback((relativePath: string) => {
     if (!filesScreen.revealPath(relativePath)) return;
-    // The selection is already set, so the Files effect loads the tree with it in
-    // place; switching the view is all that is left.
-    setActiveView('files');
-  }, [filesScreen.revealPath]);
+    setRightInspectorTab('files');
+    setRightDrawerOpen(true);
+  }, [filesScreen]);
 
   const gitScreen = useGitScreenState({
     services,
@@ -323,9 +335,7 @@ export function AppShell({
   });
 
   const updateComposerDraft = useCallback((value: string) => {
-    if (!composerDraftScopeKey) {
-      return;
-    }
+    if (!composerDraftScopeKey) return;
     setComposerDrafts((current) => {
       const next = new Map(current);
       if (value) {
@@ -342,7 +352,6 @@ export function AppShell({
     conversationId === activeConversationIdRef.current
   ), []);
 
-  /** The context projection writes into the shell's chat error slot. */
   const reportChatContextError = useCallback((message: string | null) => {
     setChatStreamingError(message);
   }, []);
@@ -375,11 +384,8 @@ export function AppShell({
 
   const assistantResponseActive = Boolean(
     chatRuntime.state.liveAssistantMessage?.assistant &&
-    isActiveChatAssistantStatus(chatRuntime.state.liveAssistantMessage.assistant.status)
+    isActiveChatAssistantStatus(chatRuntime.state.liveAssistantMessage.assistant.status),
   );
-
-
-
 
   useEffect(() => {
     let current = true;
@@ -395,7 +401,9 @@ export function AppShell({
       .catch((cause) => {
         if (current) setError(safeErrorMessage(cause, t('shell.error.healthCheck'), []));
       });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [services.health, t]);
 
   useEffect(() => {
@@ -403,18 +411,12 @@ export function AppShell({
     services.capability.getQuickActions().then((actions) => {
       if (current) setQuickActions(actions);
     }).catch(() => {});
-    services.capability.getToolDockSurfaceCatalog().then((catalog) => {
-      if (current) {
-        setToolDockCatalog((previous) => (
-          previous && catalog.revision < previous.revision ? previous : catalog
-        ));
-      }
-    }).catch(() => {});
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [services.capability]);
 
   const {
-    applyWorkspaceCatalog,
     addWorkspace,
     refreshWorkspaces,
     selectWorkspace,
@@ -450,13 +452,6 @@ export function AppShell({
     activeWorkspacePathRef.current = activeWorkspace?.path ?? null;
   }, [activeWorkspace?.path]);
 
-
-
-
-
-
-
-
   const {
     startPendingConversation,
     submitPendingConversation,
@@ -466,27 +461,11 @@ export function AppShell({
     pendingNewConversationPathRef,
     setPendingNewConversationPath,
     setComposerFocusVersion,
-    // The shell owns this ref and injects the same object into W and C; see both modules' notes.
     pendingConversationSubmissionsRef,
     selectWorkspace,
     chatRuntime,
     chatContextScreen,
     conversationCatalog,
-  });
-
-
-
-  const { createPipelineFromPrompt } = usePipelineCreationState({
-    activeWorkspace,
-    applyWorkspaceCatalog,
-    pipelineCreationDisabled,
-    pipelineScreen,
-    services,
-    t,
-    toolDock,
-    catalogRequestEpoch,
-    activeWorkspacePathRef,
-    setWorkspaceError,
   });
 
   const { compactChatContext } = useChatIdleWorkState({
@@ -509,37 +488,6 @@ export function AppShell({
     return `Record v${health.chatHistoryUserVersion} · Config v${health.configUserVersion} · Memory v${health.memoryIndexUserVersion}`;
   }, [error, health, t]);
 
-  useEffect(() => {
-    const receipt = cronRunHandoffReceipt;
-    const workspacePath = activeWorkspacePathRef.current;
-    if (!receipt || !workspacePath || receipt.workspacePath !== workspacePath) {
-      if (receipt && receipt.workspacePath !== workspacePath) {
-        cronHandoffProcessingRef.current = null;
-        clearCronRunHandoffReceipt();
-      }
-      return;
-    }
-    const receiptKey = `${receipt.run.id}:${receipt.messageId}`;
-    if (cronHandoffProcessingRef.current === receiptKey) return;
-    cronHandoffProcessingRef.current = receiptKey;
-    void (async () => {
-      try {
-        conversationCatalog.focusConversation(receipt.conversationId);
-        navigateToView('workbench');
-        await conversationCatalog.refresh(workspacePath);
-        if (activeWorkspacePathRef.current === workspacePath) {
-          conversationCatalog.focusConversation(receipt.conversationId);
-          chatRuntime.bumpTranscriptVersion();
-        }
-      } finally {
-        if (cronHandoffProcessingRef.current === receiptKey) {
-          cronHandoffProcessingRef.current = null;
-          clearCronRunHandoffReceipt();
-        }
-      }
-    })();
-  }, [clearCronRunHandoffReceipt, conversationCatalog.focusConversation, conversationCatalog.refresh, cronRunHandoffReceipt, navigateToView]);
-
   const { notification, onDismissNotification } = useShellNotificationState({
     providerScreen,
     agentScreen,
@@ -556,46 +504,106 @@ export function AppShell({
     setError,
   });
 
-  function handleToggleRightDrawer() {
-    const next = !rightDrawerOpen;
-    if (next && toolDock.snapshot.collapsed) {
-      toolDock.dispatch({ type: 'set-collapsed', collapsed: false });
-    }
-    setRightDrawerOpen(next);
-  }
+  const handleToggleLeftSidebar = useCallback(() => {
+    setLeftCollapsed((prev) => !prev);
+  }, []);
 
-  const handleOpenDockSurface = useCallback((surfaceId: ToolDockSurfaceId) => {
-    if (
-      activeView === 'workbench'
-      && rightDrawerOpen
-      && !toolDock.snapshot.collapsed
-      && toolDock.snapshot.activeSurfaceId === surfaceId
-    ) {
+  const handleToggleInspector = useCallback(() => {
+    setRightDrawerOpen((prev) => !prev);
+  }, []);
+
+  const handleOpenInspectorTab = useCallback((tab: RightInspectorTab) => {
+    if (rightDrawerOpen && rightInspectorTab === tab) {
       setRightDrawerOpen(false);
       return;
     }
-    if (activeView !== 'workbench') {
-      navigateToView('workbench');
-    }
-    if (toolDock.snapshot.collapsed) {
-      toolDock.dispatch({ type: 'set-collapsed', collapsed: false });
-    }
-    toolDock.dispatch({ type: 'open', surfaceId });
+    setRightInspectorTab(tab);
     setRightDrawerOpen(true);
-  }, [activeView, navigateToView, rightDrawerOpen, toolDock]);
+  }, [rightDrawerOpen, rightInspectorTab]);
 
-  const handleRightDockAction = useCallback((action: Parameters<typeof toolDock.dispatch>[0]) => {
-    if (action.type === 'set-collapsed' && action.collapsed) {
-      setRightDrawerOpen(false);
+  const handleForceOpenDiffInspector = useCallback(() => {
+    setRightInspectorTab('diff');
+    setRightDrawerOpen(true);
+  }, []);
+
+  const handleOpenTerminalDrawer = useCallback(() => {
+    if (rightDrawerOpen && terminalDrawerOpen && terminalDrawerTab === 'terminal') {
+      setTerminalDrawerOpen(false);
       return;
     }
-    toolDock.dispatch(action);
-  }, [toolDock.dispatch]);
+    setRightDrawerOpen(true);
+    setTerminalDrawerTab('terminal');
+    setTerminalDrawerOpen(true);
+  }, [rightDrawerOpen, terminalDrawerOpen, terminalDrawerTab]);
+
+  const handleToggleBottomDrawer = useCallback(() => {
+    setTerminalDrawerOpen((prev) => !prev);
+  }, []);
+
+  const handleResetLeftWidth = useCallback(() => {
+    setLeftWidth(DEFAULT_LEFT_WIDTH);
+  }, []);
+
+  const handleResetRightWidth = useCallback(() => {
+    setRightWidth(DEFAULT_RIGHT_WIDTH);
+  }, []);
+
+  const handleResetDrawerHeight = useCallback(() => {
+    setTerminalDrawerHeight(DEFAULT_DRAWER_HEIGHT);
+  }, []);
+
+  const handleLeftResizeStart = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startW = leftWidth;
+    setDraggingLeft(true);
+
+    const onMove = (moveEvent: globalThis.MouseEvent) => {
+      const next = Math.max(MIN_LEFT_WIDTH, Math.min(MAX_LEFT_WIDTH, startW + (moveEvent.clientX - startX)));
+      setLeftWidth(next);
+    };
+    const onUp = () => {
+      setDraggingLeft(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [leftWidth]);
+
+  const handleRightResizeStart = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startW = rightWidth;
+    setDraggingRight(true);
+
+    const onMove = (moveEvent: globalThis.MouseEvent) => {
+      const next = Math.max(MIN_RIGHT_WIDTH, Math.min(MAX_RIGHT_WIDTH, startW + (startX - moveEvent.clientX)));
+      setRightWidth(next);
+    };
+    const onUp = () => {
+      setDraggingRight(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [rightWidth]);
+
+  useEffect(() => {
+    if (!draggingLeft && !draggingRight) return undefined;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+  }, [draggingLeft, draggingRight]);
 
   const handleCommandPaletteAction = useCallback((actionId: CommandPaletteActionId) => {
     switch (actionId) {
       case 'newChat':
-        navigateToView('workbench');
+        setSettingsModalOpen(false);
         if (activeWorkspace && activeWorkspace.status === 'available' && !workspaceInteractionDisabled) {
           startPendingConversation(activeWorkspace);
         }
@@ -604,28 +612,26 @@ export function AppShell({
         toggleHeaderSearch();
         return;
       case 'openGit':
-        navigateToView('git');
+        setRightInspectorTab('diff');
+        setRightDrawerOpen(true);
         return;
       case 'openFiles':
-        navigateToView('files');
+        setRightInspectorTab('files');
+        setRightDrawerOpen(true);
         return;
       case 'openTerminal':
-        handleOpenDockSurface('terminal');
-        return;
-      case 'openTasks':
-        handleOpenDockSurface('pipelines');
-        return;
-      case 'openSkills':
-        navigateToView('skills');
-        return;
-      case 'openMcp':
-        navigateToView('mcp');
+        setRightDrawerOpen(true);
+        setTerminalDrawerTab('terminal');
+        setTerminalDrawerOpen(true);
         return;
       case 'openMemory':
-        navigateToView('memory');
+        openMemorySettings();
+        return;
+      case 'openMcp':
+        openMcpSettings();
         return;
       case 'openSettings':
-        navigateToView('settings');
+        openDefaultSettings();
         return;
       case 'toggleTheme':
         handleToggleTheme();
@@ -633,9 +639,10 @@ export function AppShell({
     }
   }, [
     activeWorkspace,
-    handleOpenDockSurface,
     handleToggleTheme,
-    navigateToView,
+    openDefaultSettings,
+    openMcpSettings,
+    openMemorySettings,
     startPendingConversation,
     toggleHeaderSearch,
     workspaceInteractionDisabled,
@@ -643,77 +650,145 @@ export function AppShell({
 
   useEffect(() => {
     const handleGlobalShortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
         event.preventDefault();
         setCommandPaletteOpen((open) => !open);
+      } else if (key === 'b') {
+        event.preventDefault();
+        setLeftCollapsed((prev) => !prev);
+      } else if (key === 'j') {
+        event.preventDefault();
+        setRightDrawerOpen((prev) => !prev);
+      } else if (event.key === ',') {
+        event.preventDefault();
+        setSettingsModalOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', handleGlobalShortcut);
     return () => window.removeEventListener('keydown', handleGlobalShortcut);
   }, []);
 
-  const rightSidebarState = useMemo<RightSidebarState>(() => ({
-    dock: {
-      catalog: toolDockCatalog,
-      snapshot: toolDock.snapshot,
-      onAction: handleRightDockAction,
-    },
-    pipeline: {
-      ...pipelineScreen.sidebarState,
-      creationDisabled: pipelineCreationDisabled,
-      actions: {
-        ...pipelineScreen.sidebarState.actions,
-        onCreatePipeline: () => void createPipelineFromPrompt(pipelineScreen.quickPrompt),
-      },
-    },
-    activeWorkspace,
-    terminalJobsState,
-    tunnelState,
-  }), [
-    activeWorkspace,
-    createPipelineFromPrompt,
-    handleRightDockAction,
-    pipelineCreationDisabled,
-    pipelineScreen.quickPrompt,
-    pipelineScreen.sidebarState,
-    terminalJobsState,
-    toolDock.snapshot,
-    toolDockCatalog,
-    tunnelState,
-  ]);
-
   const workspaceItems = useMemo(() => workspaceCatalog?.projects ?? [], [workspaceCatalog?.projects]);
   const conversationHasMore = conversationCatalog.state.conversationNextCursor !== null;
   const conversationStatusMessage = conversationCatalog.state.conversationMutation
     ? t('shell.conversation.updating')
     : (conversationCatalog.state.conversationError || undefined) ?? t('shell.conversation.updating').slice(0, 0);
-  const inExtensionsHub = activeView === 'skills' || activeView === 'mcp' || activeView === 'memory';
+
+  const gitBranch = gitScreen.viewState.repository?.currentBranch ?? null;
+  const gitChangeCount = gitScreen.viewState.repository?.changes.length ?? 0;
   const rightDockToggleLabel = rightDrawerOpen ? t('dock.hide') : t('dock.expand');
-  const rightDockActiveSurfaceId = toolDock.snapshot.activeSurfaceId;
-  const rightDockPipelineCount = pipelineScreen.sidebarState.pipelines.length;
-  const rightDockRunningJobs = terminalJobsState.runningJobCount;
-  const headerDockState: AppHeaderDockState | null = activeView === 'workbench'
-    ? {
-        open: rightDrawerOpen,
-        activeSurfaceId: rightDockActiveSurfaceId,
-        label: rightDockToggleLabel,
-        pipelineCount: rightDockPipelineCount,
-        runningJobCount: rightDockRunningJobs,
-        onToggle: handleToggleRightDrawer,
-        onOpenSurface: handleOpenDockSurface,
-      }
-    : null;
+  const resolvedEffectiveTheme = effectiveTheme ?? 'light';
+  const activeConversationTitle = activeConversation?.title ?? null;
+  const hasNotificationError = Boolean(notification);
+
+  const openCommandPalette = useCallback(() => {
+    setCommandPaletteOpen(true);
+  }, []);
+
   const closeCommandPalette = useCallback(() => {
     setCommandPaletteOpen(false);
   }, []);
+
+  const focusWorkbench = useCallback(() => {
+    setSettingsModalOpen(false);
+    setCommandPaletteOpen(false);
+  }, []);
+
+  const closeRightInspector = useCallback(() => {
+    setRightDrawerOpen(false);
+  }, []);
+
   const selectCommandPaletteConversation = useCallback((
     conversation: (typeof conversationCatalog.state.conversations)[number],
   ) => {
-    if (activeView !== 'workbench') {
-      navigateToView('workbench');
-    }
+    setSettingsModalOpen(false);
     conversationCatalog.select(conversation);
-  }, [activeView, conversationCatalog, navigateToView]);
+  }, [conversationCatalog]);
+
+  const headerInspector: AppHeaderInspectorState = {
+    open: rightDrawerOpen,
+    activeTab: rightInspectorTab,
+    terminalDrawerOpen,
+    label: rightDockToggleLabel,
+    gitBranch,
+    gitChangeCount,
+    runningJobCount: terminalJobsState.runningJobCount,
+  };
+
+  const headerState: AppHeaderStateProps = {
+    statusText,
+    hasError: hasNotificationError,
+    leftCollapsed,
+    activeWorkspace,
+    activeTitle: activeConversationTitle,
+    effectiveTheme: resolvedEffectiveTheme,
+    searchOpen: conversationCatalog.state.historySearchOpen,
+    settingsOpen: settingsModalOpen,
+    inspector: headerInspector,
+  };
+
+  const headerActions: AppHeaderActionsProps = {
+    onToggleLeftSidebar: handleToggleLeftSidebar,
+    onFocusWorkbench: focusWorkbench,
+    onOpenCommandPalette: openCommandPalette,
+    onSearch: toggleHeaderSearch,
+    onOpenSettings: openDefaultSettings,
+    onToggleTheme: handleToggleTheme,
+    onToggleInspector: handleToggleInspector,
+    onOpenInspectorTab: handleOpenInspectorTab,
+    onOpenTerminalDrawer: handleOpenTerminalDrawer,
+  };
+
+  const inspectorState: RightInspectorPaneState = {
+    width: rightWidth,
+    activeTab: rightInspectorTab,
+    drawerOpen: terminalDrawerOpen,
+    drawerHeight: terminalDrawerHeight,
+    drawerTab: terminalDrawerTab,
+    activeWorkspace,
+    gitChangeCount,
+    gitState: gitScreen.viewState,
+    filesViewProps: filesScreen.viewProps,
+    terminalJobsState,
+  };
+
+  const inspectorActions: RightInspectorPaneActions = {
+    onSelectTab: setRightInspectorTab,
+    onClose: closeRightInspector,
+    onToggleDrawer: handleToggleBottomDrawer,
+    onSelectDrawerTab: setTerminalDrawerTab,
+    onDrawerHeightChange: setTerminalDrawerHeight,
+    onResetDrawerHeight: handleResetDrawerHeight,
+  };
+
+  const activeAvailableWorkspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
+
+  const settingsState: SettingsModalState = {
+    open: settingsModalOpen,
+    activeTab: settingsModalTab,
+    workspacePath: activeAvailableWorkspacePath,
+    services,
+    providerProps: providerScreen.viewProps,
+    appSettingsState,
+    systemToolsState,
+  };
+
+  const handleRefreshProviders = useCallback(async () => {
+    const refreshed = await providerScreen.refresh();
+    if (refreshed) {
+      setComposerConfigurationVersion((version) => version + 1);
+    }
+    return refreshed;
+  }, [providerScreen]);
+
+  const settingsActions: SettingsModalActions = {
+    onClose: closeSettingsModal,
+    onSelectTab: openSettingsAtTab,
+    onRefreshProviders: handleRefreshProviders,
+  };
+
   const commandPaletteConversations = conversationCatalog.state.conversations;
   const commandPaletteState = {
     open: commandPaletteOpen,
@@ -725,16 +800,43 @@ export function AppShell({
     onSelectConversation: selectCommandPaletteConversation,
   };
 
+  const handleAddWorkspace = useCallback(() => {
+    void addWorkspace();
+  }, [addWorkspace]);
+
+  const handleRefreshWorkspaces = useCallback(() => {
+    void refreshWorkspaces();
+  }, [refreshWorkspaces]);
+
+  const handleSelectWorkspace = useCallback((ws: NonNullable<typeof activeWorkspace>) => {
+    void selectWorkspace(ws);
+  }, [selectWorkspace]);
+
+  const handleRemoveWorkspace = useCallback((ws: NonNullable<typeof activeWorkspace>) => {
+    void removeWorkspace(ws);
+  }, [removeWorkspace]);
+
+  const handleRefreshConversations = useCallback(() => {
+    if (activeWorkspace) {
+      void conversationCatalog.refresh(activeWorkspace.path);
+    }
+  }, [activeWorkspace, conversationCatalog]);
+
+  const rightPaneCollapsed = !rightDrawerOpen;
+
   return (
-    <main className="h-screen overflow-hidden bg-surface-canvas text-ink-900">
-      <div className="flex h-full">
+    <main className="flex h-screen flex-col overflow-hidden bg-surface-canvas text-ink-900">
+      <AppHeader state={headerState} actions={headerActions} />
+
+      <ShellNotificationBanner message={notification} onDismiss={onDismissNotification} />
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
           navigation={{
             collapsed: leftCollapsed,
-            onToggle: () => setLeftCollapsed((value) => !value),
-            activeView,
-            onNavigate: navigateToView,
-            onOpenCommandPalette: () => setCommandPaletteOpen(true),
+            width: leftWidth,
+            onOpenMemory: openMemorySettings,
+            onOpenMcp: openMcpSettings,
           }}
           workspaces={{
             items: workspaceItems,
@@ -743,10 +845,10 @@ export function AppShell({
             mutation: workspaceMutation,
             interactionDisabled: workspaceInteractionDisabled,
             error: workspaceError,
-            onAdd: () => void addWorkspace(),
-            onRefresh: () => void refreshWorkspaces(),
-            onSelect: (workspace) => void selectWorkspace(workspace),
-            onRemove: (workspace) => void removeWorkspace(workspace),
+            onAdd: handleAddWorkspace,
+            onRefresh: handleRefreshWorkspaces,
+            onSelect: handleSelectWorkspace,
+            onRemove: handleRemoveWorkspace,
           }}
           conversations={{
             state: {
@@ -762,7 +864,7 @@ export function AppShell({
             },
             actions: {
               onCreate: startPendingConversation,
-              onRefresh: () => activeWorkspace && void conversationCatalog.refresh(activeWorkspace.path),
+              onRefresh: handleRefreshConversations,
               onLoadMore: conversationCatalog.loadMore,
               onSelect: conversationCatalog.select,
               onRename: conversationCatalog.rename,
@@ -773,32 +875,18 @@ export function AppShell({
           }}
         />
 
-        <section className="relative flex min-w-0 flex-1 flex-col bg-surface">
-          <AppHeader
-            statusText={statusText}
-            hasError={Boolean(notification)}
-            activeView={activeView}
-            activeWorkspace={activeWorkspace}
-            activeTitle={activeView === 'workbench' ? activeConversation?.title ?? null : null}
-            effectiveTheme={effectiveTheme ?? 'light'}
-            searchOpen={conversationCatalog.state.historySearchOpen}
-            rightDock={headerDockState}
-            onNavigate={navigateToView}
-            onSearch={toggleHeaderSearch}
-            onToggleTheme={handleToggleTheme}
+        {!leftCollapsed ? (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            onMouseDown={handleLeftResizeStart}
+            onDoubleClick={handleResetLeftWidth}
+            className={['nona-resizer-v', draggingLeft ? 'is-dragging' : ''].join(' ')}
           />
+        ) : null}
 
-          <ShellNotificationBanner message={notification} onDismiss={onDismissNotification} />
-
-          {inExtensionsHub ? (
-            <ExtensionsHubHeader
-              activeView={activeView}
-              onSelectView={navigateToView}
-              onBackToWorkbench={() => navigateToView('workbench')}
-            />
-          ) : null}
-
-          {activeView === 'workbench' && conversationCatalog.state.historySearchOpen && activeWorkspace?.status === 'available' ? (
+        <section className="relative flex min-w-0 flex-1 flex-col bg-surface">
+          {conversationCatalog.state.historySearchOpen && activeWorkspace?.status === 'available' ? (
             <HistorySearchPanel
               controller={conversationCatalog.historyController}
               workspacePath={activeWorkspace.path}
@@ -808,76 +896,52 @@ export function AppShell({
             />
           ) : null}
 
-          <McpScreen services={services} active={activeView === 'mcp'} />
-
-          <div
-            className={activeView === 'skills' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
-            hidden={activeView !== 'skills'}
-            aria-hidden={activeView !== 'skills'}
-          >
-            <SkillsWorkspaceView {...skillsScreen.viewProps} />
-          </div>
-
-          <MemoryScreen
-            services={services}
-            active={activeView === 'memory'}
-            workspacePath={activeWorkspace?.status === 'available' ? activeWorkspace.path : null}
+          <WorkbenchScreen
+            runtime={chatRuntime}
+            catalog={conversationCatalog}
+            context={chatContextScreen}
+            shell={{
+              activeWorkspace,
+              activeConversation,
+              quickActions,
+              composerDraft,
+              updateComposerDraft,
+              composerFocusVersion,
+              composerConfigurationVersion,
+              setComposerFocusVersion,
+              workspaceLoading,
+              workspaceMutation,
+              chatRuntimeAvailable,
+              compactChatContext,
+              openProviderSettings,
+              openDiffInspector: handleForceOpenDiffInspector,
+              gitBranch,
+              gitChangeCount,
+              submitPendingConversation,
+              pendingConversationEnabled,
+              contextBlocksChat,
+              assistantResponseActive,
+              isActiveChatAssistantStatus,
+              rightCollapsed: rightPaneCollapsed,
+            }}
           />
-
-          {activeView === 'mcp' || activeView === 'skills' || activeView === 'memory' ? null : activeView === 'workbench' ? (
-            <WorkbenchScreen
-              runtime={chatRuntime}
-              catalog={conversationCatalog}
-              context={chatContextScreen}
-              shell={{
-                activeView,
-                activeWorkspace,
-                activeConversation,
-                quickActions,
-                composerDraft,
-                updateComposerDraft,
-                composerFocusVersion,
-                composerConfigurationVersion,
-                setComposerFocusVersion,
-                workspaceLoading,
-                workspaceMutation,
-                chatRuntimeAvailable,
-                compactChatContext,
-                openProviderSettings,
-                submitPendingConversation,
-                pendingConversationEnabled,
-                contextBlocksChat,
-                assistantResponseActive,
-                isActiveChatAssistantStatus,
-                rightCollapsed: !rightDrawerOpen || toolDock.snapshot.collapsed,
-              }}
-            />
-          ) : activeView === 'settings' ? (
-            <SettingsScreens
-              section={settingsSection}
-              onChangeSection={changeSettingsSection}
-              onBackToChat={() => navigateToView('workbench')}
-              providerProps={providerScreen.viewProps}
-              agentProps={agentScreen.viewProps}
-              stageProps={stageScreen.viewProps}
-              executionProps={executionScreen.viewProps}
-              cronTaskState={cronTaskState}
-              cronRunState={cronRunState}
-              appSettingsState={appSettingsState}
-              systemToolsState={systemToolsState}
-            />
-          ) : activeView === 'files' ? (
-            <WorkspaceFilesView {...filesScreen.viewProps} />
-          ) : activeView === 'git' ? (
-            <WorkspaceGitView state={gitScreen.viewState} />
-          ) : null}
         </section>
 
-        {activeView === 'workbench' && rightDrawerOpen ? (
-          <RightSidebar state={rightSidebarState} />
+        {rightDrawerOpen ? (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onMouseDown={handleRightResizeStart}
+              onDoubleClick={handleResetRightWidth}
+              className={['nona-resizer-v', draggingRight ? 'is-dragging' : ''].join(' ')}
+            />
+            <RightInspectorPane state={inspectorState} actions={inspectorActions} />
+          </>
         ) : null}
       </div>
 
+      <SettingsModal state={settingsState} actions={settingsActions} />
       <CommandPaletteModal state={commandPaletteState} actions={commandPaletteActions} />
       <GitConfirmDialog confirm={gitScreen.remoteConfirm} onResolve={gitScreen.resolveRemoteConfirm} />
     </main>

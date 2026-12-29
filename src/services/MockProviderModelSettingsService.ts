@@ -2,6 +2,7 @@ import type { ProviderModelSettingsService } from '../contracts/ProviderModelSet
 import type {
   ApplyProviderModelImportInput,
   ApplyProviderModelImportResult,
+  CliAgentDetection,
   ModelProtocolSuggestion,
   ProviderModelImportInput,
   ProviderModelImportPreview,
@@ -26,6 +27,32 @@ export class MockProviderModelSettingsService implements ProviderModelSettingsSe
     await this.prepare('providerSettings.load', 45);
     this.store.assertGeneration(generation);
     return this.store.read();
+  }
+
+  async detectCliAgents(): Promise<CliAgentDetection[]> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.detectCliAgents', 30);
+    this.store.assertGeneration(generation);
+    return [
+      {
+        id: 'claude',
+        displayName: 'Claude Code',
+        protocol: 'claude-code-cli',
+        defaultBaseUrl: 'cli://claude',
+        installed: true,
+        executablePath: '/usr/local/bin/claude',
+        version: 'claude 2.1.0',
+      },
+      {
+        id: 'codex',
+        displayName: 'Codex CLI',
+        protocol: 'codex-cli',
+        defaultBaseUrl: 'cli://codex',
+        installed: true,
+        executablePath: '/usr/local/bin/codex',
+        version: 'codex 0.155.0',
+      },
+    ];
   }
 
   async mutateSettings(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot> {

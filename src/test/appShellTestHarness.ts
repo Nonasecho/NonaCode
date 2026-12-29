@@ -25,10 +25,11 @@ import { createStageWorkflowFixture } from '../mocks/fixtures/stageWorkflowFixtu
 // shared test utilities, and without JSX so it stays a plain .ts module: the
 // hardcoding guard audits src/**/*.tsx as UI source, and this is test scaffolding.
 
+import { settingsMessages } from '../i18n/messages/settings';
+
 /**
- * Most AppShell suites exercise the Tool Dock (Pipelines, Terminal, Tunnel…),
- * so the harness starts with the right drawer open. The product default is a
- * closed drawer; pass `{ rightDrawerOpen: false }` to render that default.
+ * In the v4 3-pane workbench, the Right Inspector (Diff / Files + Terminal drawer)
+ * starts closed by default and opens on demand from header pills or shortcuts.
  */
 export interface RenderAppShellOptions {
   rightDrawerOpen?: boolean;
@@ -40,7 +41,7 @@ export function renderAppShell(options: RenderAppShellOptions = {}) {
     features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
     platform: 'mock',
   });
-  return render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? true }));
+  return render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? false }));
 }
 
 export function renderAppShellWithServices(options: RenderAppShellOptions = {}) {
@@ -49,26 +50,32 @@ export function renderAppShellWithServices(options: RenderAppShellOptions = {}) 
     features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
     platform: 'mock',
   });
-  return { services, ...render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? true })) };
+  return { services, ...render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? false })) };
 }
 
-/** Navigates into the unified Extensions Hub (Skills / MCP / Memory) from any screen. */
-export function openExtensionsSection(target: 'skills' | 'mcp' | 'memory'): void {
-  const zh = componentsMessages['zh-CN'];
-  const tabLabel = target === 'skills'
-    ? zh['components.sidebar.skills']
-    : target === 'mcp'
-      ? 'MCP'
-      : zh['components.sidebar.memory'];
-  const existingTab = screen.queryByRole('button', { name: tabLabel });
-  if (existingTab) {
-    fireEvent.click(existingTab);
+/** Navigates into Project Memory or MCP Servers (via sidebar footer or v4 Settings modal). */
+export function openExtensionsSection(target: 'mcp' | 'memory'): void {
+  const zhComponents = componentsMessages['zh-CN'];
+  const zhSettings = settingsMessages['zh-CN'];
+  const modalTabLabel = target === 'mcp'
+    ? zhSettings['settings.v4.tabMcp']
+    : zhSettings['settings.v4.tabMemory'];
+
+  const existingDialog = screen.queryByRole('dialog', { name: zhSettings['settings.v4.dialogAria'] });
+  if (existingDialog) {
+    fireEvent.click(screen.getByRole('tab', { name: modalTabLabel }));
     return;
   }
-  fireEvent.click(screen.getByRole('button', { name: zh['components.sidebar.extensionsHub'] }));
-  if (target !== 'skills') {
-    fireEvent.click(screen.getByRole('button', { name: tabLabel }));
+
+  const sidebarLabel = target === 'mcp' ? 'MCP' : zhComponents['components.sidebar.memory'];
+  const sidebarShortcut = screen.queryByRole('button', { name: sidebarLabel });
+  if (sidebarShortcut) {
+    fireEvent.click(sidebarShortcut);
+    return;
   }
+
+  fireEvent.click(screen.getByRole('button', { name: zhComponents['components.header.settings'] }));
+  fireEvent.click(screen.getByRole('tab', { name: modalTabLabel }));
 }
 
 export type AppShellMermaidMocks = {

@@ -455,7 +455,14 @@ export class MockProviderModelStore implements ProviderModelCatalogSource {
 }
 
 function credentialOriginsMatch(left: string, right: string): boolean {
-  return new URL(left).origin === new URL(right).origin;
+  const leftUrl = new URL(left);
+  const rightUrl = new URL(right);
+  if (leftUrl.protocol === 'cli:' || rightUrl.protocol === 'cli:') {
+    const leftHost = leftUrl.hostname || leftUrl.pathname.replace(/^\/+/, '').split('/')[0] || '';
+    const rightHost = rightUrl.hostname || rightUrl.pathname.replace(/^\/+/, '').split('/')[0] || '';
+    return leftUrl.protocol === rightUrl.protocol && leftHost === rightHost;
+  }
+  return leftUrl.origin === rightUrl.origin;
 }
 
 type CreateProviderMutationInputShape = Extract<

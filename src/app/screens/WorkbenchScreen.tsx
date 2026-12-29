@@ -1,20 +1,20 @@
 import { useState, type ComponentProps } from 'react';
+import { FileDiff, GitBranch } from 'lucide-react';
 import { WorkspaceWelcome } from '../../components/WorkspaceWelcome';
 import { LocatedHistorySegment } from '../../features/history-search/LocatedHistorySegment';
 import { ChatTranscriptPanel } from '../../features/chat/ChatTranscriptPanel';
 import { ChatComposer } from '../../features/chat-composer/ChatComposer';
 import { ChatRequestInspectorDevPanel } from '../../features/chat-request-inspector/ChatRequestInspectorDevPanel';
+import { useI18n } from '../../i18n';
 import { useChatContextState } from './useChatContextState';
 import { useConversationCatalogState } from './useConversationCatalogState';
 import { useChatRuntimeState } from './useChatRuntimeState';
 
-/** The workbench view: request inspector, transcript, and composer. */
 type Props = {
   runtime: ReturnType<typeof useChatRuntimeState>;
   catalog: ReturnType<typeof useConversationCatalogState>;
   context: ReturnType<typeof useChatContextState>;
   shell: {
-    activeView: string;
     activeWorkspace: Parameters<typeof useConversationCatalogState>[0]['activeWorkspace'];
     activeConversation: ReturnType<typeof useConversationCatalogState>['state']['conversations'][number] | null;
     quickActions: ComponentProps<typeof WorkspaceWelcome>['quickActions'];
@@ -28,6 +28,9 @@ type Props = {
     chatRuntimeAvailable: boolean | undefined;
     compactChatContext: () => void;
     openProviderSettings: () => void;
+    openDiffInspector?: () => void;
+    gitBranch?: string | null;
+    gitChangeCount?: number;
     submitPendingConversation: NonNullable<ComponentProps<typeof ChatComposer>['actions']['onPendingSubmit']>;
     pendingConversationEnabled: boolean;
     contextBlocksChat: boolean;
@@ -40,12 +43,12 @@ type Props = {
 };
 
 export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
+  const { t } = useI18n();
   const chatRuntime = runtime;
   const conversationCatalog = catalog;
   const chatContextScreen = context;
   const [hasUsableModel, setHasUsableModel] = useState<boolean | null>(null);
   const {
-    activeView,
     activeWorkspace,
     activeConversation,
     quickActions,
@@ -59,6 +62,9 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
     chatRuntimeAvailable,
     compactChatContext,
     openProviderSettings,
+    openDiffInspector,
+    gitBranch,
+    gitChangeCount = 0,
     submitPendingConversation,
     pendingConversationEnabled,
     contextBlocksChat,
@@ -95,10 +101,44 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
   return (
     <>
       {import.meta.env.DEV ? (
-        <ChatRequestInspectorDevPanel
-          message={activeView === 'workbench' ? chatRuntime.state.liveAssistantMessage : null}
-        />
+        <ChatRequestInspectorDevPanel message={chatRuntime.state.liveAssistantMessage} />
       ) : null}
+
+      {activeWorkspace?.status === 'available' && activeConversation ? (
+        <div className="flex h-[36px] shrink-0 items-center justify-between gap-2 border-b border-line-100 bg-surface px-4 text-[12px]">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={[
+                'h-2 w-2 shrink-0 rounded-full',
+                assistantResponseActive ? 'animate-pulse bg-sky-500' : 'bg-emerald-500',
+              ].join(' ')}
+            />
+            <span className="truncate font-semibold text-ink-900">
+              {activeConversation.title}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {gitBranch ? (
+              <span className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-line-200 bg-surface-base px-2 font-mono text-[10.5px] text-ink-muted-600">
+                <GitBranch size={11} className="text-sky-600" />
+                <span>{gitBranch}</span>
+              </span>
+            ) : null}
+            {gitChangeCount > 0 && openDiffInspector ? (
+              <button
+                type="button"
+                onClick={openDiffInspector}
+                className="nona-sky-pill-active inline-flex h-[22px] items-center gap-1 rounded-[6px] border px-2 text-[11px] font-semibold transition hover:opacity-90"
+              >
+                <FileDiff size={11.5} />
+                <span>{t('components.v4.changedFilesCount', { count: String(gitChangeCount) })}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {conversationCatalog.state.locatedHistorySegment ? (
         <LocatedHistorySegment
           segment={conversationCatalog.state.locatedHistorySegment}
@@ -135,6 +175,7 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
           }}
         />
       )}
+
       <ChatComposer
         controllers={{
           composer: chatRuntime.composerController,

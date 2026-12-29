@@ -24,11 +24,11 @@
      render; dark values mirror what the dark override list applied. */
   --app-surface-base: #f8fafc;          /* slate-50 */
   --app-surface-base-warm: #fafaf9;     /* stone-50 */
-  --app-surface-canvas: #f5f7fa;        /* sidebar & secondary surface */
+  --app-surface-canvas: #f6f9fc;        /* v4 sidebar & titlebar surface */
   --app-surface-block: #e2e8f0;         /* slate-200 */
   --app-surface-block-70: rgba(226, 232, 240, 0.7);  /* slate-200 @ 70% */
-  --app-line-100: #ebeef3;              /* subtle hairline */
-  --app-line-200: #dfe5ee;              /* crisp divider */
+  --app-line-100: #edf2f7;              /* subtle hairline */
+  --app-line-200: #e2e8f0;              /* crisp divider */
   --app-line-300: #cbd5e1;              /* slate-300 */
   --app-line-warm-200: #e7e5e4;         /* stone-200 */
   --app-ink-950: #020617;               /* slate-950 */
@@ -47,76 +47,84 @@
      dark override list verbatim so the migration is value-neutral. */
   --app-surface-block-50: rgba(226, 232, 240, 0.6);   /* bg-slate-50/60 band (50-70) */
   --app-surface-block-100: rgba(241, 245, 249, 0.7);  /* bg-slate-100/70 */
-  --app-surface-panel: rgba(255, 255, 255, 0.85);     /* elevated card translucency */
-  --app-divide-line: #dfe5ee;
-  --app-divide-line-subtle: #ebeef3;
+  --app-surface-panel: rgba(255, 255, 255, 0.88);     /* elevated card translucency */
+  --app-divide-line: #e2e8f0;
+  --app-divide-line-subtle: #edf2f7;
   --app-ink-faint: #cbd5e1;             /* text-slate-300 decorative */
   --app-ink-on-dark-100: #f1f5f9;       /* text-slate-100 on code surfaces */
   --app-ink-on-dark-200: #e2e8f0;       /* text-slate-200 on code surfaces */
-  --app-accent: #0f172a;                /* bg-slate-900 primary action */
-  --app-accent-hover: #334155;          /* hover:bg-slate-700/800 */
-  --app-accent-strong: #020617;         /* bg-slate-950 emphasis */
-  --app-accent-muted: #334155;          /* slate-700 as a background */
-  --app-code-bg: #0f131a;               /* code/terminal surfaces */
+  --app-accent: #2383d9;                /* v4 Nona Sky primary action */
+  --app-accent-hover: #1d72c2;          /* v4 Nona Sky hover */
+  --app-accent-strong: #175ea3;         /* v4 Nona Sky emphasis */
+  --app-accent-muted: #81c4ff;          /* v4 Nona Sky brand tint */
+  --app-nona-sky: #81c4ff;
+  --app-nona-sky-strong: #2383d9;
+  --app-nona-sky-soft: rgba(129, 196, 255, 0.16);
+  --app-nona-sky-border: rgba(129, 196, 255, 0.46);
+  --app-code-bg: #0f1419;               /* code/terminal surfaces */
   --app-code-border: #232d3d;           /* code chrome */
-  --app-overlay: rgba(15, 23, 42, 0.42); /* dialog scrims */
+  --app-overlay: rgba(15, 23, 42, 0.44); /* dialog scrims */
   --app-dot-idle: #94a3b8;              /* idle status dot */
   color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, ui-sans-serif, system-ui, sans-serif;
-  background: #f5f7fa;
+  background: #f6f9fc;
 }
 
 :root[data-app-theme="dark"] {
-  --app-bg: #0a0e14;
-  --app-surface: #0f131a;
-  --app-surface-sunken: #0a0e14;
-  --app-surface-raised: #1c2432;
-  --app-surface-muted: #242f41;
-  --app-border: #232d3d;
+  --app-bg: #0f1419;
+  --app-surface: #131922;
+  --app-surface-sunken: #0f1419;
+  --app-surface-raised: #18202b;
+  --app-surface-muted: #1f2a38;
+  --app-border: #232e3c;
   --app-border-strong: #334155;
-  --app-text: #f1f5f9;
+  --app-text: #e6edf3;
   --app-text-muted: #8b9bb0;
-  --app-border-subtle: #232d3d;
-  --app-text-form: #f1f5f9;
+  --app-border-subtle: #232e3c;
+  --app-text-form: #e6edf3;
   --app-text-secondary: #cbd5e1;
   --app-text-subtle: #8b9bb0;
-  /* Shade tokens: dark values tuned to crisp charcoal-slate surfaces. */
-  --app-surface-base: #121720;
-  --app-surface-base-warm: #121720;
-  --app-surface-canvas: #0a0e14;
-  --app-surface-block: #1c2432;
-  --app-surface-block-70: rgba(28, 36, 50, 0.8);
-  --app-line-100: #1b2330;
-  --app-line-200: #232d3d;
+  /* Shade tokens: dark values tuned to v4 slate surfaces. */
+  --app-surface-base: #151c26;
+  --app-surface-base-warm: #151c26;
+  --app-surface-canvas: #0f1419;
+  --app-surface-block: #18202b;
+  --app-surface-block-70: rgba(24, 32, 43, 0.8);
+  --app-line-100: #1b2431;
+  --app-line-200: #232e3c;
   --app-line-300: #334155;
-  --app-line-warm-200: #232d3d;
+  --app-line-warm-200: #232e3c;
   --app-ink-950: #f8fafc;
-  --app-ink-900: #f1f5f9;
-  --app-ink-800: #e2e8f0;
+  --app-ink-900: #e6edf3;
+  --app-ink-800: #dbe4ee;
   --app-ink-700: #cbd5e1;
-  --app-ink-warm-900: #f1f5f9;
-  --app-ink-warm-800: #e2e8f0;
+  --app-ink-warm-900: #e6edf3;
+  --app-ink-warm-800: #dbe4ee;
   --app-ink-muted-600: #94a3b8;
   --app-ink-muted-500: #8b9bb0;
   --app-ink-muted-400: #64748b;
   --app-ink-warm-600: #94a3b8;
   --app-ink-warm-500: #8b9bb0;
   /* Finalization tokens */
-  --app-surface-block-50: rgba(28, 36, 50, 0.65);
-  --app-surface-block-100: rgba(28, 36, 50, 0.8);
-  --app-surface-panel: rgba(21, 27, 37, 0.88);
-  --app-divide-line: #232d3d;
-  --app-divide-line-subtle: #1b2330;
+  --app-surface-block-50: rgba(24, 32, 43, 0.65);
+  --app-surface-block-100: rgba(24, 32, 43, 0.82);
+  --app-surface-panel: rgba(19, 25, 34, 0.9);
+  --app-divide-line: #232e3c;
+  --app-divide-line-subtle: #1b2431;
   --app-ink-faint: #5f7087;
   --app-ink-on-dark-100: #f8fafc;
   --app-ink-on-dark-200: #e2e8f0;
-  --app-accent: #f1f5f9;
-  --app-accent-hover: #cbd5e1;
-  --app-accent-strong: #f8fafc;
-  --app-accent-muted: #cbd5e1;
-  --app-code-bg: #0a0e14;
-  --app-code-border: #232d3d;
-  --app-overlay: rgba(2, 6, 14, 0.65);
+  --app-accent: #58b0ff;
+  --app-accent-hover: #81c4ff;
+  --app-accent-strong: #a4d4ff;
+  --app-accent-muted: #2383d9;
+  --app-nona-sky: #81c4ff;
+  --app-nona-sky-strong: #58b0ff;
+  --app-nona-sky-soft: rgba(129, 196, 255, 0.14);
+  --app-nona-sky-border: rgba(129, 196, 255, 0.34);
+  --app-code-bg: #0c1015;
+  --app-code-border: #232e3c;
+  --app-overlay: rgba(3, 7, 14, 0.68);
   --app-dot-idle: #64748b;
   color-scheme: dark;
   background: var(--app-bg);
@@ -349,4 +357,78 @@ textarea {
     animation: none;
     transform: none;
   }
+}
+
+.nona-sky-btn {
+  background-color: #2383d9;
+  color: #ffffff;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.nona-sky-btn:hover:not(:disabled) {
+  background-color: #1d72c2;
+}
+
+.nona-sky-pill-active {
+  background-color: var(--app-nona-sky-soft);
+  border-color: var(--app-nona-sky-border);
+  color: var(--app-nona-sky-strong);
+}
+
+.nona-resizer-v {
+  position: relative;
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  z-index: 20;
+  margin: 0 -2px;
+  background: transparent;
+  user-select: none;
+}
+
+.nona-resizer-v::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: transparent;
+  transition: background-color 120ms ease, width 120ms ease, left 120ms ease;
+}
+
+.nona-resizer-v:hover::after,
+.nona-resizer-v.is-dragging::after {
+  left: 1px;
+  width: 3px;
+  background-color: var(--app-nona-sky);
+}
+
+.nona-resizer-h {
+  position: relative;
+  height: 5px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  z-index: 20;
+  margin: -2px 0;
+  background: transparent;
+  user-select: none;
+}
+
+.nona-resizer-h::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+  background: transparent;
+  transition: background-color 120ms ease, height 120ms ease, top 120ms ease;
+}
+
+.nona-resizer-h:hover::after,
+.nona-resizer-h.is-dragging::after {
+  top: 1px;
+  height: 3px;
+  background-color: var(--app-nona-sky);
 }

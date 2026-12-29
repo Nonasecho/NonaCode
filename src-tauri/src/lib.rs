@@ -252,6 +252,7 @@ pub fn run() {
             provider_model_settings::provider_model_settings_suggest_model_protocol,
             provider_model_settings::provider_model_settings_preview_import,
             provider_model_settings::provider_model_settings_apply_import,
+            provider_model_settings::provider_model_settings_detect_cli_agents,
             app_settings::app_settings_load,
             app_settings::mutate_settings,
             app_settings::app_update_load,

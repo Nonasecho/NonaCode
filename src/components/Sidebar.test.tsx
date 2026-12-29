@@ -46,9 +46,9 @@ function createSidebarProps(overrides: {
   return {
     navigation: {
       collapsed: false,
-      onToggle: vi.fn(),
-      activeView: 'workbench',
-      onNavigate: vi.fn(),
+      width: 260,
+      onOpenMemory: vi.fn(),
+      onOpenMcp: vi.fn(),
       ...overrides.navigation,
     },
     workspaces: {

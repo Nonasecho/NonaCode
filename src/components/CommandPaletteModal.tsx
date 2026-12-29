@@ -4,13 +4,11 @@ import {
   Folder,
   GitBranch,
   History,
-  ListChecks,
   MessageSquarePlus,
   MessageSquareText,
   Moon,
   Search,
   Settings,
-  Sparkles,
   Terminal,
   Zap,
 } from 'lucide-react';
@@ -147,7 +145,10 @@ export function CommandPaletteModal({ state, actions }: CommandPaletteModalProps
                         <span className="truncate font-medium">{t(spec.labelKey)}</span>
                       </span>
                       {spec.shortcut ? (
-                        <kbd className="shrink-0 rounded border border-line-200 bg-surface-base px-1.5 py-0.5 font-mono text-[10.5px] text-ink-muted-500">
+                        <kbd
+                          aria-hidden="true"
+                          className="shrink-0 rounded border border-line-200 bg-surface-base px-1.5 py-0.5 font-mono text-[10.5px] text-ink-muted-500"
+                        >
                           {spec.shortcut}
                         </kbd>
                       ) : null}
@@ -199,10 +200,6 @@ function actionIcon(actionId: CommandPaletteActionId) {
       return Folder;
     case 'openTerminal':
       return Terminal;
-    case 'openTasks':
-      return ListChecks;
-    case 'openSkills':
-      return Sparkles;
     case 'openMcp':
       return Zap;
     case 'openMemory':

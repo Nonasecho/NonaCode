@@ -400,7 +400,8 @@ impl ChatStreamingInner {
             (Some(parse_mode_id(&input.mode_id)?), None)
         };
         let effective_mode = mode_label(mode_id);
-        let custom_instructions = self.default_orchestrator_instructions(db);
+        let custom_instructions =
+            self.cli_effective_instructions(db, workspace_path, route.protocol);
 
         // 3. Build the complete visible request surface before appending the
         // pending assistant placeholder. This keeps request history aligned
@@ -658,7 +659,8 @@ impl ChatStreamingInner {
         let route = ResolvedModelRoute::resolve_default(db, &provider_snapshot)?;
         let model_id = route.model_id.clone();
         let effective_mode = mode_label(snapshot.mode_id);
-        let custom_instructions = self.default_orchestrator_instructions(db);
+        let custom_instructions =
+            self.cli_effective_instructions(db, workspace_path, route.protocol);
         let catalog = self.tool_catalog.snapshot(db, workspace_path)?;
         let attachment_store = AttachmentStore::new(&db.data_dir().join("attachments"));
         let request = build_request_messages(
@@ -1187,6 +1189,54 @@ impl ChatStreamingInner {
             .find(|template| template.id == snapshot.default_orchestrator_id && template.enabled)?;
         let trimmed = template.instructions.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    /// Combine orchestrator instructions with reviewed workspace/global Memory
+    /// entries when launching an external CLI harness (`claude` / `codex`).
+    fn cli_effective_instructions(
+        &self,
+        db: &AppDatabase,
+        workspace_path: &str,
+        protocol: crate::model_protocol_catalog::ModelProtocol,
+    ) -> Option<String> {
+        let base = self.default_orchestrator_instructions(db);
+        if !protocol.is_cli() {
+            return base;
+        }
+        let memory_lines: Vec<String> = db
+            .with_memory_index_read(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT slug, type, description
+                     FROM memory_meta
+                     WHERE review_status = 'reviewed'
+                       AND (scope = 'global' OR workspace_path = ?1)
+                     ORDER BY updated_at DESC
+                     LIMIT 10",
+                )?;
+                let rows = stmt
+                    .query_map(params![workspace_path], |row| {
+                        let slug: String = row.get(0)?;
+                        let kind: String = row.get(1)?;
+                        let desc: Option<String> = row.get(2)?;
+                        Ok((slug, kind, desc.unwrap_or_default()))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(rows
+                    .into_iter()
+                    .filter(|(_, _, desc)| !desc.trim().is_empty())
+                    .map(|(slug, kind, desc)| format!("- [{kind}] {slug}: {}", desc.trim()))
+                    .collect())
+            })
+            .unwrap_or_default();
+
+        if memory_lines.is_empty() {
+            return base;
+        }
+        let memory_block = format!("Project Memory Notes:\n{}", memory_lines.join("\n"));
+        match base {
+            Some(existing) => Some(format!("{existing}\n\n{memory_block}")),
+            None => Some(memory_block),
+        }
     }
 
     /// Snapshot running stdio MCP server definitions and tool-to-server routes

@@ -87,3 +87,42 @@ pub fn provider_model_settings_apply_import(
         .apply_import(&state.db, input)
         .map_err(|error| CommandError::from_anyhow("provider_model_settings_apply_import", error))
 }
+
+#[tauri::command]
+pub async fn provider_model_settings_detect_cli_agents(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<crate::services::cli_harness::CliAgentDetectionDto>> {
+    use crate::{
+        model_protocol_catalog::ModelProtocol,
+        services::cli_harness::{custom_executable_from_base_url, detect_cli_agents},
+    };
+
+    let (claude_override, codex_override) = state
+        .provider_model_settings_store
+        .load_settings(&state.db)
+        .ok()
+        .map(|snapshot| {
+            let mut claude_bin = None;
+            let mut codex_bin = None;
+            for provider in &snapshot.providers {
+                if provider
+                    .models
+                    .iter()
+                    .any(|m| m.protocol == ModelProtocol::ClaudeCodeCli)
+                {
+                    claude_bin = custom_executable_from_base_url(&provider.base_url);
+                }
+                if provider
+                    .models
+                    .iter()
+                    .any(|m| m.protocol == ModelProtocol::CodexCli)
+                {
+                    codex_bin = custom_executable_from_base_url(&provider.base_url);
+                }
+            }
+            (claude_bin, codex_bin)
+        })
+        .unwrap_or((None, None));
+
+    Ok(detect_cli_agents(claude_override.as_deref(), codex_override.as_deref()).await)
+}

@@ -45,6 +45,9 @@ pub(crate) fn clear_credentials(transaction: &Transaction<'_>, provider_ids: &[S
 pub(crate) fn credential_origins_match(left: &str, right: &str) -> Result<bool> {
     let left = Url::parse(left).context("parse existing provider credential origin")?;
     let right = Url::parse(right).context("parse updated provider credential origin")?;
+    if left.scheme() == "cli" || right.scheme() == "cli" {
+        return Ok(left.scheme() == right.scheme() && left.host_str() == right.host_str());
+    }
     Ok(left.origin() == right.origin())
 }
 
@@ -397,16 +400,20 @@ pub(crate) fn validate_display_name(value: &str) -> Result<()> {
 
 pub(crate) fn validate_base_url(value: &str) -> Result<()> {
     let parsed = Url::parse(value).ok();
-    let protocol_valid = parsed
-        .as_ref()
-        .is_some_and(|url| matches!(url.scheme(), "http" | "https"));
+    let protocol_valid = parsed.as_ref().is_some_and(|url| match url.scheme() {
+        "http" | "https" => true,
+        "cli" => url.host_str().is_some_and(|host| !host.trim().is_empty()),
+        _ => false,
+    });
     // The base URL is an API ROOT: each protocol adapter appends its own
     // endpoint (`/chat/completions`, `/responses`, `/v1/messages`). A full
     // inference endpoint would corrupt sibling protocols on the same
     // Provider, so the known endpoint suffixes are rejected up front.
-    let endpoint_suffix = BASE_URL_ENDPOINT_SUFFIXES
-        .iter()
-        .any(|suffix| value.trim_end_matches('/').ends_with(suffix));
+    let is_cli_scheme = parsed.as_ref().is_some_and(|url| url.scheme() == "cli");
+    let endpoint_suffix = !is_cli_scheme
+        && BASE_URL_ENDPOINT_SUFFIXES
+            .iter()
+            .any(|suffix| value.trim_end_matches('/').ends_with(suffix));
     if !canonical_bounded(value, MAX_PROVIDER_BASE_URL_LENGTH, false)
         || !protocol_valid
         || endpoint_suffix

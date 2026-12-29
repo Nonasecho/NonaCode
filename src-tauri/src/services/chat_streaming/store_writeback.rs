@@ -10,6 +10,9 @@ pub(crate) use super::*;
 mod ops;
 pub(crate) use self::ops::*;
 
+#[path = "cli_stream.rs"]
+mod cli_stream;
+
 
 /// Hard upper bound on consecutive model-requested tool turns within one
 /// assistant response so a looping model cannot burn tokens indefinitely.
@@ -38,6 +41,23 @@ pub(super) async fn run_stream(
     tool_permissions: Arc<std::collections::HashMap<String, String>>,
     mcp_context: Arc<McpExecutionContext>,
 ) -> Result<ChatStreamingResultDto> {
+    if let Some(cli_kind) =
+        crate::services::cli_harness::CliHarnessKind::from_protocol(route.protocol)
+    {
+        return cli_stream::run_cli_stream(
+            cli_kind,
+            conn,
+            workspace_path,
+            conversation_id,
+            assistant_message_id,
+            route,
+            request,
+            cancel_signal,
+            channel,
+        )
+        .await;
+    }
+
     // Share the watch receiver so the provider adapter can select on cancel.
     let cancel_rx = cancel_signal.share();
     let (final_content, last_usage);

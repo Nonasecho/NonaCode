@@ -87,6 +87,7 @@ pub fn chat_history_migrations() -> Migrations<'static> {
         M::up(include_str!("chat_history/016_chat_turn_queue.sql")),
         M::up(include_str!("chat_history/017_chat_context_checkpoint.sql")),
         M::up(include_str!("chat_history/018_pipeline_lifecycle.sql")),
+        M::up(include_str!("chat_history/019_cli_session_binding.sql")),
     ])
 }
 
@@ -220,6 +221,7 @@ pub fn config_migrations() -> Migrations<'static> {
         ),
         M::up(include_str!("config/029_auto_model_routing.sql")),
         M::up(include_str!("config/030_model_sampling.sql")),
+        M::up(include_str!("config/031_cli_harness_protocol.sql")),
     ])
 }
 

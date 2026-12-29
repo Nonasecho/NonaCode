@@ -1174,6 +1174,46 @@ function GitDiffPane({
   );
 }
 
+type DiffLayoutMode = 'unified' | 'split';
+
+interface SplitDiffPair {
+  left: GitFileDiff['hunks'][number]['lines'][number] | null;
+  right: GitFileDiff['hunks'][number]['lines'][number] | null;
+}
+
+function buildSplitHunkPairs(
+  lines: readonly GitFileDiff['hunks'][number]['lines'][number][],
+): SplitDiffPair[] {
+  const pairs: SplitDiffPair[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    const current = lines[index];
+    if (current.kind === 'context') {
+      pairs.push({ left: current, right: current });
+      index += 1;
+      continue;
+    }
+    const deletions: GitFileDiff['hunks'][number]['lines'][number][] = [];
+    const additions: GitFileDiff['hunks'][number]['lines'][number][] = [];
+    while (index < lines.length && lines[index].kind === 'deletion') {
+      deletions.push(lines[index]);
+      index += 1;
+    }
+    while (index < lines.length && lines[index].kind === 'addition') {
+      additions.push(lines[index]);
+      index += 1;
+    }
+    const span = Math.max(deletions.length, additions.length);
+    for (let offset = 0; offset < span; offset += 1) {
+      pairs.push({
+        left: deletions[offset] ?? null,
+        right: additions[offset] ?? null,
+      });
+    }
+  }
+  return pairs;
+}
+
 function GitUnifiedDiff({
   diff,
   activeHunkIndex,
@@ -1184,22 +1224,56 @@ function GitUnifiedDiff({
   scrollPaneRef: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useI18n();
+  const [diffMode, setDiffMode] = useState<DiffLayoutMode>('unified');
   const status = gitChangePresentation(diff.status);
   const area = gitChangeAreaPresentation(diff.area);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <div className="shrink-0 border-b border-line-100 bg-surface-block-50 px-4 py-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className={[
-            'rounded-[5px] border px-1.5 py-0.5 text-[10px] font-semibold',
-            changeToneClass(status.tone),
-          ].join(' ')}>{status.code} · {t(status.labelKey)}</span>
-          <span className="rounded-[5px] bg-surface px-1.5 py-0.5 text-[10px] text-ink-muted-500">{t(area.labelKey)}</span>
-          <span className="text-[10px] text-emerald-600">+{diff.additions}</span>
-          <span className="text-[10px] text-rose-600">-{diff.deletions}</span>
-          {diff.binary ? <Binary size={13} className="text-ink-muted-500" aria-label={t('git.diff.binaryAria')} /> : null}
+      <div className="shrink-0 border-b border-line-100 bg-surface-block-50 px-4 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className={[
+              'rounded-[5px] border px-1.5 py-0.5 text-[10px] font-semibold',
+              changeToneClass(status.tone),
+            ].join(' ')}>{status.code} · {t(status.labelKey)}</span>
+            <span className="rounded-[5px] bg-surface px-1.5 py-0.5 text-[10px] text-ink-muted-500">{t(area.labelKey)}</span>
+            <span className="font-mono text-[10.5px] font-semibold text-emerald-600">+{diff.additions}</span>
+            <span className="font-mono text-[10.5px] font-semibold text-rose-600">-{diff.deletions}</span>
+            {diff.binary ? <Binary size={13} className="text-ink-muted-500" aria-label={t('git.diff.binaryAria')} /> : null}
+          </div>
+
+          {!diff.binary && !diff.truncated && diff.hunks.length > 0 ? (
+            <div className="inline-flex items-center rounded-[6px] border border-line-200 bg-surface p-0.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setDiffMode('unified')}
+                aria-pressed={diffMode === 'unified'}
+                className={[
+                  'rounded-[4px] px-2 py-0.5 font-medium transition',
+                  diffMode === 'unified'
+                    ? 'nona-sky-pill-active font-semibold'
+                    : 'text-ink-muted-500 hover:text-ink-800',
+                ].join(' ')}
+              >
+                {t('git.diff.modeUnified')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiffMode('split')}
+                aria-pressed={diffMode === 'split'}
+                className={[
+                  'rounded-[4px] px-2 py-0.5 font-medium transition',
+                  diffMode === 'split'
+                    ? 'nona-sky-pill-active font-semibold'
+                    : 'text-ink-muted-500 hover:text-ink-800',
+                ].join(' ')}
+              >
+                {t('git.diff.modeSplit')}
+              </button>
+            </div>
+          ) : null}
         </div>
-        <p className="mt-2 break-all font-mono text-[11px] leading-4 text-ink-700">{diff.path}</p>
+        <p className="mt-1.5 break-all font-mono text-[11px] leading-4 text-ink-700">{diff.path}</p>
         {diff.oldPath ? (
           <p className="mt-1 break-all font-mono text-[10px] leading-4 text-ink-muted-400">
             {t('git.diff.renamedFrom', { path: diff.oldPath })}
@@ -1231,6 +1305,59 @@ function GitUnifiedDiff({
           title={t('git.diff.noTextTitle')}
           description={t('git.diff.noTextDescription')}
         />
+      ) : diffMode === 'split' ? (
+        <div ref={scrollPaneRef} className="min-h-0 min-w-0 flex-1 overflow-auto bg-surface-sunken" data-testid="git-diff-scroll-pane">
+          <table
+            className="w-max min-w-full table-fixed border-collapse font-mono text-[11px] leading-5"
+            aria-label={t('git.diff.splitTableAria', { path: diff.path })}
+          >
+            <tbody>
+              {diff.hunks.flatMap((hunk, hunkIndex) => {
+                const pairs = buildSplitHunkPairs(hunk.lines);
+                return [
+                  <tr
+                    key={`hunk:${hunkIndex}`}
+                    id={`git-hunk-${hunkIndex}`}
+                    className={[
+                      'border-y',
+                      hunkIndex === activeHunkIndex
+                        ? 'border-sky-300 bg-sky-100 text-sky-900'
+                        : 'border-sky-100 bg-sky-50 text-sky-700',
+                    ].join(' ')}
+                  >
+                    <td colSpan={4} className="whitespace-pre px-3 py-1">{hunk.header}</td>
+                  </tr>,
+                  ...pairs.map((pair, pairIndex) => (
+                    <tr key={`pair:${hunkIndex}:${pairIndex}`} className="border-b border-line-100/60">
+                      <td className="w-10 select-none border-r border-line-100 px-1.5 text-right text-[10px] text-ink-muted-400">
+                        {pair.left?.oldLine ?? ''}
+                      </td>
+                      <td
+                        className={[
+                          'w-1/2 whitespace-pre border-r border-line-200 px-2 text-[11px]',
+                          pair.left ? diffLineClass(pair.left.kind) : 'bg-surface-raised/40',
+                        ].join(' ')}
+                      >
+                        {pair.left ? `${diffLinePrefix(pair.left.kind)} ${pair.left.text || ' '}` : ' '}
+                      </td>
+                      <td className="w-10 select-none border-r border-line-100 px-1.5 text-right text-[10px] text-ink-muted-400">
+                        {pair.right?.newLine ?? ''}
+                      </td>
+                      <td
+                        className={[
+                          'w-1/2 whitespace-pre px-2 text-[11px]',
+                          pair.right ? diffLineClass(pair.right.kind) : 'bg-surface-raised/40',
+                        ].join(' ')}
+                      >
+                        {pair.right ? `${diffLinePrefix(pair.right.kind)} ${pair.right.text || ' '}` : ' '}
+                      </td>
+                    </tr>
+                  )),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <div ref={scrollPaneRef} className="min-h-0 min-w-0 flex-1 overflow-auto bg-surface-sunken" data-testid="git-diff-scroll-pane">
           <table

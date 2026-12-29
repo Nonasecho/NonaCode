@@ -62,7 +62,7 @@ describe('AppShell · MCP', () => {
     await waitFor(() => expect(within(repoCard as HTMLElement).getByText('已安装')).toBeInTheDocument());
     expect(install).toHaveBeenCalledOnce();
     unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
-    expect(screen.getByTestId('skills-workspace')).not.toBeVisible();
+    expect(screen.queryByTestId('skills-workspace')).not.toBeInTheDocument();
   });
 
   it('prefills a Server from Hub intent, preserves its draft, and clears it on service replacement', async () => {
@@ -91,8 +91,8 @@ describe('AppShell · MCP', () => {
       target: { value: 'Navigation Draft' },
     });
 
-    openExtensionsSection('skills');
-    expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
+    openExtensionsSection('memory');
+    expect(await screen.findByTestId('memory-workspace-view')).toBeInTheDocument();
     openExtensionsSection('mcp');
     expect(await screen.findByRole('textbox', { name: /^名称/ })).toHaveValue('Navigation Draft');
 
@@ -205,8 +205,7 @@ describe('AppShell · MCP', () => {
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(screen.getByText('显示 1 个连接器')).toBeInTheDocument());
 
-    openExtensionsSection('skills');
-    expect(await screen.findByTestId('skills-library-view')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     openExtensionsSection('mcp');
     expect(await screen.findByRole('searchbox', { name: '搜索 MCP 连接器' })).toHaveValue('repo');
     expect(within(document.querySelector('[data-mcp-entry-id="repo-navigator"]') as HTMLElement)

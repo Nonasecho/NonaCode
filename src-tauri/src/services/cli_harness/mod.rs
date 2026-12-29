@@ -1,0 +1,1170 @@
+//! External Coding CLI Harness (`claude` / `codex`) process adapter.
+//!
+//! Spawns local coding agent CLIs (`Claude Code` via `claude -p --output-format stream-json --verbose`
+//! and `Codex CLI` via `codex exec --json --skip-git-repo-check`) inside the active workspace,
+//! parses their real-time NDJSON event streams into normalized [`CliStreamEvent`] items,
+//! persists external `session_id` / `thread_id` bindings per `(conversation_id, cli_kind)` for
+//! multi-turn `--resume` continuation, and injects cross-agent handoff summaries whenever
+//! consecutive turns switch between Claude Code and Codex.
+
+use std::{
+    collections::HashSet,
+    env,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+
+use anyhow::{anyhow, Context, Result};
+use chrono::Utc;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    sync::watch,
+};
+use url::Url;
+
+use crate::model_protocol_catalog::ModelProtocol;
+
+/// Threshold above which prompts are piped over `stdin` instead of passed via
+/// argv so Windows `CreateProcessW` (32,767 UTF-16 limit) never fails on large
+/// cross-agent handoffs.
+const ARGV_PROMPT_MAX_BYTES: usize = 12_000;
+
+/// Timeout for `--version` binary health probes in Settings.
+const DETECT_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Supported external CLI harness kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CliHarnessKind {
+    ClaudeCode,
+    Codex,
+}
+
+impl CliHarnessKind {
+    pub const ALL: [Self; 2] = [Self::ClaudeCode, Self::Codex];
+
+    pub const fn from_protocol(protocol: ModelProtocol) -> Option<Self> {
+        match protocol {
+            ModelProtocol::ClaudeCodeCli => Some(Self::ClaudeCode),
+            ModelProtocol::CodexCli => Some(Self::Codex),
+            ModelProtocol::OpenAiCompletions
+            | ModelProtocol::OpenAiResponses
+            | ModelProtocol::AnthropicMessages => None,
+        }
+    }
+
+    pub const fn protocol(self) -> ModelProtocol {
+        match self {
+            Self::ClaudeCode => ModelProtocol::ClaudeCodeCli,
+            Self::Codex => ModelProtocol::CodexCli,
+        }
+    }
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "Claude Code",
+            Self::Codex => "Codex CLI",
+        }
+    }
+
+    pub const fn binary_stem(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    pub const fn default_base_url(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "cli://claude",
+            Self::Codex => "cli://codex",
+        }
+    }
+
+    pub const fn api_key_env_var(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "ANTHROPIC_API_KEY",
+            Self::Codex => "OPENAI_API_KEY",
+        }
+    }
+
+    /// Generic model IDs that mean "let the CLI use its own default model"
+    /// rather than passing an explicit `--model` flag.
+    pub fn is_generic_model_id(self, model_id: &str) -> bool {
+        let trimmed = model_id.trim();
+        matches!(
+            (self, trimmed),
+            (
+                Self::ClaudeCode,
+                "claude" | "claude-code" | "claude-cli" | "claude-default"
+            ) | (
+                Self::Codex,
+                "codex" | "codex-cli" | "codex-default" | "openai-codex"
+            )
+        )
+    }
+}
+
+/// Detection snapshot returned to the frontend Settings modal for one CLI tool.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAgentDetectionDto {
+    pub id: String,
+    pub display_name: String,
+    pub protocol: ModelProtocol,
+    pub default_base_url: String,
+    pub installed: bool,
+    pub executable_path: Option<String>,
+    pub version: Option<String>,
+}
+
+/// Normalized event emitted while streaming a single CLI turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliStreamEvent {
+    SessionStarted {
+        external_session_id: String,
+    },
+    ThinkingDelta(String),
+    TextDelta(String),
+    ToolStarted {
+        call_id: String,
+        name: String,
+        arguments_json: String,
+    },
+    ToolFinished {
+        call_id: String,
+        output: String,
+        is_error: bool,
+    },
+    Usage {
+        input_tokens: i64,
+        output_tokens: i64,
+        total_tokens: i64,
+    },
+}
+
+/// Parameters for launching one CLI turn.
+#[derive(Debug, Clone)]
+pub struct CliTurnLaunch {
+    pub kind: CliHarnessKind,
+    pub base_url: String,
+    pub model_id: String,
+    pub api_key: String,
+    pub workspace_path: String,
+    pub mode: String,
+    pub prompt: String,
+    pub system_append: Option<String>,
+    pub resume_session_id: Option<String>,
+}
+
+/// Outcome returned when a CLI turn process exits.
+#[derive(Debug, Clone, Default)]
+pub struct CliTurnOutcome {
+    pub external_session_id: Option<String>,
+    pub rate_limited: bool,
+}
+
+/// Extract an optional `?bin=/custom/path` executable override from a `cli://` URL.
+pub fn custom_executable_from_base_url(base_url: &str) -> Option<String> {
+    let parsed = Url::parse(base_url).ok()?;
+    if parsed.scheme() != "cli" {
+        return None;
+    }
+    parsed.query_pairs().find_map(|(key, value)| {
+        let trimmed = value.trim();
+        (key == "bin" && !trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+/// Configure OS-specific flags so spawned CLI subprocesses never flash a
+/// console window on Windows.
+fn configure_command_platform(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _ = cmd;
+}
+
+/// Locate the executable path for `kind`, honoring any explicit override first
+/// and then scanning `PATH` plus common user-level CLI install directories that
+/// desktop GUI launches often omit from `PATH`.
+pub fn resolve_cli_executable(kind: CliHarnessKind, custom_override: Option<&str>) -> Option<PathBuf> {
+    if let Some(raw) = custom_override.map(str::trim).filter(|s| !s.is_empty()) {
+        let candidate = PathBuf::from(raw);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if candidate.components().count() == 1 {
+            if let Some(found) = search_in_directories(raw, &candidate_search_dirs()) {
+                return Some(found);
+            }
+        }
+        return None;
+    }
+
+    search_in_directories(kind.binary_stem(), &candidate_search_dirs())
+}
+
+fn candidate_search_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push_dir = |dir: PathBuf| {
+        if seen.insert(dir.clone()) {
+            dirs.push(dir);
+        }
+    };
+
+    if let Some(path_os) = env::var_os("PATH") {
+        for entry in env::split_paths(&path_os) {
+            if !entry.as_os_str().is_empty() {
+                push_dir(entry);
+            }
+        }
+    }
+
+    if let Some(home) = dirs::home_dir() {
+        push_dir(home.join(".local").join("bin"));
+        push_dir(home.join(".npm-global").join("bin"));
+        push_dir(home.join(".bun").join("bin"));
+        push_dir(home.join(".cargo").join("bin"));
+        push_dir(home.join("AppData").join("Roaming").join("npm"));
+        push_dir(home.join("AppData").join("Local").join("Programs").join("claude"));
+    }
+
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = env::var_os("APPDATA") {
+            push_dir(PathBuf::from(appdata).join("npm"));
+        }
+        if let Some(local_appdata) = env::var_os("LOCALAPPDATA") {
+            let base = PathBuf::from(local_appdata);
+            push_dir(base.join("Programs").join("claude"));
+            push_dir(base.join("Microsoft").join("WinGet").join("Links"));
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        push_dir(PathBuf::from("/opt/homebrew/bin"));
+        push_dir(PathBuf::from("/usr/local/bin"));
+        push_dir(PathBuf::from("/usr/bin"));
+    }
+
+    dirs
+}
+
+fn search_in_directories(stem: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let suffixes: &[&str] = if Path::new(stem).extension().is_some() {
+        &[""]
+    } else {
+        &[".exe", ".cmd", ".bat", ""]
+    };
+
+    #[cfg(not(windows))]
+    let suffixes: &[&str] = &[""];
+
+    for dir in dirs {
+        for suffix in suffixes {
+            let candidate = dir.join(format!("{stem}{suffix}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Detect all supported local coding CLIs (`claude` and `codex`) and probe
+/// their installed version strings.
+pub async fn detect_cli_agents(
+    claude_override: Option<&str>,
+    codex_override: Option<&str>,
+) -> Vec<CliAgentDetectionDto> {
+    let mut results = Vec::with_capacity(CliHarnessKind::ALL.len());
+    for kind in CliHarnessKind::ALL {
+        let custom = match kind {
+            CliHarnessKind::ClaudeCode => claude_override,
+            CliHarnessKind::Codex => codex_override,
+        };
+        results.push(detect_single_cli(kind, custom).await);
+    }
+    results
+}
+
+async fn detect_single_cli(
+    kind: CliHarnessKind,
+    custom_override: Option<&str>,
+) -> CliAgentDetectionDto {
+    let Some(exe) = resolve_cli_executable(kind, custom_override) else {
+        return CliAgentDetectionDto {
+            id: kind.id().to_string(),
+            display_name: kind.display_name().to_string(),
+            protocol: kind.protocol(),
+            default_base_url: kind.default_base_url().to_string(),
+            installed: false,
+            executable_path: None,
+            version: None,
+        };
+    };
+
+    let version = probe_cli_version(&exe).await;
+    CliAgentDetectionDto {
+        id: kind.id().to_string(),
+        display_name: kind.display_name().to_string(),
+        protocol: kind.protocol(),
+        default_base_url: kind.default_base_url().to_string(),
+        installed: true,
+        executable_path: Some(exe.to_string_lossy().into_owned()),
+        version,
+    }
+}
+
+async fn probe_cli_version(executable: &Path) -> Option<String> {
+    let mut cmd = Command::new(executable);
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    configure_command_platform(&mut cmd);
+
+    let output = tokio::time::timeout(DETECT_PROBE_TIMEOUT, cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let line = stdout
+        .lines()
+        .chain(stderr.lines())
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    Some(line.chars().take(96).collect())
+}
+
+// ---------------------------------------------------------------------------
+// Persisted CLI session binding (`cli_conversation_session`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCliSession {
+    pub external_session_id: String,
+    pub last_sequence: i64,
+}
+
+pub fn load_cli_session(
+    conn: &Connection,
+    conversation_id: &str,
+    kind: CliHarnessKind,
+) -> Result<Option<StoredCliSession>> {
+    conn.query_row(
+        "SELECT external_session_id, last_sequence
+         FROM cli_conversation_session
+         WHERE conversation_id = ?1 AND cli_kind = ?2",
+        params![conversation_id, kind.protocol().as_str()],
+        |row| {
+            Ok(StoredCliSession {
+                external_session_id: row.get(0)?,
+                last_sequence: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+    .context("load persisted external CLI session binding")
+}
+
+pub fn save_cli_session(
+    conn: &Connection,
+    conversation_id: &str,
+    kind: CliHarnessKind,
+    external_session_id: &str,
+    last_sequence: i64,
+) -> Result<()> {
+    let session_id = external_session_id.trim();
+    if session_id.is_empty() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO cli_conversation_session (
+             conversation_id, cli_kind, external_session_id, last_sequence, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(conversation_id, cli_kind) DO UPDATE SET
+             external_session_id = excluded.external_session_id,
+             last_sequence = excluded.last_sequence,
+             updated_at = excluded.updated_at",
+        params![
+            conversation_id,
+            kind.protocol().as_str(),
+            session_id,
+            last_sequence.max(0),
+            Utc::now().to_rfc3339(),
+        ],
+    )
+    .context("persist external CLI session binding")?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Subprocess execution + real-time NDJSON stream parser
+// ---------------------------------------------------------------------------
+
+/// Run one turn against an external CLI (`claude` or `codex`), invoking
+/// `on_event` synchronously for each parsed event as stdout lines arrive.
+pub async fn run_cli_turn(
+    launch: &CliTurnLaunch,
+    mut cancel_rx: watch::Receiver<bool>,
+    mut on_event: impl FnMut(CliStreamEvent) + Send,
+) -> Result<CliTurnOutcome> {
+    if *cancel_rx.borrow() {
+        return Err(anyhow!("cancelled"));
+    }
+
+    let custom_bin = custom_executable_from_base_url(&launch.base_url);
+    let executable = resolve_cli_executable(launch.kind, custom_bin.as_deref()).ok_or_else(|| {
+        match custom_bin {
+            Some(path) => anyhow!(
+                "{} executable was not found at '{}'; check Settings -> CLI path",
+                launch.kind.display_name(),
+                path
+            ),
+            None => anyhow!(
+                "{} ('{}') was not found on PATH; install it or configure its path in Settings",
+                launch.kind.display_name(),
+                launch.kind.binary_stem()
+            ),
+        }
+    })?;
+
+    let use_stdin_prompt = launch.prompt.len() > ARGV_PROMPT_MAX_BYTES;
+    let args = build_cli_arguments(launch, use_stdin_prompt);
+
+    let mut cmd = Command::new(&executable);
+    cmd.args(&args)
+        .current_dir(&launch.workspace_path)
+        .stdin(if use_stdin_prompt {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    configure_command_platform(&mut cmd);
+
+    if !launch.api_key.trim().is_empty() {
+        cmd.env(launch.kind.api_key_env_var(), launch.api_key.trim());
+    }
+
+    let mut child = cmd.spawn().with_context(|| {
+        format!(
+            "failed to launch {} at '{}'",
+            launch.kind.display_name(),
+            executable.display()
+        )
+    })?;
+
+    if use_stdin_prompt {
+        if let Some(mut stdin) = child.stdin.take() {
+            let prompt_bytes = launch.prompt.clone().into_bytes();
+            tokio::spawn(async move {
+                let _ = stdin.write_all(&prompt_bytes).await;
+                let _ = stdin.shutdown().await;
+            });
+        }
+    }
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow!("CLI stdout pipe unavailable"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow!("CLI stderr pipe unavailable"))?;
+
+    let stderr_task = tokio::spawn(async move {
+        let mut reader = BufReader::new(stderr).lines();
+        let mut collected = Vec::new();
+        while let Ok(Some(line)) = reader.next_line().await {
+            if collected.len() < 40 {
+                collected.push(line);
+            }
+        }
+        collected.join("\n")
+    });
+
+    let mut lines = BufReader::new(stdout).lines();
+    let mut parser = CliJsonStreamParser::new(launch.kind);
+
+    loop {
+        tokio::select! {
+            biased;
+            changed = cancel_rx.changed() => {
+                if changed.is_ok() && *cancel_rx.borrow() {
+                    let _ = child.kill().await;
+                    return Err(anyhow!("cancelled"));
+                }
+            }
+            next = lines.next_line() => {
+                match next {
+                    Ok(Some(line)) => {
+                        for event in parser.feed_line(&line) {
+                            on_event(event);
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(err) => {
+                        let _ = child.kill().await;
+                        return Err(anyhow!("failed reading {} output: {err}", launch.kind.display_name()));
+                    }
+                }
+            }
+        }
+    }
+
+    let status = tokio::select! {
+        biased;
+        changed = cancel_rx.changed() => {
+            if changed.is_ok() && *cancel_rx.borrow() {
+                let _ = child.kill().await;
+                return Err(anyhow!("cancelled"));
+            }
+            child.wait().await.context("wait for CLI exit")?
+        }
+        waited = child.wait() => waited.context("wait for CLI exit")?,
+    };
+
+    let stderr_text = stderr_task.await.unwrap_or_default();
+    if let Some(err_msg) = parser.terminal_error.take() {
+        return Err(anyhow!(err_msg));
+    }
+    if !status.success() && !parser.emitted_any_content {
+        let detail = first_meaningful_error(&stderr_text)
+            .unwrap_or_else(|| format!("{} exited with status {status}", launch.kind.display_name()));
+        return Err(anyhow!(detail));
+    }
+
+    let rate_limited = is_rate_limit_text(&stderr_text);
+    Ok(CliTurnOutcome {
+        external_session_id: parser.external_session_id,
+        rate_limited,
+    })
+}
+
+fn build_cli_arguments(launch: &CliTurnLaunch, use_stdin_prompt: bool) -> Vec<String> {
+    let mut args = Vec::new();
+    let is_readonly = matches!(launch.mode.as_str(), "plan" | "ask" | "readonly");
+
+    match launch.kind {
+        CliHarnessKind::ClaudeCode => {
+            args.push("-p".to_string());
+            args.push("--output-format".to_string());
+            args.push("stream-json".to_string());
+            args.push("--verbose".to_string());
+
+            if is_readonly {
+                args.push("--permission-mode".to_string());
+                args.push("plan".to_string());
+            } else {
+                args.push("--dangerously-skip-permissions".to_string());
+            }
+
+            if !launch.kind.is_generic_model_id(&launch.model_id) {
+                args.push("--model".to_string());
+                args.push(launch.model_id.clone());
+            }
+
+            if let Some(session_id) = launch
+                .resume_session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                args.push("--resume".to_string());
+                args.push(session_id.to_string());
+            }
+
+            if let Some(sys) = launch
+                .system_append
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                args.push("--append-system-prompt".to_string());
+                args.push(sys.to_string());
+            }
+
+            if !use_stdin_prompt {
+                args.push("--".to_string());
+                args.push(launch.prompt.clone());
+            }
+        }
+        CliHarnessKind::Codex => {
+            args.push("exec".to_string());
+            if let Some(thread_id) = launch
+                .resume_session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                args.push("resume".to_string());
+                args.push(thread_id.to_string());
+            }
+            args.push("--json".to_string());
+            args.push("--skip-git-repo-check".to_string());
+
+            if is_readonly {
+                args.push("-s".to_string());
+                args.push("read-only".to_string());
+            } else {
+                args.push("--full-auto".to_string());
+            }
+
+            if !launch.kind.is_generic_model_id(&launch.model_id) {
+                args.push("-m".to_string());
+                args.push(launch.model_id.clone());
+            }
+
+            let effective_prompt = match launch
+                .system_append
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(sys) if launch.resume_session_id.is_none() => {
+                    format!("[Workspace Context]\n{sys}\n\n{}", launch.prompt)
+                }
+                _ => launch.prompt.clone(),
+            };
+
+            if use_stdin_prompt {
+                args.push("-".to_string());
+            } else {
+                args.push(effective_prompt);
+            }
+        }
+    }
+
+    args
+}
+
+/// Stateful line-by-line NDJSON parser supporting Claude Code `stream-json`
+/// and Codex CLI `exec --json` event envelopes.
+pub struct CliJsonStreamParser {
+    kind: CliHarnessKind,
+    pub external_session_id: Option<String>,
+    pub terminal_error: Option<String>,
+    pub emitted_any_content: bool,
+    saw_partial_text_deltas: bool,
+    saw_partial_thinking_deltas: bool,
+    started_tools: HashSet<String>,
+}
+
+impl CliJsonStreamParser {
+    pub fn new(kind: CliHarnessKind) -> Self {
+        Self {
+            kind,
+            external_session_id: None,
+            terminal_error: None,
+            emitted_any_content: false,
+            saw_partial_text_deltas: false,
+            saw_partial_thinking_deltas: false,
+            started_tools: HashSet::new(),
+        }
+    }
+
+    pub fn feed_line(&mut self, raw_line: &str) -> Vec<CliStreamEvent> {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            // Non-JSON stdout fallback: emit verbatim line so plain wrappers degrade cleanly.
+            self.emitted_any_content = true;
+            return vec![CliStreamEvent::TextDelta(format!("{raw_line}\n"))];
+        };
+
+        let mut out = Vec::new();
+        if let Some(id) = value
+            .get("session_id")
+            .or_else(|| value.get("thread_id"))
+            .or_else(|| value.get("conversation_id"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if self.external_session_id.as_deref() != Some(id) {
+                self.external_session_id = Some(id.to_string());
+                out.push(CliStreamEvent::SessionStarted {
+                    external_session_id: id.to_string(),
+                });
+            }
+        }
+
+        match self.kind {
+            CliHarnessKind::ClaudeCode => self.parse_claude_event(&value, &mut out),
+            CliHarnessKind::Codex => self.parse_codex_event(&value, &mut out),
+        }
+
+        out
+    }
+
+    fn parse_claude_event(&mut self, value: &Value, out: &mut Vec<CliStreamEvent>) {
+        let event_type = value.get("type").and_then(Value::as_str).unwrap_or("");
+        match event_type {
+            "stream_event" => {
+                if let Some(delta) = value.pointer("/event/delta") {
+                    match delta.get("type").and_then(Value::as_str) {
+                        Some("text_delta") => {
+                            if let Some(text) = delta.get("text").and_then(Value::as_str) {
+                                if !text.is_empty() {
+                                    self.saw_partial_text_deltas = true;
+                                    self.emitted_any_content = true;
+                                    out.push(CliStreamEvent::TextDelta(text.to_string()));
+                                }
+                            }
+                        }
+                        Some("thinking_delta") => {
+                            if let Some(thinking) = delta.get("thinking").and_then(Value::as_str) {
+                                if !thinking.is_empty() {
+                                    self.saw_partial_thinking_deltas = true;
+                                    out.push(CliStreamEvent::ThinkingDelta(thinking.to_string()));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "assistant" => {
+                if let Some(blocks) = value
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                {
+                    for block in blocks {
+                        match block.get("type").and_then(Value::as_str) {
+                            Some("thinking") if !self.saw_partial_thinking_deltas => {
+                                if let Some(thinking) = block.get("thinking").and_then(Value::as_str) {
+                                    if !thinking.is_empty() {
+                                        out.push(CliStreamEvent::ThinkingDelta(thinking.to_string()));
+                                    }
+                                }
+                            }
+                            Some("text") if !self.saw_partial_text_deltas => {
+                                if let Some(text) = block.get("text").and_then(Value::as_str) {
+                                    if !text.is_empty() {
+                                        if self.emitted_any_content {
+                                            out.push(CliStreamEvent::TextDelta(format!("\n\n{text}")));
+                                        } else {
+                                            out.push(CliStreamEvent::TextDelta(text.to_string()));
+                                        }
+                                        self.emitted_any_content = true;
+                                    }
+                                }
+                            }
+                            Some("tool_use") => {
+                                let call_id = block
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("cli_tool")
+                                    .to_string();
+                                let name = block
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("tool")
+                                    .to_string();
+                                let args_json = block
+                                    .get("input")
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "{}".to_string());
+                                if self.started_tools.insert(call_id.clone()) {
+                                    out.push(CliStreamEvent::ToolStarted {
+                                        call_id,
+                                        name,
+                                        arguments_json: args_json,
+                                    });
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                // Reset partial-delta trackers for the next assistant turn after tool execution.
+                self.saw_partial_text_deltas = false;
+                self.saw_partial_thinking_deltas = false;
+
+                if let Some(usage) = value.pointer("/message/usage") {
+                    if let Some(ev) = extract_usage_event(usage) {
+                        out.push(ev);
+                    }
+                }
+            }
+            "user" => {
+                if let Some(blocks) = value
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                {
+                    for block in blocks {
+                        if block.get("type").and_then(Value::as_str) == Some("tool_result") {
+                            let call_id = block
+                                .get("tool_use_id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("cli_tool")
+                                .to_string();
+                            let is_error = block
+                                .get("is_error")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            let output = stringify_tool_content(block.get("content"));
+                            out.push(CliStreamEvent::ToolFinished {
+                                call_id,
+                                output,
+                                is_error,
+                            });
+                        }
+                    }
+                }
+            }
+            "result" => {
+                if let Some(usage) = value.get("usage") {
+                    if let Some(ev) = extract_usage_event(usage) {
+                        out.push(ev);
+                    }
+                }
+                let is_error = value
+                    .get("is_error")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || value
+                        .get("subtype")
+                        .and_then(Value::as_str)
+                        .is_some_and(|sub| sub.starts_with("error"));
+                if is_error {
+                    let msg = value
+                        .get("result")
+                        .or_else(|| value.get("error"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("Claude Code CLI reported an execution error");
+                    self.terminal_error = Some(msg.to_string());
+                } else if !self.emitted_any_content {
+                    if let Some(result_text) = value.get("result").and_then(Value::as_str) {
+                        if !result_text.is_empty() {
+                            self.emitted_any_content = true;
+                            out.push(CliStreamEvent::TextDelta(result_text.to_string()));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn parse_codex_event(&mut self, value: &Value, out: &mut Vec<CliStreamEvent>) {
+        let event_type = value.get("type").and_then(Value::as_str).unwrap_or("");
+        match event_type {
+            "item.started" => {
+                if let Some(item) = value.get("item") {
+                    let item_id = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("codex_item")
+                        .to_string();
+                    match item.get("type").and_then(Value::as_str) {
+                        Some("command_execution") => {
+                            let cmd = item.get("command").and_then(Value::as_str).unwrap_or("");
+                            if self.started_tools.insert(item_id.clone()) {
+                                out.push(CliStreamEvent::ToolStarted {
+                                    call_id: item_id,
+                                    name: "Bash".to_string(),
+                                    arguments_json: json!({ "command": cmd }).to_string(),
+                                });
+                            }
+                        }
+                        Some("file_change") => {
+                            let args = item
+                                .get("changes")
+                                .cloned()
+                                .unwrap_or_else(|| json!([]));
+                            if self.started_tools.insert(item_id.clone()) {
+                                out.push(CliStreamEvent::ToolStarted {
+                                    call_id: item_id,
+                                    name: "FileChange".to_string(),
+                                    arguments_json: json!({ "changes": args }).to_string(),
+                                });
+                            }
+                        }
+                        Some("mcp_tool_call") => {
+                            let tool_name = item
+                                .get("tool")
+                                .or_else(|| item.get("name"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("mcp_tool")
+                                .to_string();
+                            let args = item
+                                .get("arguments")
+                                .map(Value::to_string)
+                                .unwrap_or_else(|| "{}".to_string());
+                            if self.started_tools.insert(item_id.clone()) {
+                                out.push(CliStreamEvent::ToolStarted {
+                                    call_id: item_id,
+                                    name: tool_name,
+                                    arguments_json: args,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "item.completed" => {
+                if let Some(item) = value.get("item") {
+                    let item_id = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("codex_item")
+                        .to_string();
+                    match item.get("type").and_then(Value::as_str) {
+                        Some("reasoning") => {
+                            if let Some(text) = item
+                                .get("text")
+                                .or_else(|| item.get("summary"))
+                                .and_then(Value::as_str)
+                            {
+                                if !text.is_empty() {
+                                    out.push(CliStreamEvent::ThinkingDelta(text.to_string()));
+                                }
+                            }
+                        }
+                        Some("agent_message" | "message") => {
+                            if let Some(text) = extract_codex_message_text(item) {
+                                if !text.is_empty() {
+                                    if self.emitted_any_content {
+                                        out.push(CliStreamEvent::TextDelta(format!("\n\n{text}")));
+                                    } else {
+                                        out.push(CliStreamEvent::TextDelta(text));
+                                    }
+                                    self.emitted_any_content = true;
+                                }
+                            }
+                        }
+                        Some("command_execution") => {
+                            let cmd = item.get("command").and_then(Value::as_str).unwrap_or("");
+                            if self.started_tools.insert(item_id.clone()) {
+                                out.push(CliStreamEvent::ToolStarted {
+                                    call_id: item_id.clone(),
+                                    name: "Bash".to_string(),
+                                    arguments_json: json!({ "command": cmd }).to_string(),
+                                });
+                            }
+                            let output = item
+                                .get("aggregated_output")
+                                .or_else(|| item.get("output"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let exit_code = item.get("exit_code").and_then(Value::as_i64).unwrap_or(0);
+                            out.push(CliStreamEvent::ToolFinished {
+                                call_id: item_id,
+                                output,
+                                is_error: exit_code != 0,
+                            });
+                        }
+                        Some("file_change") => {
+                            let changes = item.get("changes").cloned().unwrap_or_else(|| json!([]));
+                            if self.started_tools.insert(item_id.clone()) {
+                                out.push(CliStreamEvent::ToolStarted {
+                                    call_id: item_id.clone(),
+                                    name: "FileChange".to_string(),
+                                    arguments_json: json!({ "changes": changes }).to_string(),
+                                });
+                            }
+                            let summary = summarize_codex_file_changes(item.get("changes"));
+                            out.push(CliStreamEvent::ToolFinished {
+                                call_id: item_id,
+                                output: summary,
+                                is_error: item.get("status").and_then(Value::as_str) == Some("failed"),
+                            });
+                        }
+                        Some("mcp_tool_call") => {
+                            let tool_name = item
+                                .get("tool")
+                                .or_else(|| item.get("name"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("mcp_tool")
+                                .to_string();
+                            if self.started_tools.insert(item_id.clone()) {
+                                out.push(CliStreamEvent::ToolStarted {
+                                    call_id: item_id.clone(),
+                                    name: tool_name,
+                                    arguments_json: "{}".to_string(),
+                                });
+                            }
+                            let output = stringify_tool_content(item.get("result").or_else(|| item.get("output")));
+                            let is_error = item.get("status").and_then(Value::as_str) == Some("failed")
+                                || item.get("error").is_some_and(|e| !e.is_null());
+                            out.push(CliStreamEvent::ToolFinished {
+                                call_id: item_id,
+                                output,
+                                is_error,
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "turn.completed" => {
+                if let Some(usage) = value.get("usage") {
+                    if let Some(ev) = extract_usage_event(usage) {
+                        out.push(ev);
+                    }
+                }
+            }
+            "turn.failed" | "error" => {
+                let msg = value
+                    .pointer("/error/message")
+                    .or_else(|| value.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Codex CLI reported an execution error");
+                self.terminal_error = Some(msg.to_string());
+            }
+            _ => {}
+        }
+    }
+}
+
+fn extract_codex_message_text(item: &Value) -> Option<String> {
+    if let Some(text) = item.get("text").and_then(Value::as_str) {
+        return Some(text.to_string());
+    }
+    let content = item.get("content")?.as_array()?;
+    let parts: Vec<&str> = content
+        .iter()
+        .filter_map(|part| part.get("text").and_then(Value::as_str))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(""))
+}
+
+fn summarize_codex_file_changes(changes: Option<&Value>) -> String {
+    let Some(items) = changes.and_then(Value::as_array) else {
+        return "Applied file changes".to_string();
+    };
+    let lines: Vec<String> = items
+        .iter()
+        .filter_map(|entry| {
+            let path = entry.get("path").and_then(Value::as_str)?;
+            let kind = entry
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("modified");
+            Some(format!("{kind}: {path}"))
+        })
+        .collect();
+    if lines.is_empty() {
+        "Applied file changes".to_string()
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn stringify_tool_content(content: Option<&Value>) -> String {
+    let Some(val) = content else {
+        return String::new();
+    };
+    match val {
+        Value::String(s) => truncate_utf8(s, 16_384),
+        Value::Array(items) => {
+            let joined: Vec<String> = items
+                .iter()
+                .map(|item| {
+                    item.get("text")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| item.to_string())
+                })
+                .collect();
+            truncate_utf8(&joined.join("\n"), 16_384)
+        }
+        other => truncate_utf8(&other.to_string(), 16_384),
+    }
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &text[..end])
+}
+
+fn extract_usage_event(usage: &Value) -> Option<CliStreamEvent> {
+    let base_in = usage
+        .get("input_tokens")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let cache_read = usage
+        .get("cache_read_input_tokens")
+        .or_else(|| usage.get("cached_input_tokens"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let cache_create = usage
+        .get("cache_creation_input_tokens")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let input_tokens = base_in + cache_read + cache_create;
+    let output_tokens = usage
+        .get("output_tokens")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let total_tokens = usage
+        .get("total_tokens")
+        .and_then(Value::as_i64)
+        .unwrap_or(input_tokens + output_tokens);
+    (input_tokens > 0 || output_tokens > 0 || total_tokens > 0).then_some(CliStreamEvent::Usage {
+        input_tokens,
+        output_tokens,
+        total_tokens,
+    })
+}
+
+fn first_meaningful_error(stderr: &str) -> Option<String> {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    (!lines.is_empty()).then(|| {
+        let joined = lines.into_iter().take(6).collect::<Vec<_>>().join(" | ");
+        truncate_utf8(&joined, 512)
+    })
+}
+
+fn is_rate_limit_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("rate limit")
+        || lower.contains("usage limit")
+        || lower.contains("quota")
+        || lower.contains("429")
+}
+
+#[cfg(test)]
+mod tests;

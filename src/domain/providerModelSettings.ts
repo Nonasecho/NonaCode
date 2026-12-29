@@ -5,13 +5,34 @@ export type ProviderKind = 'built-in' | 'custom';
  * Provider only shares the connection (API root address + credential), so a
  * single Provider can host Models with different protocols.
  */
-export type ModelProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
+export type ModelProtocol =
+  | 'openai-completions'
+  | 'openai-responses'
+  | 'anthropic-messages'
+  | 'claude-code-cli'
+  | 'codex-cli';
 
 export const MODEL_PROTOCOLS: readonly ModelProtocol[] = [
   'openai-completions',
   'openai-responses',
   'anthropic-messages',
+  'claude-code-cli',
+  'codex-cli',
 ];
+
+export function isCliModelProtocol(protocol: ModelProtocol): boolean {
+  return protocol === 'claude-code-cli' || protocol === 'codex-cli';
+}
+
+export interface CliAgentDetection {
+  id: string;
+  displayName: string;
+  protocol: ModelProtocol;
+  defaultBaseUrl: string;
+  installed: boolean;
+  executablePath: string | null;
+  version: string | null;
+}
 
 export type ModelProtocolSuggestionSource =
   | 'provider-model-exact'
@@ -345,9 +366,7 @@ export function projectProviderModelComposerCatalog(
       providerId: provider.id,
       label: model.label,
       description: model.description,
-      // Mock parity with the backend keystore check: a 'configured'
-      // credential is the closest analog of a stored API key.
-      credentialReady: provider.credential.status === 'configured',
+      credentialReady: isCliModelProtocol(model.protocol) || provider.credential.status === 'configured',
     })));
   // Empty configurations are legitimate: the user has not added a Provider or
   // Model yet. Fall back to the first available Model when the recorded default
@@ -665,13 +684,20 @@ function baseUrlValidationError(value: unknown): string | null {
   if (!canonicalText(value) || (value as string).length > MAX_PROVIDER_BASE_URL_LENGTH) {
     return 'Provider Base URL is invalid';
   }
+  let isCliScheme = false;
   try {
     const url = new URL(value as string);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'Provider Base URL must use HTTP or HTTPS';
+    if (url.protocol === 'cli:') {
+      const cliHost = url.hostname || url.pathname.replace(/^\/+/, '').split('/')[0] || '';
+      if (!cliHost.trim()) return 'Provider Base URL is invalid';
+      isCliScheme = true;
+    } else if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      return 'Provider Base URL must use HTTP, HTTPS, or CLI';
+    }
   } catch {
     return 'Provider Base URL is invalid';
   }
-  if (BASE_URL_ENDPOINT_SUFFIXES.some((suffix) => (value as string).replace(/\/+$/, '').endsWith(suffix))) {
+  if (!isCliScheme && BASE_URL_ENDPOINT_SUFFIXES.some((suffix) => (value as string).replace(/\/+$/, '').endsWith(suffix))) {
     return 'Provider Base URL must be an API root, not a full endpoint';
   }
   return null;

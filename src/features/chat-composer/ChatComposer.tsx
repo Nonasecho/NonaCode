@@ -145,6 +145,7 @@ export function ChatComposer({
   const [openMenu, setOpenMenu] = useState<ComposerMenu>(null);
   const [noModelDialogOpen, setNoModelDialogOpen] = useState(false);
   const contextByScopeRef = useRef(new Map<string, ChatComposerContext>());
+  const defaultModelByScopeRef = useRef(new Map<string, string | null>());
   const activeScopeKeyRef = useRef<string | null>(null);
   const configurationVersionRef = useRef(configurationVersion);
   const loadRequestRef = useRef(0);
@@ -179,7 +180,13 @@ export function ChatComposer({
       ) {
         return;
       }
-      const nextContext = reconcileContext(contextByScopeRef.current.get(targetScopeKey), loaded);
+      const previousDefaultModelId = defaultModelByScopeRef.current.get(targetScopeKey);
+      const nextContext = reconcileContext(
+        contextByScopeRef.current.get(targetScopeKey),
+        loaded,
+        previousDefaultModelId,
+      );
+      defaultModelByScopeRef.current.set(targetScopeKey, loaded.defaultContext.modelId);
       contextByScopeRef.current.set(targetScopeKey, cloneChatComposerContext(nextContext));
       setConfiguration(loaded);
       setContext(nextContext);
@@ -710,7 +717,7 @@ export function ChatComposer({
                 className={[
                   'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
                   canSend
-                    ? 'bg-blue-600 text-white shadow-xs hover:bg-blue-700'
+                    ? 'nona-sky-btn shadow-xs'
                     : 'cursor-not-allowed bg-surface-raised text-ink-muted-400',
                 ].join(' ')}
                 onClick={() => void submit()}
@@ -760,7 +767,7 @@ export function ChatComposer({
                 {t('chat.composer.noModel.cancel')}
               </button>
               <button
-                className="flex h-8 items-center rounded-[8px] bg-blue-600 px-3.5 text-[12px] font-medium text-white transition hover:bg-blue-700"
+                className="nona-sky-btn flex h-8 items-center rounded-[8px] px-3.5 text-[12px] font-medium"
                 onClick={() => {
                   setNoModelDialogOpen(false);
                   onConfigureModels?.();
@@ -799,6 +806,7 @@ function ComposerMenuPanel({
 function reconcileContext(
   cached: ChatComposerContext | undefined,
   configuration: ChatComposerConfiguration,
+  previousDefaultModelId?: string | null,
 ): ChatComposerContext {
   if (!cached) {
     return cloneChatComposerContext(configuration.defaultContext);
@@ -806,7 +814,12 @@ function reconcileContext(
   const workingDirectory = configuration.workingDirectories.some(
     (option) => option.path === cached.workingDirectory,
   ) ? cached.workingDirectory : configuration.defaultContext.workingDirectory;
-  const modelId = configuration.models.some((option) => option.id === cached.modelId)
+  const defaultChangedWhileFollowingDefault =
+    previousDefaultModelId !== undefined
+    && previousDefaultModelId !== configuration.defaultContext.modelId
+    && cached.modelId === previousDefaultModelId;
+  const modelId = !defaultChangedWhileFollowingDefault
+    && configuration.models.some((option) => option.id === cached.modelId)
     ? cached.modelId
     : configuration.defaultContext.modelId;
   const candidateById = new Map(configuration.attachmentCandidates.map((candidate) => [candidate.id, candidate]));
