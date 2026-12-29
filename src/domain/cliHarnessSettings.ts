@@ -35,10 +35,39 @@ export const CLI_AGENT_CARDS: readonly CliAgentCardSpec[] = [
   },
 ];
 
+export const DEFAULT_REMOTE_DAEMON_ENDPOINT = 'http://127.0.0.1:4190';
+
+export interface RemoteDaemonConnectionConfig {
+  endpointUrl: string;
+  remoteWorkspace: string;
+}
+
+export function remoteDaemonConnectionConfig(
+  endpointUrl: string,
+  remoteWorkspace: string,
+): RemoteDaemonConnectionConfig {
+  return {
+    endpointUrl: endpointUrl.trim(),
+    remoteWorkspace: remoteWorkspace.trim(),
+  };
+}
+
+export function findActiveRemoteDaemonConfig(
+  providers: readonly { id: string; baseUrl: string }[],
+): RemoteDaemonConnectionConfig | null {
+  for (const spec of CLI_AGENT_CARDS) {
+    const provider = providers.find((p) => p.id === spec.providerId);
+    const config = extractRemoteConfigFromBaseUrl(provider?.baseUrl);
+    if (config) return config;
+  }
+  return null;
+}
+
 export function buildCliBaseUrl(
   defaultBaseUrl: string,
   customExecutablePath: string,
   collabEnabled = false,
+  remote?: RemoteDaemonConnectionConfig | null,
 ): string {
   const params = new URLSearchParams();
   const trimmed = customExecutablePath.trim();
@@ -47,6 +76,14 @@ export function buildCliBaseUrl(
   }
   if (collabEnabled) {
     params.set('collab', '1');
+  }
+  const remoteUrl = remote?.endpointUrl.trim().replace(/\/+$/, '') ?? '';
+  if (remoteUrl) {
+    params.set('remote', remoteUrl);
+    const rwd = remote?.remoteWorkspace.trim() ?? '';
+    if (rwd) {
+      params.set('rwd', rwd);
+    }
   }
   const query = params.toString();
   return query ? `${defaultBaseUrl}?${query}` : defaultBaseUrl;
@@ -75,6 +112,22 @@ export function extractCollabFromBaseUrl(baseUrl: string | null | undefined): bo
   }
 }
 
+export function extractRemoteConfigFromBaseUrl(
+  baseUrl: string | null | undefined,
+): RemoteDaemonConnectionConfig | null {
+  if (!baseUrl) return null;
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== 'cli:') return null;
+    const endpointUrl = parsed.searchParams.get('remote')?.trim() ?? '';
+    if (!endpointUrl) return null;
+    const remoteWorkspace = parsed.searchParams.get('rwd')?.trim() ?? '';
+    return { endpointUrl, remoteWorkspace };
+  } catch {
+    return null;
+  }
+}
+
 export async function applyCliAgentSetup(
   service: ProviderModelSettingsService,
   spec: CliAgentCardSpec,
@@ -83,11 +136,12 @@ export async function applyCliAgentSetup(
   collabEnabled = false,
 ): Promise<void> {
   let current = await service.loadSettings();
-  const targetBaseUrl = buildCliBaseUrl(spec.defaultBaseUrl, customBin, collabEnabled);
 
   let provider = current.providers.find(
     (p) => p.id === spec.providerId || p.models.some((m) => m.protocol === spec.protocol),
   );
+  const existingRemote = extractRemoteConfigFromBaseUrl(provider?.baseUrl);
+  const targetBaseUrl = buildCliBaseUrl(spec.defaultBaseUrl, customBin, collabEnabled, existingRemote);
 
   if (!provider) {
     current = await service.mutateSettings({
@@ -138,4 +192,66 @@ export async function applyCliAgentSetup(
     });
   }
 }
+
+export async function applyRemoteDaemonConfig(
+  service: ProviderModelSettingsService,
+  remote: RemoteDaemonConnectionConfig | null,
+  token: string,
+): Promise<void> {
+  let current = await service.loadSettings();
+  const trimmedToken = token.trim();
+
+  for (const spec of CLI_AGENT_CARDS) {
+    let provider = current.providers.find(
+      (p) => p.id === spec.providerId || p.models.some((m) => m.protocol === spec.protocol),
+    );
+    const customBin = extractCustomBinFromBaseUrl(provider?.baseUrl);
+    const collab = spec.cliId === 'claude' ? extractCollabFromBaseUrl(provider?.baseUrl) : false;
+    const nextBaseUrl = buildCliBaseUrl(spec.defaultBaseUrl, customBin, collab, remote);
+
+    if (!provider && remote) {
+      current = await service.mutateSettings({
+        action: 'create-provider',
+        expectedRevision: current.revision,
+        provider: {
+          id: spec.providerId,
+          displayName: spec.displayName,
+          baseUrl: nextBaseUrl,
+        },
+      });
+      provider = current.providers.find((p) => p.id === spec.providerId);
+      current = await service.mutateSettings({
+        action: 'upsert-model',
+        expectedRevision: current.revision,
+        providerId: spec.providerId,
+        model: {
+          id: spec.modelId,
+          label: spec.modelLabel,
+          description: spec.description,
+          enabled: true,
+          protocol: spec.protocol,
+        },
+      });
+    } else if (provider && provider.kind === 'custom' && provider.baseUrl !== nextBaseUrl) {
+      current = await service.mutateSettings({
+        action: 'update-provider',
+        expectedRevision: current.revision,
+        providerId: provider.id,
+        displayName: provider.displayName,
+        baseUrl: nextBaseUrl,
+      });
+    }
+
+    const targetId = provider?.id ?? (remote ? spec.providerId : null);
+    if (targetId && remote && trimmedToken) {
+      current = await service.mutateSettings({
+        action: 'set-credential',
+        expectedRevision: current.revision,
+        providerId: targetId,
+        secret: trimmedToken,
+      });
+    }
+  }
+}
+
 

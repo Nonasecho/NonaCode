@@ -126,3 +126,31 @@ pub async fn provider_model_settings_detect_cli_agents(
 
     Ok(detect_cli_agents(claude_override.as_deref(), codex_override.as_deref()).await)
 }
+
+#[tauri::command]
+pub async fn provider_model_settings_probe_remote_daemon(
+    endpoint_url: String,
+    token: String,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::services::cli_harness::remote_daemon::RemoteDaemonHealthDto> {
+    use crate::services::{
+        cli_harness::remote_daemon::probe_remote_daemon,
+        keystore::Keystore,
+    };
+
+    // Allow probing with either an unsaved token typed in the UI or the saved keystore token.
+    let effective_token = if !token.trim().is_empty() {
+        token
+    } else {
+        Keystore::load_credential(&state.db, "claude-cli")
+            .ok()
+            .flatten()
+            .or_else(|| Keystore::load_credential(&state.db, "codex-cli").ok().flatten())
+            .unwrap_or_default()
+    };
+
+    probe_remote_daemon(&endpoint_url, &effective_token)
+        .await
+        .map_err(|error| CommandError::from_anyhow("provider_model_settings_probe_remote_daemon", error))
+}
+

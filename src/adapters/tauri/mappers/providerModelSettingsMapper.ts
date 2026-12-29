@@ -15,6 +15,7 @@ import type {
   ProviderModelImportIssue,
   ProviderModelImportPreview,
   ProviderModelSettingsSnapshot,
+  RemoteDaemonHealth,
 } from '../../../domain/providerModelSettings';
 import {
   MODEL_PROTOCOLS,
@@ -277,6 +278,20 @@ export function mapCliAgentDetectionsIpc(value: unknown): CliAgentDetection[] {
       version: expectNullableString(dto, 'version', itemContext),
     };
   });
+}
+
+export function mapRemoteDaemonHealthIpc(value: unknown): RemoteDaemonHealth {
+  const context = 'remote daemon health';
+  const dto = expectRecord(value, context);
+  return {
+    ok: expectBoolean(dto, 'ok', context),
+    service: expectString(dto, 'service', context),
+    version: expectString(dto, 'version', context),
+    hostname: expectString(dto, 'hostname', context),
+    os: expectString(dto, 'os', context),
+    defaultWorkspace: expectNullableString(dto, 'defaultWorkspace', context),
+    clis: mapCliAgentDetectionsIpc(dto.clis),
+  };
 }
 
 function invalidDomain(context: string, detail: string): AppError {

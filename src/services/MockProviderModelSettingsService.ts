@@ -10,10 +10,14 @@ import type {
   ProviderModelDiscoveryResult,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
+  RemoteDaemonHealth,
 } from '../domain/providerModelSettings';
 import { MockProviderModelStore } from '../mocks/MockProviderModelStore';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
-import { createProviderModelDiscoveryFixture } from '../mocks/fixtures/providerModelSettingsFixtures';
+import {
+  createProviderModelDiscoveryFixture,
+  createRemoteDaemonHealthFixture,
+} from '../mocks/fixtures/providerModelSettingsFixtures';
 import { suggestModelProtocolFromCurrentCatalog } from '../domain/modelProtocolCatalog';
 
 export class MockProviderModelSettingsService implements ProviderModelSettingsService {
@@ -53,6 +57,20 @@ export class MockProviderModelSettingsService implements ProviderModelSettingsSe
         version: 'codex 0.155.0',
       },
     ];
+  }
+
+  async probeRemoteDaemon(endpointUrl: string, token: string): Promise<RemoteDaemonHealth> {
+    const generation = this.store.getGeneration();
+    await this.prepare('providerSettings.probeRemoteDaemon', 35);
+    this.store.assertGeneration(generation);
+    const trimmed = endpointUrl.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      throw new Error('Remote daemon URL must start with http:// or https://');
+    }
+    if (!token.trim()) {
+      throw new Error('Remote daemon rejected authentication token (HTTP 401)');
+    }
+    return createRemoteDaemonHealthFixture(trimmed);
   }
 
   async mutateSettings(input: ProviderModelMutationInput): Promise<ProviderModelSettingsSnapshot> {

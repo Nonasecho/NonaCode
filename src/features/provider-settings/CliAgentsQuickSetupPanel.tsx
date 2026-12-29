@@ -20,6 +20,7 @@ import type {
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
 import { useI18n } from '../../i18n';
+import { RemoteDaemonCard } from './RemoteDaemonCard';
 
 export interface CliAgentsQuickSetupPanelProps {
   service: ProviderModelSettingsService;
@@ -304,6 +305,12 @@ export function CliAgentsQuickSetupPanel({
           />
         </button>
       </div>
+
+      <RemoteDaemonCard
+        service={service}
+        snapshot={snapshot}
+        onSettingsChanged={onSettingsChanged}
+      />
     </section>
   );
 }

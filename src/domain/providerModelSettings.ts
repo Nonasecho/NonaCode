@@ -34,6 +34,16 @@ export interface CliAgentDetection {
   version: string | null;
 }
 
+export interface RemoteDaemonHealth {
+  ok: boolean;
+  service: string;
+  version: string;
+  hostname: string;
+  os: string;
+  defaultWorkspace: string | null;
+  clis: CliAgentDetection[];
+}
+
 export type ModelProtocolSuggestionSource =
   | 'provider-model-exact'
   | 'provider-catalog-uniform'

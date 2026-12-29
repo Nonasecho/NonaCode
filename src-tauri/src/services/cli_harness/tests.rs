@@ -277,3 +277,97 @@ async fn collab_mcp_stdio_round_trips_delegate_to_codex_against_mock_binary() {
     assert!(text.contains("Bash"));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn remote_daemon_enforces_bearer_auth_serves_health_and_streams_cli_turns() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use tempfile::TempDir;
+    use tokio::net::TcpListener;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let fake_claude = tmp.path().join("fake-claude");
+    fs::write(
+        &fake_claude,
+        "#!/bin/sh\n\
+         echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-remote-42\"}'\n\
+         echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"Checking remote repo\"},{\"type\":\"text\",\"text\":\"Hello from remote nonacode-daemon!\"}],\"usage\":{\"input_tokens\":10,\"output_tokens\":7}}}'\n",
+    )
+    .expect("write fake claude");
+    let mut perms = fs::metadata(&fake_claude).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_claude, perms).expect("chmod");
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    let endpoint = format!("http://{addr}");
+    let token = "secret-daemon-token-9988";
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let config = remote_daemon::RemoteDaemonConfig {
+        listen_addr: addr.to_string(),
+        auth_token: token.to_string(),
+        default_workspace: Some(tmp.path().to_string_lossy().into_owned()),
+    };
+    let server = tokio::spawn(async move {
+        let _ = remote_daemon::serve_remote_daemon(listener, config, shutdown_rx).await;
+    });
+
+    // 1. Wrong bearer token must be rejected with HTTP 401.
+    let unauthorized = remote_daemon::probe_remote_daemon(&endpoint, "wrong-token")
+        .await
+        .expect_err("wrong token must fail");
+    assert!(unauthorized.to_string().contains("401"));
+
+    // 2. Valid bearer token returns health metadata.
+    let health = remote_daemon::probe_remote_daemon(&endpoint, token)
+        .await
+        .expect("health probe should succeed");
+    assert!(health.ok);
+    assert_eq!(health.service, "nonacode-daemon");
+    assert_eq!(
+        health.default_workspace.as_deref(),
+        Some(tmp.path().to_string_lossy().as_ref())
+    );
+
+    // 3. `run_cli_turn` transparently routes `?remote=...` URLs through the daemon.
+    let mut base_url = url::Url::parse("cli://claude").expect("url");
+    base_url.query_pairs_mut()
+        .append_pair("remote", &endpoint)
+        .append_pair("rwd", &tmp.path().to_string_lossy())
+        .append_pair("bin", &fake_claude.to_string_lossy());
+
+    let launch = CliTurnLaunch {
+        kind: CliHarnessKind::ClaudeCode,
+        base_url: base_url.to_string(),
+        model_id: "claude".to_string(),
+        api_key: token.to_string(),
+        workspace_path: "/unused/local/path".to_string(),
+        mode: "plan".to_string(),
+        prompt: "Inspect remote workspace".to_string(),
+        system_append: None,
+        resume_session_id: None,
+        is_delegated_subturn: false,
+    };
+
+    let (_cancel_tx, cancel_rx) = watch::channel(false);
+    let mut events = Vec::new();
+    let outcome = run_cli_turn(&launch, cancel_rx, |ev| events.push(ev))
+        .await
+        .expect("remote cli turn should succeed");
+
+    assert_eq!(outcome.external_session_id.as_deref(), Some("sess-remote-42"));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        CliStreamEvent::TextDelta(t) if t.contains("Hello from remote nonacode-daemon!")
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        CliStreamEvent::ThinkingDelta(t) if t.contains("Checking remote repo")
+    )));
+
+    let _ = shutdown_tx.send(true);
+    let _ = server.await;
+}
+
+

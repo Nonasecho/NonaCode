@@ -187,3 +187,35 @@ export function createProviderModelDiscoveryFixture(provider: ProviderDefinition
     })),
   };
 }
+
+export function createRemoteDaemonHealthFixture(endpointUrl: string): import('../../domain/providerModelSettings').RemoteDaemonHealth {
+  return {
+    ok: true,
+    service: 'nonacode-daemon',
+    version: '0.1.0',
+    hostname: endpointUrl.replace(/^https?:\/\//, '').split('/')[0] || 'remote-dev-box',
+    os: 'linux/x86_64',
+    defaultWorkspace: '/home/dev/workspace',
+    clis: [
+      {
+        id: 'claude',
+        displayName: 'Claude Code',
+        protocol: 'claude-code-cli',
+        defaultBaseUrl: 'cli://claude',
+        installed: true,
+        executablePath: '/usr/local/bin/claude',
+        version: 'claude 2.1.0',
+      },
+      {
+        id: 'codex',
+        displayName: 'Codex CLI',
+        protocol: 'codex-cli',
+        defaultBaseUrl: 'cli://codex',
+        installed: true,
+        executablePath: '/usr/local/bin/codex',
+        version: 'codex 0.155.0',
+      },
+    ],
+  };
+}
+

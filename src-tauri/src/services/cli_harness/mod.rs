@@ -121,7 +121,7 @@ impl CliHarnessKind {
 }
 
 /// Detection snapshot returned to the frontend Settings modal for one CLI tool.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CliAgentDetectionDto {
     pub id: String,
@@ -159,6 +159,7 @@ pub enum CliStreamEvent {
 }
 
 pub mod collab_mcp;
+pub mod remote_daemon;
 
 /// Parameters for launching one CLI turn.
 #[derive(Debug, Clone)]
@@ -444,7 +445,33 @@ pub fn save_cli_session(
 
 /// Run one turn against an external CLI (`claude` or `codex`), invoking
 /// `on_event` synchronously for each parsed event as stdout lines arrive.
-pub async fn run_cli_turn(
+pub fn run_cli_turn<'a>(
+    launch: &'a CliTurnLaunch,
+    cancel_rx: watch::Receiver<bool>,
+    on_event: impl FnMut(CliStreamEvent) + Send + 'a,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<CliTurnOutcome>> + Send + 'a>> {
+    Box::pin(async move {
+        if *cancel_rx.borrow() {
+            return Err(anyhow!("cancelled"));
+        }
+
+        if let Some(remote_target) =
+            remote_daemon::extract_remote_target_from_base_url(&launch.base_url)
+        {
+            return remote_daemon::run_remote_cli_turn(
+                &remote_target,
+                launch,
+                cancel_rx,
+                on_event,
+            )
+            .await;
+        }
+
+        run_local_cli_turn(launch, cancel_rx, on_event).await
+    })
+}
+
+async fn run_local_cli_turn(
     launch: &CliTurnLaunch,
     mut cancel_rx: watch::Receiver<bool>,
     mut on_event: impl FnMut(CliStreamEvent) + Send,

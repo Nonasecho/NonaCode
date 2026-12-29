@@ -11,6 +11,7 @@ import type {
   ProviderModelDiscoveryResult,
   ProviderModelMutationInput,
   ProviderModelSettingsSnapshot,
+  RemoteDaemonHealth,
 } from '../domain/providerModelSettings';
 import {
   mapCliAgentDetectionsIpc,
@@ -18,6 +19,7 @@ import {
   mapApplyProviderModelImportResultIpc,
   mapProviderModelImportPreviewIpc,
   mapProviderModelSettingsSnapshotIpc,
+  mapRemoteDaemonHealthIpc,
 } from '../adapters/tauri/mappers/providerModelSettingsMapper';
 import { AppError, type AppErrorCode } from '../shared/types';
 import { MODEL_PROTOCOLS, MODEL_PROTOCOL_SUGGESTION_SOURCES } from '../domain/providerModelSettings';
@@ -43,6 +45,18 @@ export class TauriProviderModelSettingsService implements ProviderModelSettingsS
     try {
       const response: unknown = await invoke('provider_model_settings_detect_cli_agents');
       return mapCliAgentDetectionsIpc(response);
+    } catch (error) {
+      throw normalizeProviderSettingsError(error);
+    }
+  }
+
+  async probeRemoteDaemon(endpointUrl: string, token: string): Promise<RemoteDaemonHealth> {
+    try {
+      const response: unknown = await invoke('provider_model_settings_probe_remote_daemon', {
+        endpointUrl,
+        token,
+      });
+      return mapRemoteDaemonHealthIpc(response);
     } catch (error) {
       throw normalizeProviderSettingsError(error);
     }
