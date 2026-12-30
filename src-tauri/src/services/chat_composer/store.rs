@@ -126,6 +126,8 @@ impl ChatComposerStore {
             path: authorized_workspace_path.to_string(),
             label: WORKSPACE_ROOT_LABEL.to_string(),
         });
+        let attachment_candidates =
+            scan_workspace_attachment_candidates(&default_working_directory);
         let default_context = ChatComposerContextDto {
             working_directory: default_working_directory,
             model_id: catalog.default_model_id.clone(),
@@ -141,7 +143,7 @@ impl ChatComposerStore {
             default_model_id: catalog.default_model_id,
             modes: Vec::new(),
             working_directories,
-            attachment_candidates: Vec::new(),
+            attachment_candidates,
             default_context,
         })
     }
@@ -757,5 +759,141 @@ fn conversation_not_found(conversation_id: &str) -> ServiceError {
     )
 }
 
+const MAX_COMPOSER_SCAN_DEPTH: usize = 6;
+const MAX_COMPOSER_CANDIDATES: usize = 240;
+const COMPOSER_SKIPPED_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    ".hg",
+    ".svn",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    ".next",
+    ".vite",
+    ".turbo",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".idea",
+    ".vs",
+    ".nonacode-worktrees",
+];
+
+fn scan_workspace_attachment_candidates(root_dir: &str) -> Vec<ChatComposerAttachmentDto> {
+    let root = Path::new(root_dir);
+    if !root.is_dir() {
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back((root.to_path_buf(), String::new(), 0usize));
+
+    while let Some((dir, rel_prefix, depth)) = queue.pop_front() {
+        if out.len() >= MAX_COMPOSER_CANDIDATES || depth > MAX_COMPOSER_SCAN_DEPTH {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut files = Vec::new();
+        let mut subdirs = Vec::new();
+
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name.starts_with(".nonacode-tmp-") {
+                continue;
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                if depth < MAX_COMPOSER_SCAN_DEPTH
+                    && !COMPOSER_SKIPPED_DIRS
+                        .iter()
+                        .any(|skip| skip.eq_ignore_ascii_case(&name))
+                {
+                    subdirs.push((name, entry.path()));
+                }
+            } else if file_type.is_file() {
+                files.push((name, entry.path()));
+            }
+        }
+
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        subdirs.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (name, full_path) in files {
+            if out.len() >= MAX_COMPOSER_CANDIDATES {
+                break;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&full_path) else {
+                continue;
+            };
+            let len = meta.len();
+            if len > MAX_COMPOSER_ATTACHMENT_BYTES {
+                continue;
+            }
+            let rel_path = if rel_prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+            let mime_type = classify_candidate_mime(&name).to_string();
+            out.push(ChatComposerAttachmentDto {
+                id: format!("ws-file:{rel_path}"),
+                name: rel_path,
+                path: full_path.to_string_lossy().into_owned(),
+                mime_type,
+                size_bytes: i64::try_from(len).unwrap_or(i64::MAX),
+            });
+        }
+
+        for (name, sub_path) in subdirs {
+            let next_rel = if rel_prefix.is_empty() {
+                name
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+            queue.push_back((sub_path, next_rel, depth + 1));
+        }
+    }
+
+    out
+}
+
+fn classify_candidate_mime(file_name: &str) -> &'static str {
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "md" | "mdx" => "text/markdown",
+        "json" => "application/json",
+        "ts" | "tsx" => "text/typescript",
+        "js" | "jsx" | "mjs" | "cjs" => "text/javascript",
+        "rs" => "text/x-rust",
+        "py" => "text/x-python",
+        "go" => "text/x-go",
+        "toml" | "yaml" | "yml" | "css" | "html" | "sql" | "sh" => "text/plain",
+        _ => "text/plain",
+    }
+}
+
 #[cfg(test)]
-#[path = "store_tests.rs"] mod tests; 
+#[path = "store_tests.rs"] mod tests;
+

@@ -3,15 +3,18 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
+  AtSign,
   Check,
   ChevronDown,
   Cpu,
   FileText,
   FolderOpen,
+  Image as ImageIcon,
   ListPlus,
   Loader2,
   Paperclip,
   RefreshCw,
+  Sparkles,
   Square,
   X,
 } from 'lucide-react';
@@ -29,6 +32,15 @@ import {
   type ChatComposerContext,
   type SendChatMessageResult,
 } from '../../domain/chatComposer';
+import {
+  applyComposerAutocompleteReplacement,
+  detectComposerAutocompleteTrigger,
+  filterComposerSlashCommands,
+  insertAtSignAtCaret,
+  isImageAttachmentCandidate,
+  rankWorkspaceFileMentions,
+  type ComposerSlashCommandItem,
+} from '../../domain/composerQuickMentions';
 import type { ChatComposerController } from './ChatComposerController';
 import type { ChatTurnQueueController } from '../chat-queue/ChatTurnQueueController';
 import type { ChatTurnQueueEnqueueResult, ChatTurnQueueSnapshot } from '../../domain/chatTurnQueue';
@@ -421,13 +433,145 @@ export function ChatComposer({
     }
   }, [canSend, context, controller, conversationId, currentScopeKey, draft, onDraftChange, onPendingSubmit, onQueued, onSent, openNoModelDialog, queueController, queueMode, selectedModel, t, workspacePath]);
 
+  const [caretIndex, setCaretIndex] = useState(0);
+  const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
+
+  const rawTrigger = useMemo(
+    () => (editingDisabled || sending ? null : detectComposerAutocompleteTrigger(draft, caretIndex)),
+    [caretIndex, draft, editingDisabled, sending],
+  );
+  const activeTrigger =
+    rawTrigger && rawTrigger.triggerKey !== dismissedTriggerKey ? rawTrigger : null;
+
+  const fileSuggestions = useMemo(
+    () =>
+      activeTrigger?.kind === 'file'
+        ? rankWorkspaceFileMentions(configuration?.attachmentCandidates ?? [], activeTrigger.query, 8)
+        : [],
+    [activeTrigger, configuration?.attachmentCandidates],
+  );
+  const slashSuggestions = useMemo(
+    () =>
+      activeTrigger?.kind === 'slash'
+        ? filterComposerSlashCommands(activeTrigger.query)
+        : [],
+    [activeTrigger],
+  );
+
+  const suggestionCount =
+    activeTrigger?.kind === 'file'
+      ? fileSuggestions.length
+      : activeTrigger?.kind === 'slash'
+        ? slashSuggestions.length
+        : 0;
+  const clampedSuggestionIndex =
+    suggestionCount > 0 ? Math.min(activeSuggestionIndex, suggestionCount - 1) : 0;
+
+  useEffect(() => {
+    setActiveSuggestionIndex(0);
+  }, [activeTrigger?.triggerKey]);
+
+  const applyCaretAndFocus = useCallback((nextCaret: number) => {
+    setCaretIndex(nextCaret);
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      try {
+        el.setSelectionRange(nextCaret, nextCaret);
+      } catch {
+        // Ignore selection errors on detached inputs in headless tests.
+      }
+    }
+  }, []);
+
+  const applyFileMention = useCallback((candidate: ChatComposerAttachment) => {
+    if (!activeTrigger) return;
+    const { nextDraft, nextCaret } = applyComposerAutocompleteReplacement(
+      draft,
+      activeTrigger,
+      `@${candidate.name}`,
+    );
+    onDraftChange(nextDraft);
+    setDismissedTriggerKey(null);
+    setSendError(null);
+    requestAnimationFrame(() => applyCaretAndFocus(nextCaret));
+  }, [activeTrigger, applyCaretAndFocus, draft, onDraftChange]);
+
+  const applySlashCommand = useCallback((item: ComposerSlashCommandItem) => {
+    if (!activeTrigger) return;
+    if (item.taskModeHint) {
+      selectTaskMode(item.taskModeHint);
+    }
+    const { nextDraft, nextCaret } = applyComposerAutocompleteReplacement(
+      draft,
+      activeTrigger,
+      t(item.templateKey),
+    );
+    onDraftChange(nextDraft);
+    setDismissedTriggerKey(null);
+    setSendError(null);
+    requestAnimationFrame(() => applyCaretAndFocus(nextCaret));
+  }, [activeTrigger, applyCaretAndFocus, draft, onDraftChange, selectTaskMode, t]);
+
+  const handleInsertAtMention = useCallback(() => {
+    if (editingDisabled || sending) return;
+    setOpenMenu(null);
+    const currentCaret = textareaRef.current?.selectionStart ?? draft.length;
+    const { nextDraft, nextCaret } = insertAtSignAtCaret(draft, currentCaret);
+    onDraftChange(nextDraft);
+    setDismissedTriggerKey(null);
+    setCaretIndex(nextCaret);
+    requestAnimationFrame(() => applyCaretAndFocus(nextCaret));
+  }, [applyCaretAndFocus, draft, editingDisabled, onDraftChange, sending]);
+
   const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+    if (activeTrigger) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDismissedTriggerKey(activeTrigger.triggerKey);
+        return;
+      }
+      if (suggestionCount > 0) {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setActiveSuggestionIndex((idx) => (idx + 1) % suggestionCount);
+          return;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          setActiveSuggestionIndex((idx) => (idx - 1 + suggestionCount) % suggestionCount);
+          return;
+        }
+        if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+          event.preventDefault();
+          if (activeTrigger.kind === 'file') {
+            applyFileMention(fileSuggestions[clampedSuggestionIndex]);
+          } else {
+            applySlashCommand(slashSuggestions[clampedSuggestionIndex]);
+          }
+          return;
+        }
+      }
+    }
+    if (event.key !== 'Enter' || event.shiftKey) {
       return;
     }
     event.preventDefault();
     void submit();
-  }, [submit]);
+  }, [
+    activeTrigger,
+    applyFileMention,
+    applySlashCommand,
+    clampedSuggestionIndex,
+    fileSuggestions,
+    slashSuggestions,
+    submit,
+    suggestionCount,
+  ]);
 
   const placeholder = !runtimeAvailable
     ? t('chat.composer.placeholderRuntimeUnavailable')
@@ -461,6 +605,74 @@ export function ChatComposer({
         className="pointer-events-auto relative w-full max-w-[800px] rounded-2xl border border-line-200 bg-surface shadow-card transition-all focus-within:border-blue-300 focus-within:shadow-md"
         aria-label={t('chat.composer.editorAria')}
       >
+        {openMenu === null && activeTrigger?.kind === 'file' ? (
+          <ComposerMenuPanel label={t('chat.composer.mentionMenuAria')} className="bottom-[calc(100%+8px)] left-3 w-80 max-h-64 overflow-y-auto">
+            {fileSuggestions.length === 0 ? (
+              <p className="px-2.5 py-2.5 text-[11px] text-ink-muted-400">{t('chat.composer.mentionEmpty')}</p>
+            ) : fileSuggestions.map((candidate, index) => {
+              const highlighted = index === clampedSuggestionIndex;
+              const isImage = isImageAttachmentCandidate(candidate);
+              return (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={() => setActiveSuggestionIndex(index)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyFileMention(candidate)}
+                  className={[
+                    'flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition',
+                    highlighted ? 'bg-surface-raised text-ink-900' : 'text-ink-800 hover:bg-surface-raised',
+                  ].join(' ')}
+                >
+                  {isImage ? (
+                    <ImageIcon size={13} className="shrink-0 text-sky-600" />
+                  ) : (
+                    <FileText size={13} className="shrink-0 text-ink-muted-400" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] font-medium">
+                    {candidate.name}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-ink-muted-400">
+                    {formatBytes(candidate.sizeBytes)}
+                  </span>
+                </button>
+              );
+            })}
+          </ComposerMenuPanel>
+        ) : null}
+
+        {openMenu === null && activeTrigger?.kind === 'slash' && slashSuggestions.length > 0 ? (
+          <ComposerMenuPanel label={t('chat.composer.slashMenuAria')} className="bottom-[calc(100%+8px)] left-3 w-80 max-h-64 overflow-y-auto">
+            {slashSuggestions.map((item, index) => {
+              const highlighted = index === clampedSuggestionIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={() => setActiveSuggestionIndex(index)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applySlashCommand(item)}
+                  className={[
+                    'flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left transition',
+                    highlighted ? 'bg-surface-raised text-ink-900' : 'text-ink-800 hover:bg-surface-raised',
+                  ].join(' ')}
+                >
+                  <Sparkles size={13} className="mt-0.5 shrink-0 text-sky-600" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-mono text-[11.5px] font-semibold text-sky-700">{item.command}</span>
+                      <span className="truncate text-[11.5px] font-medium text-ink-800">{t(item.labelKey)}</span>
+                    </span>
+                    <span className="block truncate text-[10.5px] text-ink-muted-400">{t(item.descriptionKey)}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </ComposerMenuPanel>
+        ) : null}
+
         {openMenu === 'model' && configuration ? (
           <ComposerMenuPanel label={t('chat.composer.modelOptionsAria')} className="bottom-[calc(100%+8px)] left-12">
             {configuration.models.map((option) => (
@@ -500,6 +712,7 @@ export function ChatComposer({
               <p className="px-2.5 py-3 text-[11px] text-ink-muted-400">{t('chat.composer.noAttachments')}</p>
             ) : configuration.attachmentCandidates.map((candidate) => {
               const selected = context?.attachments.some((attachment) => attachment.id === candidate.id) ?? false;
+              const isImage = isImageAttachmentCandidate(candidate);
               return (
                 <button
                   key={candidate.id}
@@ -509,7 +722,11 @@ export function ChatComposer({
                   aria-label={t('chat.composer.addAttachmentAria', { name: candidate.name })}
                   title={candidate.path}
                 >
-                  <FileText size={13} className="shrink-0 text-ink-muted-400" />
+                  {isImage ? (
+                    <ImageIcon size={13} className="shrink-0 text-sky-600" />
+                  ) : (
+                    <FileText size={13} className="shrink-0 text-ink-muted-400" />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[11.5px] font-medium text-ink-800">{candidate.name}</span>
                     <span className="block truncate text-[10px] text-ink-muted-400">{formatBytes(candidate.sizeBytes)}</span>
@@ -550,7 +767,17 @@ export function ChatComposer({
           value={draft}
           onChange={(event) => {
             onDraftChange(event.target.value);
+            setCaretIndex(event.target.selectionStart ?? event.target.value.length);
+            setDismissedTriggerKey(null);
             setSendError(null);
+          }}
+          onClick={(event) => {
+            setCaretIndex(event.currentTarget.selectionStart ?? draft.length);
+          }}
+          onKeyUp={(event) => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') {
+              setCaretIndex(event.currentTarget.selectionStart ?? draft.length);
+            }
           }}
           onKeyDown={handleKeyDown}
           disabled={editingDisabled || sending}
@@ -592,6 +819,17 @@ export function ChatComposer({
               aria-expanded={openMenu === 'attachment'}
             >
               <Paperclip size={13} />
+            </button>
+
+            <button
+              type="button"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line-200 bg-surface-raised text-ink-muted-500 transition hover:bg-surface-muted hover:text-ink-900 disabled:cursor-not-allowed disabled:text-ink-faint"
+              onClick={handleInsertAtMention}
+              disabled={editingDisabled || sending}
+              aria-label={t('chat.composer.mentionFile')}
+              title={t('chat.composer.mentionFile')}
+            >
+              <AtSign size={13} />
             </button>
 
             <div

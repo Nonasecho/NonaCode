@@ -536,13 +536,30 @@ fn build_turn_prompt_with_handoff(
         return latest_prompt;
     };
 
-    // Find the trigger user message sequence (immediately precedes assistant_sequence).
-    let trigger_sequence = segment_messages
+    // Find the trigger user message (immediately precedes assistant_sequence).
+    let trigger_msg = segment_messages
         .iter()
         .rev()
-        .find(|m| m.role == PersistedChatRole::User && m.sequence < assistant_sequence)
+        .find(|m| m.role == PersistedChatRole::User && m.sequence < assistant_sequence);
+    let trigger_sequence = trigger_msg
         .map(|m| m.sequence)
         .unwrap_or(assistant_sequence);
+
+    let mut latest_prompt = latest_prompt;
+    if let Some(atts) = trigger_msg.and_then(|m| m.attachments.as_ref()) {
+        let refs: Vec<String> = atts
+            .iter()
+            .map(|a| a.name.trim())
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("@{name}"))
+            .collect();
+        if !refs.is_empty() {
+            latest_prompt = format!(
+                "{latest_prompt}\n\n[Attached Workspace Image(s): {}]",
+                refs.join(", ")
+            );
+        }
+    }
 
     let intermediate: Vec<&PersistedChatMessage> = segment_messages
         .iter()

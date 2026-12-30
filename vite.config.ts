@@ -23,8 +23,39 @@ export default defineConfig({
           if (id.includes('/src/i18n/messages/')) {
             return 'i18n-data';
           }
-          if (id.includes('/src/mocks/')) {
+          if (id.includes('/src/mocks/fixtures/')) {
+            return 'mocks-fixtures';
+          }
+          if (id.includes('/src/mocks/') || id.includes('/src/services/Mock')) {
             return 'mocks-runtime';
+          }
+          if (
+            id.includes('/src/adapters/tauri/') ||
+            id.includes('/src/services/Tauri') ||
+            id.includes('/src/platform/tauri/') ||
+            id.includes('@tauri-apps/')
+          ) {
+            return 'tauri-bridge';
+          }
+          if (
+            id.includes('/src/features/provider-settings/') ||
+            id.includes('/src/features/mcp/') ||
+            id.includes('/src/features/memory/') ||
+            id.includes('/src/features/skills/') ||
+            id.includes('/src/features/system-tools/') ||
+            id.includes('/src/features/app-settings/') ||
+            id.includes('/src/features/agent-settings/') ||
+            id.includes('/src/features/stage-workflow/') ||
+            id.includes('/src/features/cron/')
+          ) {
+            return 'settings-features';
+          }
+          if (
+            id.includes('/src/features/git/') ||
+            id.includes('/src/features/files/') ||
+            id.includes('/src/features/terminal-jobs/')
+          ) {
+            return 'inspector-features';
           }
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {

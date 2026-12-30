@@ -828,3 +828,47 @@
         assert!(ids.contains(&followup.message.id.as_str()));
         Ok(())
     }
+
+    #[test]
+    fn load_configuration_scans_real_workspace_files_and_skips_ignored_directories() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+        let ws_path = std::path::Path::new(&workspace);
+        std::fs::create_dir_all(ws_path.join("src/app"))?;
+        std::fs::create_dir_all(ws_path.join("node_modules/pkg"))?;
+        std::fs::create_dir_all(ws_path.join("target/debug"))?;
+        std::fs::write(ws_path.join("README.md"), "# NonaCode\n")?;
+        std::fs::write(ws_path.join("src/app/AppShell.tsx"), "export function AppShell() {}\n")?;
+        std::fs::write(ws_path.join("screenshot.png"), [137u8, 80, 78, 71])?;
+        std::fs::write(ws_path.join("node_modules/pkg/index.js"), "ignored\n")?;
+        std::fs::write(ws_path.join("target/debug/bin"), "ignored\n")?;
+
+        let conversation_id = fixture.create_conversation()?;
+        let cfg = fixture.store.load_configuration(
+            &fixture.db,
+            &workspace,
+            &ChatComposerScopeRequest {
+                workspace_path: workspace.clone(),
+                conversation_id,
+            },
+        )?;
+
+        let names: Vec<&str> = cfg
+            .attachment_candidates
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert!(names.contains(&"README.md"));
+        assert!(names.contains(&"src/app/AppShell.tsx"));
+        assert!(names.contains(&"screenshot.png"));
+        assert!(!names.iter().any(|n| n.contains("node_modules")));
+        assert!(!names.iter().any(|n| n.contains("target")));
+        let png = cfg
+            .attachment_candidates
+            .iter()
+            .find(|c| c.name == "screenshot.png")
+            .expect("png candidate");
+        assert_eq!(png.mime_type, "image/png");
+        Ok(())
+    }
+
