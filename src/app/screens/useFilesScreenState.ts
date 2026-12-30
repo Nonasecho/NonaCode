@@ -46,6 +46,8 @@ export interface FilesScreenState {
   revealPath: (relativePath: string) => boolean;
   /** Clears every projection; called when the active workspace changes. */
   reset: (nextActive: Workspace | null) => void;
+  /** Refreshes the file tree when the Files inspector is currently open. */
+  notifyExternalChange: () => void;
 }
 
 export function useFilesScreenState({
@@ -447,6 +449,19 @@ export function useFilesScreenState({
     setWorkspaceDocumentSaveError(null);
   }, [fileTreeController, workspaceDocumentController]);
 
+  const notifyExternalChange = useCallback(() => {
+    if (
+      !active
+      || fileTreeMutationTokenRef.current
+      || workspaceDocumentSaveTokenRef.current
+    ) {
+      return;
+    }
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath) return;
+    void loadFileTree(workspacePath, true);
+  }, [active, activeWorkspacePathRef, loadFileTree]);
+
   const viewProps: ComponentProps<typeof WorkspaceFilesView> = {
     state: {
       workspace: activeWorkspace,
@@ -488,5 +503,6 @@ export function useFilesScreenState({
     dismissError,
     revealPath,
     reset,
+    notifyExternalChange,
   };
 }

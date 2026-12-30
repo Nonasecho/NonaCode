@@ -79,6 +79,12 @@ export class ConversationCatalogController {
     return this.runScoped(input.workspacePath, () => fn.call(this.service, input));
   }
 
+  mergeWorktree(input: ConversationScopedInput): Promise<ConversationGitBinding | null> {
+    const fn = this.service.mergeWorktree;
+    if (!fn) return Promise.resolve(null);
+    return this.runScoped(input.workspacePath, () => fn.call(this.service, input));
+  }
+
   private async runScoped<T>(workspacePath: string, operation: () => Promise<T>): Promise<T | null> {
     if (this.activeWorkspacePath !== workspacePath) {
       throw new AppError('VALIDATION_ERROR', 'Conversation request is outside the active workspace', {

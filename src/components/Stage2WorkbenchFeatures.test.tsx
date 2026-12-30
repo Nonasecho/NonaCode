@@ -106,6 +106,74 @@ describe('Stage 2 workbench features', () => {
     expect(onBindingChanged).toHaveBeenCalledTimes(2);
   });
 
+  it('merges isolated worktree back into base branch and surfaces merge conflict safely', async () => {
+    const localBinding: ConversationGitBinding = {
+      conversationId: 'conv-merge',
+      workspacePath: '/repo',
+      gitAvailable: true,
+      mode: 'local',
+      activePath: '/repo',
+      worktreePath: null,
+      branchName: 'dev',
+      baseBranch: null,
+      dirtyCount: 0,
+      existsOnDisk: true,
+      updatedAt: null,
+    };
+    const worktreeBinding: ConversationGitBinding = {
+      ...localBinding,
+      mode: 'worktree',
+      activePath: '/data/worktrees/repo/conv-merge',
+      worktreePath: '/data/worktrees/repo/conv-merge',
+      branchName: 'nona/feat-merge',
+      baseBranch: 'dev',
+      dirtyCount: 3,
+    };
+
+    let failOnce = true;
+    const mergeWorktree = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw new AppError('CONFLICT', 'MERGE_CONFLICT: Automatic merge failed');
+      }
+      return localBinding;
+    });
+
+    const controller = createStubCatalogController({
+      getGitBinding: vi.fn().mockResolvedValue(worktreeBinding),
+      mergeWorktree,
+    });
+    const onBindingChanged = vi.fn();
+
+    render(
+      <SessionGitModeBar
+        controller={controller}
+        workspacePath="/repo"
+        conversationId="conv-merge"
+        fallbackBranch="dev"
+        onBindingChanged={onBindingChanged}
+      />,
+    );
+
+    const mergeBtn = await screen.findByRole('button', { name: '合并回 dev' });
+    expect(screen.getByText('+3')).toBeInTheDocument();
+
+    // First attempt hits merge conflict -> shows inline conflict notice and keeps worktree mode
+    fireEvent.click(mergeBtn);
+    expect(
+      await screen.findByText('存在合并冲突，已安全中止并保留当前 Worktree'),
+    ).toBeInTheDocument();
+    expect(onBindingChanged).not.toHaveBeenCalled();
+
+    // Second attempt succeeds -> switches back to local dev branch
+    fireEvent.click(screen.getByRole('button', { name: '合并回 dev' }));
+    await waitFor(() => {
+      expect(mergeWorktree).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('dev')).toBeInTheDocument();
+    });
+    expect(onBindingChanged).toHaveBeenCalledTimes(1);
+  });
+
   it('counts down rate-limit cooldown window and auto-resumes at 00:00', () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();

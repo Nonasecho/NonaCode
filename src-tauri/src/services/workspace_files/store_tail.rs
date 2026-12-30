@@ -9,9 +9,18 @@ use super::*;
 /// Authorizes the requested workspace against the active one and prevalidates
 /// the root. Requests for any other workspace are rejected instead of silently
 /// served from the active root.
+#[allow(dead_code)]
 pub(crate) fn resolve_scope(
     authorized_workspace_path: &str,
     requested_workspace_path: &str,
+) -> Result<WorkspaceScope> {
+    resolve_scope_with_inspect_root(authorized_workspace_path, requested_workspace_path, None)
+}
+
+pub(crate) fn resolve_scope_with_inspect_root(
+    authorized_workspace_path: &str,
+    requested_workspace_path: &str,
+    inspect_root: Option<&str>,
 ) -> Result<WorkspaceScope> {
     let authorized = normalize_observed_path(authorized_workspace_path)?;
     let requested = normalize_observed_path(requested_workspace_path)?;
@@ -22,9 +31,15 @@ pub(crate) fn resolve_scope(
         )
         .into());
     }
-    let scope = WorkspacePathScope::new(&authorized.path)?;
+    let disk_root = inspect_root
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && Path::new(s).is_dir())
+        .and_then(|root| normalize_observed_path(root).ok().map(|obs| obs.path))
+        .unwrap_or_else(|| authorized.path.clone());
+    let scope = WorkspacePathScope::new(&disk_root)?;
     Ok(WorkspaceScope {
         workspace_path: authorized.path,
+        disk_root,
         workspace_key: authorized.path_key,
         separator: PATH_SEPARATOR,
         scope,

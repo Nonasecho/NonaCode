@@ -210,4 +210,25 @@ pub async fn conversation_worktree_release(
     .map_err(|error| CommandError::from_anyhow("conversation_worktree_release", error))
 }
 
+#[tauri::command]
+pub async fn conversation_worktree_merge(
+    workspace_path: String,
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<ConversationGitBindingDto> {
+    let workspace_path =
+        authorize_active_workspace("conversation_worktree_merge", &workspace_path, &state)?;
+    let db = state.db.clone();
+    let store = state.conversation_store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.with_chat_history_mut(|conn| {
+            store.merge_worktree(conn, &workspace_path, &conversation_id)
+        })
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("conversation_worktree_merge", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("conversation_worktree_merge", error))
+}
+
+
 

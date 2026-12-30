@@ -823,6 +823,30 @@ export function AppShell({
   }, [activeWorkspace, conversationCatalog]);
 
   const rightPaneCollapsed = !rightDrawerOpen;
+  const prevAssistantActiveRef = useRef(assistantResponseActive);
+  const prevConversationIdRef = useRef<string | null>(activeConversation?.id ?? null);
+
+  useEffect(() => {
+    if (prevAssistantActiveRef.current && !assistantResponseActive) {
+      gitScreen.notifyExternalChange(false);
+      filesScreen.notifyExternalChange();
+    }
+    prevAssistantActiveRef.current = assistantResponseActive;
+  }, [assistantResponseActive, filesScreen, gitScreen]);
+
+  useEffect(() => {
+    const currentId = activeConversation?.id ?? null;
+    if (prevConversationIdRef.current !== null && prevConversationIdRef.current !== currentId) {
+      gitScreen.notifyExternalChange(true);
+      filesScreen.notifyExternalChange();
+    }
+    prevConversationIdRef.current = currentId;
+  }, [activeConversation?.id, filesScreen, gitScreen]);
+
+  const handleWorktreeBindingChanged = useCallback(() => {
+    gitScreen.notifyExternalChange(true);
+    filesScreen.notifyExternalChange();
+  }, [filesScreen, gitScreen]);
 
   return (
     <main className="flex h-screen flex-col overflow-hidden bg-surface-canvas text-ink-900">
@@ -900,6 +924,7 @@ export function AppShell({
             runtime={chatRuntime}
             catalog={conversationCatalog}
             context={chatContextScreen}
+            onWorktreeBindingChanged={handleWorktreeBindingChanged}
             shell={{
               activeWorkspace,
               activeConversation,

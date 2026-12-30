@@ -31,11 +31,22 @@ impl super::ScmStore {
         authorized_workspace_path: &str,
         input: &ScmScopeRequest,
     ) -> Result<ScmWorkspaceSnapshotDto> {
+        self.load_with_inspect_root(workspace_generation, authorized_workspace_path, None, input)
+    }
+
+    pub fn load_with_inspect_root(
+        &self,
+        workspace_generation: i64,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &ScmScopeRequest,
+    ) -> Result<ScmWorkspaceSnapshotDto> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
         let display_path = display_workspace_path(&workspace)?;
+        let repo_root = resolve_inspect_dir(&workspace, inspect_root);
 
-        let repo = match git_ops::open_repo(&workspace) {
+        let repo = match git_ops::open_repo(&repo_root) {
             Ok(Some(repo)) => repo,
             Ok(None) => return Ok(no_repository_snapshot(&display_path)),
             Err(err) => return Err(err),
@@ -84,11 +95,21 @@ impl super::ScmStore {
         authorized_workspace_path: &str,
         input: &GitHistoryRequest,
     ) -> Result<GitHistorySnapshotDto> {
+        self.history_with_inspect_root(authorized_workspace_path, None, input)
+    }
+
+    pub fn history_with_inspect_root(
+        &self,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &GitHistoryRequest,
+    ) -> Result<GitHistorySnapshotDto> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
         let display_path = display_workspace_path(&workspace)?;
+        let repo_root = resolve_inspect_dir(&workspace, inspect_root);
 
-        let repo = git_ops::open_repo(&workspace)?.ok_or_else(|| {
+        let repo = git_ops::open_repo(&repo_root)?.ok_or_else(|| {
             ServiceError::not_found("repository", "workspace is not a git repository")
         })?;
 
@@ -114,9 +135,25 @@ impl super::ScmStore {
         authorized_workspace_path: &str,
         input: &DiscardGitChangeRequest,
     ) -> Result<()> {
+        self.discard_change_with_inspect_root(
+            workspace_generation,
+            authorized_workspace_path,
+            None,
+            input,
+        )
+    }
+
+    pub fn discard_change_with_inspect_root(
+        &self,
+        workspace_generation: i64,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &DiscardGitChangeRequest,
+    ) -> Result<()> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
-        let repo = git_ops::open_repo(&workspace)?.ok_or_else(|| {
+        let repo_root = resolve_inspect_dir(&workspace, inspect_root);
+        let repo = git_ops::open_repo(&repo_root)?.ok_or_else(|| {
             ServiceError::not_found("repository", "workspace is not a git repository")
         })?;
         let expected_generation = input.target_id.parse::<i64>().unwrap_or(-1);
@@ -144,7 +181,7 @@ impl super::ScmStore {
             .canonicalize()
             .context("canonicalize Git work tree")?;
         let abs = canonical_workdir.join(path);
-        if !abs.starts_with(&workspace) {
+        if !abs.starts_with(&repo_root) {
             return Err(ServiceError::validation(
                 "changeId",
                 "git change path escapes the workspace",
@@ -160,7 +197,7 @@ impl super::ScmStore {
                     )
                     .into());
                 }
-                restore_worktree_entry_from_index(&workspace, path)?;
+                restore_worktree_entry_from_index(&repo_root, path)?;
             }
             super::GitChangeAreaDto::Untracked => {
                 if std::fs::symlink_metadata(&abs).is_ok_and(|metadata| metadata.is_dir()) {
@@ -190,7 +227,16 @@ impl super::ScmStore {
         authorized_workspace_path: &str,
         input: &GitRemoteOpRequest,
     ) -> Result<GitRemoteOpResultDto> {
-        run_remote_git(authorized_workspace_path, input, &["pull"])
+        self.pull_remote_with_inspect_root(authorized_workspace_path, None, input)
+    }
+
+    pub fn pull_remote_with_inspect_root(
+        &self,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &GitRemoteOpRequest,
+    ) -> Result<GitRemoteOpResultDto> {
+        run_remote_git(authorized_workspace_path, inspect_root, input, &["pull"])
     }
 
     /// `git push` the current branch to its remote. May update the remote;
@@ -200,27 +246,49 @@ impl super::ScmStore {
         authorized_workspace_path: &str,
         input: &GitRemoteOpRequest,
     ) -> Result<GitRemoteOpResultDto> {
-        run_remote_git(authorized_workspace_path, input, &["push"])
+        self.push_remote_with_inspect_root(authorized_workspace_path, None, input)
+    }
+
+    pub fn push_remote_with_inspect_root(
+        &self,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &GitRemoteOpRequest,
+    ) -> Result<GitRemoteOpResultDto> {
+        run_remote_git(authorized_workspace_path, inspect_root, input, &["push"])
     }
 }
 
+pub(super) fn resolve_inspect_dir(
+    canonical_workspace: &Path,
+    inspect_root: Option<&str>,
+) -> std::path::PathBuf {
+    inspect_root
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|root| canonicalize_workspace(root).ok())
+        .unwrap_or_else(|| canonical_workspace.to_path_buf())
+}
+
 /// Run a remote git operation (`pull` / `push`) against the
-/// authorized workspace. The workspace path goes through
+/// authorized workspace (or its bound worktree). The workspace path goes through
 /// [`canonicalize_workspace`] + [`validate_scope`] so the command can only ever
 /// touch the single workspace the command layer resolved; git runs via
-/// `-C <workspace>` with a fixed argument array (never a shell), which prevents
+/// `-C <repo_root>` with a fixed argument array (never a shell), which prevents
 /// path/argument injection.
 fn run_remote_git(
     authorized_workspace_path: &str,
+    inspect_root: Option<&str>,
     input: &GitRemoteOpRequest,
     args: &[&str],
 ) -> Result<GitRemoteOpResultDto> {
     let workspace = canonicalize_workspace(authorized_workspace_path)?;
     validate_scope(&workspace, &input.workspace_path)?;
+    let repo_root = resolve_inspect_dir(&workspace, inspect_root);
 
     let output = Command::new("git")
         .arg("-C")
-        .arg(&workspace)
+        .arg(&repo_root)
         .args(args)
         .output()
         .map_err(|error| {

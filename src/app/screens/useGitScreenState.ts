@@ -40,6 +40,8 @@ export interface GitScreenState {
   resolveRemoteConfirm: (confirmed: boolean) => void;
   /** Clears the projection; called when the active workspace changes. */
   reset: (nextActive: Workspace | null) => void;
+  /** Silently refreshes Git status/diff when an agent turn finishes or conversation/worktree changes. */
+  notifyExternalChange: (resetInspectedBranch?: boolean) => void;
 }
 
 export function useGitScreenState({
@@ -72,6 +74,7 @@ export function useGitScreenState({
   const [gitHistoryError, setGitHistoryError] = useState<string | null>(null);
   const [gitDiffError, setGitDiffError] = useState<string | null>(null);
   const [gitReviewError, setGitReviewError] = useState<string | null>(null);
+  const gitLoadedOnceRef = useRef(false);
   const gitInspectedBranchRef = useRef<string | null>(null);
   const gitTargetRef = useRef<WorkspaceGitTarget | null>(null);
   const gitSelectedChangeIdRef = useRef<string | null>(null);
@@ -93,6 +96,7 @@ export function useGitScreenState({
     [workspaceGitController],
   );
   const clearGitProjection = useCallback((workspacePath: string | null) => {
+    gitLoadedOnceRef.current = false;
     workspaceGitController.setActiveWorkspacePath(workspacePath);
     workspaceGitController.setInspectionBranch(null);
     workspaceGitController.setReviewTarget(null);
@@ -327,6 +331,7 @@ export function useGitScreenState({
     try {
       const result = await workspaceGitController.loadRepository(scmScopeInput(workspacePath, branchName));
       if (result === null || request !== gitRepositoryRequestRef.current) return false;
+      gitLoadedOnceRef.current = true;
       setGitRepository(result);
       setGitRepositoryError(null);
 
@@ -700,6 +705,20 @@ export function useGitScreenState({
     clearGitProjection(nextActive?.status === 'available' ? nextActive.path : null);
   }, [clearGitProjection]);
 
+  const notifyExternalChange = useCallback((resetInspectedBranch = false) => {
+    if (!active && !gitLoadedOnceRef.current) return;
+    const workspacePath = activeWorkspacePathRef.current;
+    if (!workspacePath) return;
+    if (resetInspectedBranch) {
+      gitInspectedBranchRef.current = null;
+      workspaceGitController.setInspectionBranch(null);
+    }
+    void silentlyRefreshGit(
+      workspacePath,
+      resetInspectedBranch ? null : gitInspectedBranchRef.current,
+    );
+  }, [active, activeWorkspacePathRef, silentlyRefreshGit, workspaceGitController]);
+
   const viewState: GitViewState = {
     workspace: activeWorkspace,
     capabilities: workspaceGitCapabilities,
@@ -750,5 +769,6 @@ export function useGitScreenState({
     remoteConfirm: gitRemoteConfirm,
     resolveRemoteConfirm,
     reset,
+    notifyExternalChange,
   };
 }

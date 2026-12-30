@@ -24,5 +24,7 @@ export interface ConversationCatalogService {
   getGitBinding?(input: ConversationScopedInput): Promise<ConversationGitBinding>;
   provisionWorktree?(input: ProvisionConversationWorktreeInput): Promise<ConversationGitBinding>;
   releaseWorktree?(input: ReleaseConversationWorktreeInput): Promise<ConversationGitBinding>;
+  mergeWorktree?(input: ConversationScopedInput): Promise<ConversationGitBinding>;
 }
+
 

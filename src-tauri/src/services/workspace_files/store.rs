@@ -223,10 +223,29 @@ pub struct WorkspaceFileStore;
 pub(crate) struct WorkspaceScope {
     /// Display path used for every DTO path, taken from the active workspace.
     workspace_path: String,
+    /// Effective root directory on disk (equals `workspace_path` in local mode,
+    /// or the conversation's isolated `worktree_path` in worktree mode).
+    disk_root: String,
     /// Platform-normalized key shared with `workspace_project.path_key`.
     workspace_key: String,
     separator: char,
     scope: WorkspacePathScope,
+}
+
+impl WorkspaceScope {
+    pub(crate) fn to_disk_path(&self, display_path: &str) -> String {
+        if self.disk_root == self.workspace_path {
+            return display_path.to_owned();
+        }
+        if display_path == self.workspace_path {
+            return self.disk_root.clone();
+        }
+        let prefix = format!("{}{}", self.workspace_path, self.separator);
+        if let Some(rel) = display_path.strip_prefix(&prefix) {
+            return join_display_path(&self.disk_root, rel, self.separator);
+        }
+        display_path.to_owned()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,7 +268,18 @@ impl WorkspaceFileStore {
         authorized_workspace_path: &str,
         input: &FileTreeScopeRequest,
     ) -> Result<FileTreeSnapshot> {
-        let scope = resolve_scope(authorized_workspace_path, &input.workspace_path)?;
+        self.load_tree_with_inspect_root(db, authorized_workspace_path, None, input)
+    }
+
+    pub fn load_tree_with_inspect_root(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &FileTreeScopeRequest,
+    ) -> Result<FileTreeSnapshot> {
+        let scope =
+            resolve_scope_with_inspect_root(authorized_workspace_path, &input.workspace_path, inspect_root)?;
         self.read_snapshot(db, &scope)
     }
 
@@ -259,7 +289,18 @@ impl WorkspaceFileStore {
         authorized_workspace_path: &str,
         input: &CreateFileTreeNodeRequest,
     ) -> Result<FileTreeMutationResult> {
-        let scope = resolve_scope(authorized_workspace_path, &input.workspace_path)?;
+        self.create_node_with_inspect_root(db, authorized_workspace_path, None, input)
+    }
+
+    pub fn create_node_with_inspect_root(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &CreateFileTreeNodeRequest,
+    ) -> Result<FileTreeMutationResult> {
+        let scope =
+            resolve_scope_with_inspect_root(authorized_workspace_path, &input.workspace_path, inspect_root)?;
         let kind = parse_node_kind(&input.kind)?;
         let name = canonical_name(&input.name, scope.separator)?;
         let snapshot = self.read_snapshot(db, &scope)?;
@@ -276,7 +317,8 @@ impl WorkspaceFileStore {
         require_sibling_available(parent, &name, scope.separator, None)?;
 
         let parent_path = parent.path.clone();
-        let target = scope.scope.resolve_new_child(&parent_path, &name)?;
+        let disk_parent_path = scope.to_disk_path(&parent_path);
+        let target = scope.scope.resolve_new_child(&disk_parent_path, &name)?;
         let new_revision = bump_then_mutate(db, &scope.workspace_key, || match kind {
             FileTreeNodeKind::File => create_new_file(&target),
             FileTreeNodeKind::Directory => create_new_dir(&target),
@@ -297,7 +339,18 @@ impl WorkspaceFileStore {
         authorized_workspace_path: &str,
         input: &RenameFileTreeNodeRequest,
     ) -> Result<FileTreeMutationResult> {
-        let scope = resolve_scope(authorized_workspace_path, &input.workspace_path)?;
+        self.rename_node_with_inspect_root(db, authorized_workspace_path, None, input)
+    }
+
+    pub fn rename_node_with_inspect_root(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &RenameFileTreeNodeRequest,
+    ) -> Result<FileTreeMutationResult> {
+        let scope =
+            resolve_scope_with_inspect_root(authorized_workspace_path, &input.workspace_path, inspect_root)?;
         let name = canonical_name(&input.name, scope.separator)?;
         let snapshot = self.read_snapshot(db, &scope)?;
         let node = require_node(&snapshot, &input.path)?;
@@ -310,10 +363,12 @@ impl WorkspaceFileStore {
         let parent = require_node(&snapshot, &parent_path)?;
         require_sibling_available(parent, &name, scope.separator, Some(&node_id))?;
 
+        let disk_node_path = scope.to_disk_path(&node_path);
+        let disk_parent_path = scope.to_disk_path(&parent_path);
         let source = scope
             .scope
-            .resolve_mutation_target(&node_path, FsEntryKind::Any)?;
-        let target = scope.scope.resolve_new_child(&parent_path, &name)?;
+            .resolve_mutation_target(&disk_node_path, FsEntryKind::Any)?;
+        let target = scope.scope.resolve_new_child(&disk_parent_path, &name)?;
         let new_revision = bump_then_mutate(db, &scope.workspace_key, || {
             fs::rename(&source, &target).context("rename workspace entry")
         })?;
@@ -333,7 +388,18 @@ impl WorkspaceFileStore {
         authorized_workspace_path: &str,
         input: &DeleteFileTreeNodeRequest,
     ) -> Result<FileTreeMutationResult> {
-        let scope = resolve_scope(authorized_workspace_path, &input.workspace_path)?;
+        self.delete_node_with_inspect_root(db, authorized_workspace_path, None, input)
+    }
+
+    pub fn delete_node_with_inspect_root(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &DeleteFileTreeNodeRequest,
+    ) -> Result<FileTreeMutationResult> {
+        let scope =
+            resolve_scope_with_inspect_root(authorized_workspace_path, &input.workspace_path, inspect_root)?;
         let snapshot = self.read_snapshot(db, &scope)?;
         let node = require_node(&snapshot, &input.path)?;
         let node_path = node.path.clone();
@@ -342,14 +408,15 @@ impl WorkspaceFileStore {
             .clone()
             .ok_or_else(|| ServiceError::validation("path", "workspace root cannot be deleted"))?;
 
+        let disk_node_path = scope.to_disk_path(&node_path);
         let target = scope
             .scope
-            .resolve_mutation_target(&node_path, FsEntryKind::Any)?;
+            .resolve_mutation_target(&disk_node_path, FsEntryKind::Any)?;
         // The canonical target has no link component left to follow, so
         // `remove_dir_all` only descends inside the authorized root and removes
         // nested links as links.
         let new_revision = bump_then_mutate(db, &scope.workspace_key, || {
-            if no_follow_kind(Path::new(&node_path), "workspace_entry")? == NoFollowKind::Link {
+            if no_follow_kind(Path::new(&disk_node_path), "workspace_entry")? == NoFollowKind::Link {
                 return Err(ServiceError::validation(
                     "path",
                     "workspace links cannot be deleted",
@@ -383,12 +450,24 @@ impl WorkspaceFileStore {
         authorized_workspace_path: &str,
         input: &WorkspaceDocumentScopeRequest,
     ) -> Result<WorkspaceDocument> {
-        let scope = resolve_scope(authorized_workspace_path, &input.workspace_path)?;
+        self.load_document_with_inspect_root(db, authorized_workspace_path, None, input)
+    }
+
+    pub fn load_document_with_inspect_root(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &WorkspaceDocumentScopeRequest,
+    ) -> Result<WorkspaceDocument> {
+        let scope =
+            resolve_scope_with_inspect_root(authorized_workspace_path, &input.workspace_path, inspect_root)?;
         let snapshot = self.read_snapshot(db, &scope)?;
         let node = require_file_node(&snapshot, &input.node_id, &input.path)?;
+        let disk_node_path = scope.to_disk_path(&node.path);
         let target = scope
             .scope
-            .resolve_existing(&node.path, FsEntryKind::File)?;
+            .resolve_existing(&disk_node_path, FsEntryKind::File)?;
         let document = project_document(&scope, node, snapshot.revision, &target)?;
         validate_document(&document)?;
         Ok(document)
@@ -400,7 +479,18 @@ impl WorkspaceFileStore {
         authorized_workspace_path: &str,
         input: &SaveWorkspaceDocumentRequest,
     ) -> Result<SaveWorkspaceDocumentResult> {
-        let scope = resolve_scope(authorized_workspace_path, &input.workspace_path)?;
+        self.save_document_with_inspect_root(db, authorized_workspace_path, None, input)
+    }
+
+    pub fn save_document_with_inspect_root(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &SaveWorkspaceDocumentRequest,
+    ) -> Result<SaveWorkspaceDocumentResult> {
+        let scope =
+            resolve_scope_with_inspect_root(authorized_workspace_path, &input.workspace_path, inspect_root)?;
         if input.base_revision < INITIAL_REVISION {
             return Err(ServiceError::validation(
                 "baseRevision",
@@ -431,16 +521,11 @@ impl WorkspaceFileStore {
         if !classify_document_name(&node.name).editable {
             return Err(ServiceError::validation("path", "workspace document is read-only").into());
         }
+        let disk_node_path = scope.to_disk_path(&node.path);
         let target = scope
             .scope
-            .resolve_existing(&node.path, FsEntryKind::File)?;
+            .resolve_existing(&disk_node_path, FsEntryKind::File)?;
 
-        // Approach B (Task 4.1.1 P0 atomicity fix): CAS bump first to lock in
-        // the new revision number, then `atomic_write`, then best-effort
-        // compensation on write failure. This replaces the prior two-step
-        // sequence (`atomic_write` → unconditional `bump_revision` + post-hoc
-        // conflict check) which left the optimistic lock bypassable whenever
-        // the bump failed after the write had already landed.
         let new_revision = match bump_revision_cas(db, &scope.workspace_key, input.base_revision)? {
             Some(r) => r,
             None => {
@@ -453,11 +538,6 @@ impl WorkspaceFileStore {
         };
 
         if let Err(write_err) = atomic_write(&target, content) {
-            // Best-effort rollback of the CAS bump. If this also fails (or is
-            // a no-op because a concurrent save already advanced the revision),
-            // the revision ends up ahead of the file content — optimistic lock
-            // integrity is preserved (stale bases fail precheck) and the next
-            // successful save self-heals. See design.md residual-window table.
             let _ = compensate_revision_lower(
                 db,
                 &scope.workspace_key,

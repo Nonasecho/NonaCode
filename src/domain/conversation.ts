@@ -189,4 +189,24 @@ export function isWorktreeDirtyConflictError(error: unknown): boolean {
   return text.includes('WORKTREE_DIRTY') || text.includes('worktree_dirty');
 }
 
+export function resolveConversationBaseBranch(
+  binding: ConversationGitBinding | null | undefined,
+): string {
+  const base = binding?.baseBranch?.trim();
+  return base && base.length > 0 ? base : 'main';
+}
+
+export function isWorktreeMergeConflictError(error: unknown): boolean {
+  if (!error) return false;
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes('MERGE_CONFLICT') || text.includes('merge_conflict');
+}
+
+export function isLocalCheckoutDirtyConflictError(error: unknown): boolean {
+  if (!error) return false;
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes('LOCAL_CHECKOUT_DIRTY') || text.includes('workspace_dirty');
+}
+
+
 

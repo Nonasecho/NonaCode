@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FolderGit2, GitBranch, Loader2 } from 'lucide-react';
+import { FolderGit2, GitBranch, GitMerge, Loader2 } from 'lucide-react';
 import {
   conversationScopedInput,
   isIsolatedWorktreeBinding,
+  isLocalCheckoutDirtyConflictError,
   isWorktreeDirtyConflictError,
+  isWorktreeMergeConflictError,
   provisionConversationWorktreeInput,
   releaseConversationWorktreeInput,
+  resolveConversationBaseBranch,
   resolveConversationGitBranch,
   type ConversationGitBinding,
 } from '../domain/conversation';
@@ -17,25 +20,40 @@ export interface SessionGitModeBarProps {
   workspacePath: string;
   conversationId: string;
   fallbackBranch?: string | null;
+  refreshVersion?: number;
   onBindingChanged?: () => void;
 }
+
+type MergeNoticeKind = 'conflict' | 'local-dirty';
 
 export function SessionGitModeBar({
   controller,
   workspacePath,
   conversationId,
   fallbackBranch,
+  refreshVersion = 0,
   onBindingChanged,
 }: SessionGitModeBarProps) {
   const { t } = useI18n();
   const [binding, setBinding] = useState<ConversationGitBinding | null>(null);
   const [switching, setSwitching] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [confirmForceRelease, setConfirmForceRelease] = useState(false);
+  const [mergeNotice, setMergeNotice] = useState<MergeNoticeKind | null>(null);
 
   useEffect(() => {
     let active = true;
     setBinding(null);
     setConfirmForceRelease(false);
+    setMergeNotice(null);
+    return () => {
+      active = false;
+      void active;
+    };
+  }, [conversationId, workspacePath]);
+
+  useEffect(() => {
+    let active = true;
     controller
       .getGitBinding(conversationScopedInput(workspacePath, conversationId))
       .then((next) => {
@@ -49,11 +67,14 @@ export function SessionGitModeBar({
     return () => {
       active = false;
     };
-  }, [controller, conversationId, workspacePath]);
+  }, [controller, conversationId, refreshVersion, workspacePath]);
+
+  const busy = switching || merging;
 
   const executeRelease = useCallback(async (force: boolean) => {
-    if (!binding || !isIsolatedWorktreeBinding(binding) || switching) return;
+    if (!binding || !isIsolatedWorktreeBinding(binding) || busy) return;
     setSwitching(true);
+    setMergeNotice(null);
     try {
       const released = await controller.releaseWorktree(
         releaseConversationWorktreeInput(workspacePath, conversationId, force),
@@ -70,12 +91,13 @@ export function SessionGitModeBar({
     } finally {
       setSwitching(false);
     }
-  }, [binding, controller, conversationId, onBindingChanged, switching, workspacePath]);
+  }, [binding, busy, controller, conversationId, onBindingChanged, workspacePath]);
 
   const handleSelectWorktree = useCallback(async () => {
-    if (isIsolatedWorktreeBinding(binding) || switching) return;
+    if (isIsolatedWorktreeBinding(binding) || busy) return;
     setSwitching(true);
     setConfirmForceRelease(false);
+    setMergeNotice(null);
     try {
       const provisioned = await controller.provisionWorktree(
         provisionConversationWorktreeInput(workspacePath, conversationId),
@@ -89,19 +111,65 @@ export function SessionGitModeBar({
     } finally {
       setSwitching(false);
     }
-  }, [binding, controller, conversationId, onBindingChanged, switching, workspacePath]);
+  }, [binding, busy, controller, conversationId, onBindingChanged, workspacePath]);
+
+  const handleMergeWorktree = useCallback(async () => {
+    if (!binding || !isIsolatedWorktreeBinding(binding) || busy) return;
+    setMerging(true);
+    setConfirmForceRelease(false);
+    setMergeNotice(null);
+    try {
+      const merged = await controller.mergeWorktree(
+        conversationScopedInput(workspacePath, conversationId),
+      );
+      if (merged) {
+        setBinding(merged);
+        onBindingChanged?.();
+      }
+    } catch (error) {
+      if (isLocalCheckoutDirtyConflictError(error)) {
+        setMergeNotice('local-dirty');
+      } else if (isWorktreeMergeConflictError(error)) {
+        setMergeNotice('conflict');
+      } else {
+        setMergeNotice('conflict');
+      }
+    } finally {
+      setMerging(false);
+    }
+  }, [binding, busy, controller, conversationId, onBindingChanged, workspacePath]);
 
   const resolvedBranch = resolveConversationGitBranch(binding, fallbackBranch);
+  const baseBranch = resolveConversationBaseBranch(binding);
   const canSwitchWorktree = binding !== null && binding.gitAvailable;
   const isWorktree = isIsolatedWorktreeBinding(binding);
+  const dirtyCount = binding?.dirtyCount ?? 0;
 
   return (
     <div className="flex items-center gap-1.5">
+      {mergeNotice ? (
+        <div className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-rose-300 bg-rose-50 px-1.5 text-[10.5px] text-rose-800">
+          <span className="max-w-[240px] truncate font-medium">
+            {mergeNotice === 'local-dirty'
+              ? t('components.v4.worktreeMergeLocalDirty')
+              : t('components.v4.worktreeMergeConflict')}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setMergeNotice(null)}
+            className="text-ink-muted-500 hover:text-ink-800"
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
+
       {confirmForceRelease ? (
         <div className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-amber-300 bg-amber-50 px-1.5 text-[10.5px]">
           <button
             type="button"
-            disabled={switching}
+            disabled={busy}
             onClick={() => void executeRelease(true)}
             className="font-semibold text-amber-800 hover:underline disabled:opacity-50"
             title={t('components.v4.worktreeDirtyConfirm')}
@@ -110,7 +178,7 @@ export function SessionGitModeBar({
           </button>
           <button
             type="button"
-            disabled={switching}
+            disabled={busy}
             onClick={() => setConfirmForceRelease(false)}
             className="text-ink-muted-500 hover:text-ink-800"
           >
@@ -132,7 +200,7 @@ export function SessionGitModeBar({
         >
           <button
             type="button"
-            disabled={switching}
+            disabled={busy}
             aria-pressed={!isWorktree}
             onClick={() => void executeRelease(false)}
             className={[
@@ -146,7 +214,7 @@ export function SessionGitModeBar({
           </button>
           <button
             type="button"
-            disabled={switching}
+            disabled={busy}
             aria-pressed={isWorktree}
             onClick={() => void handleSelectWorktree()}
             className={[
@@ -170,12 +238,39 @@ export function SessionGitModeBar({
         </div>
       ) : null}
 
+      {isWorktree ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleMergeWorktree()}
+          title={t('components.v4.worktreeMergeTooltip', { branch: baseBranch })}
+          className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-emerald-500/35 bg-emerald-500/10 px-2 text-[10.5px] font-semibold text-emerald-700 transition hover:bg-emerald-500/15 disabled:opacity-50"
+        >
+          {merging ? (
+            <Loader2 size={10.5} className="animate-spin" />
+          ) : (
+            <GitMerge size={10.5} />
+          )}
+          <span>
+            {merging
+              ? t('components.v4.worktreeMerging')
+              : t('components.v4.worktreeMergeBtn', { branch: baseBranch })}
+          </span>
+        </button>
+      ) : null}
+
       {resolvedBranch ? (
         <span className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-line-200 bg-surface-base px-2 font-mono text-[10.5px] text-ink-muted-600">
           <GitBranch size={11} className={isWorktree ? 'text-emerald-600' : 'text-sky-600'} />
           <span>{resolvedBranch}</span>
+          {isWorktree && dirtyCount > 0 ? (
+            <span className="ml-0.5 rounded bg-amber-500/15 px-1 font-sans text-[9.5px] font-semibold text-amber-700">
+              +{dirtyCount}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </div>
   );
 }
+

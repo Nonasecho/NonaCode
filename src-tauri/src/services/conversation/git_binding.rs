@@ -157,6 +157,9 @@ impl ConversationCatalogStore {
             return Err(ServiceError::unavailable("git_worktree", detail).into());
         }
 
+        // Best-effort sync of untracked environment/config files opted-in via `.worktreeinclude`.
+        copy_worktreeinclude_files(ws_dir, &target_dir);
+
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "INSERT INTO conversation_git_binding (
@@ -238,6 +241,160 @@ impl ConversationCatalogStore {
 
         project_binding_dto(conn, workspace_path, conversation_id)
     }
+
+    /// Merges the conversation's isolated worktree branch back into the main
+    /// workspace checkout (`base_branch` or current branch), auto-committing
+    /// pending agent edits in the worktree first and releasing the worktree on
+    /// a clean merge. On merge conflict, aborts the merge cleanly in the main
+    /// workspace and leaves the worktree intact so zero work is lost.
+    pub fn merge_worktree(
+        &self,
+        conn: &mut Connection,
+        workspace_path: &str,
+        conversation_id: &str,
+    ) -> Result<ConversationGitBindingDto> {
+        let workspace_path = require_non_empty(workspace_path, "workspace_path", "workspace path")?;
+        let conversation_id =
+            require_non_empty(conversation_id, "conversation_id", "conversation ID")?;
+        let cwd_key = workspace_path_key(workspace_path)?;
+        ensure_conversation_exists(conn, &cwd_key, conversation_id)?;
+
+        let ws_dir = Path::new(workspace_path);
+        if !is_git_worktree(ws_dir) {
+            return Err(ServiceError::unavailable(
+                "git",
+                "Current workspace is not a Git repository",
+            )
+            .into());
+        }
+
+        let existing = load_binding_row(conn, conversation_id)?.ok_or_else(|| {
+            ServiceError::validation(
+                "mode",
+                "Conversation is not bound to an active isolated worktree",
+            )
+        })?;
+        if existing.mode != "worktree" {
+            return Err(ServiceError::validation(
+                "mode",
+                "Conversation is not bound to an active isolated worktree",
+            )
+            .into());
+        }
+        let wt_str = existing.worktree_path.as_deref().ok_or_else(|| {
+            ServiceError::not_found("worktree", "Isolated worktree path is missing")
+        })?;
+        let wt_path = Path::new(wt_str);
+        if !wt_path.is_dir() {
+            return Err(ServiceError::not_found(
+                "worktree",
+                "Isolated worktree directory no longer exists on disk",
+            )
+            .into());
+        }
+
+        let wt_branch = git_current_branch(wt_path)
+            .or(existing.branch_name.clone())
+            .filter(|b| !b.trim().is_empty())
+            .ok_or_else(|| {
+                ServiceError::unavailable("git", "Could not resolve isolated worktree branch")
+            })?;
+
+        let main_dirty = git_dirty_count(ws_dir);
+        if main_dirty > 0 {
+            return Err(ServiceError::conflict(
+                "workspace_dirty",
+                format!(
+                    "LOCAL_CHECKOUT_DIRTY: Main workspace has {main_dirty} uncommitted change(s); commit or stash them before merging worktree"
+                ),
+            )
+            .into());
+        }
+
+        // Ensure main checkout is on `base_branch` if one was recorded and exists locally.
+        if let Some(base) = existing.base_branch.as_deref().filter(|b| !b.is_empty()) {
+            let current_main = git_current_branch(ws_dir);
+            if current_main.as_deref() != Some(base) && git_local_branch_exists(ws_dir, base) {
+                let checkout = run_git(ws_dir, &["checkout", base])?;
+                if !checkout.status.success() {
+                    let stderr = String::from_utf8_lossy(&checkout.stderr).trim().to_string();
+                    return Err(ServiceError::conflict(
+                        "base_branch_checkout",
+                        format!("Could not switch main workspace to base branch {base}: {stderr}"),
+                    )
+                    .into());
+                }
+            }
+        }
+
+        if git_current_branch(ws_dir).as_deref() == Some(wt_branch.as_str()) {
+            return Err(ServiceError::conflict(
+                "same_branch",
+                "Main workspace is already checked out on the worktree branch",
+            )
+            .into());
+        }
+
+        // Auto-commit any uncommitted edits inside the isolated worktree so CLI edits are included.
+        if git_dirty_count(wt_path) > 0 {
+            let add_out = run_git(wt_path, &["add", "-A"])?;
+            if !add_out.status.success() {
+                let stderr = String::from_utf8_lossy(&add_out.stderr).trim().to_string();
+                return Err(ServiceError::unavailable(
+                    "git_commit",
+                    format!("Failed to stage worktree changes: {stderr}"),
+                )
+                .into());
+            }
+            let msg = format!("chore(worktree): finalize changes from {wt_branch}");
+            let mut commit_out = run_git(wt_path, &["commit", "-m", &msg])?;
+            if !commit_out.status.success() {
+                // Retry once with fallback author identity on machines without global git user.email.
+                commit_out = run_git(
+                    wt_path,
+                    &[
+                        "-c",
+                        "user.name=NonaCode Agent",
+                        "-c",
+                        "user.email=agent@nonacode.local",
+                        "commit",
+                        "-m",
+                        &msg,
+                    ],
+                )?;
+            }
+            if !commit_out.status.success() && git_dirty_count(wt_path) > 0 {
+                let stderr = String::from_utf8_lossy(&commit_out.stderr).trim().to_string();
+                return Err(ServiceError::unavailable(
+                    "git_commit",
+                    format!("Failed to commit worktree changes: {stderr}"),
+                )
+                .into());
+            }
+        }
+
+        let merge_out = run_git(ws_dir, &["merge", "--no-edit", &wt_branch])?;
+        if !merge_out.status.success() {
+            let _ = run_git(ws_dir, &["merge", "--abort"]);
+            let stderr = String::from_utf8_lossy(&merge_out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&merge_out.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("git merge exited with {}", merge_out.status)
+            };
+            return Err(ServiceError::conflict(
+                "merge_conflict",
+                format!("MERGE_CONFLICT: {detail}"),
+            )
+            .into());
+        }
+
+        // Merge succeeded cleanly — tear down the isolated worktree and return to `local` mode.
+        self.release_worktree(conn, workspace_path, conversation_id, true)
+    }
 }
 
 /// Fast SQLite lookup used by `chat_composer` and `cli_stream` to determine
@@ -261,6 +418,36 @@ pub fn resolve_effective_conversation_cwd(
     } else {
         None
     }
+}
+
+/// Resolves the on-disk root directory that SCM (`Diff`) and Workspace Files
+/// (`文件`) inspectors should project for `authorized_workspace_path`: if the
+/// active conversation in that workspace is bound to a live isolated Git
+/// worktree, returns `Some(worktree_path)`, else `None`.
+pub fn resolve_active_workspace_inspect_root(
+    db: &crate::db::AppDatabase,
+    authorized_workspace_path: &str,
+) -> Option<String> {
+    let cwd_key = workspace_path_key(authorized_workspace_path).ok()?;
+    db.with_chat_history_read(|conn| {
+        let active_id: Option<String> = conn
+            .query_row(
+                "SELECT conversation_id FROM chatHistoryActiveConversation WHERE cwd_key = ?1",
+                params![cwd_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        let Some(conv_id) = active_id else {
+            return Ok(None);
+        };
+        Ok(
+            resolve_effective_conversation_cwd(conn, authorized_workspace_path, &conv_id)
+                .map(|(wt_path, _)| wt_path),
+        )
+    })
+    .ok()
+    .flatten()
 }
 
 /// Best-effort cleanup invoked after a conversation is deleted: removes clean
@@ -584,6 +771,191 @@ fn git_dirty_count(cwd: &Path) -> usize {
         .count()
 }
 
+const MAX_WORKTREEINCLUDE_FILE_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_WORKTREEINCLUDE_COPIED_FILES: usize = 32;
+const WORKTREEINCLUDE_SKIPPED_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", "build"];
+
+/// Copies untracked local configuration files (e.g. `.env`, `.env.*`,
+/// `config/*.local.json`) declared in `<ws_dir>/.worktreeinclude` into the
+/// newly created `target_dir` worktree. Symlinks, parent traversals (`..`),
+/// oversized files (> 5 MiB), and files that already exist in `target_dir`
+/// are strictly skipped.
+fn copy_worktreeinclude_files(ws_dir: &Path, target_dir: &Path) {
+    let include_path = ws_dir.join(".worktreeinclude");
+    let Ok(meta) = fs::symlink_metadata(&include_path) else {
+        return;
+    };
+    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+        return;
+    }
+    let Ok(raw) = fs::read_to_string(&include_path) else {
+        return;
+    };
+    let Ok(canon_ws) = fs::canonicalize(ws_dir) else {
+        return;
+    };
+
+    let mut copied = 0usize;
+    for raw_line in raw.lines() {
+        if copied >= MAX_WORKTREEINCLUDE_COPIED_FILES {
+            break;
+        }
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('!') {
+            continue;
+        }
+        let normalized = trimmed.replace('\\', "/");
+        let rel = normalized.strip_prefix("./").unwrap_or(&normalized).trim_matches('/');
+        if rel.is_empty() || rel.starts_with('/') {
+            continue;
+        }
+        let segments: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
+        if segments.is_empty()
+            || segments.len() > 8
+            || segments.iter().any(|seg| {
+                *seg == "."
+                    || *seg == ".."
+                    || WORKTREEINCLUDE_SKIPPED_DIRS
+                        .iter()
+                        .any(|skip| skip.eq_ignore_ascii_case(seg))
+            })
+        {
+            continue;
+        }
+
+        let mut matches = Vec::new();
+        collect_worktreeinclude_matches(ws_dir, &segments, 0, PathBuf::new(), &mut matches);
+        for rel_match in matches {
+            if copied >= MAX_WORKTREEINCLUDE_COPIED_FILES {
+                break;
+            }
+            let src = ws_dir.join(&rel_match);
+            let dst = target_dir.join(&rel_match);
+            if dst.exists() {
+                continue;
+            }
+            let Ok(src_meta) = fs::symlink_metadata(&src) else {
+                continue;
+            };
+            if !src_meta.file_type().is_file() || src_meta.len() > MAX_WORKTREEINCLUDE_FILE_BYTES {
+                continue;
+            }
+            let Ok(canon_src) = fs::canonicalize(&src) else {
+                continue;
+            };
+            if !canon_src.starts_with(&canon_ws) {
+                continue;
+            }
+            if let Some(parent) = dst.parent() {
+                if fs::create_dir_all(parent).is_err() {
+                    continue;
+                }
+            }
+            if fs::copy(&src, &dst).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+}
+
+fn collect_worktreeinclude_matches(
+    current_dir: &Path,
+    segments: &[&str],
+    idx: usize,
+    rel_prefix: PathBuf,
+    out: &mut Vec<PathBuf>,
+) {
+    if idx >= segments.len() || out.len() >= MAX_WORKTREEINCLUDE_COPIED_FILES {
+        return;
+    }
+    let seg = segments[idx];
+    let is_last = idx + 1 == segments.len();
+    let has_glob = seg.contains('*') || seg.contains('?');
+
+    if !has_glob {
+        let next_rel = rel_prefix.join(seg);
+        let candidate = current_dir.join(seg);
+        let Ok(meta) = fs::symlink_metadata(&candidate) else {
+            return;
+        };
+        if meta.file_type().is_symlink() {
+            return;
+        }
+        if is_last {
+            if meta.file_type().is_file() {
+                out.push(next_rel);
+            }
+        } else if meta.file_type().is_dir() {
+            collect_worktreeinclude_matches(&candidate, segments, idx + 1, next_rel, out);
+        }
+        return;
+    }
+
+    let Ok(entries) = fs::read_dir(current_dir) else {
+        return;
+    };
+    let mut matched_names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| {
+            !WORKTREEINCLUDE_SKIPPED_DIRS
+                .iter()
+                .any(|skip| skip.eq_ignore_ascii_case(name))
+                && wildcard_segment_match(seg, name)
+        })
+        .collect();
+    matched_names.sort();
+
+    for name in matched_names {
+        if out.len() >= MAX_WORKTREEINCLUDE_COPIED_FILES {
+            break;
+        }
+        let candidate = current_dir.join(&name);
+        let Ok(meta) = fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let next_rel = rel_prefix.join(&name);
+        if is_last {
+            if meta.file_type().is_file() {
+                out.push(next_rel);
+            }
+        } else if meta.file_type().is_dir() {
+            collect_worktreeinclude_matches(&candidate, segments, idx + 1, next_rel, out);
+        }
+    }
+}
+
+fn wildcard_segment_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_pi, mut star_ti) = (None::<usize>, 0usize);
+
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star_pi = Some(pi);
+            star_ti = ti;
+            pi += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,7 +1044,7 @@ mod tests {
             .unwrap_or_default()
             .starts_with("nona/refactor-parser-"));
 
-        // Effective CWD resolves to the isolated worktree.
+        // Effective CWD & active workspace inspect root resolve to the isolated worktree.
         let resolved = db
             .with_chat_history_read(|conn| {
                 Ok(resolve_effective_conversation_cwd(conn, &ws_str, &created.id))
@@ -680,6 +1052,10 @@ mod tests {
             .expect("resolve effective cwd");
         assert_eq!(
             resolved.map(|(p, _)| p),
+            Some(wt_path.to_string_lossy().into_owned())
+        );
+        assert_eq!(
+            resolve_active_workspace_inspect_root(&db, &ws_str),
             Some(wt_path.to_string_lossy().into_owned())
         );
 
@@ -701,6 +1077,7 @@ mod tests {
         assert_eq!(released.mode, "local");
         assert_eq!(released.active_path, ws_str);
         assert!(!wt_path.exists());
+        assert_eq!(resolve_active_workspace_inspect_root(&db, &ws_str), None);
 
         // 5. Provision again and delete conversation -> clean managed worktree is auto-removed.
         let reprovisioned = db
@@ -714,5 +1091,116 @@ mod tests {
         db.with_chat_history_mut(|conn| store.delete(conn, &ws_str, &created.id))
             .expect("delete conversation");
         assert!(!wt2.exists());
+    }
+
+    #[test]
+    fn worktreeinclude_syncs_opted_in_env_globs_and_merge_worktree_lands_or_aborts_on_conflict() {
+        let tmp = TempDir::new().expect("tempdir");
+        let data_dir = tmp.path().join("data");
+        let repo_dir = tmp.path().join("repo");
+        init_git_repo(&repo_dir);
+
+        // Commit `.gitignore` + `.worktreeinclude`, then add untracked `.env` files.
+        fs::write(
+            repo_dir.join(".gitignore"),
+            ".env\n.env.*\nconfig/*.local.json\n",
+        )
+        .expect("write gitignore");
+        fs::write(
+            repo_dir.join(".worktreeinclude"),
+            "# Copy local secrets into isolated agent worktrees\n.env\n.env.*\nconfig/*.local.json\n../outside.txt\n",
+        )
+        .expect("write worktreeinclude");
+        assert!(run_git(&repo_dir, &["add", ".gitignore", ".worktreeinclude"])
+            .unwrap()
+            .status
+            .success());
+        assert!(run_git(&repo_dir, &["commit", "-m", "chore: add worktreeinclude"])
+            .unwrap()
+            .status
+            .success());
+
+        fs::write(repo_dir.join(".env"), "API_URL=http://127.0.0.1:8787\n").expect("write .env");
+        fs::write(repo_dir.join(".env.local"), "FEATURE_X=1\n").expect("write .env.local");
+        fs::create_dir_all(repo_dir.join("config")).expect("create config dir");
+        fs::write(repo_dir.join("config/dev.local.json"), "{\"port\":3000}\n")
+            .expect("write nested local json");
+        fs::write(tmp.path().join("outside.txt"), "secret\n").expect("write outside");
+
+        let ws_str = repo_dir.to_string_lossy().into_owned();
+        let db = AppDatabase::open_at(data_dir).expect("open db");
+        let store = ConversationCatalogStore::new(db.chat_history_path());
+        let conv = db
+            .with_chat_history_mut(|conn| store.create(conn, &ws_str, Some("Feature Merge")))
+            .expect("create conv");
+
+        let provisioned = db
+            .with_chat_history_mut(|conn| store.provision_worktree(conn, &ws_str, &conv.id, None))
+            .expect("provision");
+        let wt_path = PathBuf::from(provisioned.worktree_path.expect("wt path"));
+
+        // `.worktreeinclude` files are copied, traversal is blocked, and tracked files are untouched.
+        assert_eq!(
+            fs::read_to_string(wt_path.join(".env")).expect("copied .env"),
+            "API_URL=http://127.0.0.1:8787\n"
+        );
+        assert_eq!(
+            fs::read_to_string(wt_path.join(".env.local")).expect("copied .env.local"),
+            "FEATURE_X=1\n"
+        );
+        assert_eq!(
+            fs::read_to_string(wt_path.join("config/dev.local.json")).expect("copied nested"),
+            "{\"port\":3000}\n"
+        );
+
+        // Agent edits an untracked + tracked file inside worktree (leaving gitignored .env untracked/ignored).
+        fs::write(wt_path.join("feature.rs"), "pub fn answer() -> i32 { 42 }\n")
+            .expect("write feature.rs");
+        fs::write(repo_dir.join("dirty_local.txt"), "uncommitted main edit\n")
+            .expect("dirty main");
+
+        // Dirty main workspace blocks merge safely.
+        let dirty_main_err = db
+            .with_chat_history_mut(|conn| store.merge_worktree(conn, &ws_str, &conv.id))
+            .expect_err("dirty main workspace must reject merge");
+        assert!(dirty_main_err.to_string().contains("LOCAL_CHECKOUT_DIRTY"));
+        fs::remove_file(repo_dir.join("dirty_local.txt")).expect("clean main");
+
+        // Clean merge auto-commits worktree edits, merges into `main`, and releases the worktree!
+        let merged = db
+            .with_chat_history_mut(|conn| store.merge_worktree(conn, &ws_str, &conv.id))
+            .expect("clean merge");
+        assert_eq!(merged.mode, "local");
+        assert_eq!(merged.branch_name.as_deref(), Some("main"));
+        assert!(!wt_path.exists());
+        assert_eq!(
+            fs::read_to_string(repo_dir.join("feature.rs")).expect("merged feature.rs on main"),
+            "pub fn answer() -> i32 { 42 }\n"
+        );
+
+        // Conflict test: conflicting edits on `README.md` abort cleanly without destroying worktree.
+        let conv2 = db
+            .with_chat_history_mut(|conn| store.create(conn, &ws_str, Some("Conflict Session")))
+            .expect("create conv2");
+        let wt2_dto = db
+            .with_chat_history_mut(|conn| store.provision_worktree(conn, &ws_str, &conv2.id, None))
+            .expect("provision conv2");
+        let wt2_path = PathBuf::from(wt2_dto.worktree_path.expect("wt2 path"));
+
+        fs::write(repo_dir.join("README.md"), "# Main Diverged\n").expect("edit main readme");
+        assert!(run_git(&repo_dir, &["add", "README.md"]).unwrap().status.success());
+        assert!(run_git(&repo_dir, &["commit", "-m", "main diverge"])
+            .unwrap()
+            .status
+            .success());
+
+        fs::write(wt2_path.join("README.md"), "# Worktree Diverged\n").expect("edit wt2 readme");
+        let conflict_err = db
+            .with_chat_history_mut(|conn| store.merge_worktree(conn, &ws_str, &conv2.id))
+            .expect_err("conflicting edits should return MERGE_CONFLICT");
+        assert!(conflict_err.to_string().contains("MERGE_CONFLICT"));
+        // Main workspace was rolled back via `merge --abort` and worktree remains intact!
+        assert_eq!(git_dirty_count(&repo_dir), 0);
+        assert!(wt2_path.is_dir());
     }
 }

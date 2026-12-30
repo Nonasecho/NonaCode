@@ -124,6 +124,18 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
     }
   }
 
+  async mergeWorktree(input: ConversationScopedInput): Promise<ConversationGitBinding> {
+    try {
+      const response: unknown = await invoke('conversation_worktree_merge', {
+        workspacePath: input.workspacePath,
+        conversationId: input.conversationId,
+      });
+      return mapConversationGitBindingIpc(response);
+    } catch (error) {
+      throw toIpcError(error);
+    }
+  }
+
   private async readSummary(
     command: string,
     args: Record<string, unknown>,

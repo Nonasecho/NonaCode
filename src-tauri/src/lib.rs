@@ -251,6 +251,7 @@ pub fn run() {
             conversation::conversation_git_binding_get,
             conversation::conversation_worktree_provision,
             conversation::conversation_worktree_release,
+            conversation::conversation_worktree_merge,
             transcript::chat_transcript_list_messages,
             history_search::history_search_search,
             history_search::history_search_load_segment,

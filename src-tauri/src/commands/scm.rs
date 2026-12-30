@@ -13,47 +13,54 @@ use crate::{
 /// Resolves the active workspace path SCM commands are authorized to serve.
 /// Every SCM operation is bound to this single workspace; a request naming any
 /// other workspace is rejected by the store.
-fn active_workspace_path(state: &State<'_, AppState>) -> CommandResult<String> {
+fn active_workspace_and_inspect_root(
+    state: &State<'_, AppState>,
+) -> CommandResult<(String, Option<String>)> {
     let project = state
         .workspace_store
         .resolve_active_workspace(&state.db)
         .map_err(|error| CommandError::from_anyhow("scm", error))?;
-    Ok(project.path)
+    let inspect_root =
+        crate::services::conversation::git_binding::resolve_active_workspace_inspect_root(
+            &state.db,
+            &project.path,
+        );
+    Ok((project.path, inspect_root))
 }
 
 /// Project the working-tree snapshot (branches + changes + counts) for the
-/// active workspace. See `services::scm::ScmStore::load`.
+/// active workspace (or its active conversation's isolated worktree).
 #[tauri::command]
 pub async fn scm_load(
     input: ScmScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<ScmWorkspaceSnapshotDto> {
-    let authorized = active_workspace_path(&state)?;
-    // Read the workspace generation synchronously (lightweight config DB query)
-    // before offloading the blocking gix work, so the store stays stateless and
-    // does not need an `AppDatabase` reference inside `spawn_blocking`.
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let generation = crate::services::scm::store::read_workspace_generation(&state.db, &authorized)
         .map_err(|error| CommandError::from_anyhow("scm_load", error))?;
     let store = state.scm_store;
-    tauri::async_runtime::spawn_blocking(move || store.load(generation, &authorized, &input))
-        .await
-        .map_err(|error| CommandError::from_anyhow("scm_load", error.into()))?
-        .map_err(|error| CommandError::from_anyhow("scm_load", error))
+    tauri::async_runtime::spawn_blocking(move || {
+        store.load_with_inspect_root(generation, &authorized, inspect_root.as_deref(), &input)
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("scm_load", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("scm_load", error))
 }
 
-/// List the commit history of a branch, newest first. See
-/// `services::scm::ScmStore::history`.
+/// List the commit history of a branch, newest first.
 #[tauri::command]
 pub async fn scm_history(
     input: GitHistoryRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<GitHistorySnapshotDto> {
-    let authorized = active_workspace_path(&state)?;
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let store = state.scm_store;
-    tauri::async_runtime::spawn_blocking(move || store.history(&authorized, &input))
-        .await
-        .map_err(|error| CommandError::from_anyhow("scm_history", error.into()))?
-        .map_err(|error| CommandError::from_anyhow("scm_history", error))
+    tauri::async_runtime::spawn_blocking(move || {
+        store.history_with_inspect_root(&authorized, inspect_root.as_deref(), &input)
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("scm_history", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("scm_history", error))
 }
 
 /// `git pull` the active workspace (fetch + merge). May update the worktree;
@@ -84,11 +91,11 @@ async fn run_remote_op(
     input: GitRemoteOpRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<GitRemoteOpResultDto> {
-    let authorized = active_workspace_path(&state)?;
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let store = state.scm_store;
     tauri::async_runtime::spawn_blocking(move || match kind {
-        "pull" => store.pull_remote(&authorized, &input),
-        _ => store.push_remote(&authorized, &input),
+        "pull" => store.pull_remote_with_inspect_root(&authorized, inspect_root.as_deref(), &input),
+        _ => store.push_remote_with_inspect_root(&authorized, inspect_root.as_deref(), &input),
     })
     .await
     .map_err(|error| CommandError::from_anyhow(operation, error.into()))?
@@ -101,67 +108,75 @@ fn workspace_generation(state: &State<'_, AppState>, authorized: &str) -> Comman
         .map_err(|error| CommandError::from_anyhow("git_review", error))
 }
 
-/// Project the per-file diff for a single change. See
-/// `services::scm::GitReviewStore::diff`.
+/// Project the per-file diff for a single change.
 #[tauri::command]
 pub async fn git_review_diff(
     input: GitDiffRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<GitFileDiffDto> {
-    let authorized = active_workspace_path(&state)?;
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let generation = workspace_generation(&state, &authorized)?;
     let store = state.git_review_store.clone();
-    tauri::async_runtime::spawn_blocking(move || store.diff(generation, &authorized, &input))
-        .await
-        .map_err(|error| CommandError::from_anyhow("git_review_diff", error.into()))?
-        .map_err(|error| CommandError::from_anyhow("git_review_diff", error))
+    tauri::async_runtime::spawn_blocking(move || {
+        store.diff_with_inspect_root(generation, &authorized, inspect_root.as_deref(), &input)
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("git_review_diff", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("git_review_diff", error))
 }
 
-/// Project the review state for a target. See
-/// `services::scm::GitReviewStore::review`.
+/// Project the review state for a target.
 #[tauri::command]
 pub async fn git_review_review(
     input: GitReviewScopeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<GitReviewStateDto> {
-    let authorized = active_workspace_path(&state)?;
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let generation = workspace_generation(&state, &authorized)?;
     let store = state.git_review_store.clone();
-    tauri::async_runtime::spawn_blocking(move || store.review(generation, &authorized, &input))
-        .await
-        .map_err(|error| CommandError::from_anyhow("git_review_review", error.into()))?
-        .map_err(|error| CommandError::from_anyhow("git_review_review", error))
+    tauri::async_runtime::spawn_blocking(move || {
+        store.review_with_inspect_root(generation, &authorized, inspect_root.as_deref(), &input)
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("git_review_review", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("git_review_review", error))
 }
 
-/// Mark a change as viewed/unviewed. See
-/// `services::scm::GitReviewStore::set_viewed`.
+/// Mark a change as viewed/unviewed.
 #[tauri::command]
 pub async fn git_review_set_viewed(
     input: SetGitChangeViewedRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<GitReviewStateDto> {
-    let authorized = active_workspace_path(&state)?;
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let generation = workspace_generation(&state, &authorized)?;
     let store = state.git_review_store.clone();
-    tauri::async_runtime::spawn_blocking(move || store.set_viewed(generation, &authorized, &input))
-        .await
-        .map_err(|error| CommandError::from_anyhow("git_review_set_viewed", error.into()))?
-        .map_err(|error| CommandError::from_anyhow("git_review_set_viewed", error))
+    tauri::async_runtime::spawn_blocking(move || {
+        store.set_viewed_with_inspect_root(generation, &authorized, inspect_root.as_deref(), &input)
+    })
+    .await
+    .map_err(|error| CommandError::from_anyhow("git_review_set_viewed", error.into()))?
+    .map_err(|error| CommandError::from_anyhow("git_review_set_viewed", error))
 }
 
 /// Discard one working-tree change (restore modified/deleted, remove
-/// untracked). See `services::scm::ScmStore::discard_change`.
+/// untracked).
 #[tauri::command]
 pub async fn git_review_discard_change(
     input: DiscardGitChangeRequest,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
-    let authorized = active_workspace_path(&state)?;
+    let (authorized, inspect_root) = active_workspace_and_inspect_root(&state)?;
     let generation = workspace_generation(&state, &authorized)?;
     let store = state.scm_store;
     let workspace_path = authorized.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        store.discard_change(generation, &authorized, &input)
+        store.discard_change_with_inspect_root(
+            generation,
+            &authorized,
+            inspect_root.as_deref(),
+            &input,
+        )
     })
     .await
     .map_err(|error| CommandError::from_anyhow("git_review_discard_change", error.into()))?

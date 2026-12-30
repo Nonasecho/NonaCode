@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { FileDiff } from 'lucide-react';
 import { RateLimitCooldownBanner } from '../../components/RateLimitCooldownBanner';
 import { SessionGitModeBar } from '../../components/SessionGitModeBar';
@@ -16,6 +16,7 @@ type Props = {
   runtime: ReturnType<typeof useChatRuntimeState>;
   catalog: ReturnType<typeof useConversationCatalogState>;
   context: ReturnType<typeof useChatContextState>;
+  onWorktreeBindingChanged?: () => void;
   shell: {
     activeWorkspace: Parameters<typeof useConversationCatalogState>[0]['activeWorkspace'];
     activeConversation: ReturnType<typeof useConversationCatalogState>['state']['conversations'][number] | null;
@@ -45,7 +46,7 @@ type Props = {
   };
 };
 
-export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
+export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingChanged, shell }: Props) {
   const { t } = useI18n();
   const chatRuntime = runtime;
   const conversationCatalog = catalog;
@@ -76,6 +77,15 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
     rightCollapsed,
   } = shell;
   const [worktreeConfigRevision, setWorktreeConfigRevision] = useState(0);
+  const [gitBindingRefreshVersion, setGitBindingRefreshVersion] = useState(0);
+  const wasAssistantActiveRef = useRef(assistantResponseActive);
+
+  useEffect(() => {
+    if (wasAssistantActiveRef.current && !assistantResponseActive) {
+      setGitBindingRefreshVersion((rev) => rev + 1);
+    }
+    wasAssistantActiveRef.current = assistantResponseActive;
+  }, [assistantResponseActive]);
 
   const queueVisible = Boolean(
     chatRuntimeAvailable &&
@@ -129,7 +139,11 @@ export function WorkbenchScreen({ runtime, catalog, context, shell }: Props) {
               workspacePath={activeWorkspace.path}
               conversationId={activeConversation.id}
               fallbackBranch={gitBranch}
-              onBindingChanged={() => setWorktreeConfigRevision((rev) => rev + 1)}
+              refreshVersion={gitBindingRefreshVersion}
+              onBindingChanged={() => {
+                setWorktreeConfigRevision((rev) => rev + 1);
+                onWorktreeBindingChanged?.();
+              }}
             />
             {gitChangeCount > 0 && openDiffInspector ? (
               <button

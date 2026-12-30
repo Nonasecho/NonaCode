@@ -147,6 +147,12 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     return this.state.releaseWorktree(conversation.workspacePath, conversation.id, Boolean(input.force));
   }
 
+  async mergeWorktree(input: ConversationScopedInput): Promise<ConversationGitBinding> {
+    await this.prepare('conversation.worktree.merge', 40);
+    const { conversation } = this.state.findConversation(input);
+    return this.state.mergeWorktree(conversation.workspacePath, conversation.id);
+  }
+
   private async prepare(operation: string, delayMs: number): Promise<void> {
     this.runtime.logEvent(operation);
     this.runtime.maybeThrow(operation);
@@ -254,6 +260,15 @@ export class MockConversationCatalogState {
     const existing = this.gitBindings.get(conversationId);
     if (existing && existing.dirtyCount > 0 && !force) {
       throw new AppError('CONFLICT', `WORKTREE_DIRTY: Worktree has ${existing.dirtyCount} uncommitted changes`);
+    }
+    this.gitBindings.delete(conversationId);
+    return this.getGitBinding(workspacePath, conversationId);
+  }
+
+  mergeWorktree(workspacePath: string, conversationId: string): ConversationGitBinding {
+    const existing = this.gitBindings.get(conversationId);
+    if (!existing) {
+      throw new AppError('VALIDATION_ERROR', 'Conversation is not bound to an active isolated worktree');
     }
     this.gitBindings.delete(conversationId);
     return this.getGitBinding(workspacePath, conversationId);

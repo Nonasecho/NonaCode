@@ -281,3 +281,114 @@ fn scm_rejects_mismatched_workspace_like_file_tree() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn inspect_root_routes_file_tree_document_scm_diff_and_discard_to_linked_worktree() -> Result<()> {
+    let (repo_guard, workspace) = fresh_repo_with_baseline();
+    let db = migrated_db();
+    let identity = normalize_observed_path(&workspace)?;
+    let authorized = identity.path.clone();
+
+    let wt_guard = tempfile::tempdir()?;
+    let wt_dir = wt_guard.path().join("nona-wt");
+    let wt_str = wt_dir.to_string_lossy().into_owned();
+    run_git(
+        repo_guard.path(),
+        &["worktree", "add", "-b", "nona/isolated-session", &wt_str],
+    );
+    fs::write(wt_dir.join("worktree_only.rs"), "pub fn isolated() {}\n")?;
+
+    let file_store = WorkspaceFileStore::new();
+    let scm_store = ScmStore::new();
+    let review_store = GitReviewStore::new();
+
+    // 1. FileTree loads the linked worktree contents while keeping DTO workspace_path anchored to `authorized`.
+    let tree = file_store.load_tree_with_inspect_root(
+        &db,
+        &authorized,
+        Some(&wt_str),
+        &FileTreeScopeRequest {
+            workspace_path: authorized.clone(),
+        },
+    )?;
+    assert_eq!(tree.workspace_path, authorized);
+    let nodes = [tree.root.clone()];
+    let wt_node = find_node_by_name(&nodes, "worktree_only.rs")
+        .expect("worktree_only.rs should appear in worktree-scoped file tree");
+    assert!(wt_node.path.starts_with(&authorized));
+
+    // Main checkout does NOT contain worktree_only.rs.
+    assert!(!repo_guard.path().join("worktree_only.rs").exists());
+
+    // 2. Document load & save operate on the linked worktree file.
+    let saved = file_store.save_document_with_inspect_root(
+        &db,
+        &authorized,
+        Some(&wt_str),
+        &SaveWorkspaceDocumentRequest {
+            workspace_path: authorized.clone(),
+            node_id: wt_node.id.clone(),
+            path: wt_node.path.clone(),
+            base_revision: tree.revision,
+            content: "pub fn isolated() -> usize { 7 }\n".into(),
+        },
+    )?;
+    assert_eq!(saved.workspace_path, authorized);
+    assert_eq!(
+        fs::read_to_string(wt_dir.join("worktree_only.rs"))?,
+        "pub fn isolated() -> usize { 7 }\n"
+    );
+
+    // 3. SCM load & GitReview diff project the linked worktree branch & diff.
+    let generation = read_workspace_generation(&db, &authorized)?;
+    let snapshot = scm_store.load_with_inspect_root(
+        generation,
+        &authorized,
+        Some(&wt_str),
+        &ScmScopeRequest {
+            workspace_path: authorized.clone(),
+            branch_name: None,
+        },
+    )?;
+    assert_eq!(snapshot.workspace_path, authorized);
+    assert_eq!(
+        snapshot.current_branch.as_deref(),
+        Some("nona/isolated-session")
+    );
+    let wt_change = snapshot
+        .changes
+        .iter()
+        .find(|c| c.path == "worktree_only.rs")
+        .expect("worktree_only.rs should appear in worktree SCM snapshot");
+
+    let diff = review_store.diff_with_inspect_root(
+        generation,
+        &authorized,
+        Some(&wt_str),
+        &GitDiffRequest {
+            workspace_path: authorized.clone(),
+            branch_name: "nona/isolated-session".into(),
+            target_kind: GitReviewTargetKindDto::WorkingTree,
+            target_id: generation.to_string(),
+            change_id: wt_change.id.clone(),
+        },
+    )?;
+    assert!(diff.additions >= 1);
+
+    // 4. Discarding the untracked file inside the linked worktree removes it cleanly.
+    scm_store.discard_change_with_inspect_root(
+        generation,
+        &authorized,
+        Some(&wt_str),
+        &crate::services::scm::DiscardGitChangeRequest {
+            workspace_path: authorized.clone(),
+            branch_name: "nona/isolated-session".into(),
+            target_id: generation.to_string(),
+            change_id: wt_change.id.clone(),
+        },
+    )?;
+    assert!(!wt_dir.join("worktree_only.rs").exists());
+
+    Ok(())
+}
+

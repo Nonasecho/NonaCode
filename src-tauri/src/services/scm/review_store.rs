@@ -11,7 +11,7 @@ use anyhow::Result;
 use crate::services::error::ServiceError;
 
 use super::git_ops;
-use super::store::{canonicalize_workspace, validate_scope};
+use super::store::{canonicalize_workspace, resolve_inspect_dir, validate_scope};
 use super::{
     GitChangeDto, GitDiffRequest, GitFileDiffDto, GitReviewScopeRequest, GitReviewStateDto,
     GitReviewTargetKindDto, SetGitChangeViewedRequest,
@@ -25,10 +25,21 @@ impl super::GitReviewStore {
         authorized_workspace_path: &str,
         input: &GitDiffRequest,
     ) -> Result<GitFileDiffDto> {
+        self.diff_with_inspect_root(workspace_generation, authorized_workspace_path, None, input)
+    }
+
+    pub fn diff_with_inspect_root(
+        &self,
+        workspace_generation: i64,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &GitDiffRequest,
+    ) -> Result<GitFileDiffDto> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
+        let repo_root = resolve_inspect_dir(&workspace, inspect_root);
 
-        let repo = git_ops::open_repo(&workspace)?.ok_or_else(|| {
+        let repo = git_ops::open_repo(&repo_root)?.ok_or_else(|| {
             ServiceError::not_found("repository", "workspace is not a git repository")
         })?;
 
@@ -42,8 +53,22 @@ impl super::GitReviewStore {
         authorized_workspace_path: &str,
         input: &GitReviewScopeRequest,
     ) -> Result<GitReviewStateDto> {
-        let changes =
-            self.resolve_target_changes(workspace_generation, authorized_workspace_path, input)?;
+        self.review_with_inspect_root(workspace_generation, authorized_workspace_path, None, input)
+    }
+
+    pub fn review_with_inspect_root(
+        &self,
+        workspace_generation: i64,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &GitReviewScopeRequest,
+    ) -> Result<GitReviewStateDto> {
+        let changes = self.resolve_target_changes(
+            workspace_generation,
+            authorized_workspace_path,
+            inspect_root,
+            input,
+        )?;
         let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
         let key = review_target_key(input);
         let viewed = self.viewed_snapshot(&key, &change_ids)?;
@@ -69,14 +94,33 @@ impl super::GitReviewStore {
         authorized_workspace_path: &str,
         input: &SetGitChangeViewedRequest,
     ) -> Result<GitReviewStateDto> {
+        self.set_viewed_with_inspect_root(
+            workspace_generation,
+            authorized_workspace_path,
+            None,
+            input,
+        )
+    }
+
+    pub fn set_viewed_with_inspect_root(
+        &self,
+        workspace_generation: i64,
+        authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
+        input: &SetGitChangeViewedRequest,
+    ) -> Result<GitReviewStateDto> {
         let scope = GitReviewScopeRequest {
             workspace_path: input.workspace_path.clone(),
             branch_name: input.branch_name.clone(),
             target_kind: input.target_kind,
             target_id: input.target_id.clone(),
         };
-        let changes =
-            self.resolve_target_changes(workspace_generation, authorized_workspace_path, &scope)?;
+        let changes = self.resolve_target_changes(
+            workspace_generation,
+            authorized_workspace_path,
+            inspect_root,
+            &scope,
+        )?;
         let change_ids: Vec<String> = changes.iter().map(|c| c.id.clone()).collect();
         let allowed: HashSet<&str> = change_ids.iter().map(|s| s.as_str()).collect();
         if !allowed.contains(input.change_id.as_str()) {
@@ -128,12 +172,14 @@ impl super::GitReviewStore {
         &self,
         workspace_generation: i64,
         authorized_workspace_path: &str,
+        inspect_root: Option<&str>,
         input: &GitReviewScopeRequest,
     ) -> Result<Vec<GitChangeDto>> {
         let workspace = canonicalize_workspace(authorized_workspace_path)?;
         validate_scope(&workspace, &input.workspace_path)?;
+        let repo_root = resolve_inspect_dir(&workspace, inspect_root);
 
-        let repo = git_ops::open_repo(&workspace)?.ok_or_else(|| {
+        let repo = git_ops::open_repo(&repo_root)?.ok_or_else(|| {
             ServiceError::not_found("repository", "workspace is not a git repository")
         })?;
 
