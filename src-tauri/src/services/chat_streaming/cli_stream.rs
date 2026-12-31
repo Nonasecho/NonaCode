@@ -65,7 +65,7 @@ pub(super) async fn run_cli_stream(
         .unwrap_or(1)
         .max(1);
 
-    let (stored_session, bound_worktree) = {
+    let (stored_session, bound_worktree, db_data_dir) = {
         let guard = lock_conn(&conn)?;
         let session = load_cli_session(&guard, &conversation_id, cli_kind)?;
         let worktree =
@@ -74,7 +74,11 @@ pub(super) async fn run_cli_stream(
                 &workspace_path,
                 &conversation_id,
             );
-        (session, worktree)
+        let data_dir = guard
+            .path()
+            .filter(|p| !p.is_empty())
+            .and_then(|p| std::path::Path::new(p).parent().map(std::path::Path::to_path_buf));
+        (session, worktree, data_dir)
     };
 
     let (effective_cwd, system_append) = match bound_worktree {
@@ -110,11 +114,13 @@ pub(super) async fn run_cli_stream(
         .map(|session| session.last_sequence)
         .unwrap_or(0);
 
-    let prompt = build_turn_prompt_with_handoff(
+    let (prompt, image_paths) = build_turn_prompt_and_images(
         &conn,
         &conversation_id,
         assistant_sequence,
         handoff_cursor,
+        &effective_cwd,
+        db_data_dir.as_deref(),
         &request,
     );
 
@@ -129,6 +135,7 @@ pub(super) async fn run_cli_stream(
         system_append,
         resume_session_id: valid_stored_session.map(|s| s.external_session_id),
         is_delegated_subturn: false,
+        image_paths,
     };
 
     let live_cell = Arc::new(Mutex::new(baseline_message));
@@ -519,13 +526,15 @@ pub(super) async fn run_cli_stream(
     })
 }
 
-fn build_turn_prompt_with_handoff(
+fn build_turn_prompt_and_images(
     conn: &Arc<Mutex<Connection>>,
     conversation_id: &str,
     assistant_sequence: i64,
     handoff_cursor: i64,
+    effective_cwd: &str,
+    db_data_dir: Option<&std::path::Path>,
     request: &ProviderRequest,
-) -> String {
+) -> (String, Vec<String>) {
     let latest_prompt = request
         .messages
         .last()
@@ -533,7 +542,7 @@ fn build_turn_prompt_with_handoff(
         .unwrap_or_default();
 
     let Ok(segment_messages) = read_segment_zero(conn, conversation_id) else {
-        return latest_prompt;
+        return (latest_prompt, Vec::new());
     };
 
     // Find the trigger user message (immediately precedes assistant_sequence).
@@ -546,17 +555,38 @@ fn build_turn_prompt_with_handoff(
         .unwrap_or(assistant_sequence);
 
     let mut latest_prompt = latest_prompt;
+    let mut resolved_image_paths = Vec::new();
     if let Some(atts) = trigger_msg.and_then(|m| m.attachments.as_ref()) {
-        let refs: Vec<String> = atts
-            .iter()
-            .map(|a| a.name.trim())
-            .filter(|name| !name.is_empty())
-            .map(|name| format!("@{name}"))
-            .collect();
-        if !refs.is_empty() {
+        let attachment_store = db_data_dir
+            .map(|dir| crate::services::attachment::store::AttachmentStore::new(&dir.join("attachments")));
+        let mut prompt_refs = Vec::new();
+        for att in atts {
+            let trimmed_name = att.name.trim();
+            let ws_candidate = std::path::Path::new(effective_cwd).join(trimmed_name);
+            if !trimmed_name.is_empty() && ws_candidate.is_file() {
+                let full_path = ws_candidate.to_string_lossy().into_owned();
+                resolved_image_paths.push(full_path);
+                prompt_refs.push(format!("@{trimmed_name}"));
+                continue;
+            }
+            if let Some(store) = attachment_store.as_ref() {
+                let fallback_mime =
+                    crate::services::attachment::AttachmentMediaType::from_mime(&att.media_type);
+                if let Ok(cli_file) = store.materialize_cli_file(&att.sha256, fallback_mime) {
+                    let full_path = cli_file.to_string_lossy().into_owned();
+                    prompt_refs.push(full_path.clone());
+                    resolved_image_paths.push(full_path);
+                    continue;
+                }
+            }
+            if !trimmed_name.is_empty() {
+                prompt_refs.push(format!("@{trimmed_name}"));
+            }
+        }
+        if !prompt_refs.is_empty() {
             latest_prompt = format!(
-                "{latest_prompt}\n\n[Attached Workspace Image(s): {}]",
-                refs.join(", ")
+                "{latest_prompt}\n\n[Attached Image(s): {}]",
+                prompt_refs.join(", ")
             );
         }
     }
@@ -571,7 +601,7 @@ fn build_turn_prompt_with_handoff(
         .collect();
 
     if intermediate.is_empty() {
-        return latest_prompt;
+        return (latest_prompt, resolved_image_paths);
     }
 
     let start = intermediate.len().saturating_sub(MAX_HANDOFF_MESSAGES);
@@ -599,11 +629,12 @@ fn build_turn_prompt_with_handoff(
         })
         .collect();
 
-    format!(
+    let combined = format!(
         "[Prior Conversation / Cross-Agent Handoff]\n{}\n\n[Current User Request]\n{}",
         lines.join("\n\n"),
         latest_prompt
-    )
+    );
+    (combined, resolved_image_paths)
 }
 
 fn first_line_summary(text: &str, max_chars: usize) -> String {

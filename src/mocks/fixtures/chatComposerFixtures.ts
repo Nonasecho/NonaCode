@@ -124,6 +124,31 @@ export function createComposerUserMessageFixture(
   };
 }
 
+export function createStagedClipboardAttachmentFixture(
+  id: string,
+  workspacePath: string,
+  mimeType: string,
+  sizeBytes: number,
+  fileName?: string,
+): ChatComposerAttachment {
+  const normalizedMime = mimeType.trim().toLowerCase() || 'image/png';
+  const ext = normalizedMime === 'image/jpeg'
+    ? 'jpg'
+    : normalizedMime === 'image/webp'
+      ? 'webp'
+      : normalizedMime === 'image/gif'
+        ? 'gif'
+        : 'png';
+  const displayName = fileName?.trim() || `${id}.${ext}`;
+  return attachment(
+    id,
+    displayName,
+    `${workspacePath}/.clipboard/${displayName}`,
+    normalizedMime,
+    Math.max(sizeBytes, 1),
+  );
+}
+
 function attachment(
   id: string,
   name: string,

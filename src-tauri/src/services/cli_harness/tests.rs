@@ -171,6 +171,7 @@ fn parses_collab_flag_and_injects_mcp_config_unless_delegated_subturn() {
         system_append: None,
         resume_session_id: None,
         is_delegated_subturn: false,
+        image_paths: Vec::new(),
     };
     let top_args = build_cli_arguments(&top_launch, false);
     assert!(top_args.iter().any(|a| a == "--mcp-config"));
@@ -348,6 +349,7 @@ async fn remote_daemon_enforces_bearer_auth_serves_health_and_streams_cli_turns(
         system_append: None,
         resume_session_id: None,
         is_delegated_subturn: false,
+        image_paths: Vec::new(),
     };
 
     let (_cancel_tx, cancel_rx) = watch::channel(false);
@@ -468,6 +470,7 @@ async fn auto_heals_stale_resume_session_id_by_retrying_fresh_session() {
         system_append: None,
         resume_session_id: Some("stale-999".to_string()),
         is_delegated_subturn: false,
+        image_paths: Vec::new(),
     };
 
     let (_cancel_tx, cancel_rx) = watch::channel(false);
@@ -484,6 +487,61 @@ async fn auto_heals_stale_resume_session_id_by_retrying_fresh_session() {
         e,
         CliStreamEvent::TextDelta(t) if t.contains("Recovered cleanly without stale resume!")
     )));
+}
+
+#[test]
+fn builds_image_arguments_for_claude_add_dir_and_codex_image_flag() {
+    let claude_launch = CliTurnLaunch {
+        kind: CliHarnessKind::ClaudeCode,
+        base_url: "cli://claude".to_string(),
+        model_id: "claude".to_string(),
+        api_key: String::new(),
+        workspace_path: "/repo/app".to_string(),
+        mode: "agent".to_string(),
+        prompt: "Fix button alignment".to_string(),
+        system_append: None,
+        resume_session_id: None,
+        is_delegated_subturn: false,
+        image_paths: vec![
+            "/repo/app/assets/in-workspace.png".to_string(),
+            "/data/attachments/clipboard/clipboard-a1b2c3d4.png".to_string(),
+        ],
+    };
+    let claude_args = build_cli_arguments(&claude_launch, false);
+    // In-workspace images need no `--add-dir`; external clipboard staging dir gets `--add-dir`.
+    let add_dir_positions: Vec<usize> = claude_args
+        .iter()
+        .enumerate()
+        .filter_map(|(i, a)| (a == "--add-dir").then_some(i))
+        .collect();
+    assert_eq!(add_dir_positions.len(), 1);
+    assert_eq!(
+        claude_args[add_dir_positions[0] + 1],
+        "/data/attachments/clipboard"
+    );
+
+    let codex_launch = CliTurnLaunch {
+        kind: CliHarnessKind::Codex,
+        base_url: "cli://codex".to_string(),
+        model_id: "codex".to_string(),
+        api_key: String::new(),
+        workspace_path: "/repo/app".to_string(),
+        mode: "agent".to_string(),
+        prompt: "Fix button alignment".to_string(),
+        system_append: None,
+        resume_session_id: None,
+        is_delegated_subturn: false,
+        image_paths: vec!["/data/attachments/clipboard/clipboard-a1b2c3d4.png".to_string()],
+    };
+    let codex_args = build_cli_arguments(&codex_launch, false);
+    let img_idx = codex_args
+        .iter()
+        .position(|a| a == "-i")
+        .expect("Codex must pass -i for attached images");
+    assert_eq!(
+        codex_args[img_idx + 1],
+        "/data/attachments/clipboard/clipboard-a1b2c3d4.png"
+    );
 }
 
 

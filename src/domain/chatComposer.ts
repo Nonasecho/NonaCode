@@ -87,6 +87,13 @@ export interface CreateAndSendChatMessageResult {
   sendResult: SendChatMessageResult;
 }
 
+export interface StageClipboardImageInput {
+  workspacePath: string;
+  mimeType: string;
+  dataBase64: string;
+  fileName?: string;
+}
+
 export const MAX_CHAT_MESSAGE_LENGTH = 12_000;
 export const MAX_COMPOSER_ATTACHMENTS = 4;
 export const MAX_COMPOSER_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -138,6 +145,30 @@ export function createAndSendChatMessageInput(
     content,
     context: cloneChatComposerContext(context),
   };
+}
+
+export function stageClipboardImageInput(
+  workspacePath: string,
+  mimeType: string,
+  dataBase64: string,
+  fileName?: string,
+): StageClipboardImageInput {
+  return {
+    workspacePath,
+    mimeType,
+    dataBase64,
+    ...(fileName ? { fileName } : {}),
+  };
+}
+
+export function encodeBytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
 }
 
 export function cloneChatComposerContext(context: ChatComposerContext): ChatComposerContext {

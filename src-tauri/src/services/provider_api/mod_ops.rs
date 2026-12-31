@@ -286,6 +286,7 @@ async fn cli_adapter_stream(
         system_append: request.system,
         resume_session_id: None,
         is_delegated_subturn: true,
+        image_paths: Vec::new(),
     };
     run_cli_turn(&launch, cancel, |event| match event {
         CliStreamEvent::ThinkingDelta(delta) => on_chunk(ProviderChunk::ThinkingDelta(delta)),
@@ -333,6 +334,7 @@ async fn cli_adapter_complete(
         system_append: None,
         resume_session_id: None,
         is_delegated_subturn: true,
+        image_paths: Vec::new(),
     };
     let (_tx, rx) = watch::channel(false);
     let mut text = String::new();

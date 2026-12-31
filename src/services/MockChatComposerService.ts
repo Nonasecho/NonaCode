@@ -2,18 +2,21 @@ import type { ChatComposerService } from '../contracts/ChatComposerService';
 import {
   cloneChatComposerContext,
   PENDING_CONVERSATION_ID,
+  type ChatComposerAttachment,
   type ChatComposerConfiguration,
   type ChatComposerScopeInput,
   type CreateAndSendChatMessageInput,
   type CreateAndSendChatMessageResult,
   type SendChatMessageInput,
   type SendChatMessageResult,
+  type StageClipboardImageInput,
 } from '../domain/chatComposer';
 import { MockChatMessageStore, type ChatMessageStore } from '../mocks/chatMessageStore';
 import {
   cloneChatComposerConfiguration,
   createChatComposerConfigurationFixture,
   createComposerUserMessageFixture,
+  createStagedClipboardAttachmentFixture,
 } from '../mocks/fixtures/chatComposerFixtures';
 import type { ScenarioRuntimeLike } from '../mocks/scenarioRuntime';
 import { canonicalizeChatSubmission, requireChatText } from '../mocks/chatComposerValidation';
@@ -23,6 +26,8 @@ import { createConversationFixture } from '../mocks/fixtures/conversationFixture
 import { MockConversationCatalogState } from './MockConversationCatalogService';
 
 export class MockChatComposerService implements ChatComposerService {
+  private readonly stagedAttachments = new Map<string, ChatComposerAttachment[]>();
+
   constructor(
     private readonly runtime: ScenarioRuntimeLike,
     private readonly messageStore: ChatMessageStore = new MockChatMessageStore(),
@@ -41,14 +46,34 @@ export class MockChatComposerService implements ChatComposerService {
     ));
   }
 
+  async stageClipboardImage(input: StageClipboardImageInput): Promise<ChatComposerAttachment> {
+    await this.prepare('chatComposer.stageClipboardImage', 25);
+    const workspacePath = requireChatText(input.workspacePath, 'workspace path');
+    const dataBase64 = requireChatText(input.dataBase64, 'image payload');
+    const approxBytes = Math.max(Math.floor((dataBase64.length * 3) / 4), 16);
+    const staged = createStagedClipboardAttachmentFixture(
+      this.runtime.nextId('clipboard-image'),
+      workspacePath,
+      input.mimeType,
+      approxBytes,
+      input.fileName,
+    );
+    const existing = this.stagedAttachments.get(workspacePath) ?? [];
+    this.stagedAttachments.set(workspacePath, existing.concat(staged));
+    return staged;
+  }
+
   async sendMessage(input: SendChatMessageInput): Promise<SendChatMessageResult> {
     await this.prepare('chatComposer.sendMessage', 70);
     const workspacePath = requireChatText(input.workspacePath, 'workspace path');
     const conversationId = requireChatText(input.conversationId, 'conversation ID');
-    const configuration = createChatComposerConfigurationFixture(
+    const configuration = this.withStagedCandidates(
       workspacePath,
-      conversationId,
-      this.modelCatalog.getComposerCatalog(),
+      createChatComposerConfigurationFixture(
+        workspacePath,
+        conversationId,
+        this.modelCatalog.getComposerCatalog(),
+      ),
     );
     const submission = canonicalizeChatSubmission(input, configuration);
     const { content, acceptedContext } = submission;
@@ -74,10 +99,13 @@ export class MockChatComposerService implements ChatComposerService {
   ): Promise<CreateAndSendChatMessageResult> {
     await this.prepare('chatComposer.createAndSendMessage', 70);
     const workspacePath = requireChatText(input.workspacePath, 'workspace path');
-    const configuration = createChatComposerConfigurationFixture(
+    const configuration = this.withStagedCandidates(
       workspacePath,
-      PENDING_CONVERSATION_ID,
-      this.modelCatalog.getComposerCatalog(),
+      createChatComposerConfigurationFixture(
+        workspacePath,
+        PENDING_CONVERSATION_ID,
+        this.modelCatalog.getComposerCatalog(),
+      ),
     );
     const submission = canonicalizeChatSubmission({
       ...input,
@@ -121,6 +149,21 @@ export class MockChatComposerService implements ChatComposerService {
   reset(): void {
     this.messageStore.reset();
     this.conversationCatalog.reset();
+    this.stagedAttachments.clear();
+  }
+
+  private withStagedCandidates(
+    workspacePath: string,
+    configuration: ChatComposerConfiguration,
+  ): ChatComposerConfiguration {
+    const staged = this.stagedAttachments.get(workspacePath);
+    if (!staged || staged.length === 0) {
+      return configuration;
+    }
+    return {
+      ...configuration,
+      attachmentCandidates: configuration.attachmentCandidates.concat(staged),
+    };
   }
 
   private async prepare(operation: string, delayMs: number): Promise<void> {

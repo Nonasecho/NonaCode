@@ -1,12 +1,14 @@
 import type { ChatComposerService } from '../../contracts/ChatComposerService';
 import {
   PENDING_CONVERSATION_ID,
+  type ChatComposerAttachment,
   type ChatComposerConfiguration,
   type ChatComposerScopeInput,
   type CreateAndSendChatMessageInput,
   type CreateAndSendChatMessageResult,
   type SendChatMessageInput,
   type SendChatMessageResult,
+  type StageClipboardImageInput,
 } from '../../domain/chatComposer';
 import { AppError } from '../../shared/types';
 
@@ -17,6 +19,10 @@ export class ChatComposerController {
   private sendEpoch = 0;
 
   constructor(private readonly service: ChatComposerService) {}
+
+  get canStageClipboardImage(): boolean {
+    return typeof this.service.stageClipboardImage === 'function';
+  }
 
   setActiveScope(workspacePath: string | null, conversationId: string | null): void {
     if (workspacePath === this.activeWorkspacePath && conversationId === this.activeConversationId) {
@@ -31,6 +37,27 @@ export class ChatComposerController {
   cancelPending(): void {
     this.configurationEpoch += 1;
     this.sendEpoch += 1;
+  }
+
+  async stageClipboardImage(
+    input: StageClipboardImageInput,
+  ): Promise<ChatComposerAttachment | null> {
+    if (!this.service.stageClipboardImage) {
+      return null;
+    }
+    if (input.workspacePath !== this.activeWorkspacePath) {
+      throw new AppError('VALIDATION_ERROR', 'Clipboard image request is outside the active workspace');
+    }
+    const snapshotWorkspace = this.activeWorkspacePath;
+    const snapshotConversation = this.activeConversationId;
+    const staged = await this.service.stageClipboardImage(input);
+    if (
+      this.activeWorkspacePath !== snapshotWorkspace ||
+      this.activeConversationId !== snapshotConversation
+    ) {
+      return null;
+    }
+    return staged;
   }
 
   async loadConfiguration(input: ChatComposerScopeInput): Promise<ChatComposerConfiguration | null> {

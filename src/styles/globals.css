@@ -162,6 +162,149 @@
   background-color: #4c0519;
 }
 
+:root[data-app-theme="dark"] .document-mode-button.document-mode-active {
+  background-color: rgba(88, 176, 255, 0.16);
+  color: #81c4ff;
+}
+
+/* Dark-theme overrides for semantic accent surfaces (alerts, badges, diff lines, pills).
+   Utility families (.bg-*, .text-*, .border-*) are kept in separate rules per dark-theme-shape-guard. */
+:root[data-app-theme="dark"] .bg-emerald-50,
+:root[data-app-theme="dark"] .bg-emerald-50\/80,
+:root[data-app-theme="dark"] .hover\:bg-emerald-50:hover {
+  background-color: rgba(16, 185, 129, 0.13);
+}
+
+:root[data-app-theme="dark"] .bg-emerald-100,
+:root[data-app-theme="dark"] .hover\:bg-emerald-100:hover {
+  background-color: rgba(16, 185, 129, 0.22);
+}
+
+:root[data-app-theme="dark"] .bg-rose-50,
+:root[data-app-theme="dark"] .bg-rose-50\/80,
+:root[data-app-theme="dark"] .hover\:bg-rose-50:hover {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+
+:root[data-app-theme="dark"] .bg-amber-50,
+:root[data-app-theme="dark"] .bg-amber-50\/55,
+:root[data-app-theme="dark"] .bg-amber-50\/90 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+:root[data-app-theme="dark"] .bg-amber-100,
+:root[data-app-theme="dark"] .bg-amber-200\/70,
+:root[data-app-theme="dark"] .hover\:bg-amber-100\/70:hover {
+  background-color: rgba(245, 158, 11, 0.24);
+}
+
+:root[data-app-theme="dark"] .bg-sky-50,
+:root[data-app-theme="dark"] .bg-sky-50\/30,
+:root[data-app-theme="dark"] .bg-sky-50\/60 {
+  background-color: rgba(56, 189, 248, 0.11);
+}
+
+:root[data-app-theme="dark"] .bg-sky-100 {
+  background-color: rgba(56, 189, 248, 0.2);
+}
+
+:root[data-app-theme="dark"] .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.14);
+}
+
+:root[data-app-theme="dark"] .hover\:bg-blue-100:hover {
+  background-color: rgba(59, 130, 246, 0.24);
+}
+
+:root[data-app-theme="dark"] .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.14);
+}
+
+:root[data-app-theme="dark"] .bg-white\/70 {
+  background-color: rgba(19, 25, 34, 0.78);
+}
+
+:root[data-app-theme="dark"] .hover\:bg-white:hover {
+  background-color: #18202b;
+}
+
+:root[data-app-theme="dark"] .text-emerald-700,
+:root[data-app-theme="dark"] .text-emerald-800 {
+  color: #6ee7b7;
+}
+
+:root[data-app-theme="dark"] .text-emerald-950 {
+  color: #d1fae5;
+}
+
+:root[data-app-theme="dark"] .text-rose-700,
+:root[data-app-theme="dark"] .text-rose-800,
+:root[data-app-theme="dark"] .hover\:text-rose-700:hover {
+  color: #fda4af;
+}
+
+:root[data-app-theme="dark"] .text-rose-950 {
+  color: #ffe4e6;
+}
+
+:root[data-app-theme="dark"] .text-amber-700,
+:root[data-app-theme="dark"] .text-amber-800,
+:root[data-app-theme="dark"] .text-amber-900 {
+  color: #fcd34d;
+}
+
+:root[data-app-theme="dark"] .text-sky-700,
+:root[data-app-theme="dark"] .text-sky-800,
+:root[data-app-theme="dark"] .text-sky-900,
+:root[data-app-theme="dark"] .hover\:text-sky-700:hover {
+  color: #7dd3fc;
+}
+
+:root[data-app-theme="dark"] .text-blue-700 {
+  color: #93c5fd;
+}
+
+:root[data-app-theme="dark"] .text-violet-700,
+:root[data-app-theme="dark"] .text-violet-950 {
+  color: #c4b5fd;
+}
+
+:root[data-app-theme="dark"] .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.34);
+}
+
+:root[data-app-theme="dark"] .border-rose-200,
+:root[data-app-theme="dark"] .border-rose-300,
+:root[data-app-theme="dark"] .hover\:border-rose-300:hover {
+  border-color: rgba(251, 113, 133, 0.36);
+}
+
+:root[data-app-theme="dark"] .border-amber-200,
+:root[data-app-theme="dark"] .border-amber-300,
+:root[data-app-theme="dark"] .border-amber-300\/80 {
+  border-color: rgba(251, 191, 36, 0.36);
+}
+
+:root[data-app-theme="dark"] .border-sky-100,
+:root[data-app-theme="dark"] .border-sky-200 {
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+:root[data-app-theme="dark"] .border-sky-300,
+:root[data-app-theme="dark"] .border-sky-300\/70,
+:root[data-app-theme="dark"] .hover\:border-sky-300:hover {
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+:root[data-app-theme="dark"] .border-blue-200 {
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+:root[data-app-theme="dark"] .border-violet-100,
+:root[data-app-theme="dark"] .border-violet-200 {
+  border-color: rgba(167, 139, 250, 0.34);
+}
+
 body {
   margin: 0;
   min-width: 320px;

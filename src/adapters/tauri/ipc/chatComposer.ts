@@ -5,6 +5,7 @@ import type {
   ChatComposerScopeInput,
   CreateAndSendChatMessageInput,
   SendChatMessageInput,
+  StageClipboardImageInput,
 } from '../../../domain/chatComposer';
 import type { ConversationSummaryIpcDto } from './conversation';
 import type { TaskConstraint } from '../../../domain/autoWork';
@@ -78,6 +79,10 @@ export interface SendMessageIpcArgs extends Record<string, unknown> {
 
 export interface CreateAndSendMessageIpcArgs extends Record<string, unknown> {
   input: CreateAndSendChatMessageInput;
+}
+
+export interface StageClipboardImageIpcArgs extends Record<string, unknown> {
+  input: StageClipboardImageInput;
 }
 
 export type { ChatComposerContext, ChatComposerModelOption };

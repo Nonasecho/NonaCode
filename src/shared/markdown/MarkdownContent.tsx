@@ -1,5 +1,5 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from 'react';
-import { ExternalLink, ImageOff } from 'lucide-react';
+import { Check, Copy, ExternalLink, ImageOff } from 'lucide-react';
 import ReactMarkdown, { type Components, type UrlTransform } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
@@ -55,7 +55,7 @@ const markdownComponents: Components = {
   ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5">{children}</ol>,
   li: ({ children }) => <li className="pl-0.5">{children}</li>,
   blockquote: ({ children }) => (
-    <blockquote className="my-3 border-l-2 border-sky-300 bg-sky-50/60 px-3 py-1 text-ink-muted-600">
+    <blockquote className="my-3 border-l-2 border-sky-400/70 bg-sky-50/60 px-3 py-1 text-ink-muted-600">
       {children}
     </blockquote>
   ),
@@ -68,7 +68,7 @@ const markdownComponents: Components = {
       <a
         {...props}
         href={href}
-        className="inline-flex max-w-full items-baseline gap-1 break-all font-medium text-sky-700 underline decoration-sky-300 underline-offset-2 hover:text-sky-900"
+        className="inline-flex max-w-full items-baseline gap-1 break-all font-medium text-accent underline decoration-sky-400/60 underline-offset-2 hover:text-accent-hover"
         target={external ? '_blank' : undefined}
         rel={external ? 'noopener noreferrer' : undefined}
       >
@@ -99,9 +99,18 @@ const markdownComponents: Components = {
 };
 
 function MarkdownCodeBlock({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
   const element = Children.toArray(children).find((child) => isValidElement(child));
   if (!isValidElement<{ className?: string; children?: ReactNode }>(element)) {
-    return <pre className="my-3 overflow-x-auto rounded-[7px] bg-accent-strong p-3 text-ink-on-dark-100">{children}</pre>;
+    return <pre className="my-3 overflow-x-auto rounded-[7px] bg-code-bg p-3 text-ink-on-dark-100">{children}</pre>;
   }
 
   const source = String(element.props.children ?? '').replace(/\n$/, '');
@@ -110,10 +119,30 @@ function MarkdownCodeBlock({ children }: { children: ReactNode }) {
     return <MermaidDiagram source={source} />;
   }
 
+  const handleCopy = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(source);
+        setCopied(true);
+      }
+    } catch {
+      // Clipboard write may be blocked by host permissions; fail quietly.
+    }
+  };
+
   return (
-    <div className="my-3 max-w-full overflow-hidden rounded-[7px] border border-code-border bg-accent-strong">
-      <div className="flex h-8 items-center border-b border-code-border px-3 text-[10px] font-medium uppercase text-ink-muted-400">
-        {language || 'code'}
+    <div className="my-3 max-w-full overflow-hidden rounded-[8px] border border-code-border bg-code-bg">
+      <div className="flex h-8 items-center justify-between border-b border-code-border px-3 text-[10.5px] font-medium text-ink-on-dark-200/75">
+        <span className="font-mono uppercase tracking-wide">{language || 'code'}</span>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          aria-label={t('components.markdown.copyCodeAria')}
+          className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] font-medium text-ink-on-dark-200/80 transition hover:bg-white/10 hover:text-white"
+        >
+          {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+          <span>{copied ? t('components.markdown.copiedCode') : t('components.markdown.copyCode')}</span>
+        </button>
       </div>
       <pre className="max-w-full overflow-x-auto p-3 text-[12px] leading-5 text-ink-on-dark-100">
         <code className="font-mono">{source}</code>

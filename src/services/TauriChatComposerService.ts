@@ -1,19 +1,23 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ChatComposerService } from '../contracts/ChatComposerService';
 import type {
+  ChatComposerAttachment,
   ChatComposerConfiguration,
   ChatComposerScopeInput,
   CreateAndSendChatMessageInput,
   CreateAndSendChatMessageResult,
   SendChatMessageInput,
   SendChatMessageResult,
+  StageClipboardImageInput,
 } from '../domain/chatComposer';
 import type {
   ChatComposerScopeIpcArgs,
   CreateAndSendMessageIpcArgs,
   SendMessageIpcArgs,
+  StageClipboardImageIpcArgs,
 } from '../adapters/tauri/ipc/chatComposer';
 import {
+  mapChatComposerAttachmentIpc,
   mapChatComposerConfigurationIpc,
   mapCreateAndSendMessageResultIpc,
   mapSendMessageResultIpc,
@@ -73,6 +77,17 @@ export class TauriChatComposerService implements ChatComposerService {
     try {
       const response: unknown = await invoke('chat_composer_create_and_send_message', args);
       return mapCreateAndSendMessageResultIpc(response, input);
+    } catch (cause) {
+      throw normalizeChatComposerError(cause);
+    }
+  }
+
+  async stageClipboardImage(input: StageClipboardImageInput): Promise<ChatComposerAttachment> {
+    requireScope(input.workspacePath);
+    const args: StageClipboardImageIpcArgs = { input };
+    try {
+      const response: unknown = await invoke('chat_composer_stage_clipboard_image', args);
+      return mapChatComposerAttachmentIpc(response);
     } catch (cause) {
       throw normalizeChatComposerError(cause);
     }

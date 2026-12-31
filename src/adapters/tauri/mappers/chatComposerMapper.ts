@@ -183,6 +183,10 @@ function mapLegacyModeOption(value: unknown, context: string): ChatComposerModeO
   };
 }
 
+export function mapChatComposerAttachmentIpc(value: unknown): ChatComposerAttachment {
+  return mapAttachment(value, 'ChatComposer attachment');
+}
+
 function mapAttachment(value: unknown, context: string): ChatComposerAttachment {
   const dto = expectRecord(value, context);
   return {

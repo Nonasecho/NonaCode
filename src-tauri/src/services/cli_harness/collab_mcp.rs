@@ -387,6 +387,7 @@ async fn execute_collab_tool(
         system_append: None,
         resume_session_id: None,
         is_delegated_subturn: true,
+        image_paths: Vec::new(),
     };
 
     let (_cancel_tx, cancel_rx) = watch::channel(false);

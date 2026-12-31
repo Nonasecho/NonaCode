@@ -97,13 +97,49 @@ impl AttachmentStore {
         self.store_normalized(&admission)
     }
 
-    /// Admit raw image bytes (already read from a file) and persist the
-    /// normalized object.
-    #[cfg(test)]
-    #[allow(dead_code)]
+    /// Admit raw image bytes (for example from a pasted clipboard screenshot)
+    /// and persist the normalized content-addressed object.
     pub fn admit_bytes(&self, raw: Vec<u8>) -> Result<AttachmentImageRef, AttachmentError> {
+        if raw.len() as u64 > super::MAX_IMAGE_BYTES {
+            return Err(AttachmentError::TooLarge);
+        }
         let admission = admit_bytes(raw)?;
         self.store_normalized(&admission)
+    }
+
+    /// Materialize a file with a canonical image extension (`.png`, `.jpg`,
+    /// `.webp`, `.gif`) under `<root>/clipboard/` so external coding CLIs
+    /// (`codex exec -i` / `claude --add-dir`) can read the image cleanly.
+    pub fn materialize_cli_file(
+        &self,
+        sha256: &str,
+        fallback_media_type: Option<AttachmentMediaType>,
+    ) -> Result<PathBuf, AttachmentError> {
+        let normalized_sha = sha256.strip_prefix("sha256:").unwrap_or(sha256).trim();
+        if normalized_sha.len() < 16
+            || !normalized_sha.chars().all(|ch| ch.is_ascii_hexdigit())
+        {
+            return Err(AttachmentError::Corrupt);
+        }
+        let reference = self.resolve_ref(normalized_sha)?;
+        let media_type = fallback_media_type.unwrap_or(reference.media_type);
+        let short_hex = &reference.sha256[..16];
+        let ext = media_type.file_extension();
+        let dir = self.root.join("clipboard");
+        let target = dir.join(format!("clipboard-{short_hex}.{ext}"));
+        if target.is_file() {
+            return Ok(target);
+        }
+        let bytes = self.read_image(&reference)?;
+        fs::create_dir_all(&dir).map_err(|_| AttachmentError::Io)?;
+        let staging = dir.join(format!("clipboard-{short_hex}.{ext}.staging"));
+        {
+            let mut file = fs::File::create(&staging).map_err(|_| AttachmentError::Io)?;
+            file.write_all(&bytes).map_err(|_| AttachmentError::Io)?;
+            file.sync_all().map_err(|_| AttachmentError::Io)?;
+        }
+        fs::rename(&staging, &target).map_err(|_| AttachmentError::Io)?;
+        Ok(target)
     }
 
     /// Read a stored image back, validating digest + header magic. Returns

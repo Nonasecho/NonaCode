@@ -171,3 +171,14 @@ pub struct CreateAndSendMessageRequest {
     pub content: String,
     pub context: ChatComposerContextDto,
 }
+
+/// Wire DTO mirroring `StageClipboardImageInput` for `Ctrl+V` screenshot paste.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StageClipboardImageRequest {
+    pub workspace_path: String,
+    pub mime_type: String,
+    pub data_base64: String,
+    #[serde(default)]
+    pub file_name: Option<String>,
+}

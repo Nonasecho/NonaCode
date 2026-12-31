@@ -85,6 +85,13 @@ function Harness({ onSent = vi.fn() }: { onSent?: (result: SendChatMessageResult
         throw new Error('unused');
       }),
       sendMessage: vi.fn(async (input) => sendResult(input)),
+      stageClipboardImage: vi.fn(async (input) => ({
+        id: 'clipboard-a1b2c3d4e5f60123',
+        name: input.fileName || 'clipboard-a1b2c3d4.png',
+        path: `${input.workspacePath}/.clipboard/clipboard-a1b2c3d4.png`,
+        mimeType: input.mimeType,
+        sizeBytes: 512,
+      })),
     };
     return new ChatComposerController(service);
   });
@@ -180,6 +187,45 @@ describe('Composer @file mentions and / slash quick commands', () => {
     expect(await screen.findByRole('menu', { name: '快捷编程指令' })).toBeInTheDocument();
     fireEvent.keyDown(textarea, { key: 'Enter' });
     expect(textarea.value).toContain('请执行收尾验收自检');
+  });
+
+  it('stages Ctrl+V pasted screenshot images into attachments and submits cleanly', async () => {
+    const onSent = vi.fn();
+    render(<Harness onSent={onSent} />);
+    const textarea = (await screen.findByPlaceholderText(
+      '输入消息，@ 引用文件，$ 引用 Skills',
+    )) as HTMLTextAreaElement;
+
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'ui-bug.png', {
+      type: 'image/png',
+    });
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        items: [
+          {
+            kind: 'file',
+            type: 'image/png',
+            getAsFile: () => pngFile,
+          },
+        ],
+        files: [pngFile],
+      },
+    });
+
+    expect(await screen.findByText('ui-bug.png')).toBeInTheDocument();
+    fireEvent.change(textarea, { target: { value: '修复截图中按钮错位' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await vi.waitFor(() => {
+      expect(onSent).toHaveBeenCalledTimes(1);
+    });
+    expect(onSent.mock.calls[0]?.[0]?.acceptedContext.attachments).toEqual([
+      expect.objectContaining({
+        id: 'clipboard-a1b2c3d4e5f60123',
+        name: 'ui-bug.png',
+        mimeType: 'image/png',
+      }),
+    ]);
   });
 });
 

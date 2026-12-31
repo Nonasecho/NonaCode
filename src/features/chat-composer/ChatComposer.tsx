@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type {
+  ClipboardEvent as ReactClipboardEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import {
   AlertTriangle,
   ArrowUp,
@@ -26,7 +29,9 @@ import {
   chatComposerScopeKey,
   chatComposerScopeInput,
   cloneChatComposerContext,
+  encodeBytesToBase64,
   sendChatMessageInput,
+  stageClipboardImageInput,
   type ChatComposerAttachment,
   type ChatComposerConfiguration,
   type ChatComposerContext,
@@ -154,6 +159,7 @@ export function ChatComposer({
   const [sendError, setSendError] = useState<string | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [stagingPasteCount, setStagingPasteCount] = useState(0);
   const [openMenu, setOpenMenu] = useState<ComposerMenu>(null);
   const [noModelDialogOpen, setNoModelDialogOpen] = useState(false);
   const contextByScopeRef = useRef(new Map<string, ChatComposerContext>());
@@ -226,6 +232,7 @@ export function ChatComposer({
     setSendError(null);
     setContextError(null);
     setSending(false);
+    setStagingPasteCount(0);
     setOpenMenu(null);
 
     if (!runtimeAvailable || !workspacePath || !effectiveConversationId || !currentScopeKey) {
@@ -339,7 +346,7 @@ export function ChatComposer({
   const effectiveResponseActive = runtimeAvailable && responseActive;
   const queueMode = effectiveResponseActive && Boolean(queueController);
   const editingDisabled = disabled || (effectiveResponseActive && !queueMode) || !scopeAvailable || configurationLoading || Boolean(configurationError) || !context;
-  const canSend = !editingDisabled && !sending && draft.trim().length > 0 && !contentLengthError;
+  const canSend = !editingDisabled && !sending && stagingPasteCount === 0 && draft.trim().length > 0 && !contentLengthError;
 
   const submit = useCallback(async () => {
     if (!canSend || !workspacePath || !currentScopeKey || !context) {
@@ -573,6 +580,87 @@ export function ChatComposer({
     suggestionCount,
   ]);
 
+  const handlePaste = useCallback(async (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+    if (editingDisabled || sending || !workspacePath || !context || !controller.canStageClipboardImage) {
+      return;
+    }
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    const imageFiles: File[] = [];
+    if (clipboard.items && clipboard.items.length > 0) {
+      for (const item of Array.from(clipboard.items)) {
+        if (item.kind === 'file' && item.type.toLowerCase().startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) imageFiles.push(file);
+        }
+      }
+    } else if (clipboard.files && clipboard.files.length > 0) {
+      for (const file of Array.from(clipboard.files)) {
+        if (file.type.toLowerCase().startsWith('image/')) {
+          imageFiles.push(file);
+        }
+      }
+    }
+    if (imageFiles.length === 0) {
+      return;
+    }
+    event.preventDefault();
+
+    if (context.attachments.length + imageFiles.length > MAX_COMPOSER_ATTACHMENTS) {
+      setContextError(t('chat.composer.maxAttachments', { count: MAX_COMPOSER_ATTACHMENTS }));
+      return;
+    }
+    const currentBytes = context.attachments.reduce((sum, att) => sum + att.sizeBytes, 0);
+    const incomingBytes = imageFiles.reduce((sum, file) => sum + file.size, 0);
+    if (currentBytes + incomingBytes > MAX_COMPOSER_ATTACHMENT_BYTES) {
+      setContextError(t('chat.composer.maxAttachmentSize'));
+      return;
+    }
+
+    const pastedScopeKey = currentScopeKey;
+    setStagingPasteCount((count) => count + imageFiles.length);
+    try {
+      const newlyStaged: ChatComposerAttachment[] = [];
+      for (const file of imageFiles) {
+        const buffer = await readBlobArrayBuffer(file);
+        const base64 = encodeBytesToBase64(new Uint8Array(buffer));
+        const staged = await controller.stageClipboardImage(
+          stageClipboardImageInput(
+            workspacePath,
+            file.type || 'image/png',
+            base64,
+            file.name || undefined,
+          ),
+        );
+        if (staged) {
+          newlyStaged.push(staged);
+        }
+      }
+      if (!pastedScopeKey || activeScopeKeyRef.current !== pastedScopeKey || newlyStaged.length === 0) {
+        return;
+      }
+      const latestContext = contextByScopeRef.current.get(pastedScopeKey);
+      if (!latestContext) return;
+      const deduped = newlyStaged.filter(
+        (att) => !latestContext.attachments.some((existing) => existing.id === att.id),
+      );
+      if (latestContext.attachments.length + deduped.length > MAX_COMPOSER_ATTACHMENTS) {
+        setContextError(t('chat.composer.maxAttachments', { count: MAX_COMPOSER_ATTACHMENTS }));
+        return;
+      }
+      updateContext({
+        ...latestContext,
+        attachments: latestContext.attachments.concat(deduped),
+      });
+    } catch {
+      if (pastedScopeKey && activeScopeKeyRef.current === pastedScopeKey) {
+        setContextError(t('chat.composer.feedback.pasteImageError'));
+      }
+    } finally {
+      setStagingPasteCount((count) => Math.max(0, count - imageFiles.length));
+    }
+  }, [context, controller, currentScopeKey, editingDisabled, sending, t, updateContext, workspacePath]);
+
   const placeholder = !runtimeAvailable
     ? t('chat.composer.placeholderRuntimeUnavailable')
     : !scopeAvailable
@@ -780,6 +868,7 @@ export function ChatComposer({
             }
           }}
           onKeyDown={handleKeyDown}
+          onPaste={(event) => void handlePaste(event)}
           disabled={editingDisabled || sending}
           aria-label={t('chat.composer.message')}
         />
@@ -792,7 +881,11 @@ export function ChatComposer({
                 className="flex h-6 max-w-48 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 pl-2 pr-1 text-[10.5px] text-blue-700"
                 title={attachment.path}
               >
-                <Paperclip size={10} className="shrink-0" />
+                {isImageAttachmentCandidate(attachment) ? (
+                  <ImageIcon size={10} className="shrink-0" />
+                ) : (
+                  <Paperclip size={10} className="shrink-0" />
+                )}
                 <span className="truncate">{attachment.name}</span>
                 <button
                   className="flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-blue-100"
@@ -924,6 +1017,11 @@ export function ChatComposer({
               </button>
             ) : feedback ? (
               <span className="truncate pl-1 text-[10.5px] text-rose-600" role="alert" title={feedback}>{feedback}</span>
+            ) : stagingPasteCount > 0 ? (
+              <span className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] text-accent">
+                <Loader2 size={11} className="shrink-0 animate-spin" />
+                <span className="truncate">{t('chat.composer.pastingImage')}</span>
+              </span>
             ) : contextActionPending || (contextState && chatContextStateIsCompacting(contextState)) ? (
               <span className="flex min-w-0 items-center gap-1 pl-1 text-[10.5px] text-violet-600">
                 <Loader2 size={11} className="shrink-0 animate-spin" />
@@ -1074,7 +1172,9 @@ function reconcileContext(
   const attachments: ChatComposerAttachment[] = [];
   let totalBytes = 0;
   for (const attachment of cached.attachments) {
-    const candidate = candidateById.get(attachment.id);
+    const candidate =
+      candidateById.get(attachment.id) ??
+      (attachment.id.startsWith('clipboard-') ? attachment : undefined);
     if (
       !candidate ||
       attachments.some((selected) => selected.id === candidate.id) ||
@@ -1092,6 +1192,24 @@ function reconcileContext(
     ...(cached.taskConstraint === undefined ? {} : { taskConstraint: { ...cached.taskConstraint } }),
     attachments,
   };
+}
+
+function readBlobArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read clipboard image buffer'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read clipboard image'));
+    reader.readAsArrayBuffer(blob);
+  });
 }
 
 function formatBytes(sizeBytes: number): string {

@@ -10,8 +10,9 @@ use super::error::{CommandError, CommandResult};
 use super::workspace_scope::authorize_active_workspace;
 use crate::{
     services::chat_composer::{
-        ChatComposerConfigurationDto, ChatComposerScopeRequest, CreateAndSendMessageRequest,
-        CreateAndSendMessageResultDto, SendMessageRequest, SendMessageResultDto,
+        ChatComposerAttachmentDto, ChatComposerConfigurationDto, ChatComposerScopeRequest,
+        CreateAndSendMessageRequest, CreateAndSendMessageResultDto, SendMessageRequest,
+        SendMessageResultDto, StageClipboardImageRequest,
     },
     AppState,
 };
@@ -59,4 +60,20 @@ pub fn chat_composer_create_and_send_message(
         .chat_composer_store
         .create_and_send_message(&state.db, &authorized, &input)
         .map_err(|error| CommandError::from_anyhow("chat_composer_create_and_send_message", error))
+}
+
+#[tauri::command]
+pub fn chat_composer_stage_clipboard_image(
+    input: StageClipboardImageRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<ChatComposerAttachmentDto> {
+    let authorized = authorize_active_workspace(
+        "chat_composer_stage_clipboard_image",
+        &input.workspace_path,
+        &state,
+    )?;
+    state
+        .chat_composer_store
+        .stage_clipboard_image(&state.db, &authorized, &input)
+        .map_err(|error| CommandError::from_anyhow("chat_composer_stage_clipboard_image", error))
 }

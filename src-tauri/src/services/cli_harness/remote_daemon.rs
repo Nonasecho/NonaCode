@@ -651,6 +651,7 @@ async fn handle_remote_cli_turn(
         system_append: req.system_append,
         resume_session_id: req.resume_session_id,
         is_delegated_subturn: false,
+        image_paths: Vec::new(),
     };
 
     let headers = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";

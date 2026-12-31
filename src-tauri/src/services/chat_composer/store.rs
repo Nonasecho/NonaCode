@@ -13,13 +13,14 @@ use uuid::Uuid;
 use crate::{
     db::AppDatabase,
     services::{
-        attachment::store::AttachmentStore,
+        attachment::{store::AttachmentStore, MAX_IMAGE_BYTES},
         chat_composer::{
             ChatComposerAttachmentDto, ChatComposerConfigurationDto, ChatComposerContextDto,
             ChatComposerModelCatalogDto, ChatComposerModelOptionDto, ChatComposerScopeRequest,
             ChatComposerWorkingDirectoryOptionDto, ChatMessageDto, CreateAndSendMessageRequest,
             CreateAndSendMessageResultDto, SendMessageRequest, SendMessageResultDto,
-            MAX_CHAT_MESSAGE_LENGTH, MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_ATTACHMENT_BYTES,
+            StageClipboardImageRequest, MAX_CHAT_MESSAGE_LENGTH, MAX_COMPOSER_ATTACHMENTS,
+            MAX_COMPOSER_ATTACHMENT_BYTES,
         },
         conversation::store::{
             conversation_title_from_first_message, create_conversation_in_transaction,
@@ -278,6 +279,94 @@ impl ChatComposerStore {
                 send_result,
             })
         })
+    }
+
+    /// Stages a clipboard-pasted screenshot (`Ctrl+V`) into the content-addressed
+    /// attachment store and materializes a canonical `.png` / `.jpg` / `.webp` /
+    /// `.gif` file path so both vision HTTP providers and external CLIs
+    /// (`codex exec -i`, `claude --add-dir`) can read it.
+    pub fn stage_clipboard_image(
+        &self,
+        db: &AppDatabase,
+        authorized_workspace_path: &str,
+        input: &StageClipboardImageRequest,
+    ) -> Result<ChatComposerAttachmentDto> {
+        use base64::Engine as _;
+
+        let workspace_path =
+            require_text(&input.workspace_path, "workspace_path", "workspace path")?;
+        if !workspace_paths_match(workspace_path, authorized_workspace_path) {
+            return Err(ServiceError::validation(
+                "workspace_path",
+                "Clipboard image scope does not match the authorized workspace",
+            )
+            .into());
+        }
+
+        let raw_b64 = input.data_base64.trim();
+        if raw_b64.is_empty() {
+            return Err(ServiceError::validation("dataBase64", "image payload is required").into());
+        }
+        let payload = match raw_b64.split_once(";base64,") {
+            Some((prefix, rest)) if prefix.starts_with("data:") => rest.trim(),
+            _ => raw_b64,
+        };
+        let max_b64_len = (MAX_IMAGE_BYTES as usize).saturating_mul(4) / 3 + 128;
+        if payload.len() > max_b64_len {
+            return Err(
+                ServiceError::validation("dataBase64", "Clipboard image exceeds the 20 MiB limit")
+                    .into(),
+            );
+        }
+
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(payload)
+            .map_err(|_| {
+                ServiceError::validation("dataBase64", "Clipboard image base64 is invalid")
+            })?;
+
+        let attachment_store = AttachmentStore::new(&db.data_dir().join("attachments"));
+        let reference = attachment_store.admit_bytes(decoded).map_err(|err| {
+            ServiceError::validation("image", format!("Unsupported or oversized image: {err}"))
+        })?;
+        let cli_file = attachment_store
+            .materialize_cli_file(&reference.sha256, Some(reference.media_type))
+            .context("failed to materialize clipboard image")?;
+        let size_bytes = std::fs::metadata(&cli_file)
+            .map(|m| i64::try_from(m.len()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+
+        let ext = reference.media_type.file_extension();
+        let short_hex = &reference.sha256[..8];
+        let display_name = sanitize_clipboard_file_name(input.file_name.as_deref(), short_hex, ext);
+
+        Ok(ChatComposerAttachmentDto {
+            id: format!("clipboard-{}", &reference.sha256[..16]),
+            name: display_name,
+            path: cli_file.to_string_lossy().into_owned(),
+            mime_type: reference.media_type.as_mime().to_string(),
+            size_bytes,
+        })
+    }
+}
+
+fn sanitize_clipboard_file_name(raw_name: Option<&str>, short_hex: &str, ext: &str) -> String {
+    let default_name = format!("clipboard-{short_hex}.{ext}");
+    let Some(candidate) = raw_name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return default_name;
+    };
+    let base = Path::new(candidate)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+        .take(40)
+        .collect::<String>();
+    if base.is_empty() || base.eq_ignore_ascii_case("image") {
+        default_name
+    } else {
+        format!("{base}-{short_hex}.{ext}")
     }
 }
 

@@ -97,4 +97,25 @@ $$b^2 = c^2$$`} />,
     });
     expect(screen.getByText('not a diagram')).toBeInTheDocument();
   });
+
+  it('copies fenced code blocks to the clipboard and uses the dedicated dark code surface', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { container } = render(
+      <ChatMessageContent content={'```rust\nfn main() {}\n```'} />,
+    );
+
+    expect(container.querySelector('.bg-code-bg')).not.toBeNull();
+    const copyBtn = screen.getByRole('button', { name: '复制代码片段' });
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('fn main() {}');
+      expect(copyBtn).toHaveTextContent('已复制');
+    });
+  });
 });

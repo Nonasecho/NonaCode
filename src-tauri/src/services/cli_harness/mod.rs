@@ -174,6 +174,7 @@ pub struct CliTurnLaunch {
     pub system_append: Option<String>,
     pub resume_session_id: Option<String>,
     pub is_delegated_subturn: bool,
+    pub image_paths: Vec<String>,
 }
 
 /// Outcome returned when a CLI turn process exits.
@@ -1051,6 +1052,23 @@ pub(crate) fn build_cli_arguments(launch: &CliTurnLaunch, use_stdin_prompt: bool
                 args.push(sys);
             }
 
+            if !launch.image_paths.is_empty() {
+                let ws_root = Path::new(&launch.workspace_path);
+                let mut added_dirs = HashSet::new();
+                for img_path in &launch.image_paths {
+                    let candidate = Path::new(img_path);
+                    if !candidate.starts_with(ws_root) {
+                        if let Some(parent) = candidate.parent() {
+                            let dir_str = parent.to_string_lossy().into_owned();
+                            if !dir_str.is_empty() && added_dirs.insert(dir_str.clone()) {
+                                args.push("--add-dir".to_string());
+                                args.push(dir_str);
+                            }
+                        }
+                    }
+                }
+            }
+
             if !use_stdin_prompt {
                 args.push("--".to_string());
                 args.push(launch.prompt.clone());
@@ -1075,6 +1093,14 @@ pub(crate) fn build_cli_arguments(launch: &CliTurnLaunch, use_stdin_prompt: bool
                 args.push("read-only".to_string());
             } else {
                 args.push("--full-auto".to_string());
+            }
+
+            for img_path in &launch.image_paths {
+                let trimmed = img_path.trim();
+                if !trimmed.is_empty() {
+                    args.push("-i".to_string());
+                    args.push(trimmed.to_string());
+                }
             }
 
             if !launch.kind.is_generic_model_id(&launch.model_id) {

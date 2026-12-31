@@ -872,3 +872,63 @@
         Ok(())
     }
 
+    #[test]
+    fn stage_clipboard_image_admits_png_and_persists_with_send_message() -> Result<()> {
+        use base64::Engine as _;
+
+        let fixture = Fixture::new()?;
+        let workspace = fixture.workspace();
+
+        // Build a valid 2x2 PNG in memory.
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            2,
+            2,
+            image::Rgba([35, 131, 217, 255]),
+        ));
+        let mut png_bytes = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png_bytes, image::ImageFormat::Png)?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes.into_inner());
+
+        let staged = fixture.store.stage_clipboard_image(
+            &fixture.db,
+            &workspace,
+            &StageClipboardImageRequest {
+                workspace_path: workspace.clone(),
+                mime_type: "image/png".to_string(),
+                data_base64: format!("data:image/png;base64,{encoded}"),
+                file_name: Some("ui-bug.png".to_string()),
+            },
+        )?;
+        assert!(staged.id.starts_with("clipboard-"));
+        assert!(staged.name.starts_with("ui-bug-") && staged.name.ends_with(".png"));
+        assert_eq!(staged.mime_type, "image/png");
+        assert!(std::path::Path::new(&staged.path).is_file());
+
+        // Sending a message with the staged clipboard attachment persists the image ref.
+        let conversation_id = fixture.create_conversation()?;
+        let mut ctx = fixture.default_context(&workspace);
+        ctx.attachments = vec![staged];
+        let sent = fixture.store.send_message(
+            &fixture.db,
+            &workspace,
+            &fixture.send_request(&workspace, &conversation_id, "Check this pasted UI screenshot", ctx),
+        )?;
+        let persisted_atts = sent.message.attachments.expect("persisted image attachment");
+        assert_eq!(persisted_atts.len(), 1);
+        assert_eq!(persisted_atts[0].media_type, "image/png");
+
+        // Non-image payload is rejected cleanly.
+        let bad = fixture.store.stage_clipboard_image(
+            &fixture.db,
+            &workspace,
+            &StageClipboardImageRequest {
+                workspace_path: workspace.clone(),
+                mime_type: "image/png".to_string(),
+                data_base64: base64::engine::general_purpose::STANDARD.encode(b"not-an-image"),
+                file_name: None,
+            },
+        );
+        assert!(bad.is_err());
+        Ok(())
+    }
+

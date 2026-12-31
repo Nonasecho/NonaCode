@@ -349,6 +349,7 @@ pub fn run() {
             chat_composer::chat_composer_load_configuration,
             chat_composer::chat_composer_send_message,
             chat_composer::chat_composer_create_and_send_message,
+            chat_composer::chat_composer_stage_clipboard_image,
             chat_streaming::chat_streaming_start,
             chat_streaming::chat_streaming_stop,
             chat_streaming::chat_streaming_retry,
