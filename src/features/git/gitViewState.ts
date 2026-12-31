@@ -74,5 +74,8 @@ export interface GitViewState {
     onDiscardChange: () => void;
     /** Opens the changed file in the Files pane; cross-screen, so `useGitScreenState` takes it as an input. */
     onShowInFiles: (path: string) => void;
+    /** Quotes a changed file or diff hunk directly into the active chat composer. */
+    onSendToChat?: (path: string, hunkHeader?: string) => void;
   };
 }
+

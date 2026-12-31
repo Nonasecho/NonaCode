@@ -15,6 +15,7 @@ import {
   GitCommitHorizontal,
   History,
   Loader2,
+  MessageSquarePlus,
   RefreshCw,
   RotateCcw,
   FolderOpen,
@@ -92,6 +93,7 @@ export function WorkspaceGitView({ state }: { state: GitViewState }) {
     onAutoMarkViewed,
     onDiscardChange,
     onShowInFiles,
+    onSendToChat,
   } = state.actions;
   const { t } = useI18n();
   const [tab, setTab] = useState<GitNavigationTab>('changes');
@@ -449,6 +451,7 @@ export function WorkspaceGitView({ state }: { state: GitViewState }) {
             onAutoMarkViewed={onAutoMarkViewed}
             onDiscardChange={onDiscardChange}
             onShowInFiles={(path) => onShowInFiles(path)}
+            onSendToChat={onSendToChat}
             onActiveHunkChange={handleActiveHunkChange}
             onPreviousChange={() => { selectAdjacentChange('prev'); }}
             onNextChange={() => { selectAdjacentChange('next'); }}
@@ -914,6 +917,7 @@ function GitDiffPane({
   onActiveHunkChange,
   onDiscardChange,
   onShowInFiles,
+  onSendToChat,
   onPreviousChange,
   onNextChange,
 }: {
@@ -940,6 +944,7 @@ function GitDiffPane({
   onActiveHunkChange: (index: number) => void;
   onDiscardChange: () => void;
   onShowInFiles: (path: string) => void;
+  onSendToChat?: (path: string, hunkHeader?: string) => void;
   onPreviousChange: () => void;
   onNextChange: () => void;
 }) {
@@ -955,10 +960,6 @@ function GitDiffPane({
       ? t('git.nav.firstHunkHint')
       : null;
   const autoMarkedForChangeRef = useRef<string | null>(null);
-  // The scroll listener stays attached for the lifetime of a diff; it reads
-  // all mutable state through this ref so re-renders never detach it and it
-  // never re-runs (a re-run used to re-inspect the scroll position and fight
-  // freshly clicked navigation state).
   const scrollStateRef = useRef({
     activeHunkIndex,
     hunkCount: diff?.hunks.length ?? 0,
@@ -980,8 +981,6 @@ function GitDiffPane({
     autoMarkedForChangeRef.current = null;
   }, [selectedChange?.id]);
 
-  // A failed auto-mark must not permanently swallow the change: clear the
-  // one-shot guard when a review error surfaces so the next scroll retries.
   useEffect(() => {
     if (reviewError) autoMarkedForChangeRef.current = null;
   }, [reviewError]);
@@ -1004,8 +1003,6 @@ function GitDiffPane({
     const handleScroll = () => {
       const state = scrollStateRef.current;
       if (suppressSpyRef.current) {
-        // This event came from a navigation-driven scrollIntoView; the spy
-        // must not recompute the cursor from it.
         suppressSpyRef.current = false;
       } else if (state.hunkCount > 0) {
         const containerRect = pane.getBoundingClientRect();
@@ -1025,9 +1022,6 @@ function GitDiffPane({
       markViewedIfAtBottom();
     };
     pane.addEventListener('scroll', handleScroll, { passive: true });
-    // A diff that fits entirely in the pane has no bottom to scroll to; it is
-    // fully visible, so it counts as read right away. (jsdom reports zero
-    // heights and skips this branch.)
     if (pane.clientHeight > 0 && pane.scrollHeight <= pane.clientHeight + DIFF_SCROLL_BOTTOM_PX) {
       markViewedIfAtBottom();
     }
@@ -1096,7 +1090,7 @@ function GitDiffPane({
                   {viewed ? t('git.viewed.unmark') : t('git.viewed.mark')}
                 </button>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 {hintText ? (
                   <span role="status" aria-live="polite" className="text-[10px] font-medium text-amber-600">
                     {hintText}
@@ -1111,6 +1105,17 @@ function GitDiffPane({
                   >
                     {discardPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                     {t('git.discard.label')}
+                  </button>
+                ) : null}
+                {onSendToChat ? (
+                  <button
+                    type="button"
+                    className="nona-sky-pill-active inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-semibold transition hover:opacity-90"
+                    onClick={() => onSendToChat(selectedChange.path)}
+                    aria-label={t('git.sendToChat.aria', { path: selectedChange.path })}
+                  >
+                    <MessageSquarePlus size={13} />
+                    {t('git.sendToChat.label')}
                   </button>
                 ) : null}
                 <button
@@ -1161,7 +1166,12 @@ function GitDiffPane({
             <GitInlineError message={diffError} retryLabel={t('git.diff.retry')} onRetry={onRetryDiff} />
           </div>
         ) : diff ? (
-          <GitUnifiedDiff diff={diff} activeHunkIndex={activeHunkIndex} scrollPaneRef={scrollPaneRef} />
+          <GitUnifiedDiff
+            diff={diff}
+            activeHunkIndex={activeHunkIndex}
+            scrollPaneRef={scrollPaneRef}
+            onSendToChat={onSendToChat}
+          />
         ) : (
           <GitListEmpty
             icon={FileDiff}
@@ -1218,10 +1228,12 @@ function GitUnifiedDiff({
   diff,
   activeHunkIndex,
   scrollPaneRef,
+  onSendToChat,
 }: {
   diff: GitFileDiff;
   activeHunkIndex: number;
   scrollPaneRef: RefObject<HTMLDivElement | null>;
+  onSendToChat?: (path: string, hunkHeader?: string) => void;
 }) {
   const { t } = useI18n();
   const [diffMode, setDiffMode] = useState<DiffLayoutMode>('unified');
@@ -1325,7 +1337,22 @@ function GitUnifiedDiff({
                         : 'border-sky-100 bg-sky-50 text-sky-700',
                     ].join(' ')}
                   >
-                    <td colSpan={4} className="whitespace-pre px-3 py-1">{hunk.header}</td>
+                    <td colSpan={4} className="px-3 py-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="whitespace-pre">{hunk.header}</span>
+                        {onSendToChat ? (
+                          <button
+                            type="button"
+                            onClick={() => onSendToChat(diff.path, hunk.header)}
+                            aria-label={t('git.sendToChat.hunkAria', { path: diff.path })}
+                            className="inline-flex items-center gap-1 rounded border border-sky-300/70 bg-white/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-sky-800 transition hover:bg-white"
+                          >
+                            <MessageSquarePlus size={11} />
+                            <span>{t('git.sendToChat.hunkLabel')}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
                   </tr>,
                   ...pairs.map((pair, pairIndex) => (
                     <tr key={`pair:${hunkIndex}:${pairIndex}`} className="border-b border-line-100/60">
@@ -1376,7 +1403,22 @@ function GitUnifiedDiff({
                       : 'border-sky-100 bg-sky-50 text-sky-700',
                   ].join(' ')}
                 >
-                  <td colSpan={4} className="whitespace-pre px-3 py-1">{hunk.header}</td>
+                  <td colSpan={4} className="px-3 py-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="whitespace-pre">{hunk.header}</span>
+                      {onSendToChat ? (
+                        <button
+                          type="button"
+                          onClick={() => onSendToChat(diff.path, hunk.header)}
+                          aria-label={t('git.sendToChat.hunkAria', { path: diff.path })}
+                          className="inline-flex items-center gap-1 rounded border border-sky-300/70 bg-white/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-sky-800 transition hover:bg-white"
+                        >
+                          <MessageSquarePlus size={11} />
+                          <span>{t('git.sendToChat.hunkLabel')}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
                 </tr>,
                 ...hunk.lines.map((line, lineIndex) => (
                   <tr key={`line:${hunkIndex}:${lineIndex}`} className={diffLineClass(line.kind)}>

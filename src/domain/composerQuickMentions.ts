@@ -13,7 +13,7 @@ export interface ComposerAutocompleteTrigger {
 export type ComposerSlashTaskModeHint = 'auto' | 'plan' | 'answer';
 
 export interface ComposerSlashCommandItem {
-  id: 'plan' | 'review' | 'fix' | 'test' | 'delegate';
+  id: 'plan' | 'review' | 'fix' | 'test' | 'verify' | 'delegate';
   command: string;
   labelKey: string;
   descriptionKey: string;
@@ -50,6 +50,13 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommandItem[] = [
     labelKey: 'chat.composer.slash.test.label',
     descriptionKey: 'chat.composer.slash.test.desc',
     templateKey: 'chat.composer.slash.test.template',
+  },
+  {
+    id: 'verify',
+    command: '/verify',
+    labelKey: 'chat.composer.slash.verify.label',
+    descriptionKey: 'chat.composer.slash.verify.desc',
+    templateKey: 'chat.composer.slash.verify.template',
   },
   {
     id: 'delegate',
@@ -217,3 +224,31 @@ export function isImageAttachmentCandidate(
 ): boolean {
   return candidate.mimeType.toLowerCase().startsWith('image/');
 }
+
+export function formatDiffHunkLineRange(hunkHeader: string | undefined): string | null {
+  if (!hunkHeader) return null;
+  const match = /@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(hunkHeader);
+  if (!match) return null;
+  const start = Number(match[1]);
+  if (!Number.isFinite(start) || start <= 0) return null;
+  const count = match[2] !== undefined ? Number(match[2]) : 1;
+  const end = count > 1 ? start + count - 1 : start;
+  return end > start ? `L${start}-L${end}` : `L${start}`;
+}
+
+export function appendDiffReviewReferenceToDraft(
+  currentDraft: string,
+  filePath: string,
+  hunkHeader?: string,
+): string {
+  const normalizedPath = filePath.trim().replace(/\\/g, '/');
+  if (!normalizedPath) return currentDraft;
+  const range = formatDiffHunkLineRange(hunkHeader);
+  const reference = range ? `@${normalizedPath} (${range}) ` : `@${normalizedPath} `;
+  if (!currentDraft.trim()) {
+    return reference;
+  }
+  const separator = /\s$/.test(currentDraft) ? '' : ' ';
+  return `${currentDraft}${separator}${reference}`;
+}
+

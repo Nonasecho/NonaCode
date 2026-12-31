@@ -13,6 +13,7 @@ import {
   PENDING_CONVERSATION_ID,
   chatComposerScopeKey,
 } from '../domain/chatComposer';
+import { appendDiffReviewReferenceToDraft } from '../domain/composerQuickMentions';
 import { isActiveChatAssistantStatus } from '../domain/chatStreaming';
 import { chatContextStateBlocksInteraction } from '../domain/chatContext';
 import type { WorkspaceCatalog } from '../domain/workspace';
@@ -325,6 +326,20 @@ export function AppShell({
     setRightDrawerOpen(true);
   }, [filesScreen]);
 
+  const sendGitChangeToChat = useCallback((relativePath: string, hunkHeader?: string) => {
+    if (!composerDraftScopeKey) return;
+    setSettingsModalOpen(false);
+    setCommandPaletteOpen(false);
+    setComposerDrafts((current) => {
+      const prev = current.get(composerDraftScopeKey) ?? '';
+      const nextValue = appendDiffReviewReferenceToDraft(prev, relativePath, hunkHeader);
+      const next = new Map(current);
+      next.set(composerDraftScopeKey, nextValue);
+      return next;
+    });
+    setComposerFocusVersion((version) => version + 1);
+  }, [composerDraftScopeKey]);
+
   const gitScreen = useGitScreenState({
     services,
     t,
@@ -332,6 +347,7 @@ export function AppShell({
     activeWorkspace,
     activeWorkspacePathRef,
     onShowInFiles: openGitChangeInFiles,
+    onSendToChat: sendGitChangeToChat,
   });
 
   const updateComposerDraft = useCallback((value: string) => {

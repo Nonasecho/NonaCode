@@ -30,6 +30,8 @@ export interface GitScreenStateInput {
   activeWorkspacePathRef: { current: string | null };
   /** Cross-screen action owned by the shell: open a changed file in the Files pane. */
   onShowInFiles: (path: string) => void;
+  /** Cross-screen action owned by the shell: quote a changed file or diff hunk into the ChatComposer. */
+  onSendToChat?: (path: string, hunkHeader?: string) => void;
 }
 
 export interface GitScreenState {
@@ -51,6 +53,7 @@ export function useGitScreenState({
   activeWorkspace,
   activeWorkspacePathRef,
   onShowInFiles,
+  onSendToChat,
 }: GitScreenStateInput): GitScreenState {
   const [gitRepository, setGitRepository] = useState<ScmWorkspaceSnapshot | null>(null);
   const [gitHistory, setGitHistory] = useState<GitHistorySnapshot | null>(null);
@@ -761,6 +764,7 @@ export function useGitScreenState({
       onAutoMarkViewed: autoMarkGitChangeViewed,
       onDiscardChange: discardGitChange,
       onShowInFiles,
+      onSendToChat,
     },
   };
 

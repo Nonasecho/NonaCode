@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatComposerService } from '../../contracts/ChatComposerService';
 import type { ChatComposerConfiguration, SendChatMessageInput, SendChatMessageResult } from '../../domain/chatComposer';
 import {
+  appendDiffReviewReferenceToDraft,
   detectComposerAutocompleteTrigger,
   rankWorkspaceFileMentions,
 } from '../../domain/composerQuickMentions';
@@ -158,4 +159,27 @@ describe('Composer @file mentions and / slash quick commands', () => {
     expect(textarea.value).toContain('请先只读分析相关代码并输出清晰的分步实施方案与风险点：');
     expect(screen.getByRole('button', { name: '仅规划' })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('formats file-level and hunk-level Diff-to-Chat references and supports /verify wrap-up', async () => {
+    expect(appendDiffReviewReferenceToDraft('', 'src/services/cli_harness/mod.rs')).toBe(
+      '@src/services/cli_harness/mod.rs ',
+    );
+    expect(
+      appendDiffReviewReferenceToDraft(
+        '请检查边界处理',
+        'src\\services\\cli_harness\\mod.rs',
+        '@@ -140,6 +142,12 @@ pub async fn run_cli_turn()',
+      ),
+    ).toBe('请检查边界处理 @src/services/cli_harness/mod.rs (L142-L153) ');
+
+    render(<Harness />);
+    const textarea = (await screen.findByPlaceholderText(
+      '输入消息，@ 引用文件，$ 引用 Skills',
+    )) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '/ver', selectionStart: 4 } });
+    expect(await screen.findByRole('menu', { name: '快捷编程指令' })).toBeInTheDocument();
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toContain('请执行收尾验收自检');
+  });
 });
+
