@@ -31,7 +31,7 @@ function renderPanel(
   service: ChatTranscriptService,
   props: Partial<Pick<
     ChatTranscriptPanelProps,
-    'liveMessage' | 'assistantActionMessageId' | 'onRetryAssistant'
+    'liveMessage' | 'assistantActionMessageId' | 'onRetryAssistant' | 'assistantCallbacks'
   >> = {},
 ) {
   const controller = new ChatTranscriptController(service);
@@ -252,5 +252,31 @@ describe('ChatTranscriptPanel', () => {
     resizeCallback([], {} as ResizeObserver);
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
     expect(scroll!.scrollTop).toBe(100);
+  });
+
+  it('syncs chronological user prompts and quotes assistant response into composer', async () => {
+    const onUserPromptsChange = vi.fn();
+    const onQuoteToComposer = vi.fn();
+    const service: ChatTranscriptService = {
+      listMessages: vi.fn().mockResolvedValue(page([
+        message('m1', 1, 'First user prompt'),
+        assistantMessage('streaming', 'Detailed architecture answer'),
+        message('m3', 3, 'Second user prompt'),
+      ])),
+    };
+    renderPanel(service, {
+      assistantCallbacks: {
+        onUserPromptsChange,
+        onQuoteToComposer,
+      },
+    });
+
+    expect(await screen.findByText('Detailed architecture answer')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onUserPromptsChange).toHaveBeenCalledWith(['First user prompt', 'Second user prompt']);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '引用此回复到输入框' }));
+    expect(onQuoteToComposer).toHaveBeenCalledWith('Detailed architecture answer');
   });
 });

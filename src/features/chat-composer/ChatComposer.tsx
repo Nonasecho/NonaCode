@@ -43,6 +43,7 @@ import {
   filterComposerSlashCommands,
   insertAtSignAtCaret,
   isImageAttachmentCandidate,
+  mergePromptHistory,
   rankWorkspaceFileMentions,
   type ComposerSlashCommandItem,
 } from '../../domain/composerQuickMentions';
@@ -72,6 +73,7 @@ export interface ChatComposerScopeProps {
   rightCollapsed: boolean;
   configurationVersion?: number;
   focusVersion?: number;
+  recentUserPrompts?: readonly string[];
 }
 
 export interface ChatComposerRuntimeProps {
@@ -99,6 +101,7 @@ export interface ChatComposerActionsProps {
   onConfigureModels?: () => void;
   onUsableModelsChange?: (hasUsableModel: boolean) => void;
   onPendingSubmit?: (content: string, context: ChatComposerContext) => Promise<SendChatMessageResult | null>;
+  onResetCliSession?: () => Promise<boolean | void> | void;
 }
 
 export interface ChatComposerProps {
@@ -124,6 +127,7 @@ export function ChatComposer({
     rightCollapsed,
     configurationVersion = 0,
     focusVersion = 0,
+    recentUserPrompts = EMPTY_PROMPTS,
   } = scope;
   const {
     runtimeAvailable = true,
@@ -149,6 +153,7 @@ export function ChatComposer({
     onConfigureModels,
     onUsableModelsChange,
     onPendingSubmit,
+    onResetCliSession,
   } = actions;
 
   const { t } = useI18n();
@@ -162,6 +167,10 @@ export function ChatComposer({
   const [stagingPasteCount, setStagingPasteCount] = useState(0);
   const [openMenu, setOpenMenu] = useState<ComposerMenu>(null);
   const [noModelDialogOpen, setNoModelDialogOpen] = useState(false);
+  const [cliResetNotice, setCliResetNotice] = useState(false);
+  const [localSentVersion, setLocalSentVersion] = useState(0);
+  const [recallIndex, setRecallIndex] = useState<number | null>(null);
+  const localSentByScopeRef = useRef(new Map<string, string[]>());
   const contextByScopeRef = useRef(new Map<string, ChatComposerContext>());
   const defaultModelByScopeRef = useRef(new Map<string, string | null>());
   const defaultWorkingDirectoryByScopeRef = useRef(new Map<string, string | null>());
@@ -234,6 +243,8 @@ export function ChatComposer({
     setSending(false);
     setStagingPasteCount(0);
     setOpenMenu(null);
+    setCliResetNotice(false);
+    setRecallIndex(null);
 
     if (!runtimeAvailable || !workspacePath || !effectiveConversationId || !currentScopeKey) {
       controller.setActiveScope(null, null);
@@ -245,6 +256,12 @@ export function ChatComposer({
     void loadConfiguration(workspacePath, effectiveConversationId, currentScopeKey);
     return () => controller.cancelPending();
   }, [controller, currentScopeKey, effectiveConversationId, loadConfiguration, runtimeAvailable, workspacePath]);
+
+  useEffect(() => {
+    if (!cliResetNotice) return undefined;
+    const timer = window.setTimeout(() => setCliResetNotice(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [cliResetNotice]);
 
   useEffect(() => {
     if (focusVersionRef.current === focusVersion) return;
@@ -348,8 +365,45 @@ export function ChatComposer({
   const editingDisabled = disabled || (effectiveResponseActive && !queueMode) || !scopeAvailable || configurationLoading || Boolean(configurationError) || !context;
   const canSend = !editingDisabled && !sending && stagingPasteCount === 0 && draft.trim().length > 0 && !contentLengthError;
 
+  const promptHistory = useMemo(
+    () => mergePromptHistory(
+      recentUserPrompts,
+      currentScopeKey ? localSentByScopeRef.current.get(currentScopeKey) ?? EMPTY_PROMPTS : EMPTY_PROMPTS,
+    ),
+    [currentScopeKey, localSentVersion, recentUserPrompts],
+  );
+
+  const recordSentPrompt = useCallback((targetScopeKey: string, text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.toLowerCase() === '/clear') return;
+    const prev = localSentByScopeRef.current.get(targetScopeKey) ?? [];
+    if (prev[prev.length - 1] !== trimmed) {
+      localSentByScopeRef.current.set(targetScopeKey, [...prev.slice(-49), trimmed]);
+    }
+    setRecallIndex(null);
+    setLocalSentVersion((v) => v + 1);
+  }, []);
+
+  const executeResetCliSession = useCallback(async () => {
+    if (!onResetCliSession) return;
+    try {
+      await onResetCliSession();
+      setCliResetNotice(true);
+    } catch {
+      setSendError(t('chat.composer.feedback.sendError'));
+    }
+  }, [onResetCliSession, t]);
+
   const submit = useCallback(async () => {
     if (!canSend || !workspacePath || !currentScopeKey || !context) {
+      return;
+    }
+    if (draft.trim().toLowerCase() === '/clear' && onResetCliSession) {
+      onDraftChange('');
+      setRecallIndex(null);
+      setOpenMenu(null);
+      setSendError(null);
+      await executeResetCliSession();
       return;
     }
     if (!selectedModel?.credentialReady) {
@@ -358,6 +412,7 @@ export function ChatComposer({
     }
     const request = ++sendRequestRef.current;
     const submittedScopeKey = currentScopeKey;
+    const submittedDraft = draft;
     setSending(true);
     setSendError(null);
 
@@ -387,6 +442,7 @@ export function ChatComposer({
           attachments: [],
         };
         contextByScopeRef.current.set(promotedScopeKey, cloneChatComposerContext(retainedContext));
+        recordSentPrompt(promotedScopeKey, submittedDraft);
         setContext(retainedContext);
         onDraftChange('');
         setSending(false);
@@ -422,6 +478,7 @@ export function ChatComposer({
         attachments: [],
       };
       contextByScopeRef.current.set(submittedScopeKey, cloneChatComposerContext(retainedContext));
+      recordSentPrompt(submittedScopeKey, submittedDraft);
       setContext(retainedContext);
       onDraftChange('');
       setSending(false);
@@ -438,7 +495,7 @@ export function ChatComposer({
       setSendError(t('chat.composer.feedback.sendError'));
       setSending(false);
     }
-  }, [canSend, context, controller, conversationId, currentScopeKey, draft, onDraftChange, onPendingSubmit, onQueued, onSent, openNoModelDialog, queueController, queueMode, selectedModel, t, workspacePath]);
+  }, [canSend, context, controller, conversationId, currentScopeKey, draft, executeResetCliSession, onDraftChange, onPendingSubmit, onQueued, onResetCliSession, onSent, openNoModelDialog, queueController, queueMode, recordSentPrompt, selectedModel, t, workspacePath]);
 
   const [caretIndex, setCaretIndex] = useState(0);
   const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
@@ -507,8 +564,21 @@ export function ChatComposer({
 
   const applySlashCommand = useCallback((item: ComposerSlashCommandItem) => {
     if (!activeTrigger) return;
+    if (item.actionKind === 'resetCliSession') {
+      const { nextDraft } = applyComposerAutocompleteReplacement(draft, activeTrigger, '');
+      onDraftChange(nextDraft.trim());
+      setDismissedTriggerKey(null);
+      setRecallIndex(null);
+      setSendError(null);
+      requestAnimationFrame(() => applyCaretAndFocus(0));
+      void executeResetCliSession();
+      return;
+    }
     if (item.taskModeHint) {
       selectTaskMode(item.taskModeHint);
+    }
+    if (!item.templateKey) {
+      return;
     }
     const { nextDraft, nextCaret } = applyComposerAutocompleteReplacement(
       draft,
@@ -519,7 +589,7 @@ export function ChatComposer({
     setDismissedTriggerKey(null);
     setSendError(null);
     requestAnimationFrame(() => applyCaretAndFocus(nextCaret));
-  }, [activeTrigger, applyCaretAndFocus, draft, onDraftChange, selectTaskMode, t]);
+  }, [activeTrigger, applyCaretAndFocus, draft, executeResetCliSession, onDraftChange, selectTaskMode, t]);
 
   const handleInsertAtMention = useCallback(() => {
     if (editingDisabled || sending) return;
@@ -564,6 +634,40 @@ export function ChatComposer({
         }
       }
     }
+    if (!editingDisabled && !sending) {
+      if (
+        event.key === 'ArrowUp' &&
+        promptHistory.length > 0 &&
+        (draft.length === 0 || (recallIndex !== null && draft === promptHistory[recallIndex]))
+      ) {
+        event.preventDefault();
+        const nextIdx = recallIndex === null ? promptHistory.length - 1 : Math.max(0, recallIndex - 1);
+        const recalled = promptHistory[nextIdx];
+        setRecallIndex(nextIdx);
+        onDraftChange(recalled);
+        requestAnimationFrame(() => applyCaretAndFocus(recalled.length));
+        return;
+      }
+      if (
+        event.key === 'ArrowDown' &&
+        recallIndex !== null &&
+        draft === promptHistory[recallIndex]
+      ) {
+        event.preventDefault();
+        if (recallIndex + 1 < promptHistory.length) {
+          const nextIdx = recallIndex + 1;
+          const recalled = promptHistory[nextIdx];
+          setRecallIndex(nextIdx);
+          onDraftChange(recalled);
+          requestAnimationFrame(() => applyCaretAndFocus(recalled.length));
+        } else {
+          setRecallIndex(null);
+          onDraftChange('');
+          requestAnimationFrame(() => applyCaretAndFocus(0));
+        }
+        return;
+      }
+    }
     if (event.key !== 'Enter' || event.shiftKey) {
       return;
     }
@@ -571,10 +675,17 @@ export function ChatComposer({
     void submit();
   }, [
     activeTrigger,
+    applyCaretAndFocus,
     applyFileMention,
     applySlashCommand,
     clampedSuggestionIndex,
+    draft,
+    editingDisabled,
     fileSuggestions,
+    onDraftChange,
+    promptHistory,
+    recallIndex,
+    sending,
     slashSuggestions,
     submit,
     suggestionCount,
@@ -857,6 +968,7 @@ export function ChatComposer({
             onDraftChange(event.target.value);
             setCaretIndex(event.target.selectionStart ?? event.target.value.length);
             setDismissedTriggerKey(null);
+            setRecallIndex(null);
             setSendError(null);
           }}
           onClick={(event) => {
@@ -897,6 +1009,16 @@ export function ChatComposer({
                 </button>
               </span>
             ))}
+          </div>
+        ) : null}
+
+        {cliResetNotice ? (
+          <div
+            role="status"
+            className="mx-3.5 mb-1.5 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700"
+          >
+            <Check size={12} className="shrink-0" />
+            <span>{t('chat.composer.feedback.cliSessionReset')}</span>
           </div>
         ) : null}
 
@@ -1221,3 +1343,6 @@ function formatBytes(sizeBytes: number): string {
   }
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
+
+const EMPTY_PROMPTS: readonly string[] = [];
+

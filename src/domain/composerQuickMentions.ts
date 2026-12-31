@@ -13,12 +13,13 @@ export interface ComposerAutocompleteTrigger {
 export type ComposerSlashTaskModeHint = 'auto' | 'plan' | 'answer';
 
 export interface ComposerSlashCommandItem {
-  id: 'plan' | 'review' | 'fix' | 'test' | 'verify' | 'delegate';
+  id: 'plan' | 'review' | 'fix' | 'test' | 'verify' | 'delegate' | 'clear';
   command: string;
   labelKey: string;
   descriptionKey: string;
-  templateKey: string;
+  templateKey?: string;
   taskModeHint?: ComposerSlashTaskModeHint;
+  actionKind?: 'template' | 'resetCliSession';
 }
 
 export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommandItem[] = [
@@ -64,6 +65,13 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommandItem[] = [
     labelKey: 'chat.composer.slash.delegate.label',
     descriptionKey: 'chat.composer.slash.delegate.desc',
     templateKey: 'chat.composer.slash.delegate.template',
+  },
+  {
+    id: 'clear',
+    command: '/clear',
+    labelKey: 'chat.composer.slash.clear.label',
+    descriptionKey: 'chat.composer.slash.clear.desc',
+    actionKind: 'resetCliSession',
   },
 ];
 
@@ -265,3 +273,42 @@ export function toWorkspaceRelativePath(workspacePath: string, targetPath: strin
   }
   return normTarget;
 }
+
+export function appendQuotedSnippetToDraft(
+  currentDraft: string,
+  rawText: string,
+  maxChars = 600,
+): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return currentDraft;
+  const clipped =
+    trimmed.length > maxChars ? `${trimmed.slice(0, maxChars).trimEnd()}…` : trimmed;
+  const quoted = clipped
+    .split(/\r?\n/)
+    .map((line) => `> ${line}`)
+    .join('\n');
+  if (!currentDraft.trim()) {
+    return `${quoted}\n\n`;
+  }
+  return `${currentDraft.replace(/\s+$/, '')}\n\n${quoted}\n\n`;
+}
+
+export function mergePromptHistory(
+  transcriptPrompts: readonly string[],
+  localSent: readonly string[],
+  limit = 50,
+): string[] {
+  const merged: string[] = [];
+  const push = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    if (merged[merged.length - 1] !== trimmed) {
+      merged.push(trimmed);
+    }
+  };
+  for (const raw of transcriptPrompts) push(raw);
+  for (const raw of localSent) push(raw);
+  return merged.slice(-limit);
+}
+
+

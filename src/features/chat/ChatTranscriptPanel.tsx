@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronUp, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react';
+import { ChevronUp, LoaderCircle, MessageSquareText, Quote, RefreshCw, UserRound } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
@@ -18,6 +18,8 @@ import { useI18n } from '../../i18n';
 export interface ChatTranscriptAssistantCallbacks {
   onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
   onOpenModelSettings?: () => void;
+  onQuoteToComposer?: (snippet: string) => void;
+  onUserPromptsChange?: (prompts: readonly string[]) => void;
 }
 
 export interface ChatTranscriptPanelProps {
@@ -62,6 +64,7 @@ export function ChatTranscriptPanel({
   const liveMessageIdRef = useRef<string | null>(null);
   const followLiveMessageRef = useRef(false);
   const pointerScrollingRef = useRef(false);
+  const promptSignatureRef = useRef<string>('');
   const displayMessages = useMemo(
     () => mergeLiveTranscriptMessage(messages, liveMessage),
     [liveMessage, messages],
@@ -71,6 +74,18 @@ export function ChatTranscriptPanel({
     [checkpoints, displayMessages],
   );
   const displayTotal = total + (liveMessage && !messages.some((message) => message.id === liveMessage.id) ? 1 : 0);
+  const onUserPromptsChange = assistantCallbacks?.onUserPromptsChange;
+
+  useEffect(() => {
+    if (!onUserPromptsChange) return;
+    const prompts = displayMessages
+      .filter((message) => message.role === 'user' && message.content.trim().length > 0)
+      .map((message) => message.content.trim());
+    const signature = `${conversationId}\u0000${prompts.join('\u0001')}`;
+    if (signature === promptSignatureRef.current) return;
+    promptSignatureRef.current = signature;
+    onUserPromptsChange(prompts);
+  }, [conversationId, displayMessages, onUserPromptsChange]);
 
   const loadLatest = useCallback(async () => {
     setLoading(true);
@@ -288,6 +303,7 @@ export function ChatTranscriptPanel({
                       onRetry={onRetryAssistant}
                       onToolDecision={assistantCallbacks?.onToolDecision}
                       onOpenModelSettings={assistantCallbacks?.onOpenModelSettings}
+                      onQuoteToComposer={assistantCallbacks?.onQuoteToComposer}
                     />
                   );
                 })}
@@ -309,6 +325,7 @@ interface TranscriptMessageRowProps {
   onRetry?: (message: ChatMessage) => void;
   onToolDecision?: (message: ChatMessage, call: ChatToolCallSnapshot, decision: ChatToolDecision) => void;
   onOpenModelSettings?: () => void;
+  onQuoteToComposer?: (snippet: string) => void;
 }
 
 const TranscriptMessageRow = memo(function TranscriptMessageRow({
@@ -320,7 +337,9 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   onRetry,
   onToolDecision,
   onOpenModelSettings,
+  onQuoteToComposer,
 }: TranscriptMessageRowProps) {
+  const { t } = useI18n();
   const user = message.role === 'user';
   if (user) {
     return (
@@ -342,15 +361,34 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   }
 
   return (
-    <article className="min-w-0 py-1" data-message-id={message.id}>
+    <article className="group min-w-0 py-1" data-message-id={message.id}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="inline-flex items-center gap-2">
           <BrandLogo size="xs" />
           <span className="text-[12px] font-semibold text-ink-900">{roleLabel}</span>
         </span>
-        <time className="shrink-0 font-mono text-[10.5px] text-ink-muted-400">
-          {formatChatMessageTime(message.createdAt, locale)}
-        </time>
+        <div className="flex shrink-0 items-center gap-2">
+          {onQuoteToComposer && message.content.trim().length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                const selected = typeof window !== 'undefined' ? window.getSelection?.()?.toString().trim() ?? '' : '';
+                onQuoteToComposer(
+                  selected.length > 0 && message.content.includes(selected) ? selected : message.content,
+                );
+              }}
+              aria-label={t('chat.transcript.quoteToChatAria')}
+              title={t('chat.transcript.quoteToChatAria')}
+              className="inline-flex h-5 items-center gap-1 rounded border border-line-200 bg-surface-base px-1.5 text-[10px] font-medium text-ink-muted-500 transition hover:border-line-300 hover:bg-surface-raised hover:text-ink-900"
+            >
+              <Quote size={10} />
+              <span>{t('chat.transcript.quoteToChat')}</span>
+            </button>
+          ) : null}
+          <time className="shrink-0 font-mono text-[10.5px] text-ink-muted-400">
+            {formatChatMessageTime(message.createdAt, locale)}
+          </time>
+        </div>
       </div>
       <div className="min-w-0">
         <ChatAssistantResponsePanel

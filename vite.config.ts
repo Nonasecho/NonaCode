@@ -23,11 +23,15 @@ export default defineConfig({
           if (id.includes('/src/i18n/messages/')) {
             return 'i18n-data';
           }
-          if (id.includes('/src/mocks/fixtures/')) {
-            return 'mocks-fixtures';
+          if (
+            id.includes('/src/domain/') ||
+            id.includes('/src/contracts/') ||
+            (id.includes('/src/shared/') && !id.includes('/src/shared/markdown/'))
+          ) {
+            return 'domain-core';
           }
           if (id.includes('/src/mocks/') || id.includes('/src/services/Mock')) {
-            return 'mocks-runtime';
+            return 'mocks-bundle';
           }
           if (
             id.includes('/src/adapters/tauri/') ||
@@ -46,16 +50,12 @@ export default defineConfig({
             id.includes('/src/features/app-settings/') ||
             id.includes('/src/features/agent-settings/') ||
             id.includes('/src/features/stage-workflow/') ||
-            id.includes('/src/features/cron/')
-          ) {
-            return 'settings-features';
-          }
-          if (
+            id.includes('/src/features/cron/') ||
             id.includes('/src/features/git/') ||
             id.includes('/src/features/files/') ||
             id.includes('/src/features/terminal-jobs/')
           ) {
-            return 'inspector-features';
+            return 'workbench-features';
           }
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {

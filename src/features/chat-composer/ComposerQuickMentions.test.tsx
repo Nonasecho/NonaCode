@@ -5,8 +5,11 @@ import type { ChatComposerService } from '../../contracts/ChatComposerService';
 import type { ChatComposerConfiguration, SendChatMessageInput, SendChatMessageResult } from '../../domain/chatComposer';
 import {
   appendDiffReviewReferenceToDraft,
+  appendQuotedSnippetToDraft,
   detectComposerAutocompleteTrigger,
+  mergePromptHistory,
   rankWorkspaceFileMentions,
+  toWorkspaceRelativePath,
 } from '../../domain/composerQuickMentions';
 import { ChatComposer } from './ChatComposer';
 import { ChatComposerController } from './ChatComposerController';
@@ -76,7 +79,15 @@ function sendResult(input: SendChatMessageInput): SendChatMessageResult {
   };
 }
 
-function Harness({ onSent = vi.fn() }: { onSent?: (result: SendChatMessageResult) => void }) {
+function Harness({
+  onSent = vi.fn(),
+  recentUserPrompts,
+  onResetCliSession,
+}: {
+  onSent?: (result: SendChatMessageResult) => void;
+  recentUserPrompts?: readonly string[];
+  onResetCliSession?: () => Promise<void> | void;
+}) {
   const [draft, setDraft] = useState('');
   const [controller] = useState(() => {
     const service: ChatComposerService = {
@@ -104,6 +115,7 @@ function Harness({ onSent = vi.fn() }: { onSent?: (result: SendChatMessageResult
         conversationId: 'conv-1',
         draft,
         rightCollapsed: true,
+        recentUserPrompts,
       }}
       runtime={{
         disabled: false,
@@ -111,6 +123,7 @@ function Harness({ onSent = vi.fn() }: { onSent?: (result: SendChatMessageResult
       actions={{
         onDraftChange: setDraft,
         onSent,
+        onResetCliSession,
       }}
     />
   );
@@ -226,6 +239,67 @@ describe('Composer @file mentions and / slash quick commands', () => {
         mimeType: 'image/png',
       }),
     ]);
+  });
+
+  it('normalizes relative paths, formats blockquotes, and dedupes consecutive prompt history', () => {
+    expect(toWorkspaceRelativePath('/repo', '/repo/src/app/AppShell.tsx')).toBe('src/app/AppShell.tsx');
+    expect(toWorkspaceRelativePath('D:\\Code\\App', 'd:\\code\\app\\src\\main.ts')).toBe('src/main.ts');
+    expect(toWorkspaceRelativePath('/repo', '/repo')).toBe('');
+
+    expect(appendQuotedSnippetToDraft('', 'line 1\nline 2')).toBe('> line 1\n> line 2\n\n');
+    expect(appendQuotedSnippetToDraft('追问：', 'abcdefghij', 5)).toBe('追问：\n\n> abcde…\n\n');
+
+    expect(
+      mergePromptHistory(['first', 'second', 'second'], ['second', 'third']),
+    ).toEqual(['first', 'second', 'third']);
+  });
+
+  it('recalls sent prompts with ArrowUp/ArrowDown and detaches into normal draft on edit', async () => {
+    render(<Harness recentUserPrompts={['第一条历史指令', '第二条历史指令']} />);
+    const textarea = (await screen.findByPlaceholderText(
+      '输入消息，@ 引用文件，$ 引用 Skills',
+    )) as HTMLTextAreaElement;
+
+    fireEvent.keyDown(textarea, { key: 'ArrowUp' });
+    expect(textarea.value).toBe('第二条历史指令');
+
+    fireEvent.keyDown(textarea, { key: 'ArrowUp' });
+    expect(textarea.value).toBe('第一条历史指令');
+
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(textarea.value).toBe('第二条历史指令');
+
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(textarea.value).toBe('');
+
+    // Editing a recalled prompt detaches recall mode so ArrowDown leaves it intact
+    fireEvent.keyDown(textarea, { key: 'ArrowUp' });
+    expect(textarea.value).toBe('第二条历史指令');
+    fireEvent.change(textarea, { target: { value: '第二条历史指令（已修改）', selectionStart: 12 } });
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(textarea.value).toBe('第二条历史指令（已修改）');
+  });
+
+  it('executes /clear slash command to reset CLI context without sending a chat message', async () => {
+    const onSent = vi.fn();
+    const onResetCliSession = vi.fn().mockResolvedValue(undefined);
+    render(<Harness onSent={onSent} onResetCliSession={onResetCliSession} />);
+    const textarea = (await screen.findByPlaceholderText(
+      '输入消息，@ 引用文件，$ 引用 Skills',
+    )) as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, { target: { value: '/cle', selectionStart: 4 } });
+    expect(await screen.findByRole('menu', { name: '快捷编程指令' })).toBeInTheDocument();
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    await vi.waitFor(() => {
+      expect(onResetCliSession).toHaveBeenCalledTimes(1);
+    });
+    expect(textarea.value).toBe('');
+    expect(onSent).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText('已重置当前会话 CLI 上下文，下一条消息将以全新会话启动'),
+    ).toBeInTheDocument();
   });
 });
 

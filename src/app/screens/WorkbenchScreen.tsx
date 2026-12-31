@@ -3,6 +3,8 @@ import { FileDiff } from 'lucide-react';
 import { RateLimitCooldownBanner } from '../../components/RateLimitCooldownBanner';
 import { SessionGitModeBar } from '../../components/SessionGitModeBar';
 import { WorkspaceWelcome } from '../../components/WorkspaceWelcome';
+import { appendQuotedSnippetToDraft } from '../../domain/composerQuickMentions';
+import { conversationScopedInput } from '../../domain/conversation';
 import { LocatedHistorySegment } from '../../features/history-search/LocatedHistorySegment';
 import { ChatTranscriptPanel } from '../../features/chat/ChatTranscriptPanel';
 import { ChatComposer } from '../../features/chat-composer/ChatComposer';
@@ -78,6 +80,7 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
   } = shell;
   const [worktreeConfigRevision, setWorktreeConfigRevision] = useState(0);
   const [gitBindingRefreshVersion, setGitBindingRefreshVersion] = useState(0);
+  const [recentUserPrompts, setRecentUserPrompts] = useState<readonly string[]>([]);
   const wasAssistantActiveRef = useRef(assistantResponseActive);
 
   useEffect(() => {
@@ -94,6 +97,11 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
   );
   const composerWorkspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
   const composerConversationId = activeConversation?.id ?? null;
+
+  useEffect(() => {
+    setRecentUserPrompts([]);
+  }, [composerConversationId, composerWorkspacePath]);
+
   const composerDisabled =
     workspaceLoading ||
     workspaceMutation !== null ||
@@ -112,6 +120,15 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
   const composerPendingSubmit = pendingConversationEnabled ? submitPendingConversation : undefined;
   const transcriptToolDecision = chatRuntimeAvailable ? chatRuntime.handlers.decideToolCall : undefined;
   const retryAssistantHandler = chatRuntimeAvailable ? chatRuntime.handlers.retryAssistantResponse : undefined;
+  const resetCliSessionHandler = composerWorkspacePath && composerConversationId
+    ? () => conversationCatalog.conversationController.resetCliSession(
+        conversationScopedInput(composerWorkspacePath, composerConversationId),
+      )
+    : undefined;
+  const quoteToComposerHandler = (snippet: string) => {
+    updateComposerDraft(appendQuotedSnippetToDraft(composerDraft, snippet));
+    setComposerFocusVersion((current) => current + 1);
+  };
 
   return (
     <>
@@ -181,6 +198,8 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
           assistantCallbacks={{
             onToolDecision: transcriptToolDecision,
             onOpenModelSettings: openProviderSettings,
+            onQuoteToComposer: quoteToComposerHandler,
+            onUserPromptsChange: setRecentUserPrompts,
           }}
         />
       ) : (
@@ -216,6 +235,7 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
           rightCollapsed,
           configurationVersion: composerConfigurationVersion + worktreeConfigRevision,
           focusVersion: composerFocusVersion,
+          recentUserPrompts,
         }}
         runtime={{
           runtimeAvailable: chatRuntimeAvailable,
@@ -241,6 +261,7 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
           onConfigureModels: openProviderSettings,
           onUsableModelsChange: setHasUsableModel,
           onPendingSubmit: composerPendingSubmit,
+          onResetCliSession: resetCliSessionHandler,
         }}
       />
     </>
