@@ -230,5 +230,26 @@ pub async fn conversation_worktree_merge(
     .map_err(|error| CommandError::from_anyhow("conversation_worktree_merge", error))
 }
 
+#[tauri::command]
+pub fn conversation_reset_cli_session(
+    workspace_path: String,
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    let workspace_path = authorize_active_workspace(
+        "conversation_reset_cli_session",
+        &workspace_path,
+        &state,
+    )?;
+    state
+        .db
+        .with_chat_history_mut(|conn| {
+            state
+                .conversation_store
+                .reset_cli_session(conn, &workspace_path, &conversation_id)
+        })
+        .map_err(|error| CommandError::from_anyhow("conversation_reset_cli_session", error))
+}
+
 
 

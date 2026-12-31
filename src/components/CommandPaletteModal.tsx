@@ -7,6 +7,7 @@ import {
   MessageSquarePlus,
   MessageSquareText,
   Moon,
+  RotateCcw,
   Search,
   Settings,
   Terminal,
@@ -40,11 +41,13 @@ export function CommandPaletteModal({ state, actions }: CommandPaletteModalProps
   const { onClose, onExecuteAction, onSelectConversation } = actions;
   const { t } = useI18n();
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
+    setActiveIndex(0);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 10);
     return () => window.clearTimeout(timer);
   }, [open]);
@@ -81,7 +84,9 @@ export function CommandPaletteModal({ state, actions }: CommandPaletteModalProps
     return null;
   }
 
-  const hasResults = matchingActions.length > 0 || matchingConversations.length > 0;
+  const totalItems = matchingActions.length + matchingConversations.length;
+  const clampedIndex = totalItems > 0 ? Math.min(activeIndex, totalItems - 1) : -1;
+  const hasResults = totalItems > 0;
 
   return (
     <div
@@ -100,7 +105,32 @@ export function CommandPaletteModal({ state, actions }: CommandPaletteModalProps
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'ArrowDown' && totalItems > 0) {
+                event.preventDefault();
+                setActiveIndex((index) => (index + 1) % totalItems);
+              } else if (event.key === 'ArrowUp' && totalItems > 0) {
+                event.preventDefault();
+                setActiveIndex((index) => (index - 1 + totalItems) % totalItems);
+              } else if (event.key === 'Enter' && clampedIndex >= 0) {
+                event.preventDefault();
+                if (clampedIndex < matchingActions.length) {
+                  onClose();
+                  onExecuteAction(matchingActions[clampedIndex].id);
+                } else {
+                  const conv = matchingConversations[clampedIndex - matchingActions.length];
+                  if (conv) {
+                    onClose();
+                    onSelectConversation(conv);
+                  }
+                }
+              }
+            }}
             placeholder={t('components.cmdk.placeholder')}
             aria-label={t('components.cmdk.placeholder')}
             className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink-900 outline-none placeholder:text-ink-muted-400"
@@ -128,17 +158,25 @@ export function CommandPaletteModal({ state, actions }: CommandPaletteModalProps
                 {t('components.cmdk.groupActions')}
               </p>
               <div className="space-y-0.5">
-                {matchingActions.map((spec) => {
+                {matchingActions.map((spec, index) => {
                   const Icon = actionIcon(spec.id);
+                  const isActive = index === clampedIndex;
                   return (
                     <button
                       key={spec.id}
                       type="button"
+                      data-active={isActive ? 'true' : undefined}
+                      onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => {
                         onClose();
                         onExecuteAction(spec.id);
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-ink-800 transition hover:bg-surface-raised"
+                      className={[
+                        'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition',
+                        isActive
+                          ? 'bg-surface-raised text-ink-900'
+                          : 'text-ink-800 hover:bg-surface-raised',
+                      ].join(' ')}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
                         <Icon size={14} className="shrink-0 text-ink-muted-500" />
@@ -165,20 +203,31 @@ export function CommandPaletteModal({ state, actions }: CommandPaletteModalProps
                 {t('components.cmdk.groupConversations')}
               </p>
               <div className="space-y-0.5">
-                {matchingConversations.map((conversation) => (
-                  <button
-                    key={conversation.id}
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onSelectConversation(conversation);
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-ink-800 transition hover:bg-surface-raised"
-                  >
-                    <MessageSquareText size={14} className="shrink-0 text-blue-600" />
-                    <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
-                  </button>
-                ))}
+                {matchingConversations.map((conversation, index) => {
+                  const itemIndex = matchingActions.length + index;
+                  const isActive = itemIndex === clampedIndex;
+                  return (
+                    <button
+                      key={conversation.id}
+                      type="button"
+                      data-active={isActive ? 'true' : undefined}
+                      onMouseEnter={() => setActiveIndex(itemIndex)}
+                      onClick={() => {
+                        onClose();
+                        onSelectConversation(conversation);
+                      }}
+                      className={[
+                        'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition',
+                        isActive
+                          ? 'bg-surface-raised text-ink-900'
+                          : 'text-ink-800 hover:bg-surface-raised',
+                      ].join(' ')}
+                    >
+                      <MessageSquareText size={14} className="shrink-0 text-blue-600" />
+                      <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : null}
@@ -192,6 +241,8 @@ function actionIcon(actionId: CommandPaletteActionId) {
   switch (actionId) {
     case 'newChat':
       return MessageSquarePlus;
+    case 'resetCliSession':
+      return RotateCcw;
     case 'searchHistory':
       return History;
     case 'openGit':

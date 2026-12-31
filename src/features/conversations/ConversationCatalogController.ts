@@ -85,6 +85,16 @@ export class ConversationCatalogController {
     return this.runScoped(input.workspacePath, () => fn.call(this.service, input));
   }
 
+  async resetCliSession(input: ConversationScopedInput): Promise<boolean> {
+    const fn = this.service.resetCliSession;
+    if (!fn) return false;
+    const res = await this.runScoped(input.workspacePath, async () => {
+      await fn.call(this.service, input);
+      return true;
+    });
+    return Boolean(res);
+  }
+
   private async runScoped<T>(workspacePath: string, operation: () => Promise<T>): Promise<T | null> {
     if (this.activeWorkspacePath !== workspacePath) {
       throw new AppError('VALIDATION_ERROR', 'Conversation request is outside the active workspace', {

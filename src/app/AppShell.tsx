@@ -14,6 +14,7 @@ import {
   chatComposerScopeKey,
 } from '../domain/chatComposer';
 import { appendDiffReviewReferenceToDraft } from '../domain/composerQuickMentions';
+import { conversationScopedInput } from '../domain/conversation';
 import { isActiveChatAssistantStatus } from '../domain/chatStreaming';
 import { chatContextStateBlocksInteraction } from '../domain/chatContext';
 import type { WorkspaceCatalog } from '../domain/workspace';
@@ -284,15 +285,6 @@ export function AppShell({
     conversationCatalog.activateById(located.conversationId);
   }, [conversationCatalog, providerScreen]);
 
-  const filesViewActive = rightDrawerOpen && rightInspectorTab === 'files';
-  const filesScreen = useFilesScreenState({
-    services,
-    t,
-    active: filesViewActive,
-    activeWorkspace,
-    activeWorkspacePathRef,
-  });
-
   const activeConversation = useMemo(
     () => conversationCatalog.state.conversations.find(
       (conversation) => conversation.id === conversationCatalog.state.activeConversationId,
@@ -312,19 +304,6 @@ export function AppShell({
   const pendingConversationEnabled = pendingComposerScopeKey !== null;
   const composerDraftScopeKey = activeComposerScopeKey ?? pendingComposerScopeKey;
   const composerDraft = composerDraftScopeKey ? composerDrafts.get(composerDraftScopeKey) ?? '' : '';
-  const workspaceInteractionDisabled =
-    workspaceLoading
-    || workspaceMutation !== null
-    || pipelineScreen.creating
-    || conversationCatalog.state.conversationMutation !== null
-    || filesScreen.documentSaving;
-
-  const gitViewActive = rightDrawerOpen && rightInspectorTab === 'diff';
-  const openGitChangeInFiles = useCallback((relativePath: string) => {
-    if (!filesScreen.revealPath(relativePath)) return;
-    setRightInspectorTab('files');
-    setRightDrawerOpen(true);
-  }, [filesScreen]);
 
   const sendGitChangeToChat = useCallback((relativePath: string, hunkHeader?: string) => {
     if (!composerDraftScopeKey) return;
@@ -339,6 +318,30 @@ export function AppShell({
     });
     setComposerFocusVersion((version) => version + 1);
   }, [composerDraftScopeKey]);
+
+  const filesViewActive = rightDrawerOpen && rightInspectorTab === 'files';
+  const filesScreen = useFilesScreenState({
+    services,
+    t,
+    active: filesViewActive,
+    activeWorkspace,
+    activeWorkspacePathRef,
+    onSendToChat: sendGitChangeToChat,
+  });
+
+  const workspaceInteractionDisabled =
+    workspaceLoading
+    || workspaceMutation !== null
+    || pipelineScreen.creating
+    || conversationCatalog.state.conversationMutation !== null
+    || filesScreen.documentSaving;
+
+  const gitViewActive = rightDrawerOpen && rightInspectorTab === 'diff';
+  const openGitChangeInFiles = useCallback((relativePath: string) => {
+    if (!filesScreen.revealPath(relativePath)) return;
+    setRightInspectorTab('files');
+    setRightDrawerOpen(true);
+  }, [filesScreen]);
 
   const gitScreen = useGitScreenState({
     services,
@@ -624,6 +627,13 @@ export function AppShell({
           startPendingConversation(activeWorkspace);
         }
         return;
+      case 'resetCliSession':
+        if (activeWorkspace && activeWorkspace.status === 'available' && activeConversation) {
+          void conversationCatalog.conversationController
+            .resetCliSession(conversationScopedInput(activeWorkspace.path, activeConversation.id))
+            .catch(() => {});
+        }
+        return;
       case 'searchHistory':
         toggleHeaderSearch();
         return;
@@ -654,7 +664,9 @@ export function AppShell({
         return;
     }
   }, [
+    activeConversation,
     activeWorkspace,
+    conversationCatalog.conversationController,
     handleToggleTheme,
     openDefaultSettings,
     openMcpSettings,

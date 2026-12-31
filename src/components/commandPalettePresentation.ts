@@ -1,5 +1,6 @@
 export type CommandPaletteActionId =
   | 'newChat'
+  | 'resetCliSession'
   | 'searchHistory'
   | 'openGit'
   | 'openFiles'
@@ -17,6 +18,7 @@ export interface CommandPaletteActionSpec {
 
 export const COMMAND_PALETTE_ACTIONS: readonly CommandPaletteActionSpec[] = [
   { id: 'newChat', labelKey: 'components.cmdk.newChat', shortcut: 'Ctrl+N' },
+  { id: 'resetCliSession', labelKey: 'components.cmdk.resetCliSession' },
   { id: 'searchHistory', labelKey: 'components.cmdk.searchHistory' },
   { id: 'openGit', labelKey: 'components.cmdk.openGit', shortcut: 'Ctrl+J' },
   { id: 'openFiles', labelKey: 'components.cmdk.openFiles' },

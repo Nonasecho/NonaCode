@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FolderGit2, GitBranch, GitMerge, Loader2 } from 'lucide-react';
+import { Check, FolderGit2, GitBranch, GitMerge, Loader2, RotateCcw } from 'lucide-react';
 import {
   conversationScopedInput,
   isIsolatedWorktreeBinding,
@@ -38,6 +38,8 @@ export function SessionGitModeBar({
   const [binding, setBinding] = useState<ConversationGitBinding | null>(null);
   const [switching, setSwitching] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [resettingCli, setResettingCli] = useState(false);
+  const [cliResetDone, setCliResetDone] = useState(false);
   const [confirmForceRelease, setConfirmForceRelease] = useState(false);
   const [mergeNotice, setMergeNotice] = useState<MergeNoticeKind | null>(null);
 
@@ -46,11 +48,18 @@ export function SessionGitModeBar({
     setBinding(null);
     setConfirmForceRelease(false);
     setMergeNotice(null);
+    setCliResetDone(false);
     return () => {
       active = false;
       void active;
     };
   }, [conversationId, workspacePath]);
+
+  useEffect(() => {
+    if (!cliResetDone) return undefined;
+    const timer = window.setTimeout(() => setCliResetDone(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [cliResetDone]);
 
   useEffect(() => {
     let active = true;
@@ -69,7 +78,7 @@ export function SessionGitModeBar({
     };
   }, [controller, conversationId, refreshVersion, workspacePath]);
 
-  const busy = switching || merging;
+  const busy = switching || merging || resettingCli;
 
   const executeRelease = useCallback(async (force: boolean) => {
     if (!binding || !isIsolatedWorktreeBinding(binding) || busy) return;
@@ -139,6 +148,23 @@ export function SessionGitModeBar({
     }
   }, [binding, busy, controller, conversationId, onBindingChanged, workspacePath]);
 
+  const handleResetCliSession = useCallback(async () => {
+    if (busy) return;
+    setResettingCli(true);
+    try {
+      const ok = await controller.resetCliSession(
+        conversationScopedInput(workspacePath, conversationId),
+      );
+      if (ok) {
+        setCliResetDone(true);
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setResettingCli(false);
+    }
+  }, [busy, controller, conversationId, workspacePath]);
+
   const resolvedBranch = resolveConversationGitBranch(binding, fallbackBranch);
   const baseBranch = resolveConversationBaseBranch(binding);
   const canSwitchWorktree = binding !== null && binding.gitAvailable;
@@ -186,6 +212,31 @@ export function SessionGitModeBar({
           </button>
         </div>
       ) : null}
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void handleResetCliSession()}
+        title={t('components.v4.resetCliTooltip')}
+        aria-label={t('components.v4.resetCliBtn')}
+        className={[
+          'inline-flex h-[22px] items-center gap-1 rounded-[6px] border px-2 text-[10.5px] font-medium transition disabled:opacity-50',
+          cliResetDone
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            : 'border-line-200 bg-surface-base text-ink-muted-600 hover:border-line-300 hover:text-ink-900',
+        ].join(' ')}
+      >
+        {resettingCli ? (
+          <Loader2 size={10} className="animate-spin" />
+        ) : cliResetDone ? (
+          <Check size={10.5} />
+        ) : (
+          <RotateCcw size={10} />
+        )}
+        <span>
+          {cliResetDone ? t('components.v4.resetCliDone') : t('components.v4.resetCliBtn')}
+        </span>
+      </button>
 
       {canSwitchWorktree ? (
         <div

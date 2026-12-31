@@ -60,13 +60,13 @@ type FlatProps = WorkspaceFilesViewState & WorkspaceFilesViewActions;
 function FlatView(flat: FlatProps) {
   const {
     onRefresh, onRetry, onSelect, onCreate, onRename, onDelete,
-    onDocumentRetry, onDocumentDraftChange, onDocumentSave, onDocumentRevert,
+    onDocumentRetry, onDocumentDraftChange, onDocumentSave, onDocumentRevert, onSendToChat,
     ...state
   } = flat;
   return (
     <WorkspaceFilesView
       state={state}
-      actions={{ onRefresh, onRetry, onSelect, onCreate, onRename, onDelete, onDocumentRetry, onDocumentDraftChange, onDocumentSave, onDocumentRevert }}
+      actions={{ onRefresh, onRetry, onSelect, onCreate, onRename, onDelete, onDocumentRetry, onDocumentDraftChange, onDocumentSave, onDocumentRevert, onSendToChat }}
     />
   );
 }
@@ -276,5 +276,17 @@ describe('WorkspaceFilesView', () => {
     expect(screen.getByRole('button', { name: 'New file' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New folder' })).toBeInTheDocument();
     expect(screen.getAllByText('/mock/workspace').length).toBeGreaterThan(0);
+  });
+
+  it('quotes the selected file relative path into chat when Mention in Chat is clicked', () => {
+    const onSendToChat = vi.fn();
+    renderView({
+      selectedPath: '/mock/workspace/src/app/AppShell.tsx',
+      onSendToChat,
+    });
+
+    const quoteButton = screen.getByRole('button', { name: '在对话中引用 src/app/AppShell.tsx' });
+    fireEvent.click(quoteButton);
+    expect(onSendToChat).toHaveBeenCalledWith('src/app/AppShell.tsx');
   });
 });

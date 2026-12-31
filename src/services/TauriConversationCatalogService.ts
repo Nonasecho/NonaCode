@@ -136,6 +136,17 @@ export class TauriConversationCatalogService implements ConversationCatalogServi
     }
   }
 
+  async resetCliSession(input: ConversationScopedInput): Promise<void> {
+    try {
+      await invoke('conversation_reset_cli_session', {
+        workspacePath: input.workspacePath,
+        conversationId: input.conversationId,
+      });
+    } catch (error) {
+      throw toIpcError(error);
+    }
+  }
+
   private async readSummary(
     command: string,
     args: Record<string, unknown>,

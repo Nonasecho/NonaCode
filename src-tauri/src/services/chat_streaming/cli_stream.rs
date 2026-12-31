@@ -133,7 +133,9 @@ pub(super) async fn run_cli_stream(
         mode: request.mode.clone(),
         prompt,
         system_append,
-        resume_session_id: valid_stored_session.map(|s| s.external_session_id),
+        resume_session_id: valid_stored_session
+            .map(|s| s.external_session_id)
+            .filter(|id| !id.trim().is_empty()),
         is_delegated_subturn: false,
         image_paths,
     };

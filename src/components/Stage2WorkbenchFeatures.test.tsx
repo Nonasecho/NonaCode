@@ -7,9 +7,10 @@ import {
   extractCustomBinFromBaseUrl,
 } from '../domain/cliHarnessSettings';
 import type { ChatMessage } from '../domain/chatTranscript';
-import type { ConversationGitBinding } from '../domain/conversation';
+import type { ConversationGitBinding, ConversationSummary } from '../domain/conversation';
 import { ConversationCatalogController } from '../features/conversations/ConversationCatalogController';
 import { AppError } from '../shared/types';
+import { CommandPaletteModal } from './CommandPaletteModal';
 import { RateLimitCooldownBanner } from './RateLimitCooldownBanner';
 import { SessionGitModeBar } from './SessionGitModeBar';
 
@@ -235,5 +236,84 @@ describe('Stage 2 workbench features', () => {
     const withBoth = buildCliBaseUrl('cli://claude', '/usr/local/bin/claude', true);
     expect(extractCustomBinFromBaseUrl(withBoth)).toBe('/usr/local/bin/claude');
     expect(extractCollabFromBaseUrl(withBoth)).toBe(true);
+  });
+
+  it('resets CLI session context in place and confirms with inline checkmark state', async () => {
+    const localBinding: ConversationGitBinding = {
+      conversationId: 'conv-1',
+      workspacePath: '/repo',
+      gitAvailable: true,
+      mode: 'local',
+      activePath: '/repo',
+      worktreePath: null,
+      branchName: 'dev',
+      baseBranch: null,
+      dirtyCount: 0,
+      existsOnDisk: true,
+      updatedAt: null,
+    };
+    const resetCliSession = vi.fn().mockResolvedValue(undefined);
+    const controller = createStubCatalogController({
+      getGitBinding: vi.fn().mockResolvedValue(localBinding),
+      resetCliSession,
+    });
+
+    render(
+      <SessionGitModeBar
+        controller={controller}
+        workspacePath="/repo"
+        conversationId="conv-1"
+        fallbackBranch="dev"
+      />,
+    );
+
+    const resetBtn = await screen.findByRole('button', { name: '重置上下文' });
+    fireEvent.click(resetBtn);
+
+    await waitFor(() => {
+      expect(resetCliSession).toHaveBeenCalledWith({
+        workspacePath: '/repo',
+        conversationId: 'conv-1',
+      });
+      expect(screen.getByText('已重置')).toBeInTheDocument();
+    });
+  });
+
+  it('supports ArrowDown/ArrowUp and Enter keyboard selection in CommandPaletteModal', () => {
+    const conversation: ConversationSummary = {
+      id: 'conv-alpha',
+      workspacePath: '/repo',
+      title: 'Fix auth token refresh',
+      preview: '',
+      createdAt: '2026-12-30T00:00:00Z',
+      updatedAt: '2026-12-30T00:00:00Z',
+      pinned: false,
+      unreadCount: 0,
+      shareState: 'private',
+    };
+    const onClose = vi.fn();
+    const onExecuteAction = vi.fn();
+    const onSelectConversation = vi.fn();
+
+    render(
+      <CommandPaletteModal
+        state={{ open: true, conversations: [conversation] }}
+        actions={{ onClose, onExecuteAction, onSelectConversation }}
+      />,
+    );
+
+    const input = screen.getByPlaceholderText('搜索会话或执行快捷操作…');
+    // Index 0 is newChat, index 1 is resetCliSession
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onExecuteAction).toHaveBeenCalledWith('resetCliSession');
+
+    // Filter to conversation and press Enter to select it
+    fireEvent.change(input, { target: { value: 'Fix auth' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onSelectConversation).toHaveBeenCalledWith(conversation);
   });
 });

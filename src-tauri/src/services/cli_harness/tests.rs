@@ -544,5 +544,46 @@ fn builds_image_arguments_for_claude_add_dir_and_codex_image_flag() {
     );
 }
 
+#[test]
+fn reset_cli_sessions_clears_resume_id_and_advances_handoff_watermark() {
+    let conn = Connection::open_in_memory().expect("in-memory sqlite");
+    conn.execute_batch(
+        "CREATE TABLE cli_conversation_session (
+             conversation_id TEXT NOT NULL,
+             cli_kind TEXT NOT NULL,
+             external_session_id TEXT NOT NULL,
+             last_sequence INTEGER NOT NULL DEFAULT 0,
+             working_directory TEXT NOT NULL DEFAULT '',
+             updated_at TEXT NOT NULL,
+             PRIMARY KEY (conversation_id, cli_kind)
+         );",
+    )
+    .expect("create table");
+
+    save_cli_session(
+        &conn,
+        "conv-reset-1",
+        CliHarnessKind::ClaudeCode,
+        "claude-sess-old",
+        4,
+        "/repo/app",
+    )
+    .expect("save claude session");
+
+    reset_cli_sessions(&conn, "conv-reset-1", 12).expect("reset cli sessions");
+
+    let claude_after = load_cli_session(&conn, "conv-reset-1", CliHarnessKind::ClaudeCode)
+        .expect("load claude")
+        .expect("sentinel row exists");
+    assert_eq!(claude_after.external_session_id, "");
+    assert_eq!(claude_after.last_sequence, 12);
+
+    let codex_after = load_cli_session(&conn, "conv-reset-1", CliHarnessKind::Codex)
+        .expect("load codex")
+        .expect("sentinel row exists");
+    assert_eq!(codex_after.external_session_id, "");
+    assert_eq!(codex_after.last_sequence, 12);
+}
+
 
 

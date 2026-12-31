@@ -77,6 +77,45 @@ impl ConversationCatalogStore {
         project_binding_dto(conn, workspace_path, conversation_id)
     }
 
+    pub fn reset_cli_session(
+        &self,
+        conn: &Connection,
+        workspace_path: &str,
+        conversation_id: &str,
+    ) -> Result<()> {
+        let workspace_path = require_non_empty(workspace_path, "workspace_path", "workspace path")?;
+        let conversation_id =
+            require_non_empty(conversation_id, "conversation_id", "conversation ID")?;
+        let cwd_key = workspace_path_key(workspace_path)?;
+        ensure_conversation_exists(conn, &cwd_key, conversation_id)?;
+
+        let segment_row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT messages_json, message_count
+                 FROM chatHistorySegment
+                 WHERE conversation_id = ?1 AND segment_index = 0",
+                params![conversation_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()
+            .context("failed to read segment 0 for CLI session reset watermark")?;
+
+        let watermark = match segment_row {
+            Some((ref json_text, count)) => serde_json::from_str::<Vec<serde_json::Value>>(json_text)
+                .ok()
+                .and_then(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.get("sequence").and_then(serde_json::Value::as_i64))
+                        .max()
+                })
+                .unwrap_or(count)
+                .max(0),
+            None => 0,
+        };
+
+        crate::services::cli_harness::reset_cli_sessions(conn, conversation_id, watermark)
+    }
+
     pub fn provision_worktree(
         &self,
         conn: &mut Connection,

@@ -153,6 +153,11 @@ export class MockConversationCatalogService implements ConversationCatalogServic
     return this.state.mergeWorktree(conversation.workspacePath, conversation.id);
   }
 
+  async resetCliSession(input: ConversationScopedInput): Promise<void> {
+    await this.prepare('conversation.cliSession.reset', 20);
+    this.state.findConversation(input);
+  }
+
   private async prepare(operation: string, delayMs: number): Promise<void> {
     this.runtime.logEvent(operation);
     this.runtime.maybeThrow(operation);

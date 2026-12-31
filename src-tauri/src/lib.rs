@@ -252,6 +252,7 @@ pub fn run() {
             conversation::conversation_worktree_provision,
             conversation::conversation_worktree_release,
             conversation::conversation_worktree_merge,
+            conversation::conversation_reset_cli_session,
             transcript::chat_transcript_list_messages,
             history_search::history_search_search,
             history_search::history_search_load_segment,

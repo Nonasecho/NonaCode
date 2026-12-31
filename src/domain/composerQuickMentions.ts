@@ -252,3 +252,16 @@ export function appendDiffReviewReferenceToDraft(
   return `${currentDraft}${separator}${reference}`;
 }
 
+export function toWorkspaceRelativePath(workspacePath: string, targetPath: string): string {
+  const normRoot = workspacePath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  const normTarget = targetPath.trim().replace(/\\/g, '/');
+  if (!normRoot || !normTarget) return normTarget;
+  if (normTarget === normRoot || normTarget.toLowerCase() === normRoot.toLowerCase()) {
+    return '';
+  }
+  const prefix = `${normRoot}/`;
+  if (normTarget.startsWith(prefix) || normTarget.toLowerCase().startsWith(prefix.toLowerCase())) {
+    return normTarget.slice(prefix.length);
+  }
+  return normTarget;
+}

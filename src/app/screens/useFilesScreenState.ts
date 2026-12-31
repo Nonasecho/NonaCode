@@ -34,6 +34,8 @@ export interface FilesScreenStateInput {
   activeWorkspace: Workspace | null;
   /** Shared with the shell: navigation reads the same ref when it needs a path. */
   activeWorkspacePathRef: { current: string | null };
+  /** Quotes the selected workspace-relative file/folder path into the chat composer. */
+  onSendToChat?: (relativePath: string) => void;
 }
 
 export interface FilesScreenState {
@@ -56,6 +58,7 @@ export function useFilesScreenState({
   active,
   activeWorkspace,
   activeWorkspacePathRef,
+  onSendToChat,
 }: FilesScreenStateInput): FilesScreenState {
   const [fileTreeSnapshot, setFileTreeSnapshot] = useState<FileTreeSnapshot | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
@@ -493,6 +496,7 @@ export function useFilesScreenState({
       onDocumentDraftChange: updateWorkspaceDocumentDraft,
       onDocumentSave: () => void saveWorkspaceDocument(),
       onDocumentRevert: revertWorkspaceDocument,
+      onSendToChat,
     },
   };
 

@@ -9,6 +9,7 @@ import {
   FolderPlus,
   HardDrive,
   Loader2,
+  MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { Workspace } from '../../domain/workspace';
 import type { WorkspaceDocument } from '../../domain/workspaceDocument';
+import { toWorkspaceRelativePath } from '../../domain/composerQuickMentions';
 import {
   findFileTreeNode,
   findFileTreeParent,
@@ -58,6 +60,7 @@ export interface WorkspaceFilesViewActions {
   onDocumentDraftChange: (content: string) => void;
   onDocumentSave: () => void;
   onDocumentRevert: () => void;
+  onSendToChat?: (relativePath: string) => void;
 }
 
 export interface WorkspaceFilesViewProps {
@@ -92,6 +95,7 @@ export function WorkspaceFilesView({ state, actions }: WorkspaceFilesViewProps) 
     onDocumentDraftChange,
     onDocumentSave,
     onDocumentRevert,
+    onSendToChat,
   } = actions;
   const { t, locale } = useI18n();
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
@@ -292,6 +296,21 @@ export function WorkspaceFilesView({ state, actions }: WorkspaceFilesViewProps) 
               </dl>
 
               <div className="mt-3.5 flex flex-wrap gap-1.5">
+                {onSendToChat && selectedNode.path !== snapshot.root.path ? (() => {
+                  const relativeNodePath = toWorkspaceRelativePath(snapshot.root.path, selectedNode.path) || selectedNode.name;
+                  return (
+                    <button
+                      type="button"
+                      className="nona-sky-pill-active inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11.5px] font-semibold transition hover:opacity-90 disabled:opacity-50"
+                      onClick={() => onSendToChat(relativeNodePath)}
+                      disabled={busy}
+                      aria-label={t('files.action.sendToChatAria', { path: relativeNodePath })}
+                    >
+                      <MessageSquarePlus size={12.5} />
+                      {t('files.action.sendToChat')}
+                    </button>
+                  );
+                })() : null}
                 <button className="file-action-button" onClick={() => openForm('create-file')} disabled={busy || !createParent}>
                   <Plus size={13} />{t('files.action.createFile')}
                 </button>

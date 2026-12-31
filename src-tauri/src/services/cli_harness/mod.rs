@@ -698,6 +698,33 @@ pub fn save_cli_session(
     Ok(())
 }
 
+/// Resets persisted `--resume` bindings for every CLI harness on `conversation_id`
+/// while recording `watermark_sequence` so the next turn starts a fresh CLI session
+/// without re-injecting pre-reset messages (T3 Code `/clear` & `Restart agent session` parity).
+pub fn reset_cli_sessions(
+    conn: &Connection,
+    conversation_id: &str,
+    watermark_sequence: i64,
+) -> Result<()> {
+    let now = Utc::now().to_rfc3339();
+    let seq = watermark_sequence.max(0);
+    for kind in CliHarnessKind::ALL {
+        conn.execute(
+            "INSERT INTO cli_conversation_session (
+                 conversation_id, cli_kind, external_session_id, last_sequence, working_directory, updated_at
+             ) VALUES (?1, ?2, '', ?3, '', ?4)
+             ON CONFLICT(conversation_id, cli_kind) DO UPDATE SET
+                 external_session_id = '',
+                 last_sequence = excluded.last_sequence,
+                 working_directory = '',
+                 updated_at = excluded.updated_at",
+            params![conversation_id, kind.protocol().as_str(), seq, now],
+        )
+        .context("reset persisted external CLI session binding")?;
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Subprocess execution + real-time NDJSON stream parser
 // ---------------------------------------------------------------------------
