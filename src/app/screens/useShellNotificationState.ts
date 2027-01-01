@@ -20,12 +20,12 @@ import { useCallback } from 'react';
 export interface ShellNotificationStateInput {
   /** Screen hooks, read for their `error` and cleared through their own dismiss action. */
   providerScreen: { error: string | null; dismissErrors: () => void };
-  agentScreen: { error: string | null; dismissErrors: () => void };
-  stageScreen: { error: string | null; dismissErrors: () => void };
-  executionScreen: { error: string | null; dismissErrors: () => void };
+  agentScreen?: { error: string | null; dismissErrors: () => void };
+  stageScreen?: { error: string | null; dismissErrors: () => void };
+  executionScreen?: { error: string | null; dismissErrors: () => void };
   /** `filesScreen` and `conversationCatalog` spell the same action in the singular. */
   filesScreen: { error: string | null; dismissError: () => void };
-  pipelineScreen: { error: string | null; dismissErrors: () => void };
+  pipelineScreen?: { error: string | null; dismissErrors: () => void };
   /** Read for `conversationError`; the catalog's other slots have their own surfaces. */
   conversationCatalog: { state: { conversationError: string | null }; dismissError: () => void };
   /** Shell-local slots: the state stays in `AppShell`, only the setter is injected. */
@@ -60,27 +60,27 @@ export function useShellNotificationState({
   setError,
 }: ShellNotificationStateInput): ShellNotificationState {
   const notification = providerScreen.error
-    ?? agentScreen.error
-    ?? stageScreen.error
-    ?? executionScreen.error
+    ?? agentScreen?.error
+    ?? stageScreen?.error
+    ?? executionScreen?.error
     ?? workspaceError
     ?? filesScreen.error
-    ?? pipelineScreen.error
+    ?? pipelineScreen?.error
     ?? conversationCatalog.state.conversationError
     ?? chatStreamingError
     ?? error;
   const onDismissNotification = useCallback(() => {
     providerScreen.dismissErrors();
-    agentScreen.dismissErrors();
-    stageScreen.dismissErrors();
-    executionScreen.dismissErrors();
+    agentScreen?.dismissErrors();
+    stageScreen?.dismissErrors();
+    executionScreen?.dismissErrors();
     if (workspaceError) setWorkspaceError(null);
     filesScreen.dismissError();
-    pipelineScreen.dismissErrors();
+    pipelineScreen?.dismissErrors();
     conversationCatalog.dismissError();
     if (chatStreamingError) setChatStreamingError(null);
     if (error) setError(null);
-  }, [agentScreen.dismissErrors, chatStreamingError, conversationCatalog.dismissError, error, executionScreen.dismissErrors, filesScreen.dismissError, pipelineScreen.dismissErrors, providerScreen.dismissErrors, stageScreen.dismissErrors, workspaceError]);
+  }, [agentScreen?.dismissErrors, chatStreamingError, conversationCatalog.dismissError, error, executionScreen?.dismissErrors, filesScreen.dismissError, pipelineScreen?.dismissErrors, providerScreen.dismissErrors, stageScreen?.dismissErrors, workspaceError]);
 
   return { notification, onDismissNotification };
 }

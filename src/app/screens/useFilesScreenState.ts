@@ -421,7 +421,7 @@ export function useFilesScreenState({
 
   const revealPath = useCallback((relativePath: string) => {
     if (!activeWorkspace || activeWorkspace.status !== 'available') return false;
-    const separator = fileTreeSnapshot?.separator ?? '\\';
+    const separator = fileTreeSnapshot?.separator ?? (activeWorkspace.path.includes('\\') ? '\\' : '/');
     const fullPath = resolveWorkspaceFilePath(activeWorkspace.path, relativePath, separator);
     // Set the selection before the Files view loads so `loadFileTree` preserves
     // it once the tree arrives; if the tree is already loaded, select directly.

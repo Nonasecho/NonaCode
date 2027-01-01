@@ -33,7 +33,6 @@ import { CommandPaletteModal } from '../components/CommandPaletteModal';
 import type { CommandPaletteActionId } from '../components/commandPalettePresentation';
 import {
   RightInspectorPane,
-  type BottomDrawerTab,
   type RightInspectorPaneActions,
   type RightInspectorPaneState,
 } from '../components/RightInspectorPane';
@@ -42,16 +41,9 @@ import {
   type SettingsModalActions,
   type SettingsModalState,
 } from '../components/SettingsModal';
-import { HistorySearchPanel } from '../features/history-search/HistorySearchPanel';
 import { useAppSettingsState } from '../features/app-settings/useAppSettingsState';
-import { useSystemToolsState } from '../features/system-tools/useSystemToolsState';
-import { useTerminalJobsState } from '../features/terminal-jobs/useTerminalJobsState';
 import type { V4SettingsTabId } from '../features/settings/v4SettingsPresentation';
-import { useExecutionCoordinationState } from './screens/useExecutionCoordinationState';
 import { useProviderSettingsState } from './screens/useProviderSettingsState';
-import { useAgentSettingsState } from './screens/useAgentSettingsState';
-import { useStageWorkflowState } from './screens/useStageWorkflowState';
-import { usePipelineState } from './screens/usePipelineState';
 import { useChatContextState } from './screens/useChatContextState';
 import { useConversationCatalogState } from './screens/useConversationCatalogState';
 import { useChatRuntimeState } from './screens/useChatRuntimeState';
@@ -65,15 +57,13 @@ import { useShellNotificationState } from './screens/useShellNotificationState';
 import { useWorkspaceCatalogState } from './screens/useWorkspaceCatalogState';
 import { usePendingConversationState } from './screens/usePendingConversationState';
 
-const DEFAULT_LEFT_WIDTH = 260;
+const DEFAULT_LEFT_WIDTH = 256;
 const MIN_LEFT_WIDTH = 200;
-const MAX_LEFT_WIDTH = 420;
+const MAX_LEFT_WIDTH = 400;
 
 const DEFAULT_RIGHT_WIDTH = 520;
 const MIN_RIGHT_WIDTH = 340;
 const MAX_RIGHT_WIDTH = 780;
-
-const DEFAULT_DRAWER_HEIGHT = 210;
 
 export function AppShell({
   services,
@@ -107,10 +97,6 @@ export function AppShell({
   const [draggingRight, setDraggingRight] = useState(false);
   const [rightInspectorTab, setRightInspectorTab] = useState<RightInspectorTab>('diff');
 
-  const [terminalDrawerOpen, setTerminalDrawerOpen] = useState(false);
-  const [terminalDrawerHeight, setTerminalDrawerHeight] = useState(DEFAULT_DRAWER_HEIGHT);
-  const [terminalDrawerTab, setTerminalDrawerTab] = useState<BottomDrawerTab>('terminal');
-
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsModalTab, setSettingsModalTab] = useState<V4SettingsTabId>('cli');
@@ -137,19 +123,6 @@ export function AppShell({
     setPendingNewConversationPath,
   });
 
-  const pipelineScreen = usePipelineState({
-    services,
-    t,
-    activeWorkspace,
-    activeWorkspacePathRef,
-  });
-
-  const terminalJobsState = useTerminalJobsState(
-    services.terminal,
-    services.backgroundJobs,
-    activeWorkspace?.status === 'available' ? activeWorkspace.path : null,
-  );
-
   const appSettingsActive = settingsModalOpen && settingsModalTab === 'app';
   const appSettingsState = useAppSettingsState(
     services.appSettings,
@@ -157,15 +130,6 @@ export function AppShell({
     appSettingsActive,
   );
   const cancelAppSettingsWork = appSettingsState.cancelVisibleWork;
-
-  const toolsSettingsActive = settingsModalOpen && settingsModalTab === 'tools';
-  const systemToolsState = useSystemToolsState(
-    services.systemToolSettings,
-    services.hooks,
-    services.platform.confirm,
-    toolsSettingsActive,
-  );
-  const cancelSystemToolsWork = systemToolsState.cancelVisibleWork;
 
   const [quickThemeOverride, setQuickThemeOverride] = useState<'light' | 'dark' | null>(null);
   const snapshotEffectiveTheme = appSettingsState.settingsSnapshot?.effectiveTheme;
@@ -216,16 +180,6 @@ export function AppShell({
     applyComposerConfigurationVersion: setComposerConfigurationVersion,
   });
 
-  const agentScreen = useAgentSettingsState({ services, t });
-  const stageScreen = useStageWorkflowState({ services, t, activeWorkspace });
-  const executionViewActive = Boolean(settingsModalOpen && false);
-  const executionScreen = useExecutionCoordinationState({
-    services,
-    t,
-    active: executionViewActive,
-    activeWorkspace,
-  });
-
   useEffect(() => {
     if (!settingsModalOpen) return;
     if (settingsModalTab === 'cli') {
@@ -236,14 +190,12 @@ export function AppShell({
   const openSettingsAtTab = useCallback((tab: V4SettingsTabId) => {
     if (settingsModalOpen && settingsModalTab !== tab) {
       if (settingsModalTab === 'app') cancelAppSettingsWork();
-      if (settingsModalTab === 'tools') cancelSystemToolsWork();
       if (settingsModalTab === 'cli') providerScreen.cancelWork();
     }
     setSettingsModalTab(tab);
     setSettingsModalOpen(true);
   }, [
     cancelAppSettingsWork,
-    cancelSystemToolsWork,
     providerScreen,
     settingsModalOpen,
     settingsModalTab,
@@ -251,10 +203,9 @@ export function AppShell({
 
   const closeSettingsModal = useCallback(() => {
     cancelAppSettingsWork();
-    cancelSystemToolsWork();
     providerScreen.cancelWork();
     setSettingsModalOpen(false);
-  }, [cancelAppSettingsWork, cancelSystemToolsWork, providerScreen]);
+  }, [cancelAppSettingsWork, providerScreen]);
 
   const openProviderSettings = useCallback(() => {
     openSettingsAtTab('cli');
@@ -264,26 +215,9 @@ export function AppShell({
     openSettingsAtTab('memory');
   }, [openSettingsAtTab]);
 
-  const openMcpSettings = useCallback(() => {
-    openSettingsAtTab('mcp');
-  }, [openSettingsAtTab]);
-
   const openDefaultSettings = useCallback(() => {
     setSettingsModalOpen(true);
   }, []);
-
-  const toggleHeaderSearch = useCallback(() => {
-    conversationCatalog.toggleHistorySearch();
-  }, [conversationCatalog]);
-
-  const locateHistorySegment = useCallback((
-    located: Parameters<typeof conversationCatalog.showLocatedSegment>[0],
-  ) => {
-    setSettingsModalOpen(false);
-    providerScreen.cancelWork();
-    conversationCatalog.showLocatedSegment(located);
-    conversationCatalog.activateById(located.conversationId);
-  }, [conversationCatalog, providerScreen]);
 
   const activeConversation = useMemo(
     () => conversationCatalog.state.conversations.find(
@@ -332,7 +266,6 @@ export function AppShell({
   const workspaceInteractionDisabled =
     workspaceLoading
     || workspaceMutation !== null
-    || pipelineScreen.creating
     || conversationCatalog.state.conversationMutation !== null
     || filesScreen.documentSaving;
 
@@ -457,13 +390,10 @@ export function AppShell({
     pendingNewConversationPathRef,
     setPendingNewConversationPath,
     chatRuntimeAvailable,
-    stageScreen,
-    executionScreen,
     chatRuntime,
     chatContextScreen,
     filesScreen,
     gitScreen,
-    pipelineScreen,
     conversationCatalog,
   });
 
@@ -509,11 +439,7 @@ export function AppShell({
 
   const { notification, onDismissNotification } = useShellNotificationState({
     providerScreen,
-    agentScreen,
-    stageScreen,
-    executionScreen,
     filesScreen,
-    pipelineScreen,
     conversationCatalog,
     workspaceError,
     setWorkspaceError,
@@ -531,32 +457,9 @@ export function AppShell({
     setRightDrawerOpen((prev) => !prev);
   }, []);
 
-  const handleOpenInspectorTab = useCallback((tab: RightInspectorTab) => {
-    if (rightDrawerOpen && rightInspectorTab === tab) {
-      setRightDrawerOpen(false);
-      return;
-    }
-    setRightInspectorTab(tab);
-    setRightDrawerOpen(true);
-  }, [rightDrawerOpen, rightInspectorTab]);
-
   const handleForceOpenDiffInspector = useCallback(() => {
     setRightInspectorTab('diff');
     setRightDrawerOpen(true);
-  }, []);
-
-  const handleOpenTerminalDrawer = useCallback(() => {
-    if (rightDrawerOpen && terminalDrawerOpen && terminalDrawerTab === 'terminal') {
-      setTerminalDrawerOpen(false);
-      return;
-    }
-    setRightDrawerOpen(true);
-    setTerminalDrawerTab('terminal');
-    setTerminalDrawerOpen(true);
-  }, [rightDrawerOpen, terminalDrawerOpen, terminalDrawerTab]);
-
-  const handleToggleBottomDrawer = useCallback(() => {
-    setTerminalDrawerOpen((prev) => !prev);
   }, []);
 
   const handleResetLeftWidth = useCallback(() => {
@@ -565,10 +468,6 @@ export function AppShell({
 
   const handleResetRightWidth = useCallback(() => {
     setRightWidth(DEFAULT_RIGHT_WIDTH);
-  }, []);
-
-  const handleResetDrawerHeight = useCallback(() => {
-    setTerminalDrawerHeight(DEFAULT_DRAWER_HEIGHT);
   }, []);
 
   const handleLeftResizeStart = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
@@ -634,9 +533,6 @@ export function AppShell({
             .catch(() => {});
         }
         return;
-      case 'searchHistory':
-        toggleHeaderSearch();
-        return;
       case 'openGit':
         setRightInspectorTab('diff');
         setRightDrawerOpen(true);
@@ -645,16 +541,8 @@ export function AppShell({
         setRightInspectorTab('files');
         setRightDrawerOpen(true);
         return;
-      case 'openTerminal':
-        setRightDrawerOpen(true);
-        setTerminalDrawerTab('terminal');
-        setTerminalDrawerOpen(true);
-        return;
       case 'openMemory':
         openMemorySettings();
-        return;
-      case 'openMcp':
-        openMcpSettings();
         return;
       case 'openSettings':
         openDefaultSettings();
@@ -669,10 +557,8 @@ export function AppShell({
     conversationCatalog.conversationController,
     handleToggleTheme,
     openDefaultSettings,
-    openMcpSettings,
     openMemorySettings,
     startPendingConversation,
-    toggleHeaderSearch,
     workspaceInteractionDisabled,
   ]);
 
@@ -708,7 +594,6 @@ export function AppShell({
   const gitChangeCount = gitScreen.viewState.repository?.changes.length ?? 0;
   const rightDockToggleLabel = rightDrawerOpen ? t('dock.hide') : t('dock.expand');
   const resolvedEffectiveTheme = effectiveTheme ?? 'light';
-  const activeConversationTitle = activeConversation?.title ?? null;
   const hasNotificationError = Boolean(notification);
 
   const openCommandPalette = useCallback(() => {
@@ -737,12 +622,9 @@ export function AppShell({
 
   const headerInspector: AppHeaderInspectorState = {
     open: rightDrawerOpen,
-    activeTab: rightInspectorTab,
-    terminalDrawerOpen,
     label: rightDockToggleLabel,
     gitBranch,
     gitChangeCount,
-    runningJobCount: terminalJobsState.runningJobCount,
   };
 
   const headerState: AppHeaderStateProps = {
@@ -750,9 +632,7 @@ export function AppShell({
     hasError: hasNotificationError,
     leftCollapsed,
     activeWorkspace,
-    activeTitle: activeConversationTitle,
     effectiveTheme: resolvedEffectiveTheme,
-    searchOpen: conversationCatalog.state.historySearchOpen,
     settingsOpen: settingsModalOpen,
     inspector: headerInspector,
   };
@@ -761,34 +641,23 @@ export function AppShell({
     onToggleLeftSidebar: handleToggleLeftSidebar,
     onFocusWorkbench: focusWorkbench,
     onOpenCommandPalette: openCommandPalette,
-    onSearch: toggleHeaderSearch,
     onOpenSettings: openDefaultSettings,
     onToggleTheme: handleToggleTheme,
     onToggleInspector: handleToggleInspector,
-    onOpenInspectorTab: handleOpenInspectorTab,
-    onOpenTerminalDrawer: handleOpenTerminalDrawer,
   };
 
   const inspectorState: RightInspectorPaneState = {
     width: rightWidth,
     activeTab: rightInspectorTab,
-    drawerOpen: terminalDrawerOpen,
-    drawerHeight: terminalDrawerHeight,
-    drawerTab: terminalDrawerTab,
     activeWorkspace,
     gitChangeCount,
     gitState: gitScreen.viewState,
     filesViewProps: filesScreen.viewProps,
-    terminalJobsState,
   };
 
   const inspectorActions: RightInspectorPaneActions = {
     onSelectTab: setRightInspectorTab,
     onClose: closeRightInspector,
-    onToggleDrawer: handleToggleBottomDrawer,
-    onSelectDrawerTab: setTerminalDrawerTab,
-    onDrawerHeightChange: setTerminalDrawerHeight,
-    onResetDrawerHeight: handleResetDrawerHeight,
   };
 
   const activeAvailableWorkspacePath = activeWorkspace?.status === 'available' ? activeWorkspace.path : null;
@@ -798,9 +667,8 @@ export function AppShell({
     activeTab: settingsModalTab,
     workspacePath: activeAvailableWorkspacePath,
     services,
-    providerProps: providerScreen.viewProps,
+    providerSnapshot: providerScreen.viewProps.state.snapshot,
     appSettingsState,
-    systemToolsState,
   };
 
   const handleRefreshProviders = useCallback(async () => {
@@ -887,8 +755,7 @@ export function AppShell({
           navigation={{
             collapsed: leftCollapsed,
             width: leftWidth,
-            onOpenMemory: openMemorySettings,
-            onOpenMcp: openMcpSettings,
+            onOpenSettings: openDefaultSettings,
           }}
           workspaces={{
             items: workspaceItems,
@@ -938,16 +805,6 @@ export function AppShell({
         ) : null}
 
         <section className="relative flex min-w-0 flex-1 flex-col bg-surface">
-          {conversationCatalog.state.historySearchOpen && activeWorkspace?.status === 'available' ? (
-            <HistorySearchPanel
-              controller={conversationCatalog.historyController}
-              workspacePath={activeWorkspace.path}
-              conversations={conversationCatalog.state.conversations}
-              onClose={conversationCatalog.closeHistorySearch}
-              onLocated={locateHistorySegment}
-            />
-          ) : null}
-
           <WorkbenchScreen
             runtime={chatRuntime}
             catalog={conversationCatalog}

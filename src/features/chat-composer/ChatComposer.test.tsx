@@ -16,6 +16,7 @@ import { ChatTurnQueueController } from '../chat-queue/ChatTurnQueueController';
 import type { ChatTurnQueueEnqueueResult } from '../../domain/chatTurnQueue';
 
 const workspacePath = '/mock/workspace';
+const SIMPLE_PLACEHOLDER = '输入指令或追问，Enter 发送，Shift+Enter 换行…';
 
 function configuration(conversationId: string): ChatComposerConfiguration {
   return {
@@ -186,14 +187,14 @@ describe('ChatComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '重试加载消息编辑器' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息内容' })).toBeEnabled());
-    expect(screen.getByRole('button', { name: /选择模型，当前 Claude Sonnet/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Claude Sonnet' })).toHaveAttribute('aria-pressed', 'true');
 
     rerender(<ComposerHarness controller={controller} conversationId={null} activeWorkspacePath={null} />);
     expect(screen.getByRole('textbox', { name: '消息内容' })).toBeDisabled();
     expect(screen.getByPlaceholderText('请选择可用会话后发送消息')).toBeInTheDocument();
   });
 
-  it('uses the single Auto Work entry, enforces attachment limits, and restores context by scope', async () => {
+  it('uses inline model pills, enforces attachment limits, and restores context by scope', async () => {
     const service = createService();
     const controller = new ChatComposerController(service);
     const { rerender } = render(
@@ -201,14 +202,12 @@ describe('ChatComposer', () => {
     );
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息内容' })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /GPT-5 Codex/ }));
     expect(screen.queryByRole('button', { name: 'Agent' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Plan' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /选择工作目录，当前 Workspace root/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'src' }));
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 src/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '仅规划' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /选择工作目录/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'GPT-5 Codex' }));
+    expect(screen.getByRole('button', { name: 'GPT-5 Codex' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: '添加附件' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '添加 README.md' }));
@@ -230,14 +229,35 @@ describe('ChatComposer', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: '添加 README.md' }));
     rerender(<ComposerHarness controller={controller} conversationId="conversation-2" />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /选择模型，当前 Claude Sonnet/ })).toBeEnabled());
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 Workspace root/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Claude Sonnet' })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByRole('button', { name: '移除附件 README.md' })).not.toBeInTheDocument();
 
     rerender(<ComposerHarness controller={controller} conversationId="conversation-1" />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /选择模型，当前 GPT-5 Codex/ })).toBeEnabled());
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 src/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'GPT-5 Codex' })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument();
+  });
+
+  it('falls back to a dropdown selector when more than 4 usable models exist', async () => {
+    const base = configuration('conversation-1');
+    const manyModelsConfig: ChatComposerConfiguration = {
+      ...base,
+      models: [
+        { id: 'm1', providerId: 'p', label: 'Model 1', description: '', credentialReady: true },
+        { id: 'm2', providerId: 'p', label: 'Model 2', description: '', credentialReady: true },
+        { id: 'm3', providerId: 'p', label: 'Model 3', description: '', credentialReady: true },
+        { id: 'm4', providerId: 'p', label: 'Model 4', description: '', credentialReady: true },
+        { id: 'm5', providerId: 'p', label: 'Model 5', description: '', credentialReady: true },
+      ],
+      defaultContext: { ...base.defaultContext, modelId: 'm1' },
+    };
+    const controller = new ChatComposerController(createService({
+      loadConfiguration: vi.fn(async () => manyModelsConfig),
+    }));
+    render(<ComposerHarness controller={controller} conversationId="conversation-1" />);
+    const dropdown = await screen.findByRole('button', { name: /选择模型，当前 Model 1/ });
+    fireEvent.click(dropdown);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Model 5' }));
+    expect(screen.getByRole('button', { name: /选择模型，当前 Model 5/ })).toBeInTheDocument();
   });
 
   it('reloads a changed Model catalog without clearing the scoped draft and falls back to the canonical default', async () => {
@@ -251,9 +271,8 @@ describe('ChatComposer', () => {
     await waitFor(() => expect(textarea).toBeEnabled());
 
     fireEvent.change(textarea, { target: { value: 'draft survives catalog refresh' } });
-    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /GPT-5 Codex/ }));
-    expect(screen.getByRole('button', { name: /选择模型，当前 GPT-5 Codex/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'GPT-5 Codex' }));
+    expect(screen.getByRole('button', { name: 'GPT-5 Codex' })).toHaveAttribute('aria-pressed', 'true');
 
     const base = configuration('conversation-1');
     currentConfiguration = {
@@ -266,7 +285,7 @@ describe('ChatComposer', () => {
     );
 
     await waitFor(() => expect(loadConfiguration).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('button', { name: /选择模型，当前 Claude Sonnet/ })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Claude Sonnet' })).toHaveAttribute('aria-pressed', 'true');
     expect(textarea).toHaveValue('draft survives catalog refresh');
   });
 
@@ -319,8 +338,7 @@ describe('ChatComposer', () => {
 
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
-    expect(textarea).toHaveAttribute('placeholder', '输入消息，@ 引用文件，$ 引用 Skills');
-    // 编辑器配置以合成 pending 会话 id 加载
+    expect(textarea).toHaveAttribute('placeholder', SIMPLE_PLACEHOLDER);
     expect(service.loadConfiguration).toHaveBeenCalledWith(expect.objectContaining({
       workspacePath,
       conversationId: '__pending__',
@@ -334,7 +352,6 @@ describe('ChatComposer', () => {
       modelId: 'model-claude',
     }));
     expect((onPendingSubmit.mock.calls[0] as unknown as [string, ChatComposerContext])[1]).not.toHaveProperty('modeId');
-    // 直发服务未被调用：发送由宿主（创建会话后）编排
     expect(service.sendMessage).not.toHaveBeenCalled();
     await waitFor(() => expect(onSent).toHaveBeenCalledWith(pendingResult));
     await waitFor(() => expect(textarea).toHaveValue(''));
@@ -383,8 +400,7 @@ describe('ChatComposer', () => {
         onPendingSubmit={onPendingSubmit}
       />,
     );
-    await waitFor(() => expect(screen.getByRole('button', { name: /选择模型，当前 GPT-5 Codex/ })).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 src/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'GPT-5 Codex' })).toHaveAttribute('aria-pressed', 'true'));
   });
 
   it('keeps the pending draft when the pending submit fails', async () => {
@@ -432,22 +448,18 @@ describe('ChatComposer', () => {
 
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
-    expect(textarea).toHaveAttribute('placeholder', '输入消息，@ 引用文件，$ 引用 Skills');
-    expect(screen.getByText('尚未配置可用模型，点击去配置')).toBeInTheDocument();
+    expect(textarea).toHaveAttribute('placeholder', SIMPLE_PLACEHOLDER);
 
-    // 模型按钮显示“未配置模型”，点击打开引导弹窗而不是空菜单
     fireEvent.click(screen.getByRole('button', { name: '未配置模型' }));
     expect(screen.getByRole('dialog', { name: '模型未配置提示' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // 发送拦截并弹窗，不调用后端
     fireEvent.change(textarea, { target: { value: '需要先配置模型' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(await screen.findByRole('dialog', { name: '模型未配置提示' })).toBeInTheDocument();
     expect(service.sendMessage).not.toHaveBeenCalled();
 
-    // 弹窗提供跳转模型设置入口
     fireEvent.click(screen.getByRole('button', { name: '去配置模型' }));
     expect(onConfigureModels).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -478,7 +490,6 @@ describe('ChatComposer', () => {
     await waitFor(() => expect(textarea).toBeEnabled());
     expect(screen.queryByText('会话上下文加载失败')).not.toBeInTheDocument();
     expect(screen.queryByText('加载失败，重试')).not.toBeInTheDocument();
-    expect(screen.getByText('尚未配置可用模型，点击去配置')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '未配置模型' })).toBeInTheDocument();
 
     fireEvent.change(textarea, { target: { value: '在这里发一条' } });
@@ -503,8 +514,6 @@ describe('ChatComposer', () => {
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
 
-    fireEvent.click(screen.getByRole('button', { name: /选择工作目录，当前 Workspace root/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'src' }));
     fireEvent.click(screen.getByRole('button', { name: '添加附件' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '添加 README.md' }));
     fireEvent.change(textarea, { target: { value: '  Retry this message  ' } });
@@ -517,13 +526,11 @@ describe('ChatComposer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('消息发送失败');
     expect(textarea).toHaveValue('  Retry this message  ');
     expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 src/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
     expect(textarea).toHaveValue('');
     expect(screen.queryByRole('button', { name: '移除附件 README.md' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /选择工作目录，当前 src/ })).toBeInTheDocument();
   });
 
   it('locks editing and replaces send with a guarded stop action during an assistant response', async () => {

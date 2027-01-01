@@ -1,18 +1,13 @@
-import { useMemo, useState } from 'react';
 import {
-  Brain,
   ChevronDown,
   ChevronRight,
   FolderPlus,
   Loader2,
   MessageSquarePlus,
   Plus,
-  RefreshCw,
-  Search,
+  Settings,
   Trash2,
   TriangleAlert,
-  X,
-  Zap,
 } from 'lucide-react';
 import type { Workspace } from '../domain/workspace';
 import {
@@ -25,8 +20,7 @@ import { useI18n } from '../i18n';
 export interface SidebarNavigationProps {
   collapsed: boolean;
   width: number;
-  onOpenMemory: () => void;
-  onOpenMcp: () => void;
+  onOpenSettings?: () => void;
 }
 
 export interface SidebarWorkspacesProps {
@@ -37,7 +31,7 @@ export interface SidebarWorkspacesProps {
   interactionDisabled: boolean;
   error: string | null;
   onAdd: () => void;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   onSelect: (workspace: Workspace) => void;
   onRemove: (workspace: Workspace) => void;
 }
@@ -57,7 +51,7 @@ export interface SidebarProps {
 
 export function Sidebar({ navigation, workspaces, conversations }: SidebarProps) {
   const { t } = useI18n();
-  const { collapsed, width, onOpenMemory, onOpenMcp } = navigation;
+  const { collapsed, width, onOpenSettings } = navigation;
   const {
     items: workspaceItems,
     activeWorkspace,
@@ -66,28 +60,10 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
     interactionDisabled,
     error,
     onAdd: onWorkspaceAdd,
-    onRefresh: onWorkspaceRefresh,
     onSelect: onWorkspaceSelect,
     onRemove: onWorkspaceRemove,
   } = workspaces;
   const { state: conversationState, actions: conversationActions } = conversations;
-  const [filterText, setFilterText] = useState('');
-
-  const normalizedFilter = filterText.trim().toLowerCase();
-  const filteredConversations = useMemo(() => {
-    if (!normalizedFilter) return conversationState.conversations;
-    return conversationState.conversations.filter((item) =>
-      item.title.toLowerCase().includes(normalizedFilter)
-      || item.preview.toLowerCase().includes(normalizedFilter));
-  }, [conversationState.conversations, normalizedFilter]);
-
-  const filteredWorkspaces = useMemo(() => {
-    if (!normalizedFilter) return workspaceItems;
-    return workspaceItems.filter((ws) =>
-      ws.name.toLowerCase().includes(normalizedFilter)
-      || ws.path.toLowerCase().includes(normalizedFilter)
-      || (ws.path === activeWorkspace?.path && filteredConversations.length > 0));
-  }, [activeWorkspace?.path, filteredConversations.length, normalizedFilter, workspaceItems]);
 
   if (collapsed) {
     return null;
@@ -97,7 +73,6 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
     activeWorkspace && activeWorkspace.status === 'available' && !interactionDisabled,
   );
   const addPending = mutation === '__add__';
-  const refreshPending = mutation === '__refresh__';
 
   const handlePrimaryNewChat = () => {
     if (activeWorkspace && activeWorkspace.status === 'available' && !interactionDisabled) {
@@ -105,74 +80,33 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
     }
   };
 
-  const projectedConversationState: ConversationCatalogPanelState = {
-    ...conversationState,
-    conversations: filteredConversations,
-  };
-
   return (
     <aside
       style={{ width: `${width}px` }}
       className="flex h-full shrink-0 flex-col border-r border-line-200 bg-surface-canvas"
     >
-      <div className="flex shrink-0 flex-col gap-2 px-2.5 pt-2.5 pb-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handlePrimaryNewChat}
-            disabled={!canStartPrimaryChat}
-            className="nona-sky-btn flex h-[31px] flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-[12px] font-semibold shadow-xs disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <MessageSquarePlus size={13.5} />
-            <span>{t('components.sidebar.newChatPrimary')}</span>
-          </button>
+      <div className="flex shrink-0 items-center gap-1.5 px-2.5 pt-2.5 pb-2">
+        <button
+          type="button"
+          onClick={handlePrimaryNewChat}
+          disabled={!canStartPrimaryChat}
+          className="nona-sky-btn flex h-[31px] flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-[12px] font-semibold shadow-xs disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <MessageSquarePlus size={13.5} />
+          <span>{t('components.sidebar.newChatPrimary')}</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={onWorkspaceAdd}
-            disabled={interactionDisabled}
-            aria-label={t('shell.workspace.addTitle')}
-            title={t('shell.workspace.addTitle')}
-            aria-busy={addPending}
-            className="flex h-[31px] w-[31px] shrink-0 items-center justify-center rounded-[8px] border border-line-200 bg-surface text-ink-muted-500 transition hover:border-line-300 hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {addPending ? <Loader2 size={13.5} className="animate-spin" /> : <FolderPlus size={13.5} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={onWorkspaceRefresh}
-            disabled={interactionDisabled}
-            aria-label={t('shell.workspace.refreshTitle')}
-            title={t('shell.workspace.refreshTitle')}
-            aria-busy={refreshPending}
-            className="flex h-[31px] w-[31px] shrink-0 items-center justify-center rounded-[8px] border border-line-200 bg-surface text-ink-muted-500 transition hover:border-line-300 hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <RefreshCw size={13} className={refreshPending ? 'animate-spin' : ''} />
-          </button>
-        </div>
-
-        <div className="relative flex items-center">
-          <Search size={12.5} className="pointer-events-none absolute left-2.5 text-ink-muted-400" />
-          <input
-            type="text"
-            value={filterText}
-            onChange={(event) => setFilterText(event.target.value)}
-            placeholder={t('components.v4.filterPlaceholder')}
-            aria-label={t('components.v4.filterPlaceholder')}
-            className="h-[28px] w-full rounded-[7px] border border-line-200 bg-surface pl-7 pr-6 text-[11.5px] text-ink-800 outline-none transition placeholder:text-ink-muted-400 focus:border-sky-400"
-          />
-          {filterText ? (
-            <button
-              type="button"
-              onClick={() => setFilterText('')}
-              className="absolute right-1.5 rounded p-0.5 text-ink-muted-400 hover:text-ink-700"
-              aria-label="清空筛选"
-            >
-              <X size={11} />
-            </button>
-          ) : null}
-        </div>
+        <button
+          type="button"
+          onClick={onWorkspaceAdd}
+          disabled={interactionDisabled}
+          aria-label={t('shell.workspace.addTitle')}
+          title={t('shell.workspace.addTitle')}
+          aria-busy={addPending}
+          className="flex h-[31px] w-[31px] shrink-0 items-center justify-center rounded-[8px] border border-line-200 bg-surface text-ink-muted-500 transition hover:border-line-300 hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {addPending ? <Loader2 size={13.5} className="animate-spin" /> : <FolderPlus size={13.5} />}
+        </button>
       </div>
 
       {error ? (
@@ -182,16 +116,20 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
       ) : null}
 
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
+        <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold tracking-[0.06em] text-ink-muted-400 uppercase">
+          {t('components.v4.workspacesLabel')}
+        </div>
+
         {loading ? (
           <div className="flex h-16 items-center justify-center text-ink-muted-400">
             <Loader2 className="animate-spin" size={16} />
           </div>
-        ) : filteredWorkspaces.length === 0 ? (
+        ) : workspaceItems.length === 0 ? (
           <div className="px-3 py-3 text-[12px] text-ink-muted-500">
             {t('components.sidebar.emptyWorkspace')}
           </div>
         ) : (
-          filteredWorkspaces.map((workspace) => {
+          workspaceItems.map((workspace) => {
             const isActive = workspace.path === activeWorkspace?.path;
             const isMissing = workspace.status === 'missing';
             const isMutating = mutation === workspace.path;
@@ -203,7 +141,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                   className={[
                     'group flex items-center pr-1 transition',
                     isActive
-                      ? 'rounded-[8px] bg-surface-raised/80'
+                      ? 'rounded-[8px] bg-surface-raised/70'
                       : 'rounded-[8px] hover:bg-surface-raised/60',
                   ].join(' ')}
                 >
@@ -248,7 +186,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
 
                   <button
                     type="button"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-80 transition hover:bg-surface hover:text-ink-800 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-0 transition hover:bg-surface hover:text-ink-800 focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
                     onClick={() => conversationActions.onCreate(workspace)}
                     disabled={!canCreateConversation}
                     title={t('components.sidebar.addConversation')}
@@ -260,7 +198,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                   {workspace.kind !== 'default' ? (
                     <button
                       type="button"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-80 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
                       onClick={() => onWorkspaceRemove(workspace)}
                       disabled={interactionDisabled}
                       title={t('components.sidebar.removeWorkspace')}
@@ -273,7 +211,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
 
                 {isActive && !isMissing ? (
                   <ConversationCatalogPanel
-                    state={projectedConversationState}
+                    state={conversationState}
                     actions={conversationActions}
                   />
                 ) : null}
@@ -291,29 +229,17 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        {onOpenSettings ? (
           <button
             type="button"
-            onClick={onOpenMemory}
-            title={t('components.sidebar.memory')}
-            aria-label={t('components.sidebar.memory')}
-            className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-line-200 bg-surface px-2 text-[11px] font-medium text-ink-700 transition hover:border-line-300 hover:text-ink-900"
+            onClick={onOpenSettings}
+            title={t('components.v4.sidebarSettingsAria')}
+            aria-label={t('components.v4.sidebarSettingsAria')}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-500 transition hover:bg-surface-raised hover:text-ink-900"
           >
-            <Brain size={11.5} className="text-sky-600" />
-            <span>{t('components.sidebar.memory')}</span>
+            <Settings size={13.5} />
           </button>
-
-          <button
-            type="button"
-            onClick={onOpenMcp}
-            title="MCP"
-            aria-label="MCP"
-            className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-line-200 bg-surface px-2 text-[11px] font-medium text-ink-700 transition hover:border-line-300 hover:text-ink-900"
-          >
-            <Zap size={11.5} className="text-sky-600" />
-            <span>MCP</span>
-          </button>
-        </div>
+        ) : null}
       </div>
     </aside>
   );

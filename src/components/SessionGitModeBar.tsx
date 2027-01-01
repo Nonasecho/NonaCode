@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, FolderGit2, GitBranch, GitMerge, Loader2, RotateCcw } from 'lucide-react';
+import { FolderGit2, GitMerge, Loader2 } from 'lucide-react';
 import {
   conversationScopedInput,
   isIsolatedWorktreeBinding,
@@ -9,7 +9,6 @@ import {
   provisionConversationWorktreeInput,
   releaseConversationWorktreeInput,
   resolveConversationBaseBranch,
-  resolveConversationGitBranch,
   type ConversationGitBinding,
 } from '../domain/conversation';
 import type { ConversationCatalogController } from '../features/conversations/ConversationCatalogController';
@@ -30,7 +29,6 @@ export function SessionGitModeBar({
   controller,
   workspacePath,
   conversationId,
-  fallbackBranch,
   refreshVersion = 0,
   onBindingChanged,
 }: SessionGitModeBarProps) {
@@ -38,28 +36,14 @@ export function SessionGitModeBar({
   const [binding, setBinding] = useState<ConversationGitBinding | null>(null);
   const [switching, setSwitching] = useState(false);
   const [merging, setMerging] = useState(false);
-  const [resettingCli, setResettingCli] = useState(false);
-  const [cliResetDone, setCliResetDone] = useState(false);
   const [confirmForceRelease, setConfirmForceRelease] = useState(false);
   const [mergeNotice, setMergeNotice] = useState<MergeNoticeKind | null>(null);
 
   useEffect(() => {
-    let active = true;
     setBinding(null);
     setConfirmForceRelease(false);
     setMergeNotice(null);
-    setCliResetDone(false);
-    return () => {
-      active = false;
-      void active;
-    };
   }, [conversationId, workspacePath]);
-
-  useEffect(() => {
-    if (!cliResetDone) return undefined;
-    const timer = window.setTimeout(() => setCliResetDone(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [cliResetDone]);
 
   useEffect(() => {
     let active = true;
@@ -71,14 +55,14 @@ export function SessionGitModeBar({
         }
       })
       .catch(() => {
-        // Non-fatal: fall back to workspace git branch pill when service is unavailable.
+        // Non-fatal: hide mode toggle when service is unavailable.
       });
     return () => {
       active = false;
     };
   }, [controller, conversationId, refreshVersion, workspacePath]);
 
-  const busy = switching || merging || resettingCli;
+  const busy = switching || merging;
 
   const executeRelease = useCallback(async (force: boolean) => {
     if (!binding || !isIsolatedWorktreeBinding(binding) || busy) return;
@@ -148,34 +132,19 @@ export function SessionGitModeBar({
     }
   }, [binding, busy, controller, conversationId, onBindingChanged, workspacePath]);
 
-  const handleResetCliSession = useCallback(async () => {
-    if (busy) return;
-    setResettingCli(true);
-    try {
-      const ok = await controller.resetCliSession(
-        conversationScopedInput(workspacePath, conversationId),
-      );
-      if (ok) {
-        setCliResetDone(true);
-      }
-    } catch {
-      // Non-fatal
-    } finally {
-      setResettingCli(false);
-    }
-  }, [busy, controller, conversationId, workspacePath]);
-
-  const resolvedBranch = resolveConversationGitBranch(binding, fallbackBranch);
   const baseBranch = resolveConversationBaseBranch(binding);
   const canSwitchWorktree = binding !== null && binding.gitAvailable;
   const isWorktree = isIsolatedWorktreeBinding(binding);
-  const dirtyCount = binding?.dirtyCount ?? 0;
+
+  if (!canSwitchWorktree && !isWorktree && !mergeNotice && !confirmForceRelease) {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-1.5">
       {mergeNotice ? (
         <div className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-rose-300 bg-rose-50 px-1.5 text-[10.5px] text-rose-800">
-          <span className="max-w-[240px] truncate font-medium">
+          <span className="max-w-[220px] truncate font-medium">
             {mergeNotice === 'local-dirty'
               ? t('components.v4.worktreeMergeLocalDirty')
               : t('components.v4.worktreeMergeConflict')}
@@ -212,31 +181,6 @@ export function SessionGitModeBar({
           </button>
         </div>
       ) : null}
-
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void handleResetCliSession()}
-        title={t('components.v4.resetCliTooltip')}
-        aria-label={t('components.v4.resetCliBtn')}
-        className={[
-          'inline-flex h-[22px] items-center gap-1 rounded-[6px] border px-2 text-[10.5px] font-medium transition disabled:opacity-50',
-          cliResetDone
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-            : 'border-line-200 bg-surface-base text-ink-muted-600 hover:border-line-300 hover:text-ink-900',
-        ].join(' ')}
-      >
-        {resettingCli ? (
-          <Loader2 size={10} className="animate-spin" />
-        ) : cliResetDone ? (
-          <Check size={10.5} />
-        ) : (
-          <RotateCcw size={10} />
-        )}
-        <span>
-          {cliResetDone ? t('components.v4.resetCliDone') : t('components.v4.resetCliBtn')}
-        </span>
-      </button>
 
       {canSwitchWorktree ? (
         <div
@@ -309,19 +253,6 @@ export function SessionGitModeBar({
           </span>
         </button>
       ) : null}
-
-      {resolvedBranch ? (
-        <span className="inline-flex h-[22px] items-center gap-1 rounded-[6px] border border-line-200 bg-surface-base px-2 font-mono text-[10.5px] text-ink-muted-600">
-          <GitBranch size={11} className={isWorktree ? 'text-emerald-600' : 'text-sky-600'} />
-          <span>{resolvedBranch}</span>
-          {isWorktree && dirtyCount > 0 ? (
-            <span className="ml-0.5 rounded bg-amber-500/15 px-1 font-sans text-[9.5px] font-semibold text-amber-700">
-              +{dirtyCount}
-            </span>
-          ) : null}
-        </span>
-      ) : null}
     </div>
   );
 }
-

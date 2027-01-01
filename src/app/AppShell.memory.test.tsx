@@ -15,15 +15,15 @@ vi.mock('mermaid', () => ({
   default: appShellMermaidMocks,
 }));
 
-describe('AppShell · Memory', () => {
+describe('AppShell · Memory Browser (direct mount in simplified Settings)', () => {
   installAppShellTestEnvironment(appShellMermaidMocks);
 
-  it('mounts the workspace Memory browser, preserves navigation state, and resets scope and service', async () => {
+  it('mounts MemoryBrowserView directly without Organizer tabs, preserves state, and resets scope and service', async () => {
     const runtime = new ScenarioRuntime();
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const config = {
       dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const, agentCatalog: 'mock' as const, delegation: 'mock' as const, skillLibrary: 'mock' as const, memoryBrowser: 'mock' as const, memoryMutation: 'mock' as const, memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
+      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const, agentCatalog: 'mock' as const, delegation: 'mock' as const, skillLibrary: 'mock' as const, memoryBrowser: 'mock' as const, memoryMutation: 'mock' as const, memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const },
       platform: 'mock' as const,
     };
     const services = createAppServices(config, runtime);
@@ -42,25 +42,11 @@ describe('AppShell · Memory', () => {
     const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
 
     openExtensionsSection('memory');
-    const memoryWorkspace = screen.getByTestId('memory-workspace-view');
-    const browseTab = within(memoryWorkspace).getByRole('tab', { name: '浏览' });
-    const organizerTab = within(memoryWorkspace).getByRole('tab', { name: 'Organizer' });
-    expect(within(memoryWorkspace).getByRole('tablist', { name: 'Memory 工作区' })).toBeInTheDocument();
-    expect(browseTab).toHaveAttribute('aria-selected', 'true');
-    expect(browseTab).toHaveAttribute('aria-controls', 'memory-browse-panel');
-    expect(organizerTab).toHaveAttribute('aria-selected', 'false');
-    expect(within(memoryWorkspace).getByRole('tabpanel', { name: '浏览' })).not.toHaveAttribute('hidden');
-    expect(memoryWorkspace.querySelector('#memory-organizer-panel')).toHaveAttribute('hidden');
-    fireEvent.keyDown(browseTab, { key: 'ArrowRight' });
-    expect(organizerTab).toHaveFocus();
-    expect(organizerTab).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(organizerTab, { key: 'ArrowLeft' });
-    expect(browseTab).toHaveFocus();
-    expect(browseTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('memory-workspace-view')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Organizer' })).not.toBeInTheDocument();
     let memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
     expect(await within(memoryView).findByRole('option', { name: /mock-first-memory-browser/ })).toBeInTheDocument();
-    expect(memoryView.parentElement).not.toHaveAttribute('hidden');
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
 
     await act(async () => { await Promise.resolve(); });
@@ -76,7 +62,7 @@ describe('AppShell · Memory', () => {
       target: { value: 'AppShell keeps the Memory view mounted across temporary navigation.' },
     });
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
-    expect(memoryView.parentElement).toHaveAttribute('hidden');
+    expect(screen.getByRole('tabpanel', { hidden: true })).toHaveAttribute('hidden');
     dialog = screen.getByRole('dialog', { name: '新建 Memory', hidden: true });
     expect(within(dialog).getByRole('textbox', { name: '标识', hidden: true })).toHaveValue('app-shell-memory-draft');
     openExtensionsSection('memory');
@@ -92,7 +78,6 @@ describe('AppShell · Memory', () => {
     expect(await within(memoryView).findByRole('option', { name: /chinese-search-notes/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
-    expect(memoryView.parentElement).toHaveAttribute('hidden');
     openExtensionsSection('memory');
     memoryView = screen.getByTestId('memory-browser-view');
     expect(within(memoryView).getByRole('searchbox', { name: '搜索 Memory' })).toHaveValue('检索边界');
@@ -143,7 +128,7 @@ describe('AppShell · Memory', () => {
     vi.spyOn(runtime, 'delay').mockResolvedValue();
     const services = createAppServices({
       dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
+      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const },
       platform: 'mock',
     }, runtime);
     if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
@@ -180,108 +165,5 @@ describe('AppShell · Memory', () => {
     await waitFor(() => expect(
       within(memoryView).queryByRole('option', { name: /untyped-memory-draft/ }),
     ).not.toBeInTheDocument());
-  });
-
-  it('runs and applies Memory Organizer decisions through the shared AppShell store', async () => {
-    const runtime = new ScenarioRuntime();
-    vi.spyOn(runtime, 'delay').mockResolvedValue();
-    const services = createAppServices({
-      dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
-      platform: 'mock',
-    }, runtime);
-    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
-    const runNow = vi.spyOn(services.memoryOrganizer, 'runNow');
-    const apply = vi.spyOn(services.memoryOrganizer, 'apply');
-    const confirm = vi.spyOn(services.platform.confirm, 'confirm').mockResolvedValue(true);
-    const unrelatedMutations = [
-      vi.spyOn(services.pipeline, 'create'),
-      vi.spyOn(services.chatComposer, 'sendMessage'),
-      vi.spyOn(services.workspaceDocument, 'save'),
-      vi.spyOn(services.skillLibrary, 'setEnablement'),
-    ];
-    render(<AppShell initialRightDrawerOpen services={services} />);
-
-    openExtensionsSection('memory');
-    await within(screen.getByTestId('memory-browser-view')).findByRole('option', {
-      name: /untyped-memory-draft/,
-    });
-    fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
-    const organizer = await screen.findByTestId('memory-organizer-view');
-    expect(within(organizer).getByRole('heading', { name: 'Memory Organizer' })).toBeVisible();
-    expect(await within(organizer).findByText('6 / 500')).toBeVisible();
-
-    fireEvent.click(within(organizer).getByRole('button', { name: '立即运行' }));
-    await waitFor(() => expect(runNow).toHaveBeenCalledOnce());
-    const applyButton = await within(organizer).findByRole('button', { name: /应用已选 \(2\)/ });
-    fireEvent.click(applyButton);
-    await waitFor(() => expect(apply).toHaveBeenCalledOnce());
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/合并或删除 Memory/));
-    expect(await within(organizer).findByText(/已应用 2 条 Organizer 决策/)).toBeVisible();
-    expect(within(organizer).getByText('5 / 500')).toBeVisible();
-
-    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
-    const browser = screen.getByTestId('memory-browser-view');
-    await waitFor(() => expect(within(browser).queryByRole('option', {
-      name: /untyped-memory-draft/,
-    })).not.toBeInTheDocument());
-    expect(await within(browser).findByRole('option', { name: /chinese-search-notes/ })).toBeVisible();
-    unrelatedMutations.forEach((spy) => expect(spy).not.toHaveBeenCalled());
-  });
-
-  it('retains Organizer tab state, resets on service replacement, and clears only owned state', async () => {
-    const runtime = new ScenarioRuntime();
-    vi.spyOn(runtime, 'delay').mockResolvedValue();
-    const config = {
-      dataSource: 'mock' as const,
-      features: { health: 'mock' as const, workspace: 'mock' as const, pipeline: 'mock' as const, conversationCatalog: 'mock' as const, chatTranscript: 'mock' as const, historySearch: 'mock' as const, providerModelSettings: 'mock' as const, agentCatalog: 'mock' as const, delegation: 'mock' as const, skillLibrary: 'mock' as const, memoryBrowser: 'mock' as const, memoryMutation: 'mock' as const, memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
-      platform: 'mock' as const,
-    };
-    const services = createAppServices(config, runtime);
-    const replacement = createAppServices(config, runtime);
-    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
-    vi.spyOn(services.platform.confirm, 'confirm').mockResolvedValue(true);
-    const clearHistory = vi.spyOn(replacement.memoryOrganizer, 'clearHistory');
-    const clearMemory = vi.spyOn(replacement.memoryOrganizer, 'clearMemory');
-    const unrelatedMutation = vi.spyOn(services.pipeline, 'create');
-    const { rerender } = render(<AppShell initialRightDrawerOpen services={services} />);
-
-    openExtensionsSection('memory');
-    fireEvent.click(screen.getByRole('tab', { name: 'Organizer' }));
-    let organizer = await screen.findByTestId('memory-organizer-view');
-    await within(organizer).findByLabelText('积极');
-    fireEvent.click(within(organizer).getByLabelText('积极'));
-    fireEvent.change(within(organizer).getByLabelText('Organizer 历史状态'), {
-      target: { value: 'failed' },
-    });
-    await waitFor(() => expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed'));
-
-    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
-    expect(organizer.parentElement).toHaveAttribute('hidden');
-    openExtensionsSection('memory');
-    organizer = screen.getByTestId('memory-organizer-view');
-    expect(within(organizer).getByLabelText('积极')).toBeChecked();
-    expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('failed');
-
-    rerender(<AppShell initialRightDrawerOpen services={{
-      ...services,
-      memoryBrowser: replacement.memoryBrowser,
-      memoryMutation: replacement.memoryMutation,
-      memoryOrganizer: replacement.memoryOrganizer,
-      platform: replacement.platform,
-    }} />);
-    organizer = await screen.findByTestId('memory-organizer-view');
-    await waitFor(() => expect(within(organizer).getByLabelText('标准')).toBeChecked());
-    expect(within(organizer).getByLabelText('Organizer 历史状态')).toHaveValue('all');
-
-    fireEvent.click(within(organizer).getByRole('button', { name: '清空 Organizer 历史' }));
-    await waitFor(() => expect(clearHistory).toHaveBeenCalledOnce());
-    fireEvent.click(within(organizer).getByRole('button', { name: '清空全部 Memory' }));
-    await waitFor(() => expect(clearMemory).toHaveBeenCalledOnce());
-    await waitFor(() => expect(within(organizer).getAllByText('0 / 500').length).toBeGreaterThanOrEqual(2));
-    fireEvent.click(screen.getByRole('tab', { name: '浏览' }));
-    const browser = screen.getByTestId('memory-browser-view');
-    expect(await within(browser).findByRole('heading', { name: '当前没有 Memory' })).toBeVisible();
-    expect(unrelatedMutation).not.toHaveBeenCalled();
   });
 });

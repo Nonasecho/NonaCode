@@ -47,8 +47,7 @@ function createSidebarProps(overrides: {
     navigation: {
       collapsed: false,
       width: 260,
-      onOpenMemory: vi.fn(),
-      onOpenMcp: vi.fn(),
+      onOpenSettings: vi.fn(),
       ...overrides.navigation,
     },
     workspaces: {
@@ -84,8 +83,6 @@ function createSidebarProps(overrides: {
         onSelect: vi.fn(),
         onRename: vi.fn(),
         onDelete: vi.fn(),
-        onTogglePinned: vi.fn(),
-        onToggleShared: vi.fn(),
         ...overrides.conversationsActions,
       },
     },
@@ -96,6 +93,12 @@ describe('Sidebar workspace conversation tree', () => {
   it('renders compact single-line workspace rows with actions still accessible', () => {
     const props = createSidebarProps();
     render(<Sidebar {...props} />);
+
+    expect(screen.getByText('WORKSPACES')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '刷新工作空间' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Memory' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'MCP' })).not.toBeInTheDocument();
 
     const active = screen.getByRole('button', { name: 'NonaCode：/mock/workspace' });
     expect(active).toHaveAttribute('aria-pressed', 'true');
@@ -111,6 +114,9 @@ describe('Sidebar workspace conversation tree', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '从列表移除 Default Project' }));
     expect(props.workspaces.onRemove).toHaveBeenCalledWith(workspaces[1]);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开设置' }));
+    expect(props.navigation.onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
   it('nests the conversation list under the selected workspace only', () => {
@@ -157,32 +163,20 @@ describe('Sidebar workspace conversation tree', () => {
     expect(add.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('keeps add, refresh, and row pending feedback scoped to their controls', () => {
+  it('keeps add and row pending feedback scoped to their controls', () => {
     const props = createSidebarProps({
       workspaces: { mutation: '__add__', interactionDisabled: true },
     });
     const { rerender } = render(<Sidebar {...props} />);
     const add = screen.getByRole('button', { name: '添加工作空间' });
-    const refresh = screen.getByRole('button', { name: '刷新工作空间' });
     const active = screen.getByRole('button', { name: 'NonaCode：/mock/workspace' });
     const history = screen.getByRole('button', {
       name: 'Default Project：/home/user/projects/default-project',
     });
 
     expect(add).toHaveAttribute('aria-busy', 'true');
-    expect(refresh).toHaveAttribute('aria-busy', 'false');
     expect(active).toHaveAttribute('aria-busy', 'false');
     expect(screen.getByRole('button', { name: '在 NonaCode 新建会话' })).toBeDisabled();
-
-    rerender(
-      <Sidebar
-        {...createSidebarProps({
-          workspaces: { mutation: '__refresh__', interactionDisabled: true },
-        })}
-      />,
-    );
-    expect(add).toHaveAttribute('aria-busy', 'false');
-    expect(refresh).toHaveAttribute('aria-busy', 'true');
 
     rerender(
       <Sidebar
@@ -192,7 +186,6 @@ describe('Sidebar workspace conversation tree', () => {
       />,
     );
     expect(add).toHaveAttribute('aria-busy', 'false');
-    expect(refresh).toHaveAttribute('aria-busy', 'false');
     expect(active).toHaveAttribute('aria-busy', 'false');
     expect(history).toHaveAttribute('aria-busy', 'true');
   });

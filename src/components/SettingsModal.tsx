@@ -1,30 +1,27 @@
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Brain,
   Settings2,
   Terminal,
-  Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import type { AppServices } from '../app/createAppServices';
-import { McpScreen } from '../app/screens/McpScreen';
-import { MemoryScreen } from '../app/screens/MemoryScreen';
-import { AppSettingsView } from '../features/app-settings/AppSettingsView';
+import { MemoryBrowserView } from '../features/memory/MemoryBrowserView';
+import { useMemoryBrowserState } from '../features/memory/useMemoryBrowserState';
 import { CliAgentsQuickSetupPanel } from '../features/provider-settings/CliAgentsQuickSetupPanel';
-import { ProviderModelSettingsView } from '../features/provider-settings/ProviderModelSettingsView';
 import { V4_SETTINGS_TABS, type V4SettingsTabId } from '../features/settings/v4SettingsPresentation';
-import { SystemToolsView } from '../features/system-tools/SystemToolsView';
+import type { ProviderModelSettingsSnapshot } from '../domain/providerModelSettings';
+import type { AppSettingsState } from '../shared/appSettingsState';
 import { useI18n } from '../i18n';
+import { SimpleGeneralSettingsPanel } from './SimpleGeneralSettingsPanel';
 
 export interface SettingsModalState {
   open: boolean;
   activeTab: V4SettingsTabId;
   workspacePath: string | null;
   services: AppServices;
-  providerProps: ComponentProps<typeof ProviderModelSettingsView>;
-  appSettingsState: Parameters<typeof AppSettingsView>[0]['state'];
-  systemToolsState: Parameters<typeof SystemToolsView>[0]['state'];
+  providerSnapshot: ProviderModelSettingsSnapshot | null;
+  appSettingsState: AppSettingsState;
 }
 
 export interface SettingsModalActions {
@@ -46,19 +43,16 @@ export function SettingsModal({
     activeTab,
     workspacePath,
     services,
-    providerProps,
+    providerSnapshot,
     appSettingsState,
-    systemToolsState,
   } = state;
   const { onClose, onSelectTab, onRefreshProviders } = actions;
 
   const [visitedMemory, setVisitedMemory] = useState(false);
-  const [visitedMcp, setVisitedMcp] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     if (activeTab === 'memory') setVisitedMemory(true);
-    if (activeTab === 'mcp') setVisitedMcp(true);
   }, [activeTab, open]);
 
   useEffect(() => {
@@ -73,10 +67,18 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, open]);
 
-  const mountMemory = visitedMemory || (open && activeTab === 'memory');
-  const mountMcp = visitedMcp || (open && activeTab === 'mcp');
+  const memoryVisible = open && activeTab === 'memory';
+  const mountMemory = visitedMemory || memoryVisible;
 
-  if (!open && !mountMemory && !mountMcp) {
+  const memoryBrowserState = useMemoryBrowserState(
+    services.memoryBrowser,
+    services.memoryMutation,
+    workspacePath,
+    memoryVisible,
+    services.platform.confirm,
+  );
+
+  if (!open && !mountMemory) {
     return null;
   }
 
@@ -88,15 +90,8 @@ export function SettingsModal({
         return <Settings2 size={14} className="shrink-0" />;
       case 'memory':
         return <Brain size={14} className="shrink-0" />;
-      case 'mcp':
-        return <Zap size={14} className="shrink-0" />;
-      case 'tools':
-        return <Wrench size={14} className="shrink-0" />;
     }
   };
-
-  const memoryVisible = open && activeTab === 'memory';
-  const mcpVisible = open && activeTab === 'mcp';
 
   return (
     <div
@@ -116,9 +111,9 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label={t('settings.v4.dialogAria')}
-        className="flex h-[min(700px,90vh)] w-[min(1020px,95vw)] flex-col overflow-hidden rounded-[14px] border border-line-200 bg-surface shadow-2xl"
+        className="flex h-[min(560px,86vh)] w-[min(780px,94vw)] flex-col overflow-hidden rounded-[14px] border border-line-200 bg-surface shadow-2xl"
       >
-        <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-line-200 bg-surface-canvas px-4">
+        <div className="flex h-[44px] shrink-0 items-center justify-between border-b border-line-200 bg-surface-canvas px-4">
           <div className="flex items-center gap-2">
             <span className="text-[13.5px] font-semibold text-ink-900">
               {t('settings.v4.dialogTitle')}
@@ -149,7 +144,7 @@ export function SettingsModal({
         </div>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="flex w-[196px] shrink-0 flex-col border-r border-line-200 bg-surface-canvas p-2.5">
+          <aside className="flex w-[176px] shrink-0 flex-col border-r border-line-200 bg-surface-canvas p-2.5">
             <nav
               role="tablist"
               aria-label={t('settings.tabs.aria')}
@@ -189,12 +184,9 @@ export function SettingsModal({
               >
                 <CliAgentsQuickSetupPanel
                   service={services.providerModelSettings}
-                  snapshot={providerProps.state.snapshot}
+                  snapshot={providerSnapshot}
                   onSettingsChanged={onRefreshProviders}
                 />
-                <div className="flex min-h-0 flex-1 flex-col">
-                  <ProviderModelSettingsView {...providerProps} />
-                </div>
               </div>
             ) : null}
 
@@ -204,7 +196,7 @@ export function SettingsModal({
                 aria-labelledby="settings-tab-app"
                 className="flex min-h-0 flex-1 flex-col overflow-y-auto"
               >
-                <AppSettingsView state={appSettingsState} />
+                <SimpleGeneralSettingsPanel state={appSettingsState} />
               </div>
             ) : null}
 
@@ -218,32 +210,9 @@ export function SettingsModal({
                 <div className="shrink-0 border-b border-line-200 bg-sky-50/40 px-4 py-2 text-[11.5px] text-ink-700">
                   {t('settings.v4.memoryBanner')}
                 </div>
-                <MemoryScreen
-                  services={services}
-                  active={memoryVisible}
-                  workspacePath={workspacePath}
-                />
-              </div>
-            ) : null}
-
-            {mountMcp ? (
-              <div
-                role="tabpanel"
-                aria-labelledby="settings-tab-mcp"
-                className={mcpVisible ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}
-                hidden={!mcpVisible}
-              >
-                <McpScreen services={services} active={mcpVisible} />
-              </div>
-            ) : null}
-
-            {open && activeTab === 'tools' ? (
-              <div
-                role="tabpanel"
-                aria-labelledby="settings-tab-tools"
-                className="flex min-h-0 flex-1 flex-col overflow-y-auto"
-              >
-                <SystemToolsView state={systemToolsState} />
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  <MemoryBrowserView state={memoryBrowserState} />
+                </div>
               </div>
             ) : null}
           </div>

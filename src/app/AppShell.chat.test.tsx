@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import { CHAT_STREAM_FAILURE_PROMPT_FIXTURE, CHAT_TOOL_APPROVAL_PROMPT_FIXTURE } from '../mocks/fixtures/chatStreamingFixtures';
@@ -43,8 +43,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     const completed = await startResponse.mock.results[0].value;
     expect(completed.message.content).toContain('typed Mock streaming');
     await waitFor(() => {
-      expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
-      expect(screen.getAllByLabelText('响应用量')[0]).toHaveTextContent('96 输入 · 18 输出 · 共 114 Token · 230 ms');
+      expect(screen.queryByLabelText('响应用量')).not.toBeInTheDocument();
       expect(textarea).toBeEnabled();
     }, { timeout: 3_000 });
     await waitFor(() => {
@@ -61,7 +60,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
       platform: 'mock',
     }, new ScaledScenarioRuntime());
-    render(<AppShell initialRightDrawerOpen services={services} />);
+    render(<AppShell services={services} />);
     const compact = vi.spyOn(services.chatContext, 'compact');
     const claimNext = vi.spyOn(services.chatTurnQueue, 'claimNext');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
@@ -77,9 +76,6 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     await waitFor(() => expect(compact).toHaveBeenCalledTimes(1), { timeout: 3_000 });
     await waitFor(() => expect(claimNext).toHaveBeenCalled(), { timeout: 3_000 });
     expect(compact.mock.invocationCallOrder[0]).toBeLessThan(claimNext.mock.invocationCallOrder[0]);
-    // The checkpoint rehydrates while the transcript is still settling, so the
-    // element found here can be replaced by the next render: retry the assertion
-    // against the live document instead of asserting on a node captured once.
     await waitFor(() => expect(screen.getByLabelText('Context checkpoint Generation 2')).toBeInTheDocument(), { timeout: 3_000 });
 
     const transcript = await services.chatTranscript.listMessages(chatTranscriptInput(
@@ -99,47 +95,6 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     await waitFor(() => expect(textarea).toBeEnabled(), { timeout: 5_000 });
   }, 15_000);
 
-  it('runs manual compaction from the budget surface and projects a transcript checkpoint without adding a message', async () => {
-    const { services } = renderAppShellWithServices();
-    const compact = vi.spyOn(services.chatContext, 'compact');
-    const before = await services.chatTranscript.listMessages(chatTranscriptInput(
-      '/mock/workspace',
-      'conversation-architecture',
-    ));
-    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
-    await waitFor(() => expect(textarea).toBeEnabled());
-    const budget = await screen.findByRole(
-      'button',
-      { name: /查看 context budget/ },
-      { timeout: 5_000 },
-    );
-    fireEvent.click(budget);
-    const dialog = await screen.findByRole(
-      'dialog',
-      { name: 'Context budget 详情' },
-      { timeout: 3_000 },
-    );
-    fireEvent.click(within(dialog).getByRole(
-      'button',
-      { name: '立即压缩 context' },
-    ));
-
-    // The checkpoint rehydrates while the transcript is still settling, so the
-    // element found here can be replaced by the next render: retry the assertion
-    // against the live document instead of asserting on a node captured once.
-    await waitFor(() => expect(screen.getByLabelText('Context checkpoint Generation 2')).toBeInTheDocument(), { timeout: 3_000 });
-    expect(compact).toHaveBeenCalledWith(
-      expect.objectContaining({ trigger: 'manual' }),
-      expect.any(Function),
-    );
-    const after = await services.chatTranscript.listMessages(chatTranscriptInput(
-      '/mock/workspace',
-      'conversation-architecture',
-    ));
-    expect(after.items).toEqual(before.items);
-    expect(after.total).toBe(before.total);
-  });
-
   it('stores a canonical compaction after scope switch and rehydrates its checkpoint on return', async () => {
     const { services } = renderAppShellWithServices();
     const compact = vi.spyOn(services.chatContext, 'compact');
@@ -149,77 +104,13 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     await waitFor(() => expect(compact).toHaveBeenCalledTimes(1), { timeout: 3_000 });
 
-    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件' }));
     await compact.mock.results[0].value;
     expect(screen.queryByLabelText('Context checkpoint Generation 2')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
-    // The checkpoint rehydrates while the transcript is still settling, so the
-    // element found here can be replaced by the next render: retry the assertion
-    // against the live document instead of asserting on a node captured once.
     await waitFor(() => expect(screen.getByLabelText('Context checkpoint Generation 2')).toBeInTheDocument(), { timeout: 3_000 });
   });
-
-  it('blocks queue drain on compaction failure and resumes exactly once after retry', async () => {
-    const runtime = new ScaledScenarioRuntime();
-    const services = createAppServices({
-      dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
-      platform: 'mock',
-    }, runtime);
-    const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
-    const compact = vi.spyOn(services.chatContext, 'compact');
-    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
-    runtime.injectError('chatContext.compact', new Error('Injected context compaction failure'));
-    render(<AppShell initialRightDrawerOpen services={services} />);
-
-    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
-    await waitFor(() => expect(textarea).toBeEnabled());
-    fireEvent.change(textarea, { target: { value: CHAT_CONTEXT_AUTOMATIC_PROMPT_FIXTURE } });
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
-    await screen.findByRole('button', { name: '停止响应' }, { timeout: 3_000 });
-    fireEvent.change(textarea, { target: { value: 'Queue survives failed compaction' } });
-    fireEvent.click(screen.getByRole('button', { name: '加入发送队列' }));
-
-    let budgetButton = await screen.findByRole('button', { name: /查看 context budget.*压缩失败/ }, { timeout: 6_000 });
-    expect(compact).toHaveBeenCalledTimes(1);
-    await new Promise((resolve) => window.setTimeout(resolve, 200));
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(textarea).toBeDisabled();
-
-    const alternateConversation = screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' });
-    fireEvent.click(alternateConversation);
-    await waitFor(() => expect(alternateConversation).toHaveAttribute('aria-pressed', 'true'));
-    const architectureConversation = screen.getByRole('button', { name: 'Project Architecture Overview' });
-    fireEvent.click(architectureConversation);
-    await waitFor(() => expect(architectureConversation).toHaveAttribute('aria-pressed', 'true'));
-    budgetButton = await screen.findByRole(
-      'button',
-      { name: /查看 context budget.*压缩失败/ },
-      { timeout: 5_000 },
-    );
-    await new Promise((resolve) => window.setTimeout(resolve, 250));
-    expect(compact).toHaveBeenCalledTimes(1);
-
-    budgetButton = screen.getByRole('button', { name: /查看 context budget.*压缩失败/ });
-    fireEvent.click(budgetButton);
-    const dialog = await screen.findByRole(
-      'dialog',
-      { name: 'Context budget 详情' },
-      { timeout: 3_000 },
-    );
-    expect(within(dialog).getByText('Context 压缩失败')).toHaveAttribute('role', 'alert');
-    runtime.clearError('chatContext.compact');
-    fireEvent.click(within(dialog).getByRole('button', { name: '重试 context 压缩' }));
-    await waitFor(() => expect(compact).toHaveBeenCalledTimes(2), { timeout: 3_000 });
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2), { timeout: 3_000 });
-    // The checkpoint rehydrates while the transcript is still settling, so the
-    // element found here can be replaced by the next render: retry the assertion
-    // against the live document instead of asserting on a node captured once.
-    await waitFor(() => expect(screen.getByLabelText('Context checkpoint Generation 2')).toBeInTheDocument(), { timeout: 3_000 });
-    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(2), { timeout: 5_000 });
-    await startResponse.mock.results[1].value;
-  }, 15_000);
 
   it('stops an active response while preserving partial thinking and exposing retry', async () => {
     const { services } = renderAppShellWithServices();
@@ -245,7 +136,6 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     await waitFor(() => expect(listMessages.mock.calls.length).toBeGreaterThanOrEqual(3));
     await listMessages.mock.results.at(-1)!.value;
     await waitFor(() => {
-      expect(screen.getByText('已停止')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '重试响应' })).toBeEnabled();
       expect(textarea).toBeEnabled();
     }, { timeout: 3_000 });
@@ -276,11 +166,11 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     });
     await waitFor(() => {
       expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
-      expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
+      expect(screen.queryByRole('button', { name: '停止响应' })).not.toBeInTheDocument();
     }, { timeout: 3_000 });
     const expandButton = await screen.findByRole('button', { name: '展开明细' }, { timeout: 3_000 });
     fireEvent.click(expandButton);
-    expect(screen.getByText(/0 blocking issues/)).toBeInTheDocument();
+    expect(await screen.findByText(/0 blocking issues/)).toBeInTheDocument();
   });
 
   it('pauses queued turns on explicit stop and drains them only after resume', async () => {
@@ -289,7 +179,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
       features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
       platform: 'mock',
     }, new ScaledScenarioRuntime());
-    render(<AppShell initialRightDrawerOpen services={services} />);
+    render(<AppShell services={services} />);
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
     const compact = vi.spyOn(services.chatContext, 'compact');
     const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
@@ -333,7 +223,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     const compact = vi.spyOn(contextService, 'compact');
     const claimNext = vi.spyOn(services.chatTurnQueue, 'claimNext');
     const sendMessage = vi.spyOn(services.chatComposer, 'sendMessage');
-    render(<AppShell initialRightDrawerOpen services={services} />);
+    render(<AppShell services={services} />);
 
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
@@ -348,7 +238,6 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     fireEvent.click(stop);
 
     const resume = await screen.findByRole('button', { name: '恢复发送队列' }, { timeout: 5_000 });
-    await waitFor(() => expect(screen.getByRole('button', { name: /查看 context budget.*需要压缩/ })).toBeInTheDocument());
     expect(compact).not.toHaveBeenCalled();
     fireEvent.click(resume);
 
@@ -391,11 +280,9 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     await listMessages.mock.results.at(-1)!.value;
     await waitFor(() => {
       expect(screen.getByText('本次 attempt 已完成。')).toBeInTheDocument();
-      expect(screen.getByText('第 2 次尝试')).toBeInTheDocument();
       expect(screen.queryByText('响应已经开始，但本次 Mock attempt 将进入失败状态。')).not.toBeInTheDocument();
       const retriedSlots = document.querySelectorAll(`[data-message-id="${assistantMessageId}"]`);
       expect(retriedSlots).toHaveLength(1);
-      expect(within(retriedSlots[0] as HTMLElement).getByText('响应完成')).toBeInTheDocument();
     }, { timeout: 3_000 });
   });
 
@@ -408,14 +295,13 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(await screen.findByText(/我会先检查当前会话目标与约束。/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件' }));
     expect(await screen.findByText('请确认这个文件不是 adapter 生成的。')).toBeInTheDocument();
     await startResponse.mock.results[0].value;
     expect(screen.queryByText('当前响应由 typed Mock streaming 事件逐段生成。')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
     expect(await screen.findByText('当前响应由 typed Mock streaming 事件逐段生成。')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0));
   });
 
   it('rehydrates a pending tool approval after a conversation switch and follows it to completion', async () => {
@@ -430,7 +316,7 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
       { timeout: 3_000 },
     )).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件' }));
     expect(await screen.findByText('请确认这个文件不是 adapter 生成的。')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '批准工具调用 检查工作区状态' })).not.toBeInTheDocument();
 
@@ -439,82 +325,39 @@ describe('AppShell · Chat streaming, compaction and composer', () => {
     fireEvent.click(approve);
     await waitFor(() => {
       expect(screen.getByText('Mock 工作区检查完成')).toBeInTheDocument();
-      expect(screen.getAllByText('响应完成').length).toBeGreaterThan(0);
     }, { timeout: 3_000 });
   }, 8_000);
 
-  it('keeps generated assistant content out of user-only history search', async () => {
-    const { services } = renderAppShellWithServices();
-    const startResponse = vi.spyOn(services.chatStreaming, 'startResponse');
-    const textarea = await screen.findByRole('textbox', { name: '消息内容' });
-    await waitFor(() => expect(textarea).toBeEnabled());
-    fireEvent.change(textarea, { target: { value: 'A user prompt without the generated phrase' } });
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
-    await waitFor(() => expect(startResponse).toHaveBeenCalledTimes(1));
-    const completed = await startResponse.mock.results[0].value;
-    expect(completed.message.content).toContain('typed Mock streaming');
-
-    fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索用户消息' }), {
-      target: { value: 'typed Mock streaming' },
-    });
-    expect(await screen.findByText('未找到用户消息', {}, { timeout: 3_000 })).toBeInTheDocument();
-  });
-
-  it('isolates drafts and composer context while switching conversations', async () => {
+  it('isolates drafts and attachments while switching conversations', async () => {
     renderAppShell();
     const textarea = await screen.findByRole('textbox', { name: '消息内容' });
     await waitFor(() => expect(textarea).toBeEnabled());
 
-    // Conversation A (architecture) owns a draft, a working directory and an attachment.
     fireEvent.change(textarea, { target: { value: 'Architecture draft' } });
-    fireEvent.click(screen.getByRole('button', { name: /选择工作目录/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'src' }));
     fireEvent.click(screen.getByRole('button', { name: '添加附件' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '添加 README.md' }));
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: '选择工作目录，当前 src' })).toBeInTheDocument(),
-      { timeout: 3_000 },
-    );
     await waitFor(
       () => expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument(),
       { timeout: 3_000 },
     );
 
-    // Conversation B starts from its own empty draft and default context.
-    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件，2 条未读' }));
+    fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件' }));
     await waitFor(() => expect(textarea).toHaveValue(''));
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: '选择工作目录，当前 Workspace root' })).toBeEnabled(),
-      { timeout: 3_000 },
-    );
     await waitFor(
       () => expect(screen.queryByRole('button', { name: '移除附件 README.md' })).not.toBeInTheDocument(),
       { timeout: 3_000 },
     );
 
     fireEvent.change(textarea, { target: { value: 'Untracked draft' } });
-    fireEvent.click(screen.getByRole('button', { name: /选择工作目录/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'src-tauri' }));
 
-    // Returning to A restores its draft, working directory and attachment.
     fireEvent.click(screen.getByRole('button', { name: 'Project Architecture Overview' }));
     await waitFor(() => expect(textarea).toHaveValue('Architecture draft'));
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: '选择工作目录，当前 src' })).toBeInTheDocument(),
-      { timeout: 3_000 },
-    );
     await waitFor(
       () => expect(screen.getByRole('button', { name: '移除附件 README.md' })).toBeInTheDocument(),
       { timeout: 3_000 },
     );
 
-    // And returning to B keeps its own draft and working directory.
     fireEvent.click(screen.getByRole('button', { name: '为什么还有个未跟踪的文件' }));
     await waitFor(() => expect(textarea).toHaveValue('Untracked draft'));
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: '选择工作目录，当前 src-tauri' })).toBeInTheDocument(),
-      { timeout: 3_000 },
-    );
   });
 });

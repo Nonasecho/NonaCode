@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AppShell } from './AppShell';
 import { createAppServices } from './createAppServices';
 import { MockPlatformPort } from '../services/MockPlatformPort';
@@ -10,13 +10,9 @@ import { shellMessages } from '../i18n/messages/shell';
 import { componentsMessages } from '../i18n/messages/components';
 import { managedPosixWorkspaceFixture } from '../mocks/fixtures/workspaceFixture';
 
-// Notification assertions resolve their text through the default zh-CN dictionaries, so a
-// copy change cannot silently turn an assertion into a no-op.
 const zhShell = shellMessages['zh-CN'];
 const zhComponents = componentsMessages['zh-CN'];
 
-// The sidebar labels interpolate the workspace name, so the expected text is built from the same
-// dictionary the UI renders rather than from a literal.
 const interpolate = (template: string, params: Record<string, string>) => (
   template.replace(/\{(\w+)\}/g, (match, name) => params[name] ?? match)
 );
@@ -41,7 +37,6 @@ describe('AppShell', () => {
     renderAppShell();
 
     expect(document.querySelector('main')).toBeTruthy();
-    // 工作台视图应有 composer textarea
     expect(document.querySelector('textarea')).toBeTruthy();
     expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
     expect(await screen.findByText('边界清单')).toBeInTheDocument();
@@ -54,8 +49,9 @@ describe('AppShell', () => {
     expect(screen.queryByRole('complementary', { name: '代码检视与终端面板' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
-    expect(await screen.findByRole('complementary', { name: '代码检视与终端面板' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
+    const inspector = await screen.findByRole('complementary', { name: '代码检视与终端面板' });
+    expect(within(inspector).getByRole('tab', { name: /Diff/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await within(inspector).findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '隐藏右侧栏' }));
     await waitFor(() =>
@@ -71,31 +67,22 @@ describe('AppShell', () => {
     expect(await screen.findByRole('dialog', { name: '全局命令面板' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '打开 Git 变更审查' }));
-    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
+    const inspector = await screen.findByRole('complementary', { name: '代码检视与终端面板' });
+    expect(await within(inspector).findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '全局命令面板' })).not.toBeInTheDocument();
   });
 
-  it('opens Terminal directly from the header contextual pill', async () => {
-    renderAppShell({ rightDrawerOpen: false });
-    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '终端' }));
-    expect(await screen.findByRole('tab', { name: '终端' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: 'Terminal' })).toBeInTheDocument();
-  });
-
-  it('navigates to Project Memory and MCP from sidebar shortcuts while omitting retired views', async () => {
+  it('navigates to Project Memory via Settings while omitting retired views', async () => {
     renderAppShell();
 
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Skills' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '终端' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'MCP' })).not.toBeInTheDocument();
 
     openExtensionsSection('memory');
     const dialog = await screen.findByRole('dialog', { name: '系统设置弹窗' });
     expect(await screen.findByTestId('memory-browser-view')).toBeInTheDocument();
-
-    openExtensionsSection('mcp');
-    expect(await screen.findByRole('heading', { name: 'MCP Hub' })).toBeInTheDocument();
     expect(dialog).toBeInTheDocument();
   });
 
@@ -113,35 +100,30 @@ describe('AppShell', () => {
   });
 
   it('shows notification banner when workspace error occurs', () => {
-    // 这个测试验证通知边界存在——在正常 Mock 下没有错误
     renderAppShell();
-    // 默认不应有错误通知
     expect(screen.queryByLabelText('关闭通知')).not.toBeInTheDocument();
   });
 
   it('clears every aggregated error when the notification banner is dismissed', async () => {
     const { services } = renderAppShellWithServices();
-    // Reads the message out of the banner itself: the same text is also rendered inside the
-    // screen that failed, so querying the document would not prove the banner is involved.
+    if (!(services.platform instanceof MockPlatformPort)) throw new Error('Expected Mock platform');
     const bannerText = () => (
       screen.getByLabelText(zhShell['shell.notice.closeAria']).parentElement?.textContent ?? ''
     );
 
-    // Two sources, triggered in the reverse of the banner's priority order (the file-tree
-    // error ranks below the workspace error). Seeing the message switch therefore proves
-    // both are pending when the single dismissal below runs.
     vi.spyOn(services.fileTree, 'load').mockRejectedValue(new Error('file tree unavailable'));
-    fireEvent.click(screen.getByRole('button', { name: zhComponents['components.sidebar.files'] }));
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
+    const inspector = await screen.findByRole('complementary', { name: '代码检视与终端面板' });
+    fireEvent.click(within(inspector).getByRole('tab', { name: '文件' }));
     await waitFor(() => expect(bannerText()).toContain(zhShell['shell.error.fileTreeLoad']));
 
-    vi.spyOn(services.workspace, 'refresh').mockRejectedValue(new Error('workspace refresh unavailable'));
-    const refreshWorkspaces = screen.getByRole('button', { name: zhShell['shell.workspace.refreshTitle'] });
-    await waitFor(() => expect(refreshWorkspaces).toBeEnabled());
-    fireEvent.click(refreshWorkspaces);
-    await waitFor(() => expect(bannerText()).toContain(zhShell['shell.error.workspaceRefresh']));
+    services.platform.configure({ directoryPath: '/tmp/fail-workspace' });
+    vi.spyOn(services.workspace, 'add').mockRejectedValue(new Error('workspace add unavailable'));
+    const addWorkspace = screen.getByRole('button', { name: zhShell['shell.workspace.addTitle'] });
+    await waitFor(() => expect(addWorkspace).toBeEnabled());
+    fireEvent.click(addWorkspace);
+    await waitFor(() => expect(bannerText()).toContain(zhShell['shell.error.workspaceAdd']));
 
-    // One click must clear both slots: if it only cleared the visible one, the file-tree
-    // error would surface in the same banner instead of the banner disappearing.
     fireEvent.click(screen.getByLabelText(zhShell['shell.notice.closeAria']));
     await waitFor(() => expect(screen.queryByLabelText(zhShell['shell.notice.closeAria'])).not.toBeInTheDocument());
   }, 20_000);
@@ -172,16 +154,12 @@ describe('AppShell', () => {
     await waitFor(() => expect(removeManaged).toBeEnabled());
     fireEvent.click(removeManaged);
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    // The declined prompt resumes on the microtask after `confirm` resolves; yield through it so
-    // the negative assertion cannot pass merely because the flow has not resumed yet.
     await act(async () => { await Promise.resolve(); });
     expect(remove).not.toHaveBeenCalled();
     expect(screen.getByRole('button', {
       name: removeWorkspaceAria(managedPosixWorkspaceFixture.name),
     })).toBeInTheDocument();
 
-    // Control: accepted, the very same click does reach the service - so the assertions above are
-    // about the decline and not about a button that never delivered its click.
     services.platform.configure({ confirmResult: true });
     fireEvent.click(removeManaged);
     await waitFor(() => expect(remove).toHaveBeenCalledWith(managedPosixWorkspaceFixture.path));
@@ -357,32 +335,7 @@ describe('AppShell', () => {
     expect(screen.queryByText('还没有消息')).not.toBeInTheDocument();
   });
 
-  it('searches user history and navigates to the original message segment', async () => {
-    renderAppShell();
-    await screen.findAllByText('Project Architecture Overview');
-
-    fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
-    const input = screen.getByRole('searchbox', { name: '搜索用户消息' });
-    fireEvent.change(input, { target: { value: 'snake_case mapper' } });
-
-    const result = await screen.findByRole(
-      'button',
-      { name: '定位到 Pipeline Ledger adapter follow-up 中的消息' },
-      { timeout: 3_000 },
-    );
-    fireEvent.click(result);
-    expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toBeInTheDocument();
-    expect(document.querySelector('[data-message-id="message-pipeline-user-1"]')).toHaveAttribute('data-highlighted', 'true');
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Pipeline Ledger adapter follow-up' })).toHaveAttribute('aria-pressed', 'true');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '关闭定位结果' }));
-    expect(await screen.findByRole('region', { name: '对话记录' })).toBeInTheDocument();
-    expect(await screen.findByText('复核 pipeline adapter 的 snake_case mapper。')).toBeInTheDocument();
-  });
-
-  it('sends a user message into transcript/search without creating a Pipeline', async () => {
+  it('sends a user message into transcript without creating a Pipeline', async () => {
     const { services } = renderAppShellWithServices();
     const createPipeline = vi.spyOn(services.pipeline, 'create');
     const message = 'C04 composer integration signal';
@@ -395,30 +348,17 @@ describe('AppShell', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     await waitFor(() => expect(textarea).toHaveValue(''));
     expect(createPipeline).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '搜索历史' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索用户消息' }), {
-      target: { value: 'integration signal' },
-    });
-    fireEvent.click(await screen.findByRole('button', {
-      name: '定位到 Project Architecture Overview 中的消息',
-    }, { timeout: 3_000 }));
-    expect(await screen.findByRole('region', { name: '历史消息定位结果' })).toHaveTextContent(message);
-    expect(createPipeline).not.toHaveBeenCalled();
   });
 
   it('collapses and expands the left sidebar', () => {
     renderAppShell();
 
-    // 初始展开，点击收起
     const collapseButton = screen.getByLabelText('收起左侧栏');
     fireEvent.click(collapseButton);
 
-    // 收起后应有展开按钮
     const expandButton = screen.getByLabelText('展开左侧栏');
     fireEvent.click(expandButton);
 
-    // 展开后应有收起按钮
     expect(screen.getByLabelText('收起左侧栏')).toBeTruthy();
   });
 

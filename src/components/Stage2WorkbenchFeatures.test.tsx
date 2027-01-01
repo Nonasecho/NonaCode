@@ -88,7 +88,8 @@ describe('Stage 2 workbench features', () => {
     fireEvent.click(worktreeBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('nona/refactor-conv1')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '独立 Worktree' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: '合并回 dev' })).toBeInTheDocument();
     });
     expect(onBindingChanged).toHaveBeenCalledTimes(1);
 
@@ -157,20 +158,18 @@ describe('Stage 2 workbench features', () => {
     );
 
     const mergeBtn = await screen.findByRole('button', { name: '合并回 dev' });
-    expect(screen.getByText('+3')).toBeInTheDocument();
 
-    // First attempt hits merge conflict -> shows inline conflict notice and keeps worktree mode
     fireEvent.click(mergeBtn);
     expect(
       await screen.findByText('存在合并冲突，已安全中止并保留当前 Worktree'),
     ).toBeInTheDocument();
     expect(onBindingChanged).not.toHaveBeenCalled();
 
-    // Second attempt succeeds -> switches back to local dev branch
     fireEvent.click(screen.getByRole('button', { name: '合并回 dev' }));
     await waitFor(() => {
       expect(mergeWorktree).toHaveBeenCalledTimes(2);
-      expect(screen.getByText('dev')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '合并回 dev' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Local 本地' })).toHaveAttribute('aria-pressed', 'true');
     });
     expect(onBindingChanged).toHaveBeenCalledTimes(1);
   });
@@ -221,7 +220,6 @@ describe('Stage 2 workbench features', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    // Flush queueMicrotask scheduled on reaching 0
     return Promise.resolve().then(() => {
       expect(onRetry).toHaveBeenCalledTimes(1);
       expect(onRetry).toHaveBeenCalledWith(rateLimitedMessage);
@@ -236,47 +234,6 @@ describe('Stage 2 workbench features', () => {
     const withBoth = buildCliBaseUrl('cli://claude', '/usr/local/bin/claude', true);
     expect(extractCustomBinFromBaseUrl(withBoth)).toBe('/usr/local/bin/claude');
     expect(extractCollabFromBaseUrl(withBoth)).toBe(true);
-  });
-
-  it('resets CLI session context in place and confirms with inline checkmark state', async () => {
-    const localBinding: ConversationGitBinding = {
-      conversationId: 'conv-1',
-      workspacePath: '/repo',
-      gitAvailable: true,
-      mode: 'local',
-      activePath: '/repo',
-      worktreePath: null,
-      branchName: 'dev',
-      baseBranch: null,
-      dirtyCount: 0,
-      existsOnDisk: true,
-      updatedAt: null,
-    };
-    const resetCliSession = vi.fn().mockResolvedValue(undefined);
-    const controller = createStubCatalogController({
-      getGitBinding: vi.fn().mockResolvedValue(localBinding),
-      resetCliSession,
-    });
-
-    render(
-      <SessionGitModeBar
-        controller={controller}
-        workspacePath="/repo"
-        conversationId="conv-1"
-        fallbackBranch="dev"
-      />,
-    );
-
-    const resetBtn = await screen.findByRole('button', { name: '重置上下文' });
-    fireEvent.click(resetBtn);
-
-    await waitFor(() => {
-      expect(resetCliSession).toHaveBeenCalledWith({
-        workspacePath: '/repo',
-        conversationId: 'conv-1',
-      });
-      expect(screen.getByText('已重置')).toBeInTheDocument();
-    });
   });
 
   it('supports ArrowDown/ArrowUp and Enter keyboard selection in CommandPaletteModal', () => {
@@ -310,7 +267,6 @@ describe('Stage 2 workbench features', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onExecuteAction).toHaveBeenCalledWith('resetCliSession');
 
-    // Filter to conversation and press Enter to select it
     fireEvent.change(input, { target: { value: 'Fix auth' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 

@@ -5,7 +5,6 @@ import { SessionGitModeBar } from '../../components/SessionGitModeBar';
 import { WorkspaceWelcome } from '../../components/WorkspaceWelcome';
 import { appendQuotedSnippetToDraft } from '../../domain/composerQuickMentions';
 import { conversationScopedInput } from '../../domain/conversation';
-import { LocatedHistorySegment } from '../../features/history-search/LocatedHistorySegment';
 import { ChatTranscriptPanel } from '../../features/chat/ChatTranscriptPanel';
 import { ChatComposer } from '../../features/chat-composer/ChatComposer';
 import { ChatRequestInspectorDevPanel } from '../../features/chat-request-inspector/ChatRequestInspectorDevPanel';
@@ -137,52 +136,58 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
       ) : null}
 
       {activeWorkspace?.status === 'available' && activeConversation ? (
-        <div className="flex h-[36px] shrink-0 items-center justify-between gap-2 border-b border-line-100 bg-surface px-4 text-[12px]">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={[
-                'h-2 w-2 shrink-0 rounded-full',
-                assistantResponseActive ? 'animate-pulse bg-sky-500' : 'bg-emerald-500',
-              ].join(' ')}
-            />
-            <span className="truncate font-semibold text-ink-900">
-              {activeConversation.title}
-            </span>
-          </div>
+        <div className="shrink-0 border-b border-line-100 bg-surface px-5">
+          <div className="mx-auto flex h-[40px] w-full max-w-[760px] items-center justify-between gap-3 text-[12px]">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-semibold text-ink-900">
+                {activeConversation.title}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-ink-muted-500">
+                <span
+                  className={[
+                    'h-1.5 w-1.5 rounded-full',
+                    assistantResponseActive ? 'animate-pulse bg-sky-500' : 'bg-emerald-500',
+                  ].join(' ')}
+                />
+                <span>
+                  {assistantResponseActive ? t('chat.assistant.generating') : t('components.v4.statusReady')}
+                </span>
+              </span>
+              {gitBranch ? (
+                <span className="hidden truncate font-mono text-[11px] text-ink-muted-400 sm:inline">
+                  {gitBranch}
+                </span>
+              ) : null}
+            </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <SessionGitModeBar
-              controller={conversationCatalog.conversationController}
-              workspacePath={activeWorkspace.path}
-              conversationId={activeConversation.id}
-              fallbackBranch={gitBranch}
-              refreshVersion={gitBindingRefreshVersion}
-              onBindingChanged={() => {
-                setWorktreeConfigRevision((rev) => rev + 1);
-                onWorktreeBindingChanged?.();
-              }}
-            />
-            {gitChangeCount > 0 && openDiffInspector ? (
-              <button
-                type="button"
-                onClick={openDiffInspector}
-                className="nona-sky-pill-active inline-flex h-[22px] items-center gap-1 rounded-[6px] border px-2 text-[11px] font-semibold transition hover:opacity-90"
-              >
-                <FileDiff size={11.5} />
-                <span>{t('components.v4.changedFilesCount', { count: String(gitChangeCount) })}</span>
-              </button>
-            ) : null}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <SessionGitModeBar
+                controller={conversationCatalog.conversationController}
+                workspacePath={activeWorkspace.path}
+                conversationId={activeConversation.id}
+                fallbackBranch={gitBranch}
+                refreshVersion={gitBindingRefreshVersion}
+                onBindingChanged={() => {
+                  setWorktreeConfigRevision((rev) => rev + 1);
+                  onWorktreeBindingChanged?.();
+                }}
+              />
+              {gitChangeCount > 0 && openDiffInspector ? (
+                <button
+                  type="button"
+                  onClick={openDiffInspector}
+                  className="nona-sky-pill-active inline-flex h-[22px] items-center gap-1 rounded-[6px] border px-2 text-[11px] font-semibold transition hover:opacity-90"
+                >
+                  <FileDiff size={11.5} />
+                  <span>{t('components.v4.changedFilesCount', { count: String(gitChangeCount) })}</span>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}
 
-      {conversationCatalog.state.locatedHistorySegment ? (
-        <LocatedHistorySegment
-          segment={conversationCatalog.state.locatedHistorySegment}
-          queueVisible={queueVisible}
-          onClose={conversationCatalog.clearLocatedSegment}
-        />
-      ) : activeWorkspace?.status === 'available' && activeConversation ? (
+      {activeWorkspace?.status === 'available' && activeConversation ? (
         <ChatTranscriptPanel
           controller={chatRuntime.transcriptController}
           workspacePath={activeWorkspace.path}
@@ -267,4 +272,3 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
     </>
   );
 }
-

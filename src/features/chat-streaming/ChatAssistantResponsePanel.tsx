@@ -43,13 +43,16 @@ export function ChatAssistantResponsePanel({
   const retryable = isRetryableChatAssistantStatus(assistant.status);
   const showThinking = Boolean(assistant.thinking) || active;
   const errorDiagnosis = describeProviderError(assistant.error, t);
+  const showTruncated = Boolean(assistant.stopReason && isTruncationReason(assistant.stopReason));
+  const showRetry = Boolean(retryable && onRetry);
 
   return (
     <div className="min-w-0">
       {showThinking ? (
-        <section className="mb-3 overflow-hidden rounded-[8px] border border-violet-100 bg-violet-50/55" aria-label={t('chat.assistant.thinking')}>
+        <section className="mb-3 overflow-hidden rounded-[8px] border border-line-200 bg-surface-base" aria-label={t('chat.assistant.thinking')}>
           <button
-            className="flex min-h-8 w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] font-medium text-violet-700 disabled:cursor-default"
+            type="button"
+            className="flex min-h-7 w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] font-medium text-ink-muted-600 disabled:cursor-default"
             onClick={() => setThinkingExpanded((current) => !current)}
             disabled={active}
             aria-expanded={thinkingExpanded}
@@ -60,7 +63,7 @@ export function ChatAssistantResponsePanel({
             {!active ? <ChevronDown size={12} className={`shrink-0 transition ${thinkingExpanded ? 'rotate-180' : ''}`} /> : null}
           </button>
           {thinkingExpanded ? (
-            <p className="border-t border-violet-100 px-3 py-2 text-[11px] leading-5 text-violet-950/75 whitespace-pre-wrap break-words">
+            <p className="border-t border-line-200 px-3 py-2 text-[11px] leading-5 text-ink-muted-600 whitespace-pre-wrap break-words">
               {assistant.thinking || t('chat.assistant.preparing')}
             </p>
           ) : null}
@@ -107,52 +110,34 @@ export function ChatAssistantResponsePanel({
         </div>
       ) : null}
 
-      <footer className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 text-[10.5px] text-ink-muted-400">
-        <span role="status" aria-live="polite" className="font-medium text-ink-muted-500">
-          {t(`chat.assistant.status.${assistant.status}`)}
-        </span>
-        {assistant.attempt > 1 ? <span>{t('chat.assistant.attempt', { count: assistant.attempt })}</span> : null}
-        {assistant.usage ? (
-          <span aria-label={t('chat.assistant.usageAria')}>
-            {t('chat.assistant.usageSummary', {
-              input: assistant.usage.inputTokens,
-              output: assistant.usage.outputTokens,
-              total: assistant.usage.totalTokens,
-              duration: formatDuration(assistant.usage.elapsedMs),
-            })}
-          </span>
-        ) : null}
-        {assistant.stopReason && isTruncationReason(assistant.stopReason) ? (
-          <span
-            className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 font-medium text-amber-700"
-            role="status"
-            aria-live="polite"
-            aria-label={t('chat.assistant.stopReasonAria')}
-          >
-            {t('chat.assistant.stopReason', { reason: assistant.stopReason })}
-          </span>
-        ) : null}
-        {retryable && onRetry ? (
-          <button
-            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-2.5 font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
-            onClick={() => onRetry(message)}
-            disabled={actionPending}
-            aria-label={t('chat.assistant.retryAria')}
-          >
-            {actionPending ? <Loader2 size={11} className="animate-spin" /> : <RotateCcw size={11} />}
-            {actionPending ? t('chat.assistant.retrying') : t('chat.assistant.retry')}
-          </button>
-        ) : null}
-      </footer>
+      {showTruncated || showRetry ? (
+        <footer className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[10.5px] text-ink-muted-500">
+          {showTruncated && assistant.stopReason ? (
+            <span
+              className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 font-medium text-amber-700"
+              role="status"
+              aria-live="polite"
+              aria-label={t('chat.assistant.stopReasonAria')}
+            >
+              {t('chat.assistant.stopReason', { reason: assistant.stopReason })}
+            </span>
+          ) : null}
+          {showRetry && onRetry ? (
+            <button
+              type="button"
+              className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-line-200 bg-surface px-2.5 font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
+              onClick={() => onRetry(message)}
+              disabled={actionPending}
+              aria-label={t('chat.assistant.retryAria')}
+            >
+              {actionPending ? <Loader2 size={11} className="animate-spin" /> : <RotateCcw size={11} />}
+              {actionPending ? t('chat.assistant.retrying') : t('chat.assistant.retry')}
+            </button>
+          ) : null}
+        </footer>
+      ) : null}
     </div>
   );
-}
-
-function formatDuration(elapsedMs: number): string {
-  if (elapsedMs < 1_000) {
-    return `${elapsedMs} ms`;
-  }
-  return `${(elapsedMs / 1_000).toFixed(1)} s`;
 }
 
 /** Whether a provider stop reason marks a truncated (length-limited) turn

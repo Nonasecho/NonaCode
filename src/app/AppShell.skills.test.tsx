@@ -31,13 +31,13 @@ describe('AppShell · v4 Skills & ClawHub surface omission contract', () => {
     expect(palette).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Skills/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '浏览项目记忆 Memory' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '管理 MCP 工具服务' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '管理 MCP 工具服务' })).not.toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    // Settings Modal should expose CLI, General, Project Memory, MCP, and Tools — never Skills/ClawHub.
+    // Settings Modal should expose CLI, General, and Project Memory — never Skills/ClawHub/MCP.
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(await screen.findByRole('dialog', { name: '系统设置弹窗' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Skills|ClawHub/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Skills|ClawHub|MCP/ })).not.toBeInTheDocument();
 
     expect(loadSkills).not.toHaveBeenCalled();
     expect(loadClawHub).not.toHaveBeenCalled();

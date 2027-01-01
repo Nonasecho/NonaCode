@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronUp, LoaderCircle, MessageSquareText, Quote, RefreshCw, UserRound } from 'lucide-react';
+import { ChevronUp, LoaderCircle, MessageSquareText, Quote, RefreshCw } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
@@ -54,7 +54,6 @@ export function ChatTranscriptPanel({
   const { t, locale } = useI18n();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +72,6 @@ export function ChatTranscriptPanel({
     () => projectChatContextTranscriptEntries(displayMessages, checkpoints),
     [checkpoints, displayMessages],
   );
-  const displayTotal = total + (liveMessage && !messages.some((message) => message.id === liveMessage.id) ? 1 : 0);
   const onUserPromptsChange = assistantCallbacks?.onUserPromptsChange;
 
   useEffect(() => {
@@ -92,7 +90,6 @@ export function ChatTranscriptPanel({
     setLoadingOlder(false);
     setMessages([]);
     setOlderCursor(null);
-    setTotal(0);
     setError(null);
     setOlderError(null);
     try {
@@ -102,7 +99,6 @@ export function ChatTranscriptPanel({
       }
       setMessages(page.items);
       setOlderCursor(page.olderCursor);
-      setTotal(page.total);
       setLoading(false);
       onNextFrame(() => {
         const scroll = scrollRef.current;
@@ -199,7 +195,6 @@ export function ChatTranscriptPanel({
       }
       setMessages((current) => mergeTranscriptMessages(page.items, current));
       setOlderCursor(page.olderCursor);
-      setTotal(page.total);
       setLoadingOlder(false);
       onNextFrame(() => {
         if (scroll && scrollRef.current === scroll) {
@@ -216,38 +211,25 @@ export function ChatTranscriptPanel({
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('chat.transcript.aria')}>
       <div
         ref={scrollRef}
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 ${queueVisible ? 'pb-[340px]' : 'pb-[216px]'}`}
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 ${queueVisible ? 'pb-[310px]' : 'pb-[196px]'}`}
         onWheel={updateLiveFollowIntent}
         onScroll={handleLiveScroll}
         onPointerDown={() => { pointerScrollingRef.current = true; }}
         onPointerUp={() => { pointerScrollingRef.current = false; }}
         onPointerCancel={() => { pointerScrollingRef.current = false; }}
       >
-        <div ref={contentRef} className="mx-auto w-full max-w-[800px]">
-          <div className="mb-2 flex h-7 items-center justify-between text-[11px] text-ink-muted-400">
-            <span>
-              {loading
-                ? t('chat.transcript.loadingCount')
-                : t('chat.transcript.count', { visible: displayMessages.length, total: displayTotal })}
-            </span>
-            <button
-              className="flex h-6 w-6 items-center justify-center rounded-md text-ink-muted-400 transition hover:bg-surface-raised hover:text-ink-700 disabled:opacity-40"
-              onClick={() => void loadLatest()}
-              disabled={loading || loadingOlder}
-              aria-label={t('chat.transcript.refreshAria')}
-              title={t('chat.transcript.refresh')}
-            >
-              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            </button>
-          </div>
-
+        <div ref={contentRef} className="mx-auto w-full max-w-[760px]">
           {loading ? <TranscriptLoading /> : null}
 
           {!loading && error ? (
             <div className="mx-auto flex min-h-52 max-w-[720px] flex-col items-center justify-center text-center" role="alert">
               <p className="text-[13px] font-medium text-rose-700">{t('chat.transcript.loadFailed')}</p>
               <p className="mt-1 max-w-lg break-words text-[11px] text-ink-muted-500">{error}</p>
-              <button className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base" onClick={() => void loadLatest()}>
+              <button
+                type="button"
+                className="mt-4 inline-flex h-8 items-center gap-2 rounded-[6px] border border-line-200 px-3 text-[11px] font-medium text-ink-700 hover:bg-surface-base"
+                onClick={() => void loadLatest()}
+              >
                 <RefreshCw size={13} />
                 {t('chat.transcript.retry')}
               </button>
@@ -270,6 +252,7 @@ export function ChatTranscriptPanel({
                 <div className="mb-3 flex min-h-8 flex-col items-center justify-center">
                   {olderCursor ? (
                     <button
+                      type="button"
                       className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base disabled:cursor-not-allowed disabled:text-ink-faint"
                       onClick={() => void loadOlder()}
                       disabled={loadingOlder}
@@ -282,7 +265,7 @@ export function ChatTranscriptPanel({
                 </div>
               ) : null}
 
-              <div className="space-y-4">
+              <div className="space-y-5">
                 {transcriptEntries.map((entry) => {
                   if (entry.kind === 'checkpoint') {
                     return <ChatContextCheckpointMarker key={`checkpoint:${entry.checkpoint.id}`} checkpoint={entry.checkpoint} />;
@@ -343,25 +326,19 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   const user = message.role === 'user';
   if (user) {
     return (
-      <article className="flex justify-end" data-message-id={message.id}>
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-line-200 bg-surface-raised px-4 py-2.5 text-ink-900">
-          <div className="mb-1 flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted-600">
-              <UserRound size={12} className="text-blue-600" />
-              {roleLabel}
-            </span>
-            <time className="shrink-0 font-mono text-[10px] text-ink-muted-400">
-              {formatChatMessageTime(message.createdAt, locale)}
-            </time>
-          </div>
+      <article className="flex flex-col items-end gap-1" data-message-id={message.id}>
+        <div className="max-w-[82%] rounded-2xl rounded-br-sm border border-line-200 bg-surface-raised px-4 py-2.5 text-ink-900">
           <ChatMessageContent content={message.content} />
         </div>
+        <time className="px-1 font-mono text-[10px] text-ink-muted-400">
+          {formatChatMessageTime(message.createdAt, locale)}
+        </time>
       </article>
     );
   }
 
   return (
-    <article className="group min-w-0 py-1" data-message-id={message.id}>
+    <article className="group min-w-0 py-0.5" data-message-id={message.id}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="inline-flex items-center gap-2">
           <BrandLogo size="xs" />
@@ -379,7 +356,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
               }}
               aria-label={t('chat.transcript.quoteToChatAria')}
               title={t('chat.transcript.quoteToChatAria')}
-              className="inline-flex h-5 items-center gap-1 rounded border border-line-200 bg-surface-base px-1.5 text-[10px] font-medium text-ink-muted-500 transition hover:border-line-300 hover:bg-surface-raised hover:text-ink-900"
+              className="inline-flex h-5 items-center gap-1 rounded border border-line-200 bg-surface-base px-1.5 text-[10px] font-medium text-ink-muted-500 opacity-0 transition hover:border-line-300 hover:bg-surface-raised hover:text-ink-900 focus:opacity-100 group-hover:opacity-100"
             >
               <Quote size={10} />
               <span>{t('chat.transcript.quoteToChat')}</span>
@@ -434,7 +411,7 @@ function mergeTranscriptMessages(older: readonly ChatMessage[], current: readonl
 function TranscriptLoading() {
   const { t } = useI18n();
   return (
-    <div className="mx-auto w-full max-w-[820px] space-y-4" aria-label={t('chat.transcript.loadingAria')} aria-busy="true">
+    <div className="mx-auto w-full max-w-[760px] space-y-4" aria-label={t('chat.transcript.loadingAria')} aria-busy="true">
       {[0, 1, 2].map((item) => (
         <div key={item} className="flex h-24 animate-pulse gap-3 border-b border-line-100 px-3 py-4">
           <span className="h-8 w-8 shrink-0 rounded-[7px] bg-surface-raised" />

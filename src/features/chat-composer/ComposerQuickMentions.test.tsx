@@ -15,6 +15,7 @@ import { ChatComposer } from './ChatComposer';
 import { ChatComposerController } from './ChatComposerController';
 
 const workspacePath = '/mock/workspace';
+const SIMPLE_PLACEHOLDER = '输入指令或追问，Enter 发送，Shift+Enter 换行…';
 
 function createConfig(conversationId: string): ChatComposerConfiguration {
   return {
@@ -151,11 +152,9 @@ describe('Composer @file mentions and / slash quick commands', () => {
     expect(ranked[0]?.name).toBe('src/app/AppShell.tsx');
   });
 
-  it('autocompletes @file fuzzy mention via keyboard Enter and toolbar @ button', async () => {
+  it('autocompletes @file fuzzy mention via keyboard Enter', async () => {
     render(<Harness />);
-    const textarea = (await screen.findByPlaceholderText(
-      '输入消息，@ 引用文件，$ 引用 Skills',
-    )) as HTMLTextAreaElement;
+    const textarea = (await screen.findByPlaceholderText(SIMPLE_PLACEHOLDER)) as HTMLTextAreaElement;
 
     fireEvent.change(textarea, { target: { value: '请重构 @SessionGit', selectionStart: 15 } });
     expect(await screen.findByRole('menu', { name: '工作区文件引用建议' })).toBeInTheDocument();
@@ -165,19 +164,25 @@ describe('Composer @file mentions and / slash quick commands', () => {
     expect(textarea.value).toBe('请重构 @src/components/SessionGitModeBar.tsx ');
   });
 
-  it('expands /plan slash command and switches task mode to Plan-only', async () => {
+  it('expands /plan slash command and attaches plan taskConstraint on send', async () => {
     const onSent = vi.fn();
     render(<Harness onSent={onSent} />);
-    const textarea = (await screen.findByPlaceholderText(
-      '输入消息，@ 引用文件，$ 引用 Skills',
-    )) as HTMLTextAreaElement;
+    const textarea = (await screen.findByPlaceholderText(SIMPLE_PLACEHOLDER)) as HTMLTextAreaElement;
 
     fireEvent.change(textarea, { target: { value: '/pl', selectionStart: 3 } });
     expect(await screen.findByRole('menu', { name: '快捷编程指令' })).toBeInTheDocument();
 
     fireEvent.keyDown(textarea, { key: 'Tab' });
     expect(textarea.value).toContain('请先只读分析相关代码并输出清晰的分步实施方案与风险点：');
-    expect(screen.getByRole('button', { name: '仅规划' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: '仅规划' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    await vi.waitFor(() => {
+      expect(onSent).toHaveBeenCalledTimes(1);
+    });
+    expect(onSent.mock.calls[0]?.[0]?.acceptedContext.taskConstraint).toMatchObject({
+      requestedAction: 'plan',
+    });
   });
 
   it('formats file-level and hunk-level Diff-to-Chat references and supports /verify wrap-up', async () => {
@@ -193,9 +198,7 @@ describe('Composer @file mentions and / slash quick commands', () => {
     ).toBe('请检查边界处理 @src/services/cli_harness/mod.rs (L142-L153) ');
 
     render(<Harness />);
-    const textarea = (await screen.findByPlaceholderText(
-      '输入消息，@ 引用文件，$ 引用 Skills',
-    )) as HTMLTextAreaElement;
+    const textarea = (await screen.findByPlaceholderText(SIMPLE_PLACEHOLDER)) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: '/ver', selectionStart: 4 } });
     expect(await screen.findByRole('menu', { name: '快捷编程指令' })).toBeInTheDocument();
     fireEvent.keyDown(textarea, { key: 'Enter' });
@@ -205,9 +208,7 @@ describe('Composer @file mentions and / slash quick commands', () => {
   it('stages Ctrl+V pasted screenshot images into attachments and submits cleanly', async () => {
     const onSent = vi.fn();
     render(<Harness onSent={onSent} />);
-    const textarea = (await screen.findByPlaceholderText(
-      '输入消息，@ 引用文件，$ 引用 Skills',
-    )) as HTMLTextAreaElement;
+    const textarea = (await screen.findByPlaceholderText(SIMPLE_PLACEHOLDER)) as HTMLTextAreaElement;
 
     const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'ui-bug.png', {
       type: 'image/png',
@@ -256,9 +257,7 @@ describe('Composer @file mentions and / slash quick commands', () => {
 
   it('recalls sent prompts with ArrowUp/ArrowDown and detaches into normal draft on edit', async () => {
     render(<Harness recentUserPrompts={['第一条历史指令', '第二条历史指令']} />);
-    const textarea = (await screen.findByPlaceholderText(
-      '输入消息，@ 引用文件，$ 引用 Skills',
-    )) as HTMLTextAreaElement;
+    const textarea = (await screen.findByPlaceholderText(SIMPLE_PLACEHOLDER)) as HTMLTextAreaElement;
 
     fireEvent.keyDown(textarea, { key: 'ArrowUp' });
     expect(textarea.value).toBe('第二条历史指令');
@@ -272,7 +271,6 @@ describe('Composer @file mentions and / slash quick commands', () => {
     fireEvent.keyDown(textarea, { key: 'ArrowDown' });
     expect(textarea.value).toBe('');
 
-    // Editing a recalled prompt detaches recall mode so ArrowDown leaves it intact
     fireEvent.keyDown(textarea, { key: 'ArrowUp' });
     expect(textarea.value).toBe('第二条历史指令');
     fireEvent.change(textarea, { target: { value: '第二条历史指令（已修改）', selectionStart: 12 } });
@@ -284,9 +282,7 @@ describe('Composer @file mentions and / slash quick commands', () => {
     const onSent = vi.fn();
     const onResetCliSession = vi.fn().mockResolvedValue(undefined);
     render(<Harness onSent={onSent} onResetCliSession={onResetCliSession} />);
-    const textarea = (await screen.findByPlaceholderText(
-      '输入消息，@ 引用文件，$ 引用 Skills',
-    )) as HTMLTextAreaElement;
+    const textarea = (await screen.findByPlaceholderText(SIMPLE_PLACEHOLDER)) as HTMLTextAreaElement;
 
     fireEvent.change(textarea, { target: { value: '/cle', selectionStart: 4 } });
     expect(await screen.findByRole('menu', { name: '快捷编程指令' })).toBeInTheDocument();
@@ -302,4 +298,3 @@ describe('Composer @file mentions and / slash quick commands', () => {
     ).toBeInTheDocument();
   });
 });
-

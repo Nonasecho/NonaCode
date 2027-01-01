@@ -53,24 +53,15 @@ export function renderAppShellWithServices(options: RenderAppShellOptions = {}) 
   return { services, ...render(createElement(AppShell, { services, initialRightDrawerOpen: options.rightDrawerOpen ?? false })) };
 }
 
-/** Navigates into Project Memory or MCP Servers (via sidebar footer or v4 Settings modal). */
+/** Navigates into Project Memory via the simplified v4 Settings modal. */
 export function openExtensionsSection(target: 'mcp' | 'memory'): void {
   const zhComponents = componentsMessages['zh-CN'];
   const zhSettings = settingsMessages['zh-CN'];
-  const modalTabLabel = target === 'mcp'
-    ? zhSettings['settings.v4.tabMcp']
-    : zhSettings['settings.v4.tabMemory'];
+  const modalTabLabel = zhSettings[target === 'memory' ? 'settings.v4.tabMemory' : 'settings.v4.tabCli'];
 
   const existingDialog = screen.queryByRole('dialog', { name: zhSettings['settings.v4.dialogAria'] });
   if (existingDialog) {
     fireEvent.click(screen.getByRole('tab', { name: modalTabLabel }));
-    return;
-  }
-
-  const sidebarLabel = target === 'mcp' ? 'MCP' : zhComponents['components.sidebar.memory'];
-  const sidebarShortcut = screen.queryByRole('button', { name: sidebarLabel });
-  if (sidebarShortcut) {
-    fireEvent.click(sidebarShortcut);
     return;
   }
 

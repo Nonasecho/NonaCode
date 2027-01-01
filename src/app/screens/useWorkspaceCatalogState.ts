@@ -76,8 +76,8 @@ export interface WorkspaceCatalogStateInput {
   /** Whether this build has a chat runtime; it decides what a new catalog means for chat. */
   chatRuntimeAvailable: boolean;
   /** The screen handles whose workspace-switch projection this module drives. */
-  stageScreen: { rebind: (nextWorkspacePath: string | null) => void };
-  executionScreen: { rebind: (nextWorkspacePath: string | null) => void };
+  stageScreen?: { rebind: (nextWorkspacePath: string | null) => void };
+  executionScreen?: { rebind: (nextWorkspacePath: string | null) => void };
   chatRuntime: {
     resetForWorkspace: (workspacePath: string | null, runtimeAvailable: boolean) => void;
   };
@@ -87,7 +87,7 @@ export interface WorkspaceCatalogStateInput {
   };
   filesScreen: { reset: (nextActive: Workspace | null) => void };
   gitScreen: { reset: (nextActive: Workspace | null) => void };
-  pipelineScreen: {
+  pipelineScreen?: {
     reset: (nextActive: Workspace | null) => void;
     /** The pipeline creation window the mutation guard has to respect. */
     creation: { ref: MutableRefObject<boolean> };
@@ -146,8 +146,8 @@ export function useWorkspaceCatalogState({
 
     const nextActive = catalog.projects.find((workspace) => workspace.path === catalog.activePath) ?? null;
     const nextStageWorkspacePath = nextActive?.status === 'available' ? nextActive.path : null;
-    stageScreen.rebind(nextStageWorkspacePath);
-    executionScreen.rebind(nextStageWorkspacePath);
+    stageScreen?.rebind(nextStageWorkspacePath);
+    executionScreen?.rebind(nextStageWorkspacePath);
     const chatRuntimeWorkspacePath = chatRuntimeAvailable ? nextActive?.path ?? null : null;
     chatRuntime.resetForWorkspace(nextActive?.path ?? null, chatRuntimeAvailable);
     chatContextScreen.setScope(chatRuntimeWorkspacePath, null);
@@ -160,14 +160,14 @@ export function useWorkspaceCatalogState({
       setPendingNewConversationPath(null);
     }
     pendingConversationSubmissionsRef.current.clear();
-    pipelineScreen.reset(nextActive);
+    pipelineScreen?.reset(nextActive);
     conversationCatalog.resetForWorkspace(nextActive?.path ?? null, nextActive?.status === 'available');
     chatContextScreen.reset();
     setChatStreamingError(null);
     setWorkspaceCatalog(catalog);
     setWorkspaceError(null);
     return true;
-  }, [executionScreen.rebind, chatRuntime.resetForWorkspace, chatRuntimeAvailable, conversationCatalog.resetForWorkspace, gitScreen.reset, chatContextScreen.reset, chatContextScreen.setScope, filesScreen.reset, pipelineScreen.reset, stageScreen.rebind]);
+  }, [executionScreen?.rebind, chatRuntime.resetForWorkspace, chatRuntimeAvailable, conversationCatalog.resetForWorkspace, gitScreen.reset, chatContextScreen.reset, chatContextScreen.setScope, filesScreen.reset, pipelineScreen?.reset, stageScreen?.rebind]);
 
   useEffect(() => {
     const epoch = ++catalogRequestEpoch.current;
@@ -189,7 +189,7 @@ export function useWorkspaceCatalogState({
   }, [applyWorkspaceCatalog, services.workspace, t]);
 
   const addWorkspace = useCallback(async () => {
-    if (workspaceOperationRef.current || pipelineScreen.creation.ref.current || workspaceLoading) {
+    if (workspaceOperationRef.current || pipelineScreen?.creation.ref.current || workspaceLoading) {
       return;
     }
 
@@ -217,7 +217,7 @@ export function useWorkspaceCatalogState({
   }, [applyWorkspaceCatalog, services.platform.directory, services.workspace, workspaceLoading, t]);
 
   const refreshWorkspaces = useCallback(async () => {
-    if (workspaceOperationRef.current || pipelineScreen.creation.ref.current || workspaceLoading) {
+    if (workspaceOperationRef.current || pipelineScreen?.creation.ref.current || workspaceLoading) {
       return;
     }
 
@@ -247,7 +247,7 @@ export function useWorkspaceCatalogState({
       }
       if (
         workspaceOperationRef.current ||
-        pipelineScreen.creation.ref.current ||
+        pipelineScreen?.creation.ref.current ||
         workspaceLoading ||
         workspace.status !== 'available'
       ) {
@@ -284,7 +284,7 @@ export function useWorkspaceCatalogState({
       // visible one - today it is reachable only by a caller that hands in a default workspace.
       if (
         workspaceOperationRef.current ||
-        pipelineScreen.creation.ref.current ||
+        pipelineScreen?.creation.ref.current ||
         workspaceLoading ||
         workspace.kind === 'default'
       ) {

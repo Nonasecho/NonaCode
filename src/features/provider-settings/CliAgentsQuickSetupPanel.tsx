@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   GitFork,
   Loader2,
   RefreshCw,
@@ -20,7 +22,6 @@ import type {
   ProviderModelSettingsSnapshot,
 } from '../../domain/providerModelSettings';
 import { useI18n } from '../../i18n';
-import { RemoteDaemonCard } from './RemoteDaemonCard';
 
 export interface CliAgentsQuickSetupPanelProps {
   service: ProviderModelSettingsService;
@@ -38,6 +39,7 @@ export function CliAgentsQuickSetupPanel({
   const [detecting, setDetecting] = useState(false);
   const [busyCliId, setBusyCliId] = useState<string | null>(null);
   const [binDrafts, setBinDrafts] = useState<Record<string, string>>({});
+  const [expandedBins, setExpandedBins] = useState<Record<string, boolean>>({});
   const [claudeCollabEnabled, setClaudeCollabEnabled] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -101,13 +103,13 @@ export function CliAgentsQuickSetupPanel({
   };
 
   return (
-    <section className="border-b border-line-200 bg-surface p-5">
+    <section className="bg-surface p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-[14px] font-semibold text-ink-900">
             {t('settings.v4.cliTitle')}
           </h3>
-          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted-500">
+          <p className="mt-1 max-w-xl text-[12px] leading-5 text-ink-muted-500">
             {t('settings.v4.cliSubtitle')}
           </p>
         </div>
@@ -129,7 +131,7 @@ export function CliAgentsQuickSetupPanel({
         </div>
       ) : null}
 
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {CLI_AGENT_CARDS.map((spec) => {
           const detected = detections.find((d) => d.id === spec.cliId);
           const provider = snapshot?.providers.find(
@@ -139,6 +141,7 @@ export function CliAgentsQuickSetupPanel({
           const isDefault = Boolean(model && snapshot?.defaultModelId === model.id);
           const isBusy = busyCliId === spec.cliId;
           const draftValue = binDrafts[spec.cliId] ?? '';
+          const binExpanded = Boolean(expandedBins[spec.cliId] || draftValue.trim().length > 0);
 
           return (
             <div
@@ -156,15 +159,13 @@ export function CliAgentsQuickSetupPanel({
                     <div className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-line-200 bg-surface text-sky-600">
                       <Terminal size={14} />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[13px] font-semibold text-ink-900">
-                          {spec.displayName}
-                        </span>
-                        <code className="rounded bg-surface-raised px-1.5 py-px font-mono text-[10.5px] text-ink-muted-500">
-                          {spec.cliId}
-                        </code>
-                      </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[13px] font-semibold text-ink-900">
+                        {spec.displayName}
+                      </span>
+                      <code className="rounded bg-surface-raised px-1.5 py-px font-mono text-[10.5px] text-ink-muted-500">
+                        {spec.cliId}
+                      </code>
                     </div>
                   </div>
 
@@ -187,30 +188,39 @@ export function CliAgentsQuickSetupPanel({
                     : spec.description}
                 </p>
 
-                <div className="mt-3">
-                  <label className="block text-[10.5px] font-medium text-ink-muted-500">
-                    {t('settings.v4.cliBinLabel')}
-                  </label>
-                  <div className="mt-1 flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={draftValue}
-                      onChange={(event) =>
-                        setBinDrafts((prev) => ({ ...prev, [spec.cliId]: event.target.value }))}
-                      placeholder={t('settings.v4.cliBinPlaceholder')}
-                      className="h-7 min-w-0 flex-1 rounded-[6px] border border-line-200 bg-surface px-2 font-mono text-[11px] text-ink-800 outline-none focus:border-sky-400"
-                    />
-                    {model ? (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleEnableOrSetDefault(spec, isDefault)}
-                        className="h-7 shrink-0 rounded-[6px] border border-line-200 bg-surface px-2.5 text-[11px] font-medium text-ink-700 transition hover:border-line-300 hover:text-ink-900 disabled:opacity-50"
-                      >
-                        {t('settings.v4.cliSaveBin')}
-                      </button>
-                    ) : null}
-                  </div>
+                <div className="mt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedBins((prev) => ({ ...prev, [spec.cliId]: !binExpanded }))}
+                    aria-expanded={binExpanded}
+                    className="inline-flex items-center gap-1 text-[10.5px] font-medium text-ink-muted-500 transition hover:text-ink-900"
+                  >
+                    {binExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                    <span>{t('components.v4.cliCustomPathToggle')}</span>
+                  </button>
+                  {binExpanded ? (
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={draftValue}
+                        onChange={(event) =>
+                          setBinDrafts((prev) => ({ ...prev, [spec.cliId]: event.target.value }))}
+                        placeholder={t('settings.v4.cliBinPlaceholder')}
+                        aria-label={t('settings.v4.cliBinLabel')}
+                        className="h-7 min-w-0 flex-1 rounded-[6px] border border-line-200 bg-surface px-2 font-mono text-[11px] text-ink-800 outline-none focus:border-sky-400"
+                      />
+                      {model ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleEnableOrSetDefault(spec, isDefault)}
+                          className="h-7 shrink-0 rounded-[6px] border border-line-200 bg-surface px-2.5 text-[11px] font-medium text-ink-700 transition hover:border-line-300 hover:text-ink-900 disabled:opacity-50"
+                        >
+                          {t('settings.v4.cliSaveBin')}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -305,12 +315,6 @@ export function CliAgentsQuickSetupPanel({
           />
         </button>
       </div>
-
-      <RemoteDaemonCard
-        service={service}
-        snapshot={snapshot}
-        onSettingsChanged={onSettingsChanged}
-      />
     </section>
   );
 }

@@ -3,15 +3,12 @@ import {
   Brain,
   Folder,
   GitBranch,
-  History,
   MessageSquarePlus,
   MessageSquareText,
   Moon,
   RotateCcw,
   Search,
   Settings,
-  Terminal,
-  Zap,
 } from 'lucide-react';
 import type { ConversationSummary } from '../domain/conversation';
 import { useI18n } from '../i18n';
@@ -243,16 +240,10 @@ function actionIcon(actionId: CommandPaletteActionId) {
       return MessageSquarePlus;
     case 'resetCliSession':
       return RotateCcw;
-    case 'searchHistory':
-      return History;
     case 'openGit':
       return GitBranch;
     case 'openFiles':
       return Folder;
-    case 'openTerminal':
-      return Terminal;
-    case 'openMcp':
-      return Zap;
     case 'openMemory':
       return Brain;
     case 'openSettings':

@@ -83,7 +83,7 @@ describe('ChatTranscriptPanel', () => {
     expect(screen.getByLabelText('正在加载对话记录')).toHaveAttribute('aria-busy', 'true');
     resolveRequest(page([message('message-1', 1, 'Loaded message')]));
     expect(await screen.findByText('Loaded message')).toBeInTheDocument();
-    expect(screen.getByText('1 / 1 条消息')).toBeInTheDocument();
+    expect(screen.queryByText('1 / 1 条消息')).not.toBeInTheDocument();
   });
 
   it('renders an explicit empty conversation state', async () => {
@@ -121,7 +121,6 @@ describe('ChatTranscriptPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载更早消息' }));
     expect(await screen.findByText('Older message')).toBeInTheDocument();
     expect(screen.getAllByText('Current message')).toHaveLength(1);
-    expect(screen.getByText('2 / 2 条消息')).toBeInTheDocument();
   });
 
   it('preserves current messages when older loading fails and allows retry', async () => {
@@ -199,7 +198,6 @@ describe('ChatTranscriptPanel', () => {
 
     expect(await screen.findByText('Latest live response')).toBeInTheDocument();
     expect(screen.queryByText('Stored partial response')).not.toBeInTheDocument();
-    expect(screen.getByText('2 / 2 条消息')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试响应' }));
     expect(onRetryAssistant).toHaveBeenCalledWith(liveAssistant);
     expect(document.querySelectorAll('[data-message-id="message-assistant-stream"]')).toHaveLength(1);

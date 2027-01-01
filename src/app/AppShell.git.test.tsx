@@ -16,134 +16,31 @@ vi.mock('mermaid', () => ({
   default: appShellMermaidMocks,
 }));
 
-describe('AppShell · Git', () => {
+describe('AppShell · Simplified Git Diff Inspector', () => {
   installAppShellTestEnvironment(appShellMermaidMocks);
 
-  it('opens Git in the Right Inspector, switches Unified and Split diff views, and preserves a Files draft', async () => {
+  it('opens Diff in the Right Inspector, switches Unified/Split, opens file in Files tab, and quotes to chat', async () => {
     renderAppShell();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
-    expect(await screen.findByLabelText('检查分支')).toHaveValue('feature/workspace-review');
-    expect(document.querySelector('textarea')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
+    const inspector = await screen.findByRole('complementary', { name: '代码检视与终端面板' });
+    expect(within(inspector).getByRole('tab', { name: /Diff/ })).toHaveAttribute('aria-selected', 'true');
 
-    expect(await screen.findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
-    expect(await screen.findByRole('table', { name: /双栏差异 .*README\.md/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
-    expect(await screen.findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
+    expect(await within(inspector).findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Split' }));
+    expect(await within(inspector).findByRole('table', { name: /双栏差异 .*README\.md/ })).toBeInTheDocument();
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Unified' }));
+    expect(await within(inspector).findByRole('table', { name: /统一差异 .*README\.md/ })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '文件' }));
-    await screen.findByRole('tree', { name: 'Mock Project 文件树' });
-    fireEvent.click(screen.getByRole('button', { name: '选择 README.md' }));
-    expect(await screen.findByRole('heading', { name: 'NonaCode Mock Workspace' })).toBeInTheDocument();
-    await act(async () => { await Promise.resolve(); });
-    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: '编辑 README.md' }, { timeout: 3_000 }), {
-      target: { value: '# Draft survives Git navigation' },
-    });
+    fireEvent.click(within(inspector).getByRole('button', { name: /将 .*README\.md 发送到对话修改/ }));
+    expect(await screen.findByRole('textbox', { name: '消息内容' })).toHaveValue('@README.md ');
 
-    fireEvent.click(screen.getByLabelText('收起左侧栏'));
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    expect(await screen.findByRole('heading', { name: 'Git 审查' })).toBeInTheDocument();
+    fireEvent.click(within(inspector).getByRole('button', { name: /在文件树中展示 .*README\.md/ }));
+    expect(await within(inspector).findByRole('tab', { name: '文件' })).toHaveAttribute('aria-selected', 'true');
+    expect(await within(inspector).findByRole('heading', { name: 'NonaCode Mock Workspace' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '文件' }));
-    expect(await screen.findByRole('heading', { name: 'Draft survives Git navigation' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '隐藏右侧栏' }));
-    expect(await screen.findByRole('textbox', { name: '消息内容' })).toBeInTheDocument();
-  });
-
-  it('excludes an unsaved Files draft from Git diff and includes it after explicit save and refresh', async () => {
-    renderAppShell();
-    fireEvent.click(screen.getByRole('button', { name: '文件' }));
-    await screen.findByRole('tree', { name: 'Mock Project 文件树' });
-
-    const createFile = screen.getByRole('button', { name: '新建文件' });
-    await waitFor(() => expect(createFile).toBeEnabled());
-    fireEvent.click(createFile);
-    const createForm = await screen.findByRole('form', { name: '新建文件' });
-    fireEvent.change(within(createForm).getByLabelText('名称'), { target: { value: 'review-visible.md' } });
-    fireEvent.submit(createForm);
-    expect(await screen.findByRole('button', { name: '选择 review-visible.md' })).toBeInTheDocument();
-    const reviewVisibleEdit = await screen.findByRole('button', { name: '编辑' });
-    await act(async () => { await Promise.resolve(); });
-    fireEvent.click(reviewVisibleEdit);
-    fireEvent.change(await screen.findByRole('textbox', { name: '编辑 review-visible.md' }), {
-      target: { value: '# Saved review content' },
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    const runtimeChange = await screen.findByRole('button', {
-      name: /查看 未跟踪 未跟踪 .*review-visible\.md/,
-    });
-    fireEvent.click(runtimeChange);
-    const diffDetails = screen.getByRole('region', { name: 'Git 差异详情' });
-    expect(await within(diffDetails).findByRole('heading', { name: '没有文本行差异' })).toBeInTheDocument();
-    expect(within(diffDetails).queryByText('# Saved review content')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '文件' }));
-    expect(await screen.findByRole('heading', { name: 'Saved review content' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '保存文件' }));
-    await waitFor(() => expect(screen.getByText('已保存')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    fireEvent.click(await screen.findByRole('button', {
-      name: /查看 未跟踪 未跟踪 .*review-visible\.md/,
-    }));
-    expect(await screen.findByRole('table', {
-      name: /统一差异 .*review-visible\.md/,
-    })).toHaveTextContent('# Saved review content');
-  });
-
-  it('switches inspection branches, reviews commit files, and isolates viewed progress by target', async () => {
-    const { services } = renderAppShellWithServices();
-    const setViewed = vi.spyOn(services.gitReview, 'setViewed');
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    const branch = await screen.findByLabelText('检查分支');
-    await screen.findByRole('table', { name: /统一差异 .*README\.md/ });
-
-    fireEvent.click(screen.getByRole('tab', { name: /^历史/ }));
-    // The newest commit is auto-selected and its file list auto-expanded, so
-    // its change buttons are rendered without an extra click.
-    await screen.findAllByRole('button', { name: /查看提交/ });
-    const commitChange = (await screen.findAllByRole('button', { name: /查看 提交/ }))[0];
-    fireEvent.click(commitChange);
-    const markViewed = await screen.findByRole('button', { name: /标记 .* 为已查看/ });
-    await waitFor(() => expect(markViewed).toBeEnabled());
-    fireEvent.click(markViewed);
-    await waitFor(() => expect(setViewed).toHaveBeenCalledOnce());
-    expect((await setViewed.mock.results[0].value).viewedChanges).toBe(1);
-    await waitFor(() => expect(screen.getByLabelText('审查进度')).toHaveTextContent('已查看 1 /'));
-
-    fireEvent.change(branch, { target: { value: 'main' } });
-    await waitFor(() => expect(screen.getByLabelText('检查分支')).toHaveValue('main'));
-    expect(await screen.findByText(/分支选择仅切换审查上下文/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByLabelText('审查进度')).toHaveTextContent('已查看 0 /'));
-  });
-
-  it('enriches history commits from the review and survives a light history refresh', async () => {
-    // Backend parity: history commits arrive WITHOUT change lists; the
-    // selected commit's files come from the review projection, and a refresh
-    // (which reloads the light history) must not clobber them.
-    renderAppShell();
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    await screen.findByLabelText('检查分支');
-    fireEvent.click(await screen.findByRole('tab', { name: /^历史/ }));
-
-    await screen.findAllByRole('button', { name: /查看提交/ });
-    expect((await screen.findAllByRole('button', { name: /查看 提交/ })).length).toBeGreaterThan(0);
-    await waitFor(() => {
-      expect(screen.queryByText('此提交没有修改文件')).not.toBeInTheDocument();
-    });
-    await waitFor(() => {
-      expect(screen.queryByText('没有可显示的文件差异')).not.toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '刷新 Git 状态' }));
-    await screen.findByText('已刷新');
-    expect(screen.queryByText('此提交没有修改文件')).not.toBeInTheDocument();
-    expect(screen.queryByText('没有可显示的文件差异')).not.toBeInTheDocument();
-    expect((await screen.findAllByRole('button', { name: /查看 提交/ })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('complementary', { name: '代码检视与终端面板' })).not.toBeInTheDocument();
   });
 
   it('keeps the newest selected Git change when an older diff resolves late', async () => {
@@ -155,7 +52,6 @@ describe('AppShell · Git', () => {
     const fixtureStore = new MockGitRepositoryStore(new MockWorkspaceFileStore());
     const repository = fixtureStore.load(scmScopeInput('/mock/workspace'));
     const firstChange = repository.changes[0];
-    const binaryChange = repository.changes.find((change) => change.binary && change.area === 'untracked')!;
     const originalDiff = services.gitReview.diff.bind(services.gitReview);
     let resolveFirst!: (diff: GitFileDiff) => void;
     let holdFirst = true;
@@ -168,12 +64,11 @@ describe('AppShell · Git', () => {
     });
     render(<AppShell services={services} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
-    const binaryButton = await screen.findByRole('button', {
-      name: /查看 未跟踪 未跟踪 .*snapshot\.bin/,
-    });
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
+    const inspector = await screen.findByRole('complementary', { name: '代码检视与终端面板' });
+    const binaryButton = await within(inspector).findByRole('button', { name: /snapshot\.bin/ });
     fireEvent.click(binaryButton);
-    expect(await screen.findByRole('heading', { name: '二进制差异不可按文本渲染' })).toBeInTheDocument();
+    expect(await within(inspector).findByText('二进制差异不可按文本渲染')).toBeInTheDocument();
 
     await act(async () => {
       resolveFirst(fixtureStore.diff(gitDiffInput(
@@ -185,19 +80,12 @@ describe('AppShell · Git', () => {
       )));
       await Promise.resolve();
     });
-    expect(screen.getByRole('heading', { name: '二进制差异不可按文本渲染' })).toBeInTheDocument();
-    // Repository-relative paths appear in both the file-list button (basename)
-    // and the diff pane header.
-    expect(screen.getAllByText(binaryChange.path).length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByRole('table', { name: /统一差异 .*README\.md/ })).not.toBeInTheDocument();
+    expect(within(inspector).getByText('二进制差异不可按文本渲染')).toBeInTheDocument();
+    expect(within(inspector).queryByRole('table', { name: /统一差异 .*README\.md/ })).not.toBeInTheDocument();
   });
 
   it('reloads Git per workspace and ignores a late repository from the previous workspace', async () => {
-    const services = createAppServices({
-      dataSource: 'mock',
-      features: { health: 'mock', workspace: 'mock', pipeline: 'mock', conversationCatalog: 'mock', chatTranscript: 'mock' as const, historySearch: 'mock', providerModelSettings: 'mock', agentCatalog: 'mock', delegation: 'mock', skillLibrary: 'mock', memoryBrowser: 'mock', memoryMutation: 'mock', memoryOrganizer: 'mock' as const, cronTasks: 'mock' as const, cronRuns: 'mock' as const, fileTree: 'mock' as const, workspaceDocument: 'mock' as const, scm: 'mock' as const, chatComposer: 'mock' as const, chatTurnQueue: 'mock' as const, chatStreaming: 'mock' as const, chatContext: 'mock' as const, stageWorkflow: 'mock' as const, executionPolicy: 'mock' as const, messageBus: 'mock' as const, mcpHub: 'mock' as const, mcpServer: 'mock' as const, clawHub: 'mock' as const, terminal: 'mock' as const, backgroundJobs: 'mock' as const, tunnel: 'mock' as const, todo: 'mock' as const, appSettings: 'mock' as const, appUpdates: 'mock' as const, systemToolSettings: 'mock' as const, hooks: 'mock' as const},
-      platform: 'mock',
-    });
+    const { services } = renderAppShellWithServices();
     const fixtureStore = new MockGitRepositoryStore(new MockWorkspaceFileStore());
     const defaultRepository = fixtureStore.load(scmScopeInput('/mock/workspace'));
     const posixRepository = fixtureStore.load(scmScopeInput('/home/user/projects/posix-project'));
@@ -208,9 +96,8 @@ describe('AppShell · Git', () => {
       }
       return Promise.resolve(posixRepository);
     });
-    render(<AppShell services={services} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Git' }));
+    fireEvent.click(screen.getByRole('button', { name: '展开右侧栏' }));
     await waitFor(() => expect(services.scm.load).toHaveBeenCalledWith({
       workspacePath: '/mock/workspace',
       branchName: null,
@@ -219,15 +106,12 @@ describe('AppShell · Git', () => {
       name: /posix-project.*\/home\/user\/projects\/posix-project/,
     }));
 
-    expect(await screen.findByLabelText('检查分支')).toHaveValue('main');
-    expect(screen.getAllByText('工作树干净').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('/home/user/projects/posix-project').length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText('当前工作区暂无未提交变更')).toBeInTheDocument();
     await act(async () => {
       resolveDefault(defaultRepository);
       await Promise.resolve();
     });
-    expect(screen.getByLabelText('检查分支')).toHaveValue('main');
-    expect(screen.getAllByText('/home/user/projects/posix-project').length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByRole('region', { name: '已暂存变更' })).not.toBeInTheDocument();
+    expect(screen.getByText('当前工作区暂无未提交变更')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: /统一差异 .*README\.md/ })).not.toBeInTheDocument();
   });
 });
