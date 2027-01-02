@@ -134,7 +134,7 @@ export function ChatToolCallPanel({
             >
               <p className="font-semibold break-words">{call.result.summary}</p>
               {call.result.output ? (
-                <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-accent p-2 font-mono text-[10.5px] leading-4 text-ink-on-dark-200">
+                <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md border border-code-border bg-code-bg p-2 font-mono text-[10.5px] leading-4 text-ink-on-dark-200">
                   {call.result.output}
                 </pre>
               ) : null}
@@ -165,7 +165,7 @@ export function ChatToolCallPanel({
             </button>
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+              className="nona-sky-btn inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[11.5px] font-semibold shadow-xs disabled:cursor-not-allowed disabled:opacity-45"
               onClick={() => onDecision(call, 'approve')}
               disabled={actionPending}
               aria-label={`${t('chat.tool.approveAria')} ${call.tool.label}`}

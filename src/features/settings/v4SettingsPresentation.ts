@@ -18,6 +18,7 @@ export interface SimplifiedShortcutSpec {
 }
 
 export const SIMPLIFIED_SHORTCUT_SPECS: readonly SimplifiedShortcutSpec[] = [
+  { id: 'newChat', actionKey: 'settings.v4.shortcut.newChat', keys: 'Ctrl+N' },
   { id: 'cmdk', actionKey: 'settings.v4.shortcut.cmdk', keys: 'Ctrl+K' },
   { id: 'sidebar', actionKey: 'settings.v4.shortcut.sidebar', keys: 'Ctrl+B' },
   { id: 'inspector', actionKey: 'settings.v4.shortcut.inspector', keys: 'Ctrl+J' },

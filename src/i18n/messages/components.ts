@@ -250,7 +250,7 @@ export const componentsMessages: MessageModule = {
     'components.welcome.setupTitle': 'Enable your local coding CLI in one click',
     'components.welcome.setupDescription': 'Automatically detect locally installed Claude Code or Codex CLI and start coding right away without pasting API keys.',
     'components.welcome.setupCta': 'Set Up CLI Now',
-    'components.welcome.setupPresetsHint': 'Supports Claude Code (claude) · Codex CLI (codex) · Auto --resume & cross-CLI handoff',
+    'components.welcome.setupPresetsHint': 'Supports Claude Code (claude) · Codex CLI (codex) · Auto \u2011\u2011resume & cross-CLI handoff',
     'components.sidebar.newChatPrimary': 'New Chat',
     'components.sidebar.toolsSection': 'Workspace Views',
     'components.sidebar.extensionsHub': 'Extensions & Memory',

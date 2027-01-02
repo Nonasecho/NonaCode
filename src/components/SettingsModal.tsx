@@ -207,7 +207,7 @@ export function SettingsModal({
                 className={memoryVisible ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}
                 hidden={!memoryVisible}
               >
-                <div className="shrink-0 border-b border-line-200 bg-sky-50/40 px-4 py-2 text-[11.5px] text-ink-700">
+                <div className="shrink-0 border-b border-line-200 bg-sky-50/30 px-4 py-2 text-[11.5px] text-ink-700">
                   {t('settings.v4.memoryBanner')}
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronUp, LoaderCircle, MessageSquareText, Quote, RefreshCw } from 'lucide-react';
-import { BrandLogo } from '../../components/BrandLogo';
+import { CLI_AGENT_CARDS } from '../../domain/cliHarnessSettings';
 import type { ChatMessage } from '../../domain/chatTranscript';
 import type { ChatToolCallSnapshot, ChatToolDecision } from '../../domain/chatTools';
 import { chatTranscriptInput } from '../../domain/chatTranscript';
@@ -275,11 +275,15 @@ export function ChatTranscriptPanel({
                     message.assistant?.toolCalls?.some((call) => call.id === toolActionCallId)
                     ? toolActionCallId
                     : null;
+                  const speaker = message.role === 'user'
+                    ? { label: t('chat.role.user'), dotClass: '' }
+                    : resolveAssistantSpeaker(message.assistant?.modelId, t('chat.role.assistant'));
                   return (
                     <TranscriptMessageRow
                       key={message.id}
                       message={message}
-                      roleLabel={message.role === 'user' ? t('chat.role.user') : t('chat.transcript.product')}
+                      roleLabel={speaker.label}
+                      speakerDotClass={speaker.dotClass}
                       locale={locale}
                       actionPending={assistantActionMessageId === message.id}
                       toolActionCallId={activeToolActionCallId}
@@ -302,6 +306,7 @@ export function ChatTranscriptPanel({
 interface TranscriptMessageRowProps {
   message: ChatMessage;
   roleLabel: string;
+  speakerDotClass: string;
   locale: Parameters<typeof formatChatMessageTime>[1];
   actionPending: boolean;
   toolActionCallId: string | null;
@@ -314,6 +319,7 @@ interface TranscriptMessageRowProps {
 const TranscriptMessageRow = memo(function TranscriptMessageRow({
   message,
   roleLabel,
+  speakerDotClass,
   locale,
   actionPending,
   toolActionCallId,
@@ -341,7 +347,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     <article className="group min-w-0 py-0.5" data-message-id={message.id}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="inline-flex items-center gap-2">
-          <BrandLogo size="xs" />
+          <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${speakerDotClass}`} />
           <span className="text-[12px] font-semibold text-ink-900">{roleLabel}</span>
         </span>
         <div className="flex shrink-0 items-center gap-2">
@@ -420,6 +426,34 @@ function TranscriptLoading() {
       ))}
     </div>
   );
+}
+
+function resolveAssistantSpeaker(
+  modelId: string | undefined,
+  fallbackLabel: string,
+): { label: string; dotClass: string } {
+  const normalized = modelId?.trim() ?? '';
+  if (!normalized) {
+    return { label: fallbackLabel, dotClass: 'bg-sky-500' };
+  }
+  const lower = normalized.toLowerCase();
+  const matchedCli = CLI_AGENT_CARDS.find(
+    (card) => lower === card.modelId || lower === card.cliId || lower.includes(card.modelId) || lower.includes(card.cliId),
+  );
+  if (matchedCli) {
+    return {
+      label: matchedCli.displayName,
+      dotClass: matchedCli.cliId === 'codex' ? 'bg-emerald-500' : 'bg-sky-500',
+    };
+  }
+  if (/^[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(normalized)) {
+    const formatted = normalized
+      .split('-')
+      .map((part) => (part ? `${part[0].toUpperCase()}${part.slice(1)}` : ''))
+      .join(' ');
+    return { label: formatted, dotClass: 'bg-sky-500' };
+  }
+  return { label: normalized, dotClass: 'bg-sky-500' };
 }
 
 function onNextFrame(callback: () => void): void {

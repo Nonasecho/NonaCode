@@ -14,7 +14,11 @@ import {
   chatComposerScopeKey,
 } from '../domain/chatComposer';
 import { appendDiffReviewReferenceToDraft } from '../domain/composerQuickMentions';
-import { conversationScopedInput } from '../domain/conversation';
+import {
+  conversationScopedInput,
+  isIsolatedWorktreeBinding,
+  type ConversationGitBinding,
+} from '../domain/conversation';
 import { isActiveChatAssistantStatus } from '../domain/chatStreaming';
 import { chatContextStateBlocksInteraction } from '../domain/chatContext';
 import type { WorkspaceCatalog } from '../domain/workspace';
@@ -100,6 +104,7 @@ export function AppShell({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsModalTab, setSettingsModalTab] = useState<V4SettingsTabId>('cli');
+  const [activeGitBinding, setActiveGitBinding] = useState<ConversationGitBinding | null>(null);
 
   const catalogRequestEpoch = useRef(0);
   const activeWorkspacePathRef = useRef<string | null>(null);
@@ -524,6 +529,7 @@ export function AppShell({
         setSettingsModalOpen(false);
         if (activeWorkspace && activeWorkspace.status === 'available' && !workspaceInteractionDisabled) {
           startPendingConversation(activeWorkspace);
+          setComposerFocusVersion((v) => v + 1);
         }
         return;
       case 'resetCliSession':
@@ -531,6 +537,7 @@ export function AppShell({
           void conversationCatalog.conversationController
             .resetCliSession(conversationScopedInput(activeWorkspace.path, activeConversation.id))
             .catch(() => {});
+          setComposerFocusVersion((v) => v + 1);
         }
         return;
       case 'openGit':
@@ -578,11 +585,25 @@ export function AppShell({
       } else if (event.key === ',') {
         event.preventDefault();
         setSettingsModalOpen((open) => !open);
+      } else if (!event.shiftKey && !event.altKey && key === 'n') {
+        event.preventDefault();
+        setSettingsModalOpen(false);
+        setCommandPaletteOpen(false);
+        if (activeWorkspace && activeWorkspace.status === 'available' && !workspaceInteractionDisabled) {
+          startPendingConversation(activeWorkspace);
+          setComposerFocusVersion((v) => v + 1);
+        }
       }
     };
     window.addEventListener('keydown', handleGlobalShortcut);
     return () => window.removeEventListener('keydown', handleGlobalShortcut);
-  }, []);
+  }, [activeWorkspace, startPendingConversation, workspaceInteractionDisabled]);
+
+  useEffect(() => {
+    if (!activeWorkspace || activeWorkspace.status !== 'available' || !activeConversation) {
+      setActiveGitBinding(null);
+    }
+  }, [activeConversation, activeWorkspace]);
 
   const workspaceItems = useMemo(() => workspaceCatalog?.projects ?? [], [workspaceCatalog?.projects]);
   const conversationHasMore = conversationCatalog.state.conversationNextCursor !== null;
@@ -590,8 +611,13 @@ export function AppShell({
     ? t('shell.conversation.updating')
     : (conversationCatalog.state.conversationError || undefined) ?? t('shell.conversation.updating').slice(0, 0);
 
-  const gitBranch = gitScreen.viewState.repository?.currentBranch ?? null;
-  const gitChangeCount = gitScreen.viewState.repository?.changes.length ?? 0;
+  const scmRepo = gitScreen.viewState.repository;
+  const gitBranch = isIsolatedWorktreeBinding(activeGitBinding)
+    ? (activeGitBinding?.branchName ?? scmRepo?.currentBranch ?? null)
+    : (scmRepo?.currentBranch ?? activeGitBinding?.branchName ?? null);
+  const gitChangeCount = scmRepo
+    ? scmRepo.changes.length
+    : (activeGitBinding?.dirtyCount ?? 0);
   const rightDockToggleLabel = rightDrawerOpen ? t('dock.hide') : t('dock.expand');
   const resolvedEffectiveTheme = effectiveTheme ?? 'light';
   const hasNotificationError = Boolean(notification);
@@ -804,6 +830,7 @@ export function AppShell({
             catalog={conversationCatalog}
             context={chatContextScreen}
             onWorktreeBindingChanged={handleWorktreeBindingChanged}
+            onGitBindingResolved={setActiveGitBinding}
             shell={{
               activeWorkspace,
               activeConversation,

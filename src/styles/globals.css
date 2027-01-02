@@ -344,13 +344,13 @@ textarea {
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  color: #64748b;
+  color: var(--app-ink-muted-500);
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .icon-button:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--app-surface-raised);
+  color: var(--app-ink-900);
 }
 
 .settings-input {
@@ -377,12 +377,12 @@ textarea {
 
 .icon-button:disabled {
   cursor: not-allowed;
-  color: #cbd5e1;
+  color: var(--app-ink-faint);
 }
 
 .icon-button:disabled:hover {
   background: transparent;
-  color: #cbd5e1;
+  color: var(--app-ink-faint);
 }
 
 .panel-toggle {

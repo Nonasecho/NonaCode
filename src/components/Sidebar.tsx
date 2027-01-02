@@ -90,6 +90,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
           type="button"
           onClick={handlePrimaryNewChat}
           disabled={!canStartPrimaryChat}
+          title={`${t('components.sidebar.newChatPrimary')} (Ctrl+N)`}
           className="nona-sky-btn flex h-[31px] flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-[12px] font-semibold shadow-xs disabled:cursor-not-allowed disabled:opacity-45"
         >
           <MessageSquarePlus size={13.5} />

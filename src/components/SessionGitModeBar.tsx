@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderGit2, GitMerge, Loader2 } from 'lucide-react';
 import {
   conversationScopedInput,
@@ -21,6 +21,7 @@ export interface SessionGitModeBarProps {
   fallbackBranch?: string | null;
   refreshVersion?: number;
   onBindingChanged?: () => void;
+  onBindingResolved?: (binding: ConversationGitBinding | null) => void;
 }
 
 type MergeNoticeKind = 'conflict' | 'local-dirty';
@@ -31,6 +32,7 @@ export function SessionGitModeBar({
   conversationId,
   refreshVersion = 0,
   onBindingChanged,
+  onBindingResolved,
 }: SessionGitModeBarProps) {
   const { t } = useI18n();
   const [binding, setBinding] = useState<ConversationGitBinding | null>(null);
@@ -38,11 +40,17 @@ export function SessionGitModeBar({
   const [merging, setMerging] = useState(false);
   const [confirmForceRelease, setConfirmForceRelease] = useState(false);
   const [mergeNotice, setMergeNotice] = useState<MergeNoticeKind | null>(null);
+  const onBindingResolvedRef = useRef(onBindingResolved);
+
+  useEffect(() => {
+    onBindingResolvedRef.current = onBindingResolved;
+  }, [onBindingResolved]);
 
   useEffect(() => {
     setBinding(null);
     setConfirmForceRelease(false);
     setMergeNotice(null);
+    onBindingResolvedRef.current?.(null);
   }, [conversationId, workspacePath]);
 
   useEffect(() => {
@@ -52,6 +60,7 @@ export function SessionGitModeBar({
       .then((next) => {
         if (active && next) {
           setBinding(next);
+          onBindingResolvedRef.current?.(next);
         }
       })
       .catch(() => {
@@ -74,6 +83,7 @@ export function SessionGitModeBar({
       );
       if (released) {
         setBinding(released);
+        onBindingResolvedRef.current?.(released);
         setConfirmForceRelease(false);
         onBindingChanged?.();
       }
@@ -97,6 +107,7 @@ export function SessionGitModeBar({
       );
       if (provisioned) {
         setBinding(provisioned);
+        onBindingResolvedRef.current?.(provisioned);
         onBindingChanged?.();
       }
     } catch {
@@ -117,6 +128,7 @@ export function SessionGitModeBar({
       );
       if (merged) {
         setBinding(merged);
+        onBindingResolvedRef.current?.(merged);
         onBindingChanged?.();
       }
     } catch (error) {

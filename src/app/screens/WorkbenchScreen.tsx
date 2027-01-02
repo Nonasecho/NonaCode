@@ -4,7 +4,7 @@ import { RateLimitCooldownBanner } from '../../components/RateLimitCooldownBanne
 import { SessionGitModeBar } from '../../components/SessionGitModeBar';
 import { WorkspaceWelcome } from '../../components/WorkspaceWelcome';
 import { appendQuotedSnippetToDraft } from '../../domain/composerQuickMentions';
-import { conversationScopedInput } from '../../domain/conversation';
+import { conversationScopedInput, type ConversationGitBinding } from '../../domain/conversation';
 import { ChatTranscriptPanel } from '../../features/chat/ChatTranscriptPanel';
 import { ChatComposer } from '../../features/chat-composer/ChatComposer';
 import { useI18n } from '../../i18n';
@@ -17,6 +17,7 @@ type Props = {
   catalog: ReturnType<typeof useConversationCatalogState>;
   context: ReturnType<typeof useChatContextState>;
   onWorktreeBindingChanged?: () => void;
+  onGitBindingResolved?: (binding: ConversationGitBinding | null) => void;
   shell: {
     activeWorkspace: Parameters<typeof useConversationCatalogState>[0]['activeWorkspace'];
     activeConversation: ReturnType<typeof useConversationCatalogState>['state']['conversations'][number] | null;
@@ -46,7 +47,7 @@ type Props = {
   };
 };
 
-export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingChanged, shell }: Props) {
+export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingChanged, onGitBindingResolved, shell }: Props) {
   const { t } = useI18n();
   const chatRuntime = runtime;
   const conversationCatalog = catalog;
@@ -157,6 +158,7 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
                 conversationId={activeConversation.id}
                 fallbackBranch={gitBranch}
                 refreshVersion={gitBindingRefreshVersion}
+                onBindingResolved={onGitBindingResolved}
                 onBindingChanged={() => {
                   setWorktreeConfigRevision((rev) => rev + 1);
                   onWorktreeBindingChanged?.();

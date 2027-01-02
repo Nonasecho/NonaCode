@@ -17,8 +17,9 @@ describe('App smoke test', () => {
 
     render(<AppShell services={services} />);
 
-    // 验证品牌名称存在
-    expect(screen.getAllByText('NonaCode').length).toBeGreaterThan(0);
+    // 顶栏已去除重复的品牌标题，侧栏底部显示本地 CLI 工作台状态
+    expect(screen.queryByText('NonaCode')).not.toBeInTheDocument();
+    expect(screen.getByText('本地 CLI 工作台')).toBeInTheDocument();
 
     // 默认优先对话主画布，右侧工具栏默认收起并可通过顶栏按需展开
     expect(screen.queryByText('任务流水线')).not.toBeInTheDocument();
