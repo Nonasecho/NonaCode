@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import type { Workspace } from '../domain/workspace';
 import { useI18n } from '../i18n';
-import { BrandLogo } from './BrandLogo';
 
 export type RightInspectorTab = 'diff' | 'files';
 
@@ -32,7 +31,6 @@ export interface AppHeaderStateProps {
 
 export interface AppHeaderActionsProps {
   onToggleLeftSidebar: () => void;
-  onFocusWorkbench: () => void;
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
   onToggleTheme: () => void;
@@ -58,7 +56,6 @@ export function AppHeader({
   } = state;
   const {
     onToggleLeftSidebar,
-    onFocusWorkbench,
     onOpenCommandPalette,
     onOpenSettings,
     onToggleTheme,
@@ -82,17 +79,6 @@ export function AppHeader({
         >
           {leftCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
         </button>
-
-        <button
-          type="button"
-          onClick={onFocusWorkbench}
-          className="flex shrink-0 items-center gap-2 rounded-md px-1 py-0.5 text-left transition hover:bg-surface-raised"
-        >
-          <BrandLogo size="sm" />
-          <span className="text-[13px] font-bold tracking-tight text-ink-900">NonaCode</span>
-        </button>
-
-        <span aria-hidden="true" className="h-3.5 w-px bg-line-200" />
 
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-muted-500">
           <span className="max-w-[180px] truncate font-medium text-ink-700" title={activeWorkspace?.path}>

@@ -604,11 +604,6 @@ export function AppShell({
     setCommandPaletteOpen(false);
   }, []);
 
-  const focusWorkbench = useCallback(() => {
-    setSettingsModalOpen(false);
-    setCommandPaletteOpen(false);
-  }, []);
-
   const closeRightInspector = useCallback(() => {
     setRightDrawerOpen(false);
   }, []);
@@ -639,7 +634,6 @@ export function AppShell({
 
   const headerActions: AppHeaderActionsProps = {
     onToggleLeftSidebar: handleToggleLeftSidebar,
-    onFocusWorkbench: focusWorkbench,
     onOpenCommandPalette: openCommandPalette,
     onOpenSettings: openDefaultSettings,
     onToggleTheme: handleToggleTheme,
