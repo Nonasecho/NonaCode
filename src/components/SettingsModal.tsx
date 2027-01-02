@@ -111,7 +111,7 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label={t('settings.v4.dialogAria')}
-        className="flex h-[min(600px,88vh)] w-[min(860px,94vw)] flex-col overflow-hidden rounded-[14px] border border-line-200 bg-surface shadow-2xl"
+        className="flex h-[min(600px,88vh)] w-[min(880px,94vw)] flex-col overflow-hidden rounded-[14px] border border-line-200 bg-surface shadow-2xl"
       >
         <div className="flex h-[44px] shrink-0 items-center justify-between border-b border-line-200 bg-surface-canvas px-4">
           <div className="flex items-center gap-2">
@@ -144,7 +144,7 @@ export function SettingsModal({
         </div>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="flex w-[200px] shrink-0 flex-col border-r border-line-200 bg-surface-canvas p-2.5">
+          <aside className="flex w-[224px] shrink-0 flex-col border-r border-line-200 bg-surface-canvas p-2.5">
             <nav
               role="tablist"
               aria-label={t('settings.tabs.aria')}
