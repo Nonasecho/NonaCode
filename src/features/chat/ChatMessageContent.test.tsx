@@ -13,6 +13,7 @@ vi.mock('mermaid', () => ({
 
 describe('ChatMessageContent', () => {
   beforeEach(() => {
+    delete document.documentElement.dataset.appTheme;
     mermaidMocks.initialize.mockClear();
     mermaidMocks.render.mockReset();
     mermaidMocks.render.mockResolvedValue({ svg: '<svg data-diagram="ready"><rect width="40" height="20" /></svg>' });
@@ -86,6 +87,16 @@ $$b^2 = c^2$$`} />,
       startOnLoad: false,
       securityLevel: 'strict',
     }));
+
+    document.documentElement.dataset.appTheme = 'dark';
+    await waitFor(() => {
+      expect(mermaidMocks.initialize).toHaveBeenCalledWith(expect.objectContaining({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: 'dark',
+      }));
+    });
+    expect(mermaidMocks.render.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows an accessible Mermaid fallback when parsing fails', async () => {

@@ -180,6 +180,14 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
       ) : null}
 
       {activeWorkspace?.status === 'available' && activeConversation ? (
+        <RateLimitCooldownBanner
+          message={chatRuntime.state.liveAssistantMessage}
+          responseActive={assistantResponseActive}
+          onRetry={retryAssistantHandler}
+        />
+      ) : null}
+
+      {activeWorkspace?.status === 'available' && activeConversation ? (
         <ChatTranscriptPanel
           controller={chatRuntime.transcriptController}
           workspacePath={activeWorkspace.path}
@@ -211,14 +219,6 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
           }}
         />
       )}
-
-      {activeWorkspace?.status === 'available' && activeConversation ? (
-        <RateLimitCooldownBanner
-          message={chatRuntime.state.liveAssistantMessage}
-          responseActive={assistantResponseActive}
-          onRetry={retryAssistantHandler}
-        />
-      ) : null}
 
       <ChatComposer
         controllers={{

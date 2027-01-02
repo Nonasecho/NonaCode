@@ -100,11 +100,11 @@
   --app-ink-700: #cbd5e1;
   --app-ink-warm-900: #e6edf3;
   --app-ink-warm-800: #dbe4ee;
-  --app-ink-muted-600: #94a3b8;
-  --app-ink-muted-500: #8b9bb0;
-  --app-ink-muted-400: #64748b;
-  --app-ink-warm-600: #94a3b8;
-  --app-ink-warm-500: #8b9bb0;
+  --app-ink-muted-600: #a8b6c8;
+  --app-ink-muted-500: #96a6ba;
+  --app-ink-muted-400: #7c8da3;
+  --app-ink-warm-600: #a8b6c8;
+  --app-ink-warm-500: #96a6ba;
   /* Finalization tokens */
   --app-surface-block-50: rgba(24, 32, 43, 0.65);
   --app-surface-block-100: rgba(24, 32, 43, 0.82);
@@ -125,7 +125,7 @@
   --app-code-bg: #0c1015;
   --app-code-border: #232e3c;
   --app-overlay: rgba(3, 7, 14, 0.68);
-  --app-dot-idle: #64748b;
+  --app-dot-idle: #7c8da3;
   color-scheme: dark;
   background: var(--app-bg);
 }
@@ -184,6 +184,12 @@
 :root[data-app-theme="dark"] .bg-rose-50\/80,
 :root[data-app-theme="dark"] .hover\:bg-rose-50:hover {
   background-color: rgba(244, 63, 94, 0.14);
+}
+
+:root[data-app-theme="dark"] .bg-rose-100,
+:root[data-app-theme="dark"] .hover\:bg-rose-100:hover,
+:root[data-app-theme="dark"] .hover\:bg-rose-100\/50:hover {
+  background-color: rgba(244, 63, 94, 0.24);
 }
 
 :root[data-app-theme="dark"] .bg-amber-50,

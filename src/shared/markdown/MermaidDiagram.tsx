@@ -6,12 +6,41 @@ export type DiagramState =
   | { status: 'ready'; svg: string }
   | { status: 'error'; svg: null };
 
-let mermaidConfigured = false;
+type MermaidTheme = 'dark' | 'neutral';
+
+function readMermaidTheme(): MermaidTheme {
+  if (typeof document === 'undefined') {
+    return 'neutral';
+  }
+  return document.documentElement.dataset.appTheme === 'dark' ? 'dark' : 'neutral';
+}
+
+function useMermaidTheme(): MermaidTheme {
+  const [theme, setTheme] = useState<MermaidTheme>(readMermaidTheme);
+
+  useEffect(() => {
+    setTheme(readMermaidTheme());
+    if (typeof MutationObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new MutationObserver(() => {
+      setTheme(readMermaidTheme());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-app-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return theme;
+}
 
 export function MermaidDiagram({ source }: { source: string }) {
   const { t } = useI18n();
   const reactId = useId();
   const diagramId = `mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const mermaidTheme = useMermaidTheme();
   const renderVersion = useRef(0);
   const [state, setState] = useState<DiagramState>({ status: 'loading', svg: null });
 
@@ -21,7 +50,7 @@ export function MermaidDiagram({ source }: { source: string }) {
     const renderId = `${diagramId}-${renderVersion.current}`;
     setState({ status: 'loading', svg: null });
 
-    void renderDiagram(renderId, source)
+    void renderDiagram(renderId, source, mermaidTheme)
       .then((svg) => {
         if (active) {
           setState({ status: 'ready', svg });
@@ -36,7 +65,7 @@ export function MermaidDiagram({ source }: { source: string }) {
     return () => {
       active = false;
     };
-  }, [diagramId, source]);
+  }, [diagramId, mermaidTheme, source]);
 
   if (state.status === 'error') {
     return (
@@ -70,17 +99,14 @@ export function MermaidDiagram({ source }: { source: string }) {
   );
 }
 
-async function renderDiagram(id: string, source: string): Promise<string> {
+async function renderDiagram(id: string, source: string, mermaidTheme: MermaidTheme): Promise<string> {
   const { default: mermaid } = await import('mermaid');
-  if (!mermaidConfigured) {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: 'neutral',
-      fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
-    });
-    mermaidConfigured = true;
-  }
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: mermaidTheme,
+    fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+  });
   const rendered = await mermaid.render(id, source);
   return rendered.svg;
 }
