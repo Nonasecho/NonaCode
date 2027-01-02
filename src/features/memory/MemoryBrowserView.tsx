@@ -172,18 +172,16 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
       data-testid="memory-browser-view"
       aria-busy={state.loading || state.detailLoading || state.mutationPending !== null}
     >
-      <header className="shrink-0 border-b border-line-200 bg-surface px-5 py-4">
+      <header className="shrink-0 border-b border-line-200 bg-surface px-4 py-3">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Brain size={19} className="shrink-0 text-teal-600" aria-hidden="true" />
-            <h1 className="text-[18px] font-semibold text-ink-900">{t('memory.browser.title')}</h1>
-            <StatusChip tone="teal">{t('memory.common.mock')}</StatusChip>
-            <StatusChip tone="amber">{t('memory.common.sessionOnly')}</StatusChip>
+            <h1 className="text-[15px] font-semibold text-ink-900">{t('memory.browser.title')}</h1>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] bg-teal-600 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 shrink-0 items-center gap-2 rounded-[7px] bg-teal-600 px-3 text-[12px] font-medium text-white shadow-sm hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
               onClick={(event) => openCreate(event.currentTarget)}
               disabled={!page || state.mutationPending !== null}
             >
@@ -192,7 +190,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             </button>
             <button
               type="button"
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 shrink-0 items-center gap-2 rounded-[7px] border border-line-200 bg-surface px-3 text-[12px] font-medium text-ink-700 shadow-sm hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => void state.refresh()}
               disabled={state.loading && !state.loadingMore}
               aria-label={t('memory.browser.refreshAria')}
@@ -206,13 +204,13 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
         </div>
       </header>
 
-      <div className="shrink-0 border-b border-line-200 bg-surface px-5 py-3">
+      <div className="shrink-0 border-b border-line-200 bg-surface px-4 py-2.5">
         <form
-          className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-[minmax(180px,1fr)_140px_150px_auto_auto]"
+          className="flex min-w-0 flex-wrap items-center gap-2"
           role="search"
           onSubmit={submitSearch}
         >
-          <label className="relative min-w-0">
+          <label className="relative min-w-[180px] flex-1">
             <span className="sr-only">{t('memory.browser.searchAria')}</span>
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted-400" aria-hidden="true" />
             <input
@@ -221,7 +219,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               maxLength={MEMORY_QUERY_MAX_LENGTH}
               onChange={(event) => state.setDraftQuery(event.target.value)}
               placeholder={t('memory.browser.searchPlaceholder')}
-              className="h-9 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface-base pl-9 pr-3 text-[12px] text-ink-800 outline-none focus:border-teal-300 focus:bg-surface focus:ring-2 focus:ring-teal-100"
+              className="h-8 w-full min-w-0 rounded-[7px] border border-line-200 bg-surface-base pl-9 pr-3 text-[12px] text-ink-800 outline-none focus:border-teal-300 focus:bg-surface focus:ring-2 focus:ring-teal-100"
             />
           </label>
           <select
@@ -231,7 +229,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               const value = MEMORY_SCOPE_FILTER_OPTIONS.find((option) => option.value === event.target.value)?.value;
               if (value) void state.selectScopeFilter(value);
             }}
-            className="h-9 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
+            className="h-8 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
           >
             {MEMORY_SCOPE_FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{t(`memory.scope.${option.value}`)}</option>
@@ -244,7 +242,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
               const value = MEMORY_TYPE_FILTER_OPTIONS.find((option) => option.value === event.target.value)?.value;
               if (value) void state.selectTypeFilter(value);
             }}
-            className="h-9 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
+            className="h-8 min-w-0 rounded-[7px] border border-line-200 bg-surface px-2.5 text-[11px] text-ink-700 outline-none focus:border-teal-300 focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
           >
             {MEMORY_TYPE_FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{t(`memory.type.${option.value}`)}</option>
@@ -252,14 +250,14 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
           </select>
           <button
             type="submit"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[7px] bg-accent px-4 text-[12px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[7px] bg-accent px-4 text-[12px] font-medium text-white hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-50"
           >
             <Search size={14} aria-hidden="true" />
             {t('memory.common.search')}
           </button>
           <button
             type="button"
-            className="inline-flex h-9 items-center justify-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
+            className="inline-flex h-8 items-center justify-center rounded-[7px] border border-line-200 bg-surface px-3 text-[11px] font-medium text-ink-muted-600 hover:bg-surface-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40"
             onClick={() => void state.clearAll()}
             disabled={!hasDraftOrFilters}
           >
@@ -309,7 +307,7 @@ export function MemoryBrowserView({ state }: { state: MemoryBrowserState }) {
             : undefined}
         />
       ) : (
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(280px,0.82fr)_minmax(0,1.38fr)] lg:divide-x lg:divide-divide-line">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(220px,0.78fr)_minmax(0,1.22fr)] lg:divide-x lg:divide-divide-line">
           <section className="flex min-h-0 min-w-0 flex-col bg-surface" aria-label={t('memory.browser.listAria')}>
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-100 px-4 py-2.5 text-[10px] text-ink-muted-500">
               <span>{t('memory.browser.shown', { shown: page.items.length, total: page.total })}</span>

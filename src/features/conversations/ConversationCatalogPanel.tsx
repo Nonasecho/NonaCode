@@ -163,7 +163,7 @@ export function ConversationCatalogPanel({ state, actions }: ConversationCatalog
                     <>
                       <button
                         type="button"
-                        className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-5 pr-1 text-left disabled:cursor-not-allowed"
+                        className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-5 pr-2 text-left group-hover:pr-14 focus-within:pr-14 disabled:cursor-not-allowed"
                         onClick={() => onSelect(conversation)}
                         disabled={busy}
                         aria-pressed={active}
@@ -181,7 +181,7 @@ export function ConversationCatalogPanel({ state, actions }: ConversationCatalog
                           {conversation.title}
                         </span>
                       </button>
-                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+                      <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-[6px] bg-surface/95 px-0.5 opacity-0 transition focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
                         <button
                           type="button"
                           className="flex h-6 w-6 items-center justify-center rounded-[5px] text-ink-muted-400 transition hover:bg-surface hover:text-ink-800 focus:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"

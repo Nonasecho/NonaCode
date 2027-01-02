@@ -139,7 +139,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
               <div key={workspace.id} className="rounded-[8px]">
                 <div
                   className={[
-                    'group flex items-center pr-1 transition',
+                    'group relative flex items-center pr-1 transition',
                     isActive
                       ? 'rounded-[8px] bg-surface-raised/70'
                       : 'rounded-[8px] hover:bg-surface-raised/60',
@@ -147,7 +147,7 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                 >
                   <button
                     type="button"
-                    className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left disabled:cursor-not-allowed"
+                    className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2 pr-2 text-left group-hover:pr-14 focus-within:pr-14 disabled:cursor-not-allowed"
                     onClick={() => onWorkspaceSelect(workspace)}
                     disabled={isMissing || interactionDisabled}
                     aria-pressed={isActive}
@@ -184,29 +184,31 @@ export function Sidebar({ navigation, workspaces, conversations }: SidebarProps)
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-0 transition hover:bg-surface hover:text-ink-800 focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
-                    onClick={() => conversationActions.onCreate(workspace)}
-                    disabled={!canCreateConversation}
-                    title={t('components.sidebar.addConversation')}
-                    aria-label={t('components.sidebar.addConversationAria', { name: workspace.name })}
-                  >
-                    <Plus size={13} />
-                  </button>
-
-                  {workspace.kind !== 'default' ? (
+                  <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-[6px] bg-surface-canvas/95 px-0.5 opacity-0 transition focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
                     <button
                       type="button"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={() => onWorkspaceRemove(workspace)}
-                      disabled={interactionDisabled}
-                      title={t('components.sidebar.removeWorkspace')}
-                      aria-label={t('components.sidebar.removeWorkspaceAria', { name: workspace.name })}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 transition hover:bg-surface hover:text-ink-800 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => conversationActions.onCreate(workspace)}
+                      disabled={!canCreateConversation}
+                      title={t('components.sidebar.addConversation')}
+                      aria-label={t('components.sidebar.addConversationAria', { name: workspace.name })}
                     >
-                      <Trash2 size={12.5} />
+                      <Plus size={13} />
                     </button>
-                  ) : null}
+
+                    {workspace.kind !== 'default' ? (
+                      <button
+                        type="button"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        onClick={() => onWorkspaceRemove(workspace)}
+                        disabled={interactionDisabled}
+                        title={t('components.sidebar.removeWorkspace')}
+                        aria-label={t('components.sidebar.removeWorkspaceAria', { name: workspace.name })}
+                      >
+                        <Trash2 size={12.5} />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
 
                 {isActive && !isMissing ? (

@@ -7,7 +7,6 @@ import { appendQuotedSnippetToDraft } from '../../domain/composerQuickMentions';
 import { conversationScopedInput } from '../../domain/conversation';
 import { ChatTranscriptPanel } from '../../features/chat/ChatTranscriptPanel';
 import { ChatComposer } from '../../features/chat-composer/ChatComposer';
-import { ChatRequestInspectorDevPanel } from '../../features/chat-request-inspector/ChatRequestInspectorDevPanel';
 import { useI18n } from '../../i18n';
 import { useChatContextState } from './useChatContextState';
 import { useConversationCatalogState } from './useConversationCatalogState';
@@ -131,10 +130,6 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
 
   return (
     <>
-      {import.meta.env.DEV ? (
-        <ChatRequestInspectorDevPanel message={chatRuntime.state.liveAssistantMessage} />
-      ) : null}
-
       {activeWorkspace?.status === 'available' && activeConversation ? (
         <div className="shrink-0 border-b border-line-100 bg-surface px-5">
           <div className="mx-auto flex h-[40px] w-full max-w-[760px] items-center justify-between gap-3 text-[12px]">
@@ -153,11 +148,6 @@ export function WorkbenchScreen({ runtime, catalog, context, onWorktreeBindingCh
                   {assistantResponseActive ? t('chat.assistant.generating') : t('components.v4.statusReady')}
                 </span>
               </span>
-              {gitBranch ? (
-                <span className="hidden truncate font-mono text-[11px] text-ink-muted-400 sm:inline">
-                  {gitBranch}
-                </span>
-              ) : null}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">

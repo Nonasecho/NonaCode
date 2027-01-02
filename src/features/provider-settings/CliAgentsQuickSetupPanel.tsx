@@ -155,27 +155,27 @@ export function CliAgentsQuickSetupPanel({
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-line-200 bg-surface text-sky-600">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-line-200 bg-surface text-sky-600">
                       <Terminal size={14} />
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[13px] font-semibold text-ink-900">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="whitespace-nowrap text-[13px] font-semibold text-ink-900">
                         {spec.displayName}
                       </span>
-                      <code className="rounded bg-surface-raised px-1.5 py-px font-mono text-[10.5px] text-ink-muted-500">
+                      <code className="shrink-0 rounded bg-surface-raised px-1.5 py-px font-mono text-[10.5px] text-ink-muted-500">
                         {spec.cliId}
                       </code>
                     </div>
                   </div>
 
                   {detected?.installed ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
                       <CheckCircle2 size={11} />
                       <span>{t('settings.v4.cliDetected')}</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-700">
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-700">
                       <TriangleAlert size={11} />
                       <span>{t('settings.v4.cliMissing')}</span>
                     </span>

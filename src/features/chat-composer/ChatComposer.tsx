@@ -118,7 +118,7 @@ export function ChatComposer({
     workspacePath,
     conversationId,
     draft,
-    rightCollapsed,
+    rightCollapsed: _rightCollapsed,
     configurationVersion = 0,
     focusVersion = 0,
     recentUserPrompts = EMPTY_PROMPTS,
@@ -767,10 +767,7 @@ export function ChatComposer({
 
   return (
     <div
-      className={[
-        'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 bg-gradient-to-t from-surface via-surface/95 to-transparent px-5 pb-4 pt-6',
-        rightCollapsed ? '' : 'xl:pr-8',
-      ].join(' ')}
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 bg-gradient-to-t from-surface via-surface/95 to-transparent px-5 pb-4 pt-6"
     >
       {runtimeAvailable && queueSnapshot && (queueSnapshot.items.length > 0 || queueSnapshot.paused) ? (
         <ChatTurnQueuePanel

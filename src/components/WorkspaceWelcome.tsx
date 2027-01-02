@@ -1,5 +1,5 @@
 import type { QuickAction } from '../domain/capability';
-import { ArrowRight, KeyRound, Sparkles } from 'lucide-react';
+import { ArrowRight, Sparkles, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BrandLogo } from './BrandLogo';
 import { useI18n } from '../i18n';
@@ -22,7 +22,7 @@ function useGreetingKey(): string {
 }
 
 export function WorkspaceWelcome({
-  rightCollapsed,
+  rightCollapsed: _rightCollapsed,
   needsModelSetup = false,
   quickActions,
   onQuickAction,
@@ -38,10 +38,7 @@ export function WorkspaceWelcome({
   const greetingKey = useGreetingKey();
   return (
     <section
-      className={[
-        'relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-36 transition-[padding]',
-        rightCollapsed ? '' : 'xl:pr-8',
-      ].join(' ')}
+      className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-36"
     >
       <div className="w-full max-w-[720px] space-y-6">
         <div className="flex flex-col items-center text-center">
@@ -50,16 +47,16 @@ export function WorkspaceWelcome({
           </div>
           <h1 className="mt-4 text-[24px] font-bold tracking-tight text-ink-900">{t(greetingKey)}</h1>
           <p className="mt-1.5 flex items-center gap-1.5 text-[13.5px] text-ink-muted-500">
-            <Sparkles size={14} className="text-blue-600" />
+            <Sparkles size={14} className="text-sky-600" />
             {t('components.welcome.prompt')}
           </p>
         </div>
 
         {needsModelSetup && onConfigureModels ? (
-          <div className="mx-auto w-full max-w-[600px] rounded-2xl border border-blue-200 bg-surface p-5 shadow-sm">
+          <div className="mx-auto w-full max-w-[600px] rounded-2xl border border-line-200 bg-surface p-5 shadow-sm">
             <div className="flex items-start gap-3.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-                <KeyRound size={18} />
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line-200 bg-surface-raised text-sky-600 shadow-xs">
+                <Terminal size={18} />
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="text-[15px] font-semibold text-ink-900">{t('components.welcome.setupTitle')}</h2>
@@ -72,7 +69,7 @@ export function WorkspaceWelcome({
                 <button
                   type="button"
                   onClick={onConfigureModels}
-                  className="mt-3.5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[12.5px] font-semibold text-white shadow-xs transition hover:bg-blue-700"
+                  className="nona-sky-btn mt-3.5 inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12.5px] font-semibold shadow-xs"
                 >
                   <span>{t('components.welcome.setupCta')}</span>
                   <ArrowRight size={14} />
